@@ -14,8 +14,8 @@ It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows
  ┌──────────▼───────────────────────────────────────────────┐
  │ Steam Big Picture  (autostarts at login)                 │
  │   Steam Input  ·  Decky Loader (EmuDecky)                │
- │   Shortcuts: YouTube TV kiosk · DeckTube · Switchfin ·   │
- │              Kodi · EmulationStation DE · Minecraft      │
+ │   Shortcuts: YouTube TV kiosk · Switchfin · Kodi ·       │
+ │              EmulationStation DE · Prism Launcher        │
  ├──────────────────────────────────────────────────────────┤
  │ Helpers: AntiMicroX (kiosk input) · l3r3-quit ·          │
  │          usb-wake · ballin-symlink                       │
@@ -53,8 +53,9 @@ It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows
 |---|---|
 | OS | [Bazzite](https://github.com/ublue-os/bazzite) |
 | Big Picture add ons | [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader), [EmuDecky](https://github.com/EmuDeck/EmuDecky) |
+| Games | [Prism Launcher](https://github.com/PrismLauncher/PrismLauncher) (Minecraft) |
 | Emulation | [EmuDeck](https://github.com/dragoonDorise/EmuDeck), [ES-DE](https://gitlab.com/es-de/emulationstation-de) (GitLab) |
-| Video | [DeckTube](https://github.com/fletcherholt/decktube), [Switchfin](https://github.com/dragonflylee/switchfin), [Kodi](https://github.com/xbmc/xbmc), [Jellyfin MPV Shim](https://github.com/jellyfin/jellyfin-mpv-shim) |
+| Video | [Switchfin](https://github.com/dragonflylee/switchfin), [Kodi](https://github.com/xbmc/xbmc), [Jellyfin MPV Shim](https://github.com/jellyfin/jellyfin-mpv-shim) |
 | Kiosk browser and blocking | [Brave](https://github.com/brave/brave-browser), [uBlock Origin](https://github.com/gorhill/uBlock), [SponsorBlock](https://github.com/ajayyy/SponsorBlock) |
 | Controller input | [AntiMicroX](https://github.com/AntiMicroX/antimicrox), [python-evdev](https://github.com/gvalkov/python-evdev) (used by the Linux L3 + R3 helper) |
 | Phone as remote | [KDE Connect](https://invent.kde.org/network/kdeconnect-kde) (KDE GitLab), [HeliBoard](https://github.com/HeliBorg/HeliBoard) |

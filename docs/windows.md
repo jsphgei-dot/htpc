@@ -54,8 +54,7 @@ As on Linux, it depends on the controller: wired Xbox style controllers usually 
 | App | Windows |
 |---|---|
 | YouTube TV kiosk | The [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk) Windows release |
-| DeckTube | `DeckTube-Setup.exe` from its GitHub releases |
 | Switchfin | Windows zip from its GitHub releases |
-| Kodi, ES-DE, EmuDeck, Steam | Official Windows installers |
+| Kodi, ES-DE, EmuDeck, Prism Launcher, Steam | Official Windows installers |
 
 Steam Input layouts in [`shared/steam-controller-layouts/`](../shared/steam-controller-layouts/) work on Windows too. Steam keeps them in `Steam\steamapps\common\Steam Controller Configs\<account>\config\<shortcut>\`.
