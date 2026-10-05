@@ -6,8 +6,8 @@
 
 L3 + R3 is the one combo on every controller layout (Xbox, Nintendo, PlayStation), so it's the universal "get me out" button, at two levels:
 
-1. **`l3r3-quit` is the primary defense.** It's always on and instant, and closes whatever is focused, so nothing (a stray popup, a frozen app) can strand you at the couch. On this HTPC it closes the kiosk the moment both sticks go down.
-2. **The kiosk has its own L3 + R3 exit menu,** so a standalone install (Windows, or a machine without `l3r3-quit`) exits with the same combo. On this HTPC the helper acts first, so that menu doesn't appear, which is intended.
+1. **`l3r3-quit` is the primary defense.** It's always on and instant, and closes whatever is focused, so nothing (a stray popup, a frozen app) can strand you at the couch. On this laptop it closes the kiosk the moment both sticks go down.
+2. **The kiosk has its own L3 + R3 exit menu,** so a standalone install (Windows, or a machine without `l3r3-quit`) exits with the same combo. On this laptop the helper acts first, so that menu doesn't appear, which is intended.
 
 Don't change either side to separate them.
 

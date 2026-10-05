@@ -4,7 +4,7 @@ Everything is meant to work from a controller. A phone covers the rare cases tha
 
 ## Controllers
 
-* **Xbox style controller (PowerA, wired):** the main couch controller, and **the only one that can wake the laptop**. Its Home button wakes it from suspend (see [Wake from suspend](boot-to-couch.md#wake-from-suspend)).
+* **PowerA Xbox Series X controller (wired):** the main couch controller, and **the only one that can wake the laptop**. Its Home button wakes it from suspend (see [Wake from suspend](boot-to-couch.md#wake-from-suspend)).
 * **8BitDo Ultimate / Pro 2:** also used, wired or wireless. It can't wake the laptop, so wake with the PowerA controller or the power button first.
 
 ## Steam Input vs AntiMicroX
@@ -30,7 +30,7 @@ The exception is anything that needs **keyboard emulation**. Steam Input fakes k
 
 For the moments a controller can't cover (typing a search, a stray dialog, a mouse only app), the phone becomes a full remote. Two pieces work together:
 
-* **KDE Connect** (built into Plasma, app on the phone): remote mouse and keyboard. It sends whatever the phone's keyboard types to the HTPC.
+* **KDE Connect** (built into Plasma, app on the phone): remote mouse and keyboard. It sends whatever the phone's keyboard types to the laptop.
 * **HeliBoard** ([HeliBorg/HeliBoard](https://github.com/HeliBorg/HeliBoard)), an open source Android keyboard, used as the phone keyboard inside KDE Connect, with a **custom D-pad layout**. Phone keyboards normally have no Escape key, and Escape is "back" in the YouTube kiosk and most couch apps. The custom layout adds **Esc** and **Tab** keys next to HeliBoard's arrow keys, which completes remote control: arrows to move, Enter to select, Esc to go back, Tab to jump between fields.
 
 The layout is in [`shared/heliboard/dpad.json`](../shared/heliboard/dpad.json). It's HeliBoard's stock D-pad layout with two keys added to the middle row: `esc` (key code `-10017`) and `tab` (`-10014`). To install it on the phone:

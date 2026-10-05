@@ -1,10 +1,10 @@
-# HTPC
+# htpc
 
-The software stack that turns a portable laptop into a couch machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Kodi or emulators without touching a keyboard or mouse.
+The software stack that turns a portable laptop into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Kodi or emulators without touching a keyboard or mouse.
 
 It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows.md) of the stack.
 
-**Hardware, briefly:** an Acer Aspire A515-44 laptop (Ryzen 7 4700U, Radeon Vega graphics with no AV1 hardware decode) connected over HDMI. It moves between setups, so the display varies. See [Displays](docs/boot-to-couch.md#displays).
+**Hardware, briefly:** an Acer Aspire 5 A515-44-R2SA laptop (Ryzen 7 4700U, Radeon Vega graphics with no AV1 hardware decode) connected over HDMI, with a wired PowerA Xbox Series X controller as the main controller. It's a laptop, not a dedicated HTPC. It moves between setups, so the display varies. See [Displays](docs/boot-to-couch.md#displays).
 
 ## The stack
 
@@ -69,3 +69,7 @@ Same structure as the kiosk repo: one folder per platform, plus what both share.
 * `shared/`: files that work on both, like Steam Input layouts, AntiMicroX profiles, and the HeliBoard D-pad layout for the phone.
 * `docs/`: the stack, with Linux and Windows differences called out.
 * The YouTube TV kiosk has its own repo, [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk).
+
+---
+
+<sub>this code was made using ai assistance</sub>

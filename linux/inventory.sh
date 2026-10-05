@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes a snapshot of this HTPC's stack to inventory-snapshot.md (next to this script), so the docs
+# Writes a snapshot of this laptop's couch stack to inventory-snapshot.md (next to this script), so the docs
 # can be checked against what's actually installed. Records names and versions
 # only: no IP or MAC addresses, serial numbers, Wi-Fi names or Steam account IDs.
 set -u
@@ -11,7 +11,7 @@ section() { printf '\n## %s\n\n```\n' "$1"; }
 end() { printf '```\n'; }
 
 {
-  printf '# HTPC inventory snapshot\n\nGenerated %s by `linux/inventory.sh`. Do not edit by hand.\n' "$(date +%F)"
+  printf '# Inventory snapshot\n\nGenerated %s by `linux/inventory.sh`. Do not edit by hand.\n' "$(date +%F)"
 
   section "Hardware (summary)"
   printf '%s %s, %s\n' "$(cat /sys/class/dmi/id/sys_vendor)" "$(cat /sys/class/dmi/id/product_name)" "$(lscpu | sed -n 's/^Model name: *//p')"
@@ -91,6 +91,7 @@ EOF
 
   section "Scripts in ~/.local/bin"
   for f in "$HOME"/.local/bin/*; do
+    case "$(basename "$f")" in claude) continue ;; esac  # dev tool, not part of the couch stack
     [ -f "$f" ] || continue
     if [ -L "$f" ]; then printf '%s -> %s\n' "$(basename "$f")" "$(readlink "$f" | sed "s|^$HOME|~|; s|^/var$HOME|~|")"; else basename "$f"; fi
   done
