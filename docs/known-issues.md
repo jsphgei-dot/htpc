@@ -6,10 +6,7 @@
 
 The kiosk opens an "Exit YouTube?" menu when L3 + R3 is held for a second. `l3r3-quit` closes the focused window the instant both sticks are pressed, so on this machine it should close Brave before that menu appears. (Found by reading both pieces of code, not yet confirmed with a controller.)
 
-Fix options:
-
-* Have the kiosk launch script pause the helper while it runs: `systemctl --user stop l3r3-quit` at start, and `start` again on exit.
-* Or teach `l3r3-quit` to require a longer hold than the kiosk, or to skip the kiosk window.
+`l3r3-quit` itself must not change: it has to stay always on and instant, because it's the only way to dismiss an unexpected popup from the couch, and a popup can appear over any app, the kiosk included. So the fix belongs on the kiosk's side: give its exit menu a combo that doesn't use L3 + R3.
 
 ### `usb-wake.service` fails on every boot
 
