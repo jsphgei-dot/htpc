@@ -1,0 +1,12 @@
+[Unit]
+Description=L3+R3 controller combo closes focused window (Alt+F4 equivalent)
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/user/.local/bin/l3r3-quit.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=Enable USB/Bluetooth wake source
+After=multi-user.target
+
+# Lets a controller or Bluetooth device wake the laptop from sleep. Writing a
+# controller's name to /proc/acpi/wakeup toggles it, so only touch the ones that
+# are currently disabled. Exits 0 when they're all enabled already (the usual
+# case on this machine), so the unit doesn't show as failed.
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for c in $(awk "/^XHC/ && /disabled/ {print \\$1}" /proc/acpi/wakeup); do echo "$c" > /proc/acpi/wakeup; done; exit 0'
+
+[Install]
+WantedBy=multi-user.target
