@@ -17,7 +17,7 @@ Everything here is added to Steam as a non Steam game, so it shows up in Big Pic
 | App | How it's wired |
 |---|---|
 | **Steam library** | Native |
-| **EmulationStation DE** | Frontend for the EmuDeck emulators. Its launcher lives on the external drive "Ballin" (below) |
+| **EmulationStation DE** | Frontend for the EmuDeck emulators. Its launcher lives on the external drive "Ballin" (below). Custom rules in `~/ES-DE/custom_systems/` launch RetroArch through [`retroarch-xcb-wrapper.sh`](../configs/bin/retroarch-xcb-wrapper.sh), so ES-DE waits for the game instead of returning immediately |
 | **Minecraft Bedrock Launcher** | Flatpak `io.mrarm.mcpelauncher` |
 | Emulators | Through EmuDeck: AppImages in `~/Applications/` (Cemu, DuckStation, PCSX2, RPCS3, shadPS4, Azahar, Vita3K) plus Flatpaks (RetroArch, Dolphin, PPSSPP, melonDS, PrimeHack, xemu, ScummVM, Supermodel) |
 | **Decky Loader** + EmuDecky | Plugin loader inside Big Picture's Quick Access menu (`plugin_loader.service`). EmuDecky shows EmuDeck controls and hotkeys there |

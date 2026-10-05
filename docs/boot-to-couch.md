@@ -16,10 +16,12 @@ The goal: from power off or suspend to a controller driven Big Picture screen, w
 
 ## Wake from suspend
 
-The intended flow is to suspend from Big Picture, then wake the laptop with the controller's Home button. Two pieces are needed:
+The intended flow is to suspend from Big Picture, then wake the laptop with the controller's Home button. Every layer has to allow it:
 
 1. **BIOS:** enable USB wake from S3 sleep. Without this, nothing on USB can wake the laptop, whatever Linux is set to.
-2. **Linux:** the USB controllers must be allowed to wake the system (`/proc/acpi/wakeup`, entries `XHC0` and `XHC1`). `usb-wake.service` makes sure of this at boot. On this machine both are enabled by default anyway, so the service is a safety net.
+2. **USB controllers:** must be allowed to wake the system (`/proc/acpi/wakeup`, entries `XHC0` and `XHC1`). `usb-wake.service` makes sure of this at boot. On this machine both are enabled by default anyway, so the service is a safety net.
+3. **The devices themselves:** [`99-controller-wakeup.rules`](../configs/udev/99-controller-wakeup.rules) enables wake on the PowerA wired controller and on the Bluetooth adapter, so a paired Bluetooth controller (the 8BitDo) can wake it too. BlueZ also needs `WakeAllowed=true` for that device, which it already has.
+4. **Kernel arguments:** `pcie_pme=nomsi` (wake reliability) and `bluetooth.disable_ertm=1` (Xbox Bluetooth controllers). See [configs](../configs/README.md#kernel-arguments).
 
 The service as installed has bugs and shows as failed on every boot, though wake still works. A corrected version is in [`configs/systemd-system/usb-wake.service`](../configs/systemd-system/usb-wake.service). To install it:
 

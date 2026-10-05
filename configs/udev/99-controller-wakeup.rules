@@ -1,0 +1,11 @@
+# Allow the PowerA Xbox-knockoff wired controller to wake the system from suspend.
+# Confirmed via `lsusb -v -d 20d6:2009` that this device's USB descriptor advertises
+# the Remote Wakeup bit (bmAttributes 0xa0), so this is safe/supported.
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="20d6", ATTR{idProduct}=="2009", ATTR{power/wakeup}="enabled"
+
+# Allow the onboard Bluetooth adapter to wake the system from suspend, so a
+# directly-paired BT peripheral (e.g. the 8BitDo controller paired as "Pro
+# Controller") can wake the box. Confirmed via `lsusb -v -d 04ca:3016` that
+# this adapter's USB descriptor advertises Remote Wakeup (bmAttributes 0xe0),
+# and BlueZ's own per-device WakeAllowed=true is already set for the 8BitDo.
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="04ca", ATTR{idProduct}=="3016", ATTR{power/wakeup}="enabled"

@@ -24,6 +24,14 @@ end() { printf '```\n'; }
   rpm-ostree status --booted --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["deployments"][0]; p=d.get("requested-packages") or []; print("Layered packages:", ", ".join(p) if p else "none")'
   end
 
+  section "Kernel arguments (non default)"
+  rpm-ostree kargs 2>/dev/null | tr ' ' '\n' | grep -vE '^(BOOT_IMAGE|root|rw|ostree|rhgb|quiet|rootflags|splash|vconsole\.keymap)=?' | sort -u
+  end
+
+  section "Custom udev rules"
+  ls /etc/udev/rules.d 2>/dev/null | grep -vE '^70-'
+  end
+
   section "Displays (connected outputs, current mode; varies by setup)"
   kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '
     /^Output:/ { name=$3 }

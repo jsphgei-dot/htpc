@@ -17,6 +17,21 @@ Kernel: 7.2.7-ogc1.1.fc44.x86_64
 Layered packages: none
 ```
 
+## Kernel arguments (non default)
+
+```
+bluetooth.disable_ertm=1
+pcie_pme=nomsi
+pcie_port_pm=off
+```
+
+## Custom udev rules
+
+```
+99-controller-wakeup.rules
+99-powercap.rules
+```
+
 ## Displays (connected outputs, current mode; varies by setup)
 
 ```
