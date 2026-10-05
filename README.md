@@ -9,7 +9,7 @@ It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows
 ## The stack
 
 ```
- Controller (Xbox / 8BitDo)  ·  phone via KDE Connect
+ Controller (Xbox / 8BitDo)  ·  phone: KDE Connect + HeliBoard
             │
  ┌──────────▼───────────────────────────────────────────────┐
  │ Steam Big Picture  (autostarts at login)                 │
@@ -66,6 +66,6 @@ Same structure as the kiosk repo: one folder per platform, plus what both share.
 
 * `linux/`: copies of every hand made config on the Bazzite machine, with an [index](linux/README.md) of where each installs. `linux/inventory.sh` regenerates [`linux/inventory-snapshot.md`](linux/inventory-snapshot.md) from the live system (names and versions only, nothing identifying). Run it after changing the setup and commit the result.
 * `windows/`: the Windows L3 + R3 helper (source, build script, tests), its installer, and the controller wake script. See [Windows](docs/windows.md).
-* `shared/`: files that work on both, like Steam Input layouts and AntiMicroX profiles.
+* `shared/`: files that work on both, like Steam Input layouts, AntiMicroX profiles, and the HeliBoard D-pad layout for the phone.
 * `docs/`: the stack, with Linux and Windows differences called out.
 * The YouTube TV kiosk has its own repo, [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk).

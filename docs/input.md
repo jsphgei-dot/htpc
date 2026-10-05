@@ -28,5 +28,15 @@ The exception is anything that needs **keyboard emulation**. Steam Input fakes k
 
 ## Phone as a remote
 
-* **KDE Connect** (built in): remote mouse and keyboard from the phone. If remote input stops working, check `journalctl --user -b | grep kdeconnect` for "RemoteDesktop portal not authenticated". See [Known issues](known-issues.md#kde-connect-remote-input-refused).
-* **HeliBoard** (phone keyboard): its D-pad layout can be edited to add Escape (key code `-10017`) and Tab (`-10014`). Settings, then Secondary layouts, then D-pad.
+For the moments a controller can't cover (typing a search, a stray dialog, a mouse only app), the phone becomes a full remote. Two pieces work together:
+
+* **KDE Connect** (built into Plasma, app on the phone): remote mouse and keyboard. It sends whatever the phone's keyboard types to the HTPC.
+* **HeliBoard** ([HeliBorg/HeliBoard](https://github.com/HeliBorg/HeliBoard)), an open source Android keyboard, used as the phone keyboard inside KDE Connect, with a **custom D-pad layout**. Phone keyboards normally have no Escape key, and Escape is "back" in the YouTube kiosk and most couch apps. The custom layout adds **Esc** and **Tab** keys next to HeliBoard's arrow keys, which completes remote control: arrows to move, Enter to select, Esc to go back, Tab to jump between fields.
+
+The layout is in [`shared/heliboard/dpad.json`](../shared/heliboard/dpad.json). It's HeliBoard's stock D-pad layout with two keys added to the middle row: `esc` (key code `-10017`) and `tab` (`-10014`). To install it on the phone:
+
+1. In HeliBoard's settings, open **Secondary layouts**, then **D-pad**.
+2. Replace the layout with the contents of `dpad.json` and save.
+3. Open the D-pad with HeliBoard's **D-pad key** (turn it on in settings if it isn't showing), or set a space bar swipe to toggle the D-pad.
+
+If remote input from the phone stops working, check `journalctl --user -b | grep kdeconnect` for "RemoteDesktop portal not authenticated". See [Known issues](known-issues.md#kde-connect-remote-input-refused). On Windows, KDE Connect has its own Windows build, and HeliBoard works the same since it runs on the phone.
