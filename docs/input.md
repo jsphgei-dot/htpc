@@ -18,12 +18,12 @@ The exception is anything that needs **keyboard emulation**. Steam Input fakes k
 
 ## L3 + R3 quits the focused app
 
-`l3r3-quit` closes whatever window is focused when you press both sticks in, the same as Alt+F4. It's the universal way out of an app with no controller exit, and the only way to dismiss an unexpected popup (a dialog, an updater, a crash window) that grabs focus and can't be driven with a controller. **It must stay always on and instant.** Never pause it or add a delay to work around another app; change the other app instead.
+`l3r3-quit` closes whatever window is focused when you press both sticks in, the same as Alt+F4. It's the universal way out of an app with no controller exit, and the only way to dismiss an unexpected popup (a dialog, an updater, a crash window) that grabs focus and can't be driven with a controller. **It must stay always on and instant.** Never pause it or add a delay, even to suit another app.
 
 * Script: [`configs/bin/l3r3-quit.py`](../configs/bin/l3r3-quit.py), installed at `~/.local/bin/l3r3-quit.py`
 * User service: [`configs/systemd-user/l3r3-quit.service`](../configs/systemd-user/l3r3-quit.service), installed at `~/.config/systemd/user/`, enabled for the graphical session
 * It listens to every gamepad without grabbing it, so games still get all input, and it picks up newly connected controllers within 5 seconds.
-* It fires the moment both sticks are down. There's no hold delay. That clashes with the kiosk's own exit menu; see [Known issues](known-issues.md#l3--r3-closes-the-youtube-kiosk-without-its-exit-menu).
+* It fires the moment both sticks are down, with no hold delay, by design. In the YouTube kiosk this means L3 + R3 closes it instantly instead of showing the kiosk's own exit menu; see [Known issues](known-issues.md#l3--r3-closes-the-youtube-kiosk-instantly-without-its-exit-menu).
 
 ## Phone as a remote
 

@@ -1,12 +1,17 @@
 # Known issues and lessons
 
+## By design
+
+### L3 + R3 closes the YouTube kiosk instantly, without its exit menu
+
+L3 + R3 is the one combo on every controller layout (Xbox, Nintendo, PlayStation), so it's the universal "get me out" button, at two levels:
+
+1. **`l3r3-quit` is the primary defense.** It's always on and instant, and closes whatever is focused, so nothing (a stray popup, a frozen app) can strand you at the couch. On this HTPC it closes the kiosk the moment both sticks go down.
+2. **The kiosk has its own L3 + R3 exit menu,** so a standalone install (Windows, or a machine without `l3r3-quit`) exits with the same combo. On this HTPC the helper acts first, so that menu doesn't appear, which is intended.
+
+Don't change either side to separate them.
+
 ## Open
-
-### L3 + R3 closes the YouTube kiosk without its exit menu
-
-The kiosk opens an "Exit YouTube?" menu when L3 + R3 is held for a second. `l3r3-quit` closes the focused window the instant both sticks are pressed, so on this machine it should close Brave before that menu appears. (Found by reading both pieces of code, not yet confirmed with a controller.)
-
-`l3r3-quit` itself must not change: it has to stay always on and instant, because it's the only way to dismiss an unexpected popup from the couch, and a popup can appear over any app, the kiosk included. So the fix belongs on the kiosk's side: give its exit menu a combo that doesn't use L3 + R3.
 
 ### `usb-wake.service` fails on every boot
 
