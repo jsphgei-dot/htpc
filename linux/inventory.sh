@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Writes a snapshot of this HTPC's stack to inventory/snapshot.md, so the docs
+# Writes a snapshot of this HTPC's stack to inventory-snapshot.md (next to this script), so the docs
 # can be checked against what's actually installed. Records names and versions
 # only: no IP or MAC addresses, serial numbers, Wi-Fi names or Steam account IDs.
 set -u
-REPO=$(dirname "$(readlink -f "$0")")/..
-OUT="$REPO/inventory/snapshot.md"
+HERE=$(dirname "$(readlink -f "$0")")
+OUT="$HERE/inventory-snapshot.md"
 mkdir -p "$(dirname "$OUT")"
 
 section() { printf '\n## %s\n\n```\n' "$1"; }
 end() { printf '```\n'; }
 
 {
-  printf '# HTPC inventory snapshot\n\nGenerated %s by `scripts/inventory.sh`. Do not edit by hand.\n' "$(date +%F)"
+  printf '# HTPC inventory snapshot\n\nGenerated %s by `linux/inventory.sh`. Do not edit by hand.\n' "$(date +%F)"
 
   section "Hardware (summary)"
   printf '%s %s, %s\n' "$(cat /sys/class/dmi/id/sys_vendor)" "$(cat /sys/class/dmi/id/product_name)" "$(lscpu | sed -n 's/^Model name: *//p')"

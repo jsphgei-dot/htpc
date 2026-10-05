@@ -1,6 +1,6 @@
 # Apps
 
-Everything here is added to Steam as a non Steam game, so it shows up in Big Picture and launches with the controller. The live list is in [`inventory/snapshot.md`](../inventory/snapshot.md).
+Everything here is added to Steam as a non Steam game, so it shows up in Big Picture and launches with the controller. The live list is in [`linux/inventory-snapshot.md`](../linux/inventory-snapshot.md).
 
 ## Video
 
@@ -17,7 +17,7 @@ Everything here is added to Steam as a non Steam game, so it shows up in Big Pic
 | App | How it's wired |
 |---|---|
 | **Steam library** | Native |
-| **EmulationStation DE** | Frontend for the EmuDeck emulators. Its launcher lives on the external drive "Ballin" (below). Custom rules in `~/ES-DE/custom_systems/` launch RetroArch through [`retroarch-xcb-wrapper.sh`](../configs/bin/retroarch-xcb-wrapper.sh), so ES-DE waits for the game instead of returning immediately |
+| **EmulationStation DE** | Frontend for the EmuDeck emulators. Its launcher lives on the external drive "Ballin" (below). Custom rules in `~/ES-DE/custom_systems/` launch RetroArch through [`retroarch-xcb-wrapper.sh`](../linux/bin/retroarch-xcb-wrapper.sh), so ES-DE waits for the game instead of returning immediately |
 | **Minecraft Bedrock Launcher** | Flatpak `io.mrarm.mcpelauncher` |
 | Emulators | Through EmuDeck: AppImages in `~/Applications/` (Cemu, DuckStation, PCSX2, RPCS3, shadPS4, Azahar, Vita3K) plus Flatpaks (RetroArch, Dolphin, PPSSPP, melonDS, PrimeHack, xemu, ScummVM, Supermodel) |
 | **Decky Loader** + EmuDecky | Plugin loader inside Big Picture's Quick Access menu (`plugin_loader.service`). EmuDecky shows EmuDeck controls and hotkeys there |
@@ -26,4 +26,4 @@ Everything here is added to Steam as a non Steam game, so it shows up in Big Pic
 
 EmuDeck's ROMs, saves and the ES-DE launcher live on a USB drive labelled **Ballin**. It mounts at `/run/media/system/Ballin`, but EmuDeck and the Steam shortcut expect `/run/media/redacted/Ballin`.
 
-`ballin-symlink.path` watches for the mount and runs `ballin-symlink.service`, which links one path to the other. Both are in [`configs/systemd-system/`](../configs/systemd-system/), installed in `/etc/systemd/system/`. Without the drive, EmulationStation DE won't launch; everything else works.
+`ballin-symlink.path` watches for the mount and runs `ballin-symlink.service`, which links one path to the other. Both are in [`linux/systemd-system/`](../linux/systemd-system/), installed in `/etc/systemd/system/`. Without the drive, EmulationStation DE won't launch; everything else works.

@@ -1,6 +1,8 @@
 # HTPC
 
-The software stack that turns a portable Bazzite laptop into a couch machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Kodi or emulators without touching a keyboard or mouse.
+The software stack that turns a portable laptop into a couch machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Kodi or emulators without touching a keyboard or mouse.
+
+It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows.md) of the stack.
 
 **Hardware, briefly:** an Acer Aspire A515-44 laptop (Ryzen 7 4700U, Radeon Vega graphics with no AV1 hardware decode) connected over HDMI. It moves between setups, so the display varies. See [Displays](docs/boot-to-couch.md#displays).
 
@@ -34,9 +36,36 @@ The software stack that turns a portable Bazzite laptop into a couch machine you
 | [Input](docs/input.md) | Controllers, Steam Input vs AntiMicroX, the L3 + R3 quit helper, phone as remote |
 | [Remote access](docs/remote-access.md) | Managing the machine without sitting at it |
 | [Known issues and lessons](docs/known-issues.md) | Gotchas found the hard way, and open problems |
+| [Windows](docs/windows.md) | The same stack on Windows: the L3 + R3 helper, autologin, wake, apps |
+
+## Repos
+
+**This project:**
+
+| Repo | What it is |
+|---|---|
+| [`htpc`](https://github.com/jsphgei-dot/htpc) (this repo) | The stack: docs, configs, the L3 + R3 helpers |
+| [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk) | The YouTube TV kiosk for Linux and Windows |
+
+**Upstream projects the stack is built on:**
+
+| Layer | Project |
+|---|---|
+| OS | [Bazzite](https://github.com/ublue-os/bazzite) |
+| Big Picture add ons | [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader), [EmuDecky](https://github.com/EmuDeck/EmuDecky) |
+| Emulation | [EmuDeck](https://github.com/dragoonDorise/EmuDeck), [ES-DE](https://gitlab.com/es-de/emulationstation-de) (GitLab) |
+| Video | [DeckTube](https://github.com/fletcherholt/decktube), [Switchfin](https://github.com/dragonflylee/switchfin), [Kodi](https://github.com/xbmc/xbmc), [Jellyfin MPV Shim](https://github.com/jellyfin/jellyfin-mpv-shim) |
+| Kiosk browser and blocking | [Brave](https://github.com/brave/brave-browser), [uBlock Origin](https://github.com/gorhill/uBlock), [SponsorBlock](https://github.com/ajayyy/SponsorBlock) |
+| Controller input | [AntiMicroX](https://github.com/AntiMicroX/antimicrox), [python-evdev](https://github.com/gvalkov/python-evdev) (used by the Linux L3 + R3 helper) |
+| Phone as remote | [KDE Connect](https://invent.kde.org/network/kdeconnect-kde) (KDE GitLab), [HeliBoard](https://github.com/HeliBorg/HeliBoard) |
+| Remote access | [Tailscale](https://github.com/tailscale/tailscale) |
 
 ## Repo layout
 
-* `configs/`: copies of every hand made config on the machine, with where each one is installed.
-* `scripts/inventory.sh`: regenerates [`inventory/snapshot.md`](inventory/snapshot.md) from the live system (names and versions only, nothing identifying). Run it after changing the setup and commit the result, so the docs can be checked against reality.
+Same structure as the kiosk repo: one folder per platform, plus what both share.
+
+* `linux/`: copies of every hand made config on the Bazzite machine, with an [index](linux/README.md) of where each installs. `linux/inventory.sh` regenerates [`linux/inventory-snapshot.md`](linux/inventory-snapshot.md) from the live system (names and versions only, nothing identifying). Run it after changing the setup and commit the result.
+* `windows/`: the Windows L3 + R3 helper (source, build script, tests), its installer, and the controller wake script. See [Windows](docs/windows.md).
+* `shared/`: files that work on both, like Steam Input layouts and AntiMicroX profiles.
+* `docs/`: the stack, with Linux and Windows differences called out.
 * The YouTube TV kiosk has its own repo, [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk).

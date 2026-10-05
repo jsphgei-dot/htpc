@@ -1,6 +1,6 @@
-# Configs
+# Linux configs
 
-Copies of everything hand made on the machine that no package or installer restores. Secrets are removed: the Steam ID in the controller layouts is zeroed, and the RetroAchievements login in the EmuDeck settings is blanked.
+Copies of everything hand made on the Linux (Bazzite) machine that no package or installer restores. Secrets are removed: the Steam ID in the controller layouts is zeroed, and the RetroAchievements login in the EmuDeck settings is blanked.
 
 | File | Installed at | What it does |
 |---|---|---|
@@ -14,9 +14,10 @@ Copies of everything hand made on the machine that no package or installer resto
 | `systemd-system/ballin-symlink.*` | `/etc/systemd/system/` | Links the external "Ballin" drive to the path EmuDeck expects |
 | `etc/plasmalogin.conf` | `/etc/` | Autologin into Plasma |
 | `steam-autostart.desktop` | `~/.config/autostart/steam.desktop` | Starts Steam in Big Picture at login |
-| `steam-controller-layouts/<shortcut>/*.vdf` | `~/.local/share/Steam/steamapps/common/Steam Controller Configs/<account>/config/<shortcut>/` | Steam Input layouts for non Steam shortcuts, which Steam Cloud doesn't back up |
-| `antimicrox/xbox.gamecontroller.amgp` | `~/Documents/` | An older AntiMicroX profile, not used by anything now. Kept for reference |
+| [`../shared/steam-controller-layouts/`](../shared/steam-controller-layouts/)`<shortcut>/*.vdf` | `~/.local/share/Steam/steamapps/common/Steam Controller Configs/<account>/config/<shortcut>/` | Steam Input layouts for non Steam shortcuts, which Steam Cloud doesn't back up |
+| [`../shared/antimicrox/xbox.gamecontroller.amgp`](../shared/antimicrox/) | `~/Documents/` | An older AntiMicroX profile, not used by anything now. Kept for reference |
 | `emudeck/settings.sh` | `~/.config/EmuDeck/` | EmuDeck's choices (paths, emulators, options). Fill the RetroAchievements fields back in after restoring |
+| `inventory.sh` | (run from the repo) | Regenerates [`inventory-snapshot.md`](inventory-snapshot.md) from the live system: names and versions only, nothing identifying |
 
 The YouTube TV kiosk's script, extension and AntiMicroX profile live in the [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk) repo.
 
