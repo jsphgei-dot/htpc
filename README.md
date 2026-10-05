@@ -1,6 +1,6 @@
 # HTPC
 
-The software stack that turns a portable Bazzite laptop into a couch machine you run entirely from a controller: power it on (or wake it with the controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Kodi or emulators without touching a keyboard or mouse.
+The software stack that turns a portable Bazzite laptop into a couch machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Kodi or emulators without touching a keyboard or mouse.
 
 **Hardware, briefly:** an Acer Aspire A515-44 laptop (Ryzen 7 4700U, Radeon Vega graphics with no AV1 hardware decode) connected over HDMI. It moves between setups, so the display varies. See [Displays](docs/boot-to-couch.md#displays).
 

@@ -8,7 +8,7 @@ Copies of everything hand made on the machine that no package or installer resto
 | `systemd-user/l3r3-quit.service` | `~/.config/systemd/user/` | Runs it for the graphical session |
 | `bin/retroarch-xcb-wrapper.sh` | `~/bin/` | Keeps ES-DE waiting while a RetroArch game runs (the Flatpak launcher exits early) |
 | `es-de/custom_systems/*.xml` | `~/ES-DE/custom_systems/` | ES-DE system and emulator rules, including pointing RetroArch at the wrapper |
-| `udev/99-controller-wakeup.rules` | `/etc/udev/rules.d/` | Lets the PowerA wired controller and the Bluetooth adapter wake the laptop. See [Wake from suspend](../docs/boot-to-couch.md#wake-from-suspend) |
+| `udev/99-controller-wakeup.rules` | `/etc/udev/rules.d/` | Lets the PowerA wired controller wake the laptop. Its Bluetooth adapter rule (meant for the 8BitDo) does nothing, since the 8BitDo can't wake it. See [Wake from suspend](../docs/boot-to-couch.md#wake-from-suspend) |
 | `udev/99-powercap.rules` | `/etc/udev/rules.d/` | Makes CPU energy readings readable without root (for performance overlays) |
 | `systemd-system/usb-wake.service` | `/etc/systemd/system/` | Fixed version of the USB wake unit |
 | `systemd-system/ballin-symlink.*` | `/etc/systemd/system/` | Links the external "Ballin" drive to the path EmuDeck expects |

@@ -4,8 +4,8 @@ Everything is meant to work from a controller. A phone covers the rare cases tha
 
 ## Controllers
 
-* **Xbox controller:** the main couch controller. Its Home button wakes the laptop from suspend (see [Wake from suspend](boot-to-couch.md#wake-from-suspend)).
-* **8BitDo Ultimate / Pro 2:** also used, wired or wireless.
+* **Xbox style controller (PowerA, wired):** the main couch controller, and **the only one that can wake the laptop**. Its Home button wakes it from suspend (see [Wake from suspend](boot-to-couch.md#wake-from-suspend)).
+* **8BitDo Ultimate / Pro 2:** also used, wired or wireless. It can't wake the laptop, so wake with the PowerA controller or the power button first.
 
 ## Steam Input vs AntiMicroX
 
