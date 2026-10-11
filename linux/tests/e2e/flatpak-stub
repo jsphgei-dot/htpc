@@ -1,0 +1,13 @@
+#!/bin/sh
+# Fake flatpak that records installs in a file so the e2e run needs no flathub download
+state=$HOME/.flatpak-stub
+echo "$*" >> "$HOME/.flatpak-calls"
+for arg in "$@"; do app=$arg; done
+case "$1" in
+    info) grep -qxF "$app" "$state" 2>/dev/null ;;
+    list) cat "$state" 2>/dev/null ;;
+    remote-add) exit 0 ;;
+    install) echo "$app" >> "$state" ;;
+    uninstall) grep -vxF "$app" "$state" > "$state.new"; mv "$state.new" "$state" ;;
+    *) exit 1 ;;
+esac

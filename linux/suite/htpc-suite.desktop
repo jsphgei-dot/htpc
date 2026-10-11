@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=HTPC Suite
+Comment=Turn the htpc helpers on or off
+Exec=@BIN@/htpc-suite
+Icon=input-gaming
+Terminal=false
+Categories=Settings;System;

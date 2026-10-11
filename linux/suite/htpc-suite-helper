@@ -1,0 +1,113 @@
+#!/bin/bash
+# Root side of the htpc suite tray app run through pkexec
+# Takes enable or disable then a component key or refresh or purge for the installer
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+SHARE=/usr/local/share/htpc-suite
+OWNED=$SHARE/owned
+BACKUP=.htpc-suite.bak
+LOGIN=/etc/plasmalogin.conf
+RULES=(99-controller-wakeup.rules 99-powercap.rules)
+
+owned() { grep -qxF "$1" "$OWNED" 2>/dev/null; }
+own() { owned "$1" || echo "$1" >> "$OWNED"; }
+disown_path() {
+    [ -e "$OWNED" ] || return 0
+    grep -vxF "$1" "$OWNED" > "$OWNED.new" || true
+    mv -f "$OWNED.new" "$OWNED"
+}
+
+login_user() {
+    local uid=${PKEXEC_UID:-${SUDO_UID:-}} user=""
+    [ -n "$uid" ] && user=$(getent passwd "$uid" | cut -d: -f1)
+    if [ -z "$user" ]; then
+        echo "cannot tell which user to log in" >&2
+        exit 1
+    fi
+    echo "$user"
+}
+
+# Writes the source for a managed path to stdout
+source_of() {
+    case "$1" in
+        "$LOGIN") sed "s/@USER@/$(login_user)/" "$SHARE/plasmalogin.conf" ;;
+        *) cat "$SHARE/udev/$(basename "$1")" ;;
+    esac
+}
+
+place() {
+    local dest=$1 tmp
+    tmp=$(mktemp)
+    source_of "$dest" > "$tmp"
+    if [ -e "$dest" ] && ! owned "$dest" && [ ! -e "$dest$BACKUP" ] && ! cmp -s "$tmp" "$dest"; then
+        mv "$dest" "$dest$BACKUP"
+    fi
+    install -m 0644 "$tmp" "$dest"
+    rm -f "$tmp"
+    own "$dest"
+}
+
+# Turning autologin off brings back the login config that was there before
+unplace() {
+    local dest=$1
+    if owned "$dest"; then
+        rm -f "$dest"
+        disown_path "$dest"
+        if [ "$dest" = "$LOGIN" ] && [ -e "$dest$BACKUP" ]; then
+            mv "$dest$BACKUP" "$dest"
+        fi
+    elif [ -e "$dest" ] && [ ! -e "$dest$BACKUP" ]; then
+        mv "$dest" "$dest$BACKUP"
+    else
+        rm -f "$dest"
+    fi
+}
+
+managed() {
+    echo "$LOGIN"
+    for rule in "${RULES[@]}"; do echo "/etc/udev/rules.d/$rule"; done
+}
+
+reload_udev() {
+    udevadm control --reload 2>/dev/null || true
+    for subsystem in "$@"; do
+        udevadm trigger --subsystem-match="$subsystem" 2>/dev/null || true
+    done
+}
+
+file() {
+    if [ "$1" = enable ]; then place "$2"; else unplace "$2"; fi
+}
+
+case "${1:-}" in
+    enable|disable)
+        case "${2:-}" in
+            usb-wake) systemctl "$1" --now usb-wake.service ;;
+            ballin-symlink) systemctl "$1" --now ballin-symlink.path ;;
+            controller-wake) file "$1" /etc/udev/rules.d/99-controller-wakeup.rules; reload_udev usb ;;
+            powercap) file "$1" /etc/udev/rules.d/99-powercap.rules; reload_udev powercap ;;
+            autologin) file "$1" "$LOGIN" ;;
+            *) echo "unknown component: ${2:-}" >&2; exit 2 ;;
+        esac
+        ;;
+    refresh)
+        while read -r dest; do
+            if owned "$dest" || source_of "$dest" | cmp -s - "$dest"; then
+                place "$dest"
+            fi
+        done < <(managed)
+        reload_udev usb powercap
+        ;;
+    purge)
+        while read -r dest; do
+            if owned "$dest"; then rm -f "$dest"; fi
+            if [ -e "$dest$BACKUP" ] && [ ! -e "$dest" ]; then
+                mv "$dest$BACKUP" "$dest"
+            fi
+        done < <(managed)
+        rm -f "$OWNED"
+        reload_udev
+        ;;
+    *) echo "unknown action: ${1:-}" >&2; exit 2 ;;
+esac

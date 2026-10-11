@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stands in for pkexec since the container has no logged in seat for polkit
+# Touching /tmp/pkexec-deny makes it act like a refused password prompt
+if [ -e /tmp/pkexec-deny ]; then
+    echo "Not authorized" >&2
+    exit 126
+fi
+exec sudo -n "$@"

@@ -2,3 +2,6 @@
 windows/l3r3-quit.exe
 bin/
 obj/
+
+# Python bytecode from running the suite and its tests
+__pycache__/
