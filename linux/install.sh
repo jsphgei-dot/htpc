@@ -4,6 +4,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+shared=$here/../shared
 SHARE=$HOME/.local/share/htpc-suite
 FILES=$SHARE/files
 KEPT=$SHARE/kept
@@ -16,22 +17,37 @@ AUTOSTART=$HOME/.config/autostart
 SYSTEM_UNITS=(usb-wake.service ballin-symlink.service ballin-symlink.path)
 SWITCHABLE_UNITS=(usb-wake.service ballin-symlink.path)
 UDEV_RULES=(99-controller-wakeup.rules 99-powercap.rules)
+USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer)
+SUITE_PY=(htpc_suite.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py)
+declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py)
 BACKUP=.htpc-suite.bak
 KIOSK_REPO=jsphgei-dot/youtube-tv-kiosk
 KIOSK_URL=https://github.com/$KIOSK_REPO/releases/latest/download/youtube-tv-kiosk-linux.zip
+VNC_BOX=vnc-box
 
 usage() {
     cat <<EOF
-Usage: $0 [--kiosk DIR] [--kiosk-zip FILE] [--switchfin] [--kargs] [--uninstall]
+Usage: $0 [options]
 
-  (no flags)   install or update the suite and the HTPC Suite tray app
-  --kiosk DIR  take the YouTube TV kiosk from this checkout instead of
-               ../youtube-tv-kiosk or the latest GitHub release
-  --kiosk-zip FILE
-               use a downloaded youtube-tv-kiosk-linux.zip release
-  --switchfin  also install the Switchfin flatpak
-  --kargs      also add the kernel arguments from linux/README.md
-  --uninstall  remove the suite and put back whatever it replaced
+  (no options)      install or update the suite and the HTPC Suite tray app
+                    with every part left as it is
+  --list            show every part and whether it is on
+  --enable A,B      also install or switch on these parts (names from --list)
+  --disable A,B     uninstall or switch off these parts
+  --all             install and switch on every part
+  --rom-share //SERVER/SHARE
+                    switch on the shared ROM folder for this share and ask
+                    for its login
+  --sgdb-key KEY    save a SteamGridDB API key for the Steam game art
+  --vnc-box         set up the vnc-box distrobox and VNC password the phone
+                    bottom screen needs
+  --kiosk DIR       take the YouTube TV kiosk from this checkout instead of
+                    ../youtube-tv-kiosk or the latest GitHub release
+  --kiosk-zip FILE  use a downloaded youtube-tv-kiosk-linux.zip release
+  --switchfin       same as --enable switchfin
+  --kargs           also add the kernel arguments from linux/README.md
+  --uninstall       remove the suite and put back everything it changed,
+                    including programs it installed
 EOF
 }
 
@@ -170,6 +186,58 @@ stage_kiosk() {
     mv "$dest.new" "$dest"
 }
 
+stage_all() {
+    stage steam-autostart "$here/steam-autostart.desktop" steam.desktop
+    stage es-de "$here/bin/retroarch-xcb-wrapper.sh"
+    for f in "$here"/es-de/custom_systems/*.xml; do stage es-de "$f"; done
+    for f in "$here"/emulators/*; do stage emulator-settings "$f"; done
+    for f in "$here"/srm/*.json; do stage srm-parsers "$f"; done
+    stage emudeck-couch "$here/emudeck/htpc-couch.sh"
+    for f in "$here"/bin/ds-*; do stage phone-screen "$f"; done
+    stage phone-screen "$here/systemd-user/ds-phone-vnc.service"
+    : > "$FILES/phone-screen/enabled"
+    stage config "$shared/suite/rom-links.toml"
+    stage config "$shared/suite/steam-games.toml"
+    stage_kiosk
+    if [ -n "$release_dir" ]; then rm -rf "$release_dir"; fi
+}
+
+# Runs the suite command line with sudo for the system parts
+suite() { HTPC_SUITE_SUDO=1 "$BIN/htpc-suite" "$@"; }
+
+setup_vnc_box() {
+    command -v distrobox >/dev/null || die "--vnc-box needs distrobox"
+    if ! distrobox list 2>/dev/null | grep -qw "$VNC_BOX"; then
+        say "Creating the $VNC_BOX distrobox with x11vnc and adb"
+        distrobox create --yes --name "$VNC_BOX" --image registry.fedoraproject.org/fedora:44 \
+            --additional-packages "x11vnc android-tools"
+        touch "$SHARE/vnc-box-created"
+    fi
+    local pass=$HOME/.config/ds-bottom-screen/x11vnc.pass
+    if [ ! -s "$pass" ]; then
+        mkdir -p "$(dirname "$pass")"
+        say "Pick the password the phone VNC app will use"
+        distrobox enter "$VNC_BOX" -- x11vnc -storepasswd "$pass"
+    fi
+    command -v xdotool >/dev/null || warn "xdotool is missing so the phone bottom screen cannot find the emulator window"
+}
+
+# Asks for the login of the share named by --rom-share and switches it on
+switch_on_rom_share() {
+    local spec=${rom_share#//} server share username password
+    server=${spec%%/*}
+    share=${spec#*/}
+    [ -n "$server" ] && [ -n "$share" ] && [ "$share" != "$spec" ] || die "--rom-share wants //SERVER/SHARE"
+    read -rp "User name for //$server/$share: " username
+    read -rsp "Password: " password
+    echo
+    say "Switching on the shared ROM folder"
+    SHARE_SERVER=$server SHARE_NAME=$share SHARE_USER=$username SHARE_PASSWORD=$password python3 -c '
+import json, os
+keys = {"server": "SHARE_SERVER", "share": "SHARE_NAME", "username": "SHARE_USER", "password": "SHARE_PASSWORD"}
+print(json.dumps({k: os.environ[v] for k, v in keys.items()}))' | suite --enable rom-share --params-stdin
+}
+
 install_suite() {
     local first=0 old new python
     [ -e "$SHARE/.installed" ] || first=1
@@ -185,23 +253,24 @@ install_suite() {
 
     say "Checking dependencies"
     command -v python3 >/dev/null || die "python3 is missing"
+    python3 -c 'import tomllib' 2>/dev/null || die "python3 is older than 3.11"
     python3 -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 quit will not run"
     python=$(pick_python)
 
-    say "Staging the opt in scripts"
-    stage steam-autostart "$here/steam-autostart.desktop" steam.desktop
-    stage es-de "$here/bin/retroarch-xcb-wrapper.sh"
-    for f in "$here"/es-de/custom_systems/*.xml; do stage es-de "$f"; done
-    stage_kiosk
-    if [ -n "$release_dir" ]; then rm -rf "$release_dir"; fi
+    say "Staging the opt in parts"
+    stage_all
 
-    say "Installing L3 + R3 quit (off until switched on)"
+    say "Installing L3 + R3 quit and the ROM link timer (off until switched on)"
     put "$here/bin/l3r3-quit.py" "$BIN/l3r3-quit.py" 0755
-    put "$here/systemd-user/l3r3-quit.service" "$USER_UNITS/l3r3-quit.service" 0644
+    for u in "${USER_UNIT_FILES[@]}"; do
+        put "$here/systemd-user/$u" "$USER_UNITS/$u" 0644
+    done
 
-    say "Installing the HTPC Suite tray app"
-    install -D -m 0644 "$here/suite/htpc_suite.py" "$SHARE/htpc_suite.py"
-    printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$python" "$SHARE/htpc_suite.py" | install -D -m 0755 /dev/stdin "$BIN/htpc-suite"
+    say "Installing the HTPC Suite tray app and commands"
+    for f in "${SUITE_PY[@]}"; do install -D -m 0644 "$shared/suite/$f" "$SHARE/$f"; done
+    for cmd in "${!COMMANDS[@]}"; do
+        printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$python" "$SHARE/${COMMANDS[$cmd]}" | install -D -m 0755 /dev/stdin "$BIN/$cmd"
+    done
     render "$here/suite/htpc-suite.desktop" | install -D -m 0644 /dev/stdin "$HOME/.local/share/applications/htpc-suite.desktop"
     render "$here/suite/htpc-suite.desktop" | sed "s#^Exec=.*#& --hidden#" | install -D -m 0644 /dev/stdin "$AUTOSTART/htpc-suite.desktop"
 
@@ -218,15 +287,30 @@ install_suite() {
     sudo systemctl daemon-reload
     systemctl --user daemon-reload
 
-    say "Refreshing the scripts that are switched on"
+    say "Refreshing the parts that are switched on"
     "$BIN/htpc-suite" --refresh-files
     sudo "$HELPER" refresh
     systemctl --user try-restart l3r3-quit.service
     sudo systemctl try-restart "${SWITCHABLE_UNITS[@]}"
+    echo "$new" > "$SHARE/.installed"
 
-    if [ "$switchfin" = 1 ]; then
-        say "Installing Switchfin"
-        "$BIN/htpc-suite" --install switchfin
+    if [ -n "$sgdb_key" ]; then
+        printf '%s\n' "$sgdb_key" | "$BIN/htpc-suite" --save-sgdb-key
+        say "Saved the SteamGridDB API key"
+    fi
+    if [ "$vnc_box" = 1 ]; then setup_vnc_box; fi
+    local failed=0
+    if [ -n "$rom_share" ]; then switch_on_rom_share || failed=1; fi
+    if [ "$all" = 1 ]; then
+        say "Switching on every part"
+        suite --all || failed=1
+    elif [ -n "$enable" ]; then
+        say "Switching on $enable"
+        suite --enable "$enable" || failed=1
+    fi
+    if [ -n "$disable" ]; then
+        say "Switching off $disable"
+        suite --disable "$disable" || failed=1
     fi
 
     if [ "$kargs" = 1 ]; then
@@ -240,27 +324,34 @@ install_suite() {
         warn "kernel arguments take effect after a reboot"
     fi
 
-    echo "$new" > "$SHARE/.installed"
     if stop_tray_app; then
         say "Restarting the running tray app"
     fi
     if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
         setsid -f "$BIN/htpc-suite" --hidden >/dev/null 2>&1
     fi
-    if [ "$first" = 1 ]; then
-        say "Done. Everything starts off, so open HTPC Suite from the app menu or tray to pick what to switch on"
+    if [ "$failed" = 1 ]; then
+        warn "some parts could not be changed, see above"
+    elif [ "$first" = 1 ] && [ -z "$enable$rom_share" ] && [ "$all" = 0 ]; then
+        say "Done. Everything starts off, so open HTPC Suite or run $0 --list to pick what to switch on"
     else
         say "Done. Your on and off choices were kept"
     fi
+    return "$failed"
 }
 
 uninstall_suite() {
     sudo -v
-    say "Stopping the tray app and the scripts it switched on"
+    say "Stopping the tray app"
     stop_tray_app || true
+    if [ -x "$BIN/htpc-suite" ]; then
+        say "Putting back everything the suite changed"
+        suite --reset || warn "some parts could not be put back, see above"
+    fi
     if created "$USER_UNITS/l3r3-quit.service"; then
         systemctl --user disable --now l3r3-quit.service 2>/dev/null || true
     fi
+    systemctl --user disable --now rom-links.timer 2>/dev/null || true
     for u in "${SWITCHABLE_UNITS[@]}"; do
         if created "/etc/systemd/system/$u"; then
             sudo systemctl disable --now "$u" 2>/dev/null || true
@@ -268,29 +359,46 @@ uninstall_suite() {
     done
 
     say "Removing files and putting back what they replaced"
-    if [ -x "$BIN/htpc-suite" ]; then "$BIN/htpc-suite" --release-files; fi
     if [ -x "$HELPER" ]; then sudo "$HELPER" purge; fi
-    restore "$USER_UNITS/l3r3-quit.service"
     restore "$BIN/l3r3-quit.py"
+    for u in "${USER_UNIT_FILES[@]}"; do restore "$USER_UNITS/$u"; done
     for u in "${SYSTEM_UNITS[@]}"; do restore "/etc/systemd/system/$u" sudo; done
-    rm -f "$AUTOSTART/htpc-suite.desktop" "$HOME/.local/share/applications/htpc-suite.desktop" "$BIN/htpc-suite"
+    if [ -e "$SHARE/vnc-box-created" ] && command -v distrobox >/dev/null; then
+        say "Removing the $VNC_BOX distrobox the suite created"
+        distrobox rm --force "$VNC_BOX" >/dev/null 2>&1 || warn "could not remove the $VNC_BOX distrobox"
+    fi
+    for c in "${!COMMANDS[@]}"; do rm -f "$BIN/$c"; done
+    rm -f "$AUTOSTART/htpc-suite.desktop" "$HOME/.local/share/applications/htpc-suite.desktop"
     rm -rf "$SHARE"
     sudo rm -rf "$HELPER" "$SYS_SHARE" "$POLKIT_RULE"
     sudo systemctl daemon-reload
     systemctl --user daemon-reload
-    say "Done. Switchfin and other flatpaks were left installed"
+    say "Done. Programs you had before the suite were left installed"
 }
 
 mode=install
 kargs=0
-switchfin=0
+all=0
+vnc_box=0
+enable=""
+disable=""
+rom_share=""
+sgdb_key=""
 kiosk_dir=""
 kiosk_zip=""
+add() { if [ -n "$1" ]; then echo "$1,$2"; else echo "$2"; fi; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --uninstall) mode=uninstall ;;
+        --list) mode=list ;;
         --kargs) kargs=1 ;;
-        --switchfin) switchfin=1 ;;
+        --all) all=1 ;;
+        --vnc-box) vnc_box=1 ;;
+        --switchfin) enable=$(add "$enable" switchfin) ;;
+        --enable) [ $# -ge 2 ] || die "--enable needs part names"; enable=$(add "$enable" "$2"); shift ;;
+        --disable) [ $# -ge 2 ] || die "--disable needs part names"; disable=$(add "$disable" "$2"); shift ;;
+        --rom-share) [ $# -ge 2 ] || die "--rom-share needs //SERVER/SHARE"; rom_share=$2; shift ;;
+        --sgdb-key) [ $# -ge 2 ] || die "--sgdb-key needs a key"; sgdb_key=$2; shift ;;
         --kiosk) [ $# -ge 2 ] || die "--kiosk needs a folder"; kiosk_dir=$2; shift ;;
         --kiosk-zip) [ $# -ge 2 ] || die "--kiosk-zip needs a file"; kiosk_zip=$(realpath "$2"); shift ;;
         -h|--help) usage; exit 0 ;;
@@ -300,4 +408,8 @@ while [ $# -gt 0 ]; do
 done
 [ "$(id -u)" -ne 0 ] || die "run this as your normal user, not root"
 
-if [ "$mode" = install ]; then install_suite; else uninstall_suite; fi
+case "$mode" in
+    install) install_suite ;;
+    uninstall) uninstall_suite ;;
+    list) [ -x "$BIN/htpc-suite" ] || die "the suite is not installed yet so run $0 first"; "$BIN/htpc-suite" --list ;;
+esac

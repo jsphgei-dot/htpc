@@ -47,21 +47,24 @@ end() { printf '```\n'; }
   section "Steam non Steam shortcuts"
   for f in "$HOME"/.local/share/Steam/userdata/*/config/shortcuts.vdf; do
     [ -f "$f" ] || continue
-    python3 - "$f" <<'EOF'
-import re, sys
-data = open(sys.argv[1], "rb").read()
-name = None
-for m in re.finditer(rb'\x01(AppName|appname|Exe|exe|LaunchOptions)\x00([^\x00]*)\x00', data):
-    key, val = m.group(1).decode().lower(), m.group(2).decode("utf8", "replace").strip('"')
-    if key == "appname":
-        name = val
-    elif key == "exe":
-        exe = val
-    elif key == "launchoptions" and name:
+    python3 - "$f" "$HERE/../shared/suite" <<'EOF'
+import collections, os, re, sys
+sys.path.insert(0, sys.argv[2])
+import vdf
+games = collections.Counter()
+with open(sys.argv[1], "rb") as f:
+    shortcuts = vdf.loads(f.read()).get("shortcuts", {}).values()
+for s in shortcuts:
+    get = lambda k: str(s.get(k, s.get(k.lower(), ""))).strip('"')
+    name, exe, val = get("AppName"), get("Exe"), str(s.get("LaunchOptions", ""))
+    if "/Emulation/roms/" in exe + val:
+        games[os.path.basename(exe.split('"')[0])] += 1
+    else:
         ids = re.findall(r'(?<![-\w.])([A-Za-z][\w-]*(?:\.[\w-]+){2,})', val)
-        target = "flatpak " + ids[-1] if exe.endswith("/flatpak") and ids else exe.replace(__import__("os").path.expanduser("~"), "~")
+        target = "flatpak " + ids[-1] if exe.endswith("/flatpak") and ids else exe.replace(os.path.expanduser("~"), "~")
         print(f"{name}: {target}")
-        name = None
+if games:
+    print(f"ROM games: {sum(games.values())} ({', '.join(f'{n} {c}' for n, c in sorted(games.items()))})")
 EOF
   done
   end

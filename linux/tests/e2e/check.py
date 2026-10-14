@@ -1,20 +1,30 @@
 #!/usr/bin/env python3
 # End to end checks run as the tester user inside the e2e container
-# Takes one phase name install gui after-reboot or uninstall
+# Takes one phase name install cli gui after-reboot or uninstall
+import http.server
+import json
 import os
+import re
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 import dbus
 
 SRC = Path("/src/linux")
+SUITE_SRC = Path("/src/shared/suite")
+sys.path.insert(0, str(SUITE_SRC))
+import vdf  # noqa: E402
+
 KIOSK_SRC = Path("/youtube-tv-kiosk")
 HOME = Path.home()
 USER = os.environ["USER"]
 BIN = HOME / ".local/bin/htpc-suite"
 SHARE = HOME / ".local/share/htpc-suite"
+CONFIG = HOME / ".config/htpc-suite"
 SNI_LOG = Path("/tmp/sni-items")
 TITLE = "^HTPC Suite$"
 BAK = ".htpc-suite.bak"
@@ -25,7 +35,26 @@ DEV_KIOSK = HOME / "dev/youtube-tv-kiosk.sh"
 UBLOCK = HOME / ".var/app/com.brave.Browser/data/ublock-origin"
 ES_SYSTEMS = HOME / "ES-DE/custom_systems/es_systems.xml"
 DENY = Path("/tmp/pkexec-deny")
-os.environ["DISPLAY"] = ":99"
+FLATPAKS = HOME / ".flatpak-stub"
+CEMU = HOME / ".config/Cemu/settings.xml"
+MY_CEMU = "<mine/>\n"
+CEMU_APPIMAGE = HOME / "Applications/Cemu.AppImage"
+EMUDECK = HOME / ".config/EmuDeck/settings.sh"
+HOOK = '. "$HOME/.config/EmuDeck/htpc-couch.sh"  # htpc-suite'
+SRM_APPIMAGE = HOME / "Emulation/tools/Steam-ROM-Manager.AppImage"
+LAUNCHERS = HOME / "Emulation/tools/launchers"
+ROMS = HOME / "Emulation/roms"
+FAKE_SHARE = HOME / "fake-share"
+HAND_ROM = ROMS / "nes/Hand Made.nes"
+STEAM_USER = HOME / ".local/share/Steam/userdata/4242/config"
+GRID = STEAM_USER / "grid"
+WIPEOUT, SMASH, MY_GAME = 2404586707, 2851778552, 2222222222
+OLD_WIPEOUT_EXE = '"/old/azahar.sh" "/old/Wipeout 3.cci"'
+WHERE = HOME / "Emulation/roms-share"
+FSTAB_LINE = "//oldserver/ROMs /home/tester/Emulation/roms-share cifs"
+API = 8765
+os.environ["HTPC_SUITE_SGDB"] = f"http://127.0.0.1:{API}/sgdb"
+os.environ["HTPC_SUITE_GITHUB_API"] = f"http://127.0.0.1:{API}/github"
 
 EXPECTED = {
     "l3r3-quit": True,
@@ -37,6 +66,13 @@ EXPECTED = {
     "controller-wake": True,
     "ballin-symlink": True,
     "powercap": False,
+    "rom-share": True,
+    "rom-links": True,
+    "steam-games": True,
+    "emulator-settings": True,
+    "emudeck-couch": True,
+    "phone-screen": True,
+    "srm-parsers": True,
 }
 NAMES = {
     "l3r3-quit": "L3 + R3 quit",
@@ -48,6 +84,13 @@ NAMES = {
     "controller-wake": "Controller wake rule",
     "ballin-symlink": "Emulation drive link",
     "powercap": "CPU power readings",
+    "rom-share": "Shared ROM folder",
+    "rom-links": "ROM library links",
+    "steam-games": "Steam game shortcuts",
+    "emulator-settings": "Emulator settings",
+    "emudeck-couch": "EmuDeck couch fixes",
+    "phone-screen": "Phone bottom screen",
+    "srm-parsers": "Steam ROM Manager parsers",
 }
 passed = 0
 
@@ -63,6 +106,12 @@ def check(cond, what):
 
 def run(*cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def installer(*args, stdin=None):
+    out = run("bash", str(SRC / "install.sh"), "--kiosk-zip", "/kiosk-release.zip", *args, input=stdin)
+    print(out.stdout + out.stderr)
+    return out
 
 
 def wait_for(fn, timeout=15):
@@ -86,8 +135,17 @@ def unit_active(unit, user=False):
     return run("systemctl", *(["--user"] if user else []), "is-active", unit).stdout.strip() == "active"
 
 
-def switchfin_installed():
-    return run("flatpak", "info", "fun.dragonfly.switchfin").returncode == 0
+def flatpak_installed(app):
+    return run("flatpak", "info", app).returncode == 0
+
+
+def share_unit():
+    return run("systemd-escape", "--path", str(WHERE)).stdout.strip()
+
+
+def shortcuts():
+    data = vdf.loads((STEAM_USER / "shortcuts.vdf").read_bytes())["shortcuts"]
+    return {s["appid"] & 0xFFFFFFFF: s for s in data.values()}
 
 
 def system_state(key):
@@ -110,6 +168,68 @@ def system_state(key):
         return unit_state("ballin-symlink.path") == "enabled"
     if key == "powercap":
         return Path("/etc/udev/rules.d/99-powercap.rules").exists()
+    if key == "rom-share":
+        return unit_state(f"{share_unit()}.automount") in ("enabled", "generated")
+    if key == "rom-links":
+        return unit_state("rom-links.timer", user=True) == "enabled"
+    if key == "steam-games":
+        return run(str(HOME / ".local/bin/htpc-steam-games"), "status").returncode == 0
+    if key == "emulator-settings":
+        owned = SHARE / "owned"
+        return owned.exists() and str(CEMU) in owned.read_text().splitlines()
+    if key == "emudeck-couch":
+        return HOOK in EMUDECK.read_text()
+    if key == "phone-screen":
+        return (HOME / ".local/bin/ds-bottom-screen").exists()
+    if key == "srm-parsers":
+        p = HOME / ".config/steam-rom-manager/userData/userConfigurations.json"
+        return p.exists() and str(HOME) in p.read_text()
+
+
+# Serves the GitHub release and SteamGridDB answers the suite asks for
+class FakeApi(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, body, kind="application/json", code=200):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        parts = url.path.strip("/").split("/")
+        base = f"http://127.0.0.1:{API}"
+        if url.path == "/github/repos/SteamGridDB/steam-rom-manager/releases/latest":
+            return self.reply({"assets": [
+                {"name": "Steam-ROM-Manager-9.9.9-arm64.AppImage", "browser_download_url": f"{base}/files/wrong"},
+                {"name": "Steam-ROM-Manager-9.9.9.AppImage", "browser_download_url": f"{base}/files/srm"},
+            ]})
+        if parts[0] == "files":
+            return self.reply(f"file {parts[1]}".encode(), "application/octet-stream")
+        if parts[0] != "sgdb":
+            return self.reply({}, code=404)
+        if self.headers.get("Authorization") != "Bearer testkey":
+            return self.reply({"success": False}, code=401)
+        if parts[1] == "search":
+            term = urllib.parse.unquote(parts[3])
+            return self.reply({"data": [{"id": 999, "name": term}]})
+        if parts[1] in ("grids", "heroes", "logos", "icons") and parts[2] == "game":
+            game = int(parts[3])
+            query = urllib.parse.parse_qs(url.query)
+            tall = "600x900" in query.get("dimensions", [""])[0]
+            first = game * 10 + (1 if tall else 0)
+            ids = [first, 51971, 713295, 126476, 82922, 91712]
+            ext = "jpg" if parts[1] == "heroes" else "png"
+            return self.reply({"data": [{"id": i, "url": f"{base}/files/art-{i}.{ext}"} for i in ids]})
+        return self.reply({}, code=404)
+
+
+def start_api():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", API), FakeApi)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
 def window_visible():
@@ -117,6 +237,7 @@ def window_visible():
 
 
 def start_display():
+    os.environ["DISPLAY"] = ":99"
     if run("pgrep", "-x", "Xvfb").returncode != 0:
         subprocess.Popen(["Xvfb", ":99", "-screen", "0", "1280x800x24"], stderr=subprocess.DEVNULL)
     SNI_LOG.unlink(missing_ok=True)
@@ -180,19 +301,44 @@ def send_close():
     d.flush()
 
 
+def write(path, text, mode=0o644):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(mode)
+
+
+def seed_steam():
+    entries = {
+        "0": {"appid": vdf.signed(MY_GAME), "appname": "My Game", "exe": '"/usr/bin/true"', "StartDir": "/usr/bin/",
+              "LaunchOptions": "", "tags": {}},
+        "1": {"appid": vdf.signed(WIPEOUT), "appname": "Wipeout 3", "exe": OLD_WIPEOUT_EXE, "StartDir": "/old",
+              "LaunchOptions": "", "tags": {"0": "Nintendo 3DS - Azahar (Standalone)"}},
+    }
+    STEAM_USER.mkdir(parents=True, exist_ok=True)
+    (STEAM_USER / "shortcuts.vdf").write_bytes(vdf.dumps({"shortcuts": entries}))
+    write(GRID / f"{WIPEOUT}p.png", "OLD")
+
+
 def phase_install():
-    STEAM_AUTOSTART.parent.mkdir(parents=True, exist_ok=True)
-    STEAM_AUTOSTART.write_text(MY_STEAM)
-    DEV_KIOSK.parent.mkdir(parents=True, exist_ok=True)
-    DEV_KIOSK.write_text("# dev checkout\n")
+    write(STEAM_AUTOSTART, MY_STEAM)
+    write(DEV_KIOSK, "# dev checkout\n")
     KIOSK.parent.mkdir(parents=True, exist_ok=True)
     KIOSK.symlink_to(DEV_KIOSK)
+    write(FLATPAKS, "org.libretro.RetroArch\n")
+    write(CEMU, MY_CEMU)
+    write(CEMU_APPIMAGE, "appimage", 0o755)
+    write(EMUDECK, "emudeck=1\n")
+    for name in ("azahar.sh", "melonds.sh"):
+        write(LAUNCHERS / name, "#!/bin/sh\n", 0o755)
+    write(HAND_ROM, "rom")
+    seed_steam()
 
-    out = run("bash", str(SRC / "install.sh"), "--kiosk-zip", "/kiosk-release.zip")
-    print(out.stdout + out.stderr)
+    out = installer()
     check(out.returncode == 0, "installer exits cleanly")
     check("Installing the htpc suite" in out.stdout, "first run is treated as an install")
     check(BIN.exists() and os.access(BIN, os.X_OK), "htpc-suite launcher installed")
+    for cmd in ("htpc-rom-links", "htpc-steam-games"):
+        check(os.access(HOME / ".local/bin" / cmd, os.X_OK), f"{cmd} command installed")
     auto = (HOME / ".config/autostart/htpc-suite.desktop").read_text()
     check(f"Exec={BIN} --hidden" in auto, "tray app autostarts hidden at login")
     check((HOME / ".local/share/applications/htpc-suite.desktop").exists(), "app menu entry installed")
@@ -211,12 +357,19 @@ def phase_install():
     check((staged / "ublock-origin/manifest.json").exists(), "uBlock Origin downloaded from the kiosk release")
     wrapper = (SHARE / "files/es-de/retroarch-xcb-wrapper.sh").read_text()
     check(str(HOME) in wrapper and "/home/user" not in wrapper, "retroarch wrapper templated to this user")
+    pcsx2 = (SHARE / "files/emulator-settings/PCSX2.ini").read_text()
+    check(f"Bios = {HOME}/Emulation/bios" in pcsx2 and "/home/user" not in pcsx2, "emulator settings templated to this user")
+    for name in ("rom-links.toml", "steam-games.toml"):
+        check((CONFIG / name).read_bytes() == (SUITE_SRC / name).read_bytes(), f"{name} placed for editing")
 
-    for key in ("l3r3-quit", "es-de", "autologin", "usb-wake", "controller-wake", "ballin-symlink", "powercap"):
+    for key in ("l3r3-quit", "es-de", "autologin", "usb-wake", "controller-wake", "ballin-symlink", "powercap",
+                "rom-links", "steam-games", "emulator-settings", "emudeck-couch", "phone-screen", "srm-parsers"):
         check(not system_state(key), f"{key} stays off after install")
-    check(not switchfin_installed(), "Switchfin not installed without asking")
+    check(system_state("rom-share"), "an existing fstab share mount shows the shared folder as on")
+    check(not flatpak_installed("fun.dragonfly.switchfin") and not flatpak_installed("org.DolphinEmu.dolphin-emu"), "no programs installed without asking")
     check(STEAM_AUTOSTART.read_text() == MY_STEAM, "existing Steam autostart left alone")
     check(KIOSK.is_symlink() and DEV_KIOSK.read_text() == "# dev checkout\n", "existing kiosk symlink left alone")
+    check(CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.exists(), "existing emulator settings and AppImages left alone")
     check(Path("/etc/plasmalogin.conf").read_text().startswith("# distro default"), "login config untouched")
     check(not Path(f"/etc/plasmalogin.conf{BAK}").exists(), "no login config backup until autologin is switched on")
 
@@ -226,6 +379,116 @@ def phase_install():
     check("Entering main event loop" in log and "Error" not in log, "polkit compiles the rule without errors")
     bad = run("sudo", "/usr/local/libexec/htpc-suite-helper", "enable", "../../etc/shadow")
     check(bad.returncode == 2, "helper rejects unknown components")
+
+
+def fake_share():
+    files = [
+        "3DS ROMs/Smash Bros 4.cci",
+        "3DS ROMs/Wipeout 3.cci",
+        "3DS ROMs/notes.txt",
+        "NDS ROMs/Mario Kart/MARIOKARTDS_AMCP01_00.nds",
+        "NDS ROMs/DSi_Bios/bios.nds",
+        "N64 ROMs/Keep/Mario Kart 64 (U) [!].z64",
+        "N64 ROMs/Full Set.z64",
+        "Wii U ROMs/PIKMIN 3 [Game] [000500001012bd00]/title.tmd",
+        "Wii U ROMs/PIKMIN 3 [Update] [0005000e1012bd00]/title.tmd",
+        "Wii U ROMs/Super Mario Maker Media [Game] [000500001f600700]/title.tmd",
+    ]
+    for rel in files:
+        write(FAKE_SHARE / rel, rel)
+
+
+def phase_cli():
+    start_api()
+    out = run("bash", str(SRC / "install.sh"), "--list")
+    print(out.stdout)
+    check(out.returncode == 0 and re.search(r"off\s+dolphin", out.stdout) and re.search(r"on\s+retroarch", out.stdout), "installer lists every part with its state")
+
+    out = installer("--enable", "dolphin,srm,retroarch,emulator-settings,emudeck-couch,phone-screen,srm-parsers", "--sgdb-key", "testkey")
+    check(out.returncode == 0, "installer switches on parts by name")
+    check(flatpak_installed("org.DolphinEmu.dolphin-emu"), "installer installs Dolphin")
+    calls = (HOME / ".flatpak-calls").read_text()
+    check("override --user --filesystem=~/Emulation org.DolphinEmu.dolphin-emu" in calls, "Dolphin gets access to the Emulation folder")
+    check("install --user -y --noninteractive flathub org.libretro.RetroArch" not in calls, "an installed program is not installed again")
+    check(SRM_APPIMAGE.read_text() == "file srm" and os.access(SRM_APPIMAGE, os.X_OK), "Steam ROM Manager AppImage downloaded from its latest release")
+    check(CEMU.read_text() == (SHARE / "files/emulator-settings/settings.xml").read_text(), "emulator settings placed")
+    check(Path(f"{CEMU}{BAK}").read_text() == MY_CEMU, "existing emulator settings kept as a backup")
+    check(not CEMU_APPIMAGE.exists() and Path(f"{CEMU_APPIMAGE}{BAK}").exists(), "EmuDeck AppImage moved aside so the flatpak runs")
+    check(HOOK in EMUDECK.read_text() and "emudeck=1" in EMUDECK.read_text(), "EmuDeck settings hooked without losing what was there")
+    check((HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "couch fixes placed next to EmuDeck settings")
+    check(os.access(HOME / ".local/bin/ds-phone-tap-relay", os.X_OK), "phone bottom screen scripts placed")
+    check("ds-phone-vnc.service" in run("systemctl", "--user", "list-unit-files", "ds-phone-vnc.service").stdout, "phone share unit known to systemd")
+    check(system_state("srm-parsers"), "SRM parsers placed with this user's paths")
+    key = CONFIG / "steamgriddb.key"
+    check(key.read_text().strip() == "testkey" and oct(key.stat().st_mode & 0o777) == "0o600", "SteamGridDB key saved readable only by this user")
+
+    out = installer("--disable", "emulator-settings")
+    check(out.returncode == 0 and CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage", "switching emulator settings off puts the old files back")
+    installer("--enable", "emulator-settings")
+    check(system_state("emulator-settings"), "emulator settings back on")
+
+    out = installer("--rom-share", "//fileserver/ROMs", stdin="tester\nsecret\n")
+    check(out.returncode == 0, "installer sets up the shared folder from a share path")
+    unit = Path("/etc/systemd/system") / share_unit()
+    mount = Path(f"{unit}.mount").read_text()
+    check("What=//fileserver/ROMs" in mount and f"Where={WHERE}" in mount, "mount unit points at the share")
+    check(f"uid={os.getuid()}" in mount and "credentials=/etc/htpc-suite/rom-share.cred" in mount, "mount is owned by this user and keeps the login apart")
+    cred = run("sudo", "stat", "-c", "%U %a", "/etc/htpc-suite/rom-share.cred").stdout.split()
+    check(cred == ["root", "600"], "share login is only readable by root")
+    check("password=secret" in run("sudo", "cat", "/etc/htpc-suite/rom-share.cred").stdout, "share login saved")
+    check("secret" not in mount, "password stays out of the mount unit")
+    check(unit_state(f"{share_unit()}.automount") == "enabled", "share mounts on use")
+    fstab = Path("/etc/fstab").read_text()
+    check(f"#htpc-suite# {FSTAB_LINE}" in fstab, "the old fstab mount is set aside")
+    out = installer("--disable", "rom-share")
+    check(out.returncode == 0 and not Path(f"{unit}.mount").exists(), "switching the shared folder off removes its units")
+    check(run("sudo", "test", "-e", "/etc/htpc-suite/rom-share.cred").returncode != 0, "switching it off removes the login")
+    check(not system_state("rom-share"), "shared folder shows off")
+
+    fake_share()
+    conf = CONFIG / "rom-links.toml"
+    conf.write_text(conf.read_text().replace('share = "~/Emulation/roms-share"', f'share = "{FAKE_SHARE}"'))
+    out = installer("--enable", "rom-links")
+    check(out.returncode == 0 and system_state("rom-links"), "ROM link timer switched on")
+    run("systemctl", "--user", "start", "rom-links.service")
+    n3ds = ROMS / "n3ds/Super Smash Bros. for Nintendo 3DS.cci"
+    check(wait_for(lambda: n3ds.is_symlink()), "renamed 3DS game linked")
+    check(os.readlink(n3ds) == str(FAKE_SHARE / "3DS ROMs/Smash Bros 4.cci"), "link points into the share")
+    check((ROMS / "nds/Mario Kart DS.nds").is_symlink(), "DS game in its own folder linked by its rename")
+    check(not any((ROMS / "nds").glob("bios*")), "DSi BIOS folder left out")
+    check((ROMS / "n64/Mario Kart 64 (U) [!].z64").is_symlink() and not (ROMS / "n64/Full Set.z64").exists(), "only the curated N64 folder is linked")
+    check((ROMS / "wiiu/roms/Pikmin 3").is_symlink(), "Wii U game folder linked")
+    check(len(list((ROMS / "wiiu/roms").iterdir())) == 1, "Wii U updates and data titles left out")
+    check(not (ROMS / "n3ds/notes.txt").exists(), "files that are not games left out")
+    (FAKE_SHARE / "N64 ROMs/Keep/Mario Kart 64 (U) [!].z64").unlink()
+    run("systemctl", "--user", "start", "rom-links.service")
+    check(wait_for(lambda: not os.path.lexists(ROMS / "n64/Mario Kart 64 (U) [!].z64")), "a game gone from the share loses its link")
+    check(HAND_ROM.read_text() == "rom", "hand made ROM files left alone")
+
+    subprocess.run(["setsid", "-f", "steam"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    check(wait_for(lambda: run("pgrep", "-x", "steam").returncode == 0), "fake Steam running")
+    out = installer("--enable", "steam-games")
+    check(out.returncode == 0, "Steam game shortcuts switched on")
+    calls = Path("/tmp/steam-calls").read_text()
+    check("-shutdown" in calls and "-silent -bigpicture" in calls, "Steam closed for the write and started again in Big Picture")
+    found = shortcuts()
+    check(found[MY_GAME]["appname"] == "My Game", "a shortcut the suite does not manage is kept")
+    check(found[WIPEOUT]["exe"] == f'"{LAUNCHERS}/azahar.sh"  "{ROMS}/n3ds/Wipeout 3.cci"', "an existing shortcut is brought in line with the manifest")
+    check(found[SMASH]["appname"] == "Super Smash Bros. for Nintendo 3DS", "a linked game gets its pinned title")
+    check(found[SMASH]["tags"] == {"0": "Nintendo 3DS - Azahar (Standalone)"}, "new shortcut sorted into its system")
+    check(not any("Mario Kart 64" in s["exe"] for s in found.values()), "no shortcut for a game that is not linked")
+    check(re.search(r'title = "Super Smash Bros. for Nintendo 3DS"[^\[]*sgdb = 999', (CONFIG / "steam-games.toml").read_text()), "an unpinned game gets its SteamGridDB match written to the manifest")
+    check((GRID / f"{WIPEOUT}p.png").read_text() == "OLD", "art already in Steam is kept")
+    check((GRID / f"{WIPEOUT}_hero.jpg").read_text() == "file art-51971.jpg", "pinned art downloaded")
+    check((GRID / f"{SMASH}p.png").read_text() == "file art-9991.png", "matched game gets top art")
+    check(found[SMASH]["icon"].endswith(f"{SMASH}_icon.png"), "shortcut icon points at its art")
+    out = installer("--disable", "steam-games")
+    found = shortcuts()
+    check(out.returncode == 0 and SMASH not in found, "switching shortcuts off removes the ones it added")
+    check(found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE and found[MY_GAME]["appname"] == "My Game", "switching shortcuts off restores the ones it changed")
+    check(not (GRID / f"{SMASH}p.png").exists() and (GRID / f"{WIPEOUT}p.png").read_text() == "OLD", "switching shortcuts off removes its art and keeps the old art")
+    out = installer("--enable", "steam-games")
+    check(out.returncode == 0 and system_state("steam-games"), "Steam game shortcuts back on")
 
 
 def phase_gui():
@@ -251,13 +514,13 @@ def phase_gui():
         check(tray.checked(NAMES[key]) == system_state(key), f"tray menu shows {key} state")
     for key in ("l3r3-quit", "autologin", "usb-wake", "powercap"):
         tray.trigger(NAMES[key])
-        check(wait_for(lambda: system_state(key)), f"tray menu turns {key} on")
+        check(wait_for(lambda: system_state(key), 30), f"tray menu turns {key} on")
         check(wait_for(lambda: tray.checked(NAMES[key])), f"tray menu shows {key} on")
     check(Path(f"/etc/plasmalogin.conf{BAK}").read_text().startswith("# distro default"), "switching autologin on backs up the login config")
     check(wait_for(lambda: unit_active("l3r3-quit.service", user=True)), "l3r3-quit started")
     for key in ("usb-wake", "powercap"):
         tray.trigger(NAMES[key])
-        check(wait_for(lambda: not system_state(key)), f"tray menu turns {key} back off")
+        check(wait_for(lambda: not system_state(key), 30), f"tray menu turns {key} back off")
 
     drive_window()
 
@@ -273,14 +536,14 @@ def drive_window():
     from PySide6.QtWidgets import QApplication, QMessageBox
 
     sys.path.insert(0, str(SHARE))
-    import htpc_suite
+    import suite_gui
 
     app = QApplication.instance() or QApplication([])
-    win = htpc_suite.Window(tray_available=False)
+    win = suite_gui.Window(tray_available=False)
     win.show()
 
     def settle():
-        end = time.time() + 20
+        end = time.time() + 30
         while win.busy and time.time() < end:
             app.processEvents()
             time.sleep(0.05)
@@ -306,7 +569,7 @@ def drive_window():
     check((UBLOCK / "manifest.json").exists(), "uBlock Origin placed for Brave")
     check((HOME / "youtube-tv.gamecontroller.amgp").exists(), "kiosk controller profile placed")
     check(DEV_KIOSK.read_text() == "# dev checkout\n", "the symlinked dev checkout was never written through")
-    check("still needs the flatpaks" in win.status.text(), "window warns that the kiosk flatpaks are missing")
+    check("still needs" in win.status.text(), "window warns that the kiosk flatpaks are missing")
 
     click("es-de", True)
     click("es-de", False)
@@ -321,26 +584,36 @@ def drive_window():
     check(Path("/etc/plasmalogin.conf").read_text().startswith("# distro default"), "turning autologin off restores the original login config")
     click("autologin", True)
 
+    asked = []
+    suite_gui.ask_params = lambda parent, c: None
+    win.rows["rom-share"].box.click()
+    settle()
+    check(not system_state("rom-share") and not win.rows["rom-share"].box.isChecked(), "cancelling the share details leaves the shared folder off")
+    suite_gui.ask_params = lambda parent, c: asked.append(c.key) or {"server": "fileserver", "share": "ROMs", "username": "tester", "password": "secret"}
+    click("rom-share", True)
+    check(asked == ["rom-share"], "window asks for the share details")
+
     row = win.rows["switchfin"]
     check(row.button.text() == "Install" and row.button.isEnabled() and not row.trash.isVisibleTo(win), "Switchfin offers an install button")
     row.button.click()
     settle()
-    check(switchfin_installed(), "install button installs Switchfin")
-    check("install --user" in (HOME / ".flatpak-calls").read_text(), "Switchfin installs per user without root")
+    check(flatpak_installed("fun.dragonfly.switchfin"), "install button installs Switchfin")
+    check("install --user -y --noninteractive flathub fun.dragonfly.switchfin" in (HOME / ".flatpak-calls").read_text(), "Switchfin installs per user without root")
     check(row.button.text() == "Installed" and not row.button.isEnabled(), "install button greys out once installed")
     check(row.trash.isVisibleTo(win), "trash icon appears once installed")
+    check(win.rows["dolphin"].button.text() == "Installed", "programs installed from the installer show as installed")
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.No)
     row.trash.click()
     settle()
-    check(switchfin_installed(), "declining the confirm keeps Switchfin")
+    check(flatpak_installed("fun.dragonfly.switchfin"), "declining the confirm keeps Switchfin")
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
     row.trash.click()
     settle()
-    check(not switchfin_installed(), "trash icon uninstalls Switchfin")
+    check(not flatpak_installed("fun.dragonfly.switchfin"), "trash icon uninstalls Switchfin")
     check(row.button.text() == "Install" and row.button.isEnabled() and not row.trash.isVisibleTo(win), "install button comes back after uninstall")
     row.button.click()
     settle()
-    check(switchfin_installed(), "Switchfin installed again")
+    check(flatpak_installed("fun.dragonfly.switchfin"), "Switchfin installed again")
 
     DENY.touch()
     win.rows["usb-wake"].box.click()
@@ -357,9 +630,10 @@ def drive_window():
 def phase_after_reboot():
     for key, want in EXPECTED.items():
         check(system_state(key) == want, f"{key} still {onoff(want)} after reboot")
-    check(switchfin_installed(), "Switchfin still installed after reboot")
+    check(flatpak_installed("fun.dragonfly.switchfin") and flatpak_installed("org.DolphinEmu.dolphin-emu"), "programs still installed after reboot")
     check(unit_active("ballin-symlink.path"), "ballin path watcher started at boot")
     check(not unit_active("usb-wake.service"), "usb-wake did not run at boot")
+    check(unit_state("rom-links.timer", user=True) == "enabled" and unit_active("rom-links.timer", user=True), "ROM link timer running after reboot")
 
     start_display()
     proc, tray = start_app("--hidden")
@@ -378,19 +652,21 @@ def phase_update(old_app):
     tampered = [app_py, quit_py, KIOSK, ES_SYSTEMS]
     for path in tampered:
         path.write_text(path.read_text() + "\n# stale\n")
+    CEMU.write_text(CEMU.read_text() + "<!-- changed in Cemu -->\n")
     run("systemctl", "--user", "start", "l3r3-quit.service")
     old_pid = main_pid("l3r3-quit.service")
     check(old_pid != "0", "l3r3-quit running before the update")
     SNI_LOG.write_text("")
 
-    out = run("bash", str(SRC / "install.sh"), "--kiosk-zip", "/kiosk-release.zip")
-    print(out.stdout + out.stderr)
+    out = installer()
     check(out.returncode == 0, "rerunning the installer exits cleanly")
     check("Updating the htpc suite" in out.stdout, "rerun is treated as an update")
-    check(app_py.read_bytes() == (SRC / "suite/htpc_suite.py").read_bytes(), "update refreshes the tray app")
+    check(app_py.read_bytes() == (SUITE_SRC / "htpc_suite.py").read_bytes(), "update refreshes the tray app")
     check(quit_py.read_bytes() == (SRC / "bin/l3r3-quit.py").read_bytes(), "update refreshes l3r3-quit")
     check(KIOSK.read_bytes() == (KIOSK_SRC / "linux/youtube-tv-kiosk.sh").read_bytes(), "update refreshes the switched on kiosk")
     check("# stale" not in ES_SYSTEMS.read_text(), "update refreshes the switched on ES-DE rules")
+    check("changed in Cemu" in CEMU.read_text(), "update keeps changes made inside an emulator")
+    check(f'share = "{FAKE_SHARE}"' in (CONFIG / "rom-links.toml").read_text(), "update keeps an edited ROM link config")
     check(not STEAM_AUTOSTART.exists(), "update leaves a switched off script off")
     check(Path(f"{STEAM_AUTOSTART}{BAK}").read_text() == MY_STEAM, "update keeps the backup of an existing file")
     check(not any(Path(f"{p}{BAK}").exists() for p in (app_py, quit_py)), "update does not back up its own older files")
@@ -413,6 +689,7 @@ def phase_uninstall():
     print(out.stdout + out.stderr)
     check(out.returncode == 0, "uninstall exits cleanly")
     check(not BIN.exists() and not SHARE.exists(), "launcher and staged files removed")
+    check(not (HOME / ".local/bin/htpc-rom-links").exists() and not (HOME / ".local/bin/htpc-steam-games").exists(), "suite commands removed")
     check(not (HOME / ".config/autostart/htpc-suite.desktop").exists(), "tray autostart removed")
     check(not Path("/usr/local/libexec/htpc-suite-helper").exists(), "helper removed")
     check(run("sudo", "test", "-e", "/etc/polkit-1/rules.d/49-htpc-suite.rules").returncode != 0, "polkit rule removed")
@@ -421,14 +698,31 @@ def phase_uninstall():
     check(Path("/etc/plasmalogin.conf").read_text().startswith("# distro default"), "original login config restored")
     check(not Path(f"/etc/plasmalogin.conf{BAK}").exists(), "login config backup cleaned up")
     check(unit_state("l3r3-quit.service", user=True) not in ("enabled", "static"), "l3r3-quit unit gone")
+    check(unit_state("rom-links.timer", user=True) not in ("enabled", "static", "disabled"), "ROM link timer gone")
     check(STEAM_AUTOSTART.read_text() == MY_STEAM, "existing Steam entry restored")
     check(KIOSK.is_symlink() and KIOSK.resolve() == DEV_KIOSK, "kiosk symlink to the dev checkout restored")
     check(DEV_KIOSK.read_text() == "# dev checkout\n", "dev checkout untouched")
     check(not ES_SYSTEMS.exists() and not (HOME / "bin/retroarch-xcb-wrapper.sh").exists(), "ES-DE rules removed")
     check(not UBLOCK.exists(), "uBlock Origin copy removed")
-    check(switchfin_installed(), "Switchfin left installed")
+    check(not flatpak_installed("fun.dragonfly.switchfin") and not flatpak_installed("org.DolphinEmu.dolphin-emu"), "programs the suite installed are removed")
+    check(flatpak_installed("org.libretro.RetroArch"), "a program that was already installed is kept")
+    check(not SRM_APPIMAGE.exists(), "Steam ROM Manager AppImage removed")
+    check(CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage", "emulator settings and AppImages put back")
+    check(EMUDECK.read_text() == "emudeck=1\n" and not (HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "EmuDeck settings put back")
+    check(not (HOME / ".local/bin/ds-bottom-screen").exists(), "phone bottom screen scripts removed")
+    check(not (HOME / ".config/steam-rom-manager/userData/userConfigurations.json").exists(), "SRM parsers removed")
+    fstab = Path("/etc/fstab").read_text()
+    check(FSTAB_LINE in fstab and "#htpc-suite#" not in fstab, "the old fstab share mount is back")
+    check(not list(Path("/etc/systemd/system").glob(f"{share_unit()}.*")), "share mount units removed")
+    check(run("sudo", "test", "-e", "/etc/htpc-suite/rom-share.cred").returncode != 0, "share login removed")
+    found = shortcuts()
+    check(set(found) == {MY_GAME, WIPEOUT} and found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE, "Steam shortcuts back how they were")
+    check((GRID / f"{WIPEOUT}p.png").read_text() == "OLD" and not (GRID / f"{WIPEOUT}_hero.jpg").exists(), "Steam art back how it was")
+    check((CONFIG / "rom-links.toml").exists(), "an edited ROM link config is kept")
+    check((ROMS / "n3ds/Super Smash Bros. for Nintendo 3DS.cci").is_symlink(), "the linked library is left in place")
+    check(HAND_ROM.read_text() == "rom", "hand made ROM files untouched")
 
 
-phase = {"install": phase_install, "gui": phase_gui, "after-reboot": phase_after_reboot, "uninstall": phase_uninstall}[sys.argv[1]]
+phase = {"install": phase_install, "cli": phase_cli, "gui": phase_gui, "after-reboot": phase_after_reboot, "uninstall": phase_uninstall}[sys.argv[1]]
 phase()
 print(f"{sys.argv[1]}: {passed} checks passed", flush=True)

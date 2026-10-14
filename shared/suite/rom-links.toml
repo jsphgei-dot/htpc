@@ -1,0 +1,118 @@
+# Which shared ROM folders feed which EmuDeck systems for htpc-rom-links
+# The keys are explained in docs/shared-roms.md
+
+share = "~/Emulation/roms-share"
+roms = "~/Emulation/roms"
+
+skip = [
+    "NES ROMs/Heavy_Barrel.nes",
+]
+
+[[rule]]
+folder = "3DS ROMs"
+system = "n3ds"
+match = ["*.cci", "*.3ds"]
+
+[[rule]]
+folder = "3DS ROMs"
+system = "nds"
+match = ["*.nds"]
+
+[[rule]]
+folder = "NDS ROMs"
+system = "nds"
+match = ["*.nds"]
+recursive = true
+name = "folder"
+exclude = ["DSi_Bios", "DSi_Nands", "vgmtrans"]
+
+[[rule]]
+folder = "GBA ROMs"
+system = "gba"
+match = ["*.gba"]
+
+[[rule]]
+folder = "NES ROMs"
+system = "nes"
+match = ["*.nes"]
+
+[[rule]]
+folder = "SNES ROMs"
+system = "snes"
+match = ["*.sfc", "*.smc"]
+
+[[rule]]
+folder = "N64 ROMs/Keep"
+system = "n64"
+match = ["*.z64", "*.n64", "*.v64"]
+
+# The share keeps GameCube discs in its Wii folder
+[[rule]]
+folder = "Wii ROMs"
+system = "gc"
+match = ["*.iso", "*.rvz", "*.gcz", "*.ciso"]
+
+[[rule]]
+folder = "PS2 ROMs"
+system = "ps2"
+match = ["*.iso", "*.chd"]
+
+# Links base games only and leaves out the vWii and data titles
+[[rule]]
+folder = "Wii U ROMs"
+system = "wiiu/roms"
+dirs = "title.tmd"
+match = ["*[[]Game]*"]
+exclude = ["Super Mario Maker Media *", "The Legend of Zelda Skyward Sword *", "Kirbys Epic Yarn *"]
+
+[[rule]]
+folder = "Switch ROMs"
+system = "switch"
+match = ["*.nsp", "*.xci"]
+
+[renames]
+"3DS ROMs/0004000000031700_v00.trim.cci" = "Nintendogs + Cats.cci"
+"3DS ROMs/0004000000043800_v00.cci" = "Tetris Axis.cci"
+"3DS ROMs/000400000007C700_v00.trim.cci" = "Mario Tennis Open.cci"
+"3DS ROMs/0004000000174600_v00.trim.cci" = "Pokemon Super Mystery Dungeon.cci"
+"3DS ROMs/0004000000175E00_v00.trim.cci" = "Pokemon Moon.cci"
+"3DS ROMs/Animal Crossing New Leaf.cci" = "Animal Crossing - New Leaf.cci"
+"3DS ROMs/Kirby Planet Robobot.cci" = "Kirby - Planet Robobot.cci"
+"3DS ROMs/Kirby Triple Deluxe.cci" = "Kirby - Triple Deluxe.cci"
+"3DS ROMs/Legend of Zelda - Link Between Worlds.cci" = "The Legend of Zelda - A Link Between Worlds.cci"
+"3DS ROMs/Lego City Undercover.cci" = "LEGO City Undercover - The Chase Begins.cci"
+"3DS ROMs/Lego Star Wars 3.cci" = "LEGO Star Wars III - The Clone Wars.cci"
+"3DS ROMs/Luigi's Mansion - Dark Moon (USA) (En,Fr,Es).cci" = "Luigi's Mansion - Dark Moon.cci"
+"3DS ROMs/Mario & Luigi Dream Team.cci" = "Mario & Luigi - Dream Team.cci"
+"3DS ROMs/Mario Party - Island Tour (USA) (En,Fr,Es).cci" = "Mario Party - Island Tour.cci"
+"3DS ROMs/Paper Mario Sticker Star.cci" = "Paper Mario - Sticker Star.cci"
+"3DS ROMs/Smash Bros 4.cci" = "Super Smash Bros. for Nintendo 3DS.cci"
+"3DS ROMs/YOSHI_ISLAND_AYWE01_00.nds" = "Yoshi's Island DS.nds"
+"NDS ROMs/Avatar/Avatar.nds" = "Avatar - The Last Airbender.nds"
+"NDS ROMs/LEGO Star Wars - The Complete Saga (USA)/LEGO Star Wars - The Complete Saga (USA).nds" = "LEGO Star Wars - The Complete Saga.nds"
+"NDS ROMs/Lego Harry Potter/LEGOHP_BLHEWR_00.nds" = "LEGO Harry Potter - Years 1-4.nds"
+"NDS ROMs/M&L BIS/MLBIS.nds" = "Mario & Luigi - Bowser's Inside Story.nds"
+"NDS ROMs/Mario Kart/MARIOKARTDS_AMCP01_00.nds" = "Mario Kart DS.nds"
+"NDS ROMs/Marvel Super Hero Squad (USA) (En,Fr,Es)/Marvel Super Hero Squad (USA) (En,Fr,Es).nds" = "Marvel Super Hero Squad.nds"
+"NDS ROMs/Marvel Super Hero Squad - The Infinity Gauntlet (USA) (En,Fr)/Marvel Super Hero Squad - The Infinity Gauntlet (USA) (En,Fr).nds" = "Marvel Super Hero Squad - The Infinity Gauntlet.nds"
+"NDS ROMs/Mass Attack/ATUMETEKIRBY_TADE01_00.nds" = "Kirby Mass Attack.nds"
+"NDS ROMs/Namco DS/NAMCO_MUSEUM_YNMEAF_00.nds" = "Namco Museum DS.nds"
+"NDS ROMs/New Super Mario Bros/NEW_MARIO_A2DE01_00.nds" = "New Super Mario Bros..nds"
+"NDS ROMs/Platinum Plus/Pokemon - Platinum Version (USA) (Rev 1) (Platinum Plus).nds" = "Pokemon Platinum Plus.nds"
+"NDS ROMs/Pokemon - HeartGold Version (USA)/Pokemon - HeartGold Version (USA).nds" = "Pokemon - HeartGold Version.nds"
+"NDS ROMs/Pokemon - SoulSilver Version (USA, Australia).nds" = "Pokemon - SoulSilver Version.nds"
+"NDS ROMs/Pokemon Mystery Dungeon - Time/Pokemon Mystery Dungeon - Explorers of Time (USA).nds" = "Pokemon Mystery Dungeon - Explorers of Time.nds"
+"NDS ROMs/Spirit Tracks/SPIRITTRACKS_BKIE01_00.nds" = "The Legend of Zelda - Spirit Tracks.nds"
+"NDS ROMs/Star Wars Clone Wars/SW_CW_JA_CLWE64_00.nds" = "Star Wars - The Clone Wars - Jedi Alliance.nds"
+"NDS ROMs/Super Star Ultra/KIRBY_USDX_E_YKWE01_00.nds" = "Kirby Super Star Ultra.nds"
+"NDS ROMs/Wall-E/WALL-E_YWLE78_01.nds" = "WALL-E.nds"
+"PS2 ROMs/GT4 Spec II.iso" = "Gran Turismo 4 - Spec II.iso"
+"PS2 ROMs/SCUS_974.36.Gran Turismo 4 (USA) (Online Public Beta) (DNAS Bypass).iso" = "Gran Turismo 4 (USA) (Online Public Beta).iso"
+"Wii U ROMs/PIKMIN 3 [Game] [000500001012bd00]" = "Pikmin 3"
+"Wii U ROMs/SUPER MARIO 3D WORLD [Game] [0005000010145c00]" = "Super Mario 3D World"
+"Wii U ROMs/THE LEGEND OF ZELDA The Wind Waker HD [Game] [0005000010143500]" = "The Legend of Zelda - The Wind Waker HD"
+"Wii U ROMs/THE LEGEND OF ZELDA Twilight Princess HD [Game] [000500001019e500]" = "The Legend of Zelda - Twilight Princess HD"
+"Wii U ROMs/The Legend of Zelda A Link to the Past [Game] [0005000010109800]" = "The Legend of Zelda - A Link to the Past"
+"Wii U ROMs/The Legend of Zelda Phantom Hourglass [Game] [00050000101c3700]" = "The Legend of Zelda - Phantom Hourglass"
+"Wii U ROMs/The Legend of Zelda Spirit Tracks [Game] [00050000101b8c00]" = "The Legend of Zelda - Spirit Tracks"
+"Wii U ROMs/Yoshis Woolly World [Game] [0005000010184d00]" = "Yoshi's Woolly World"

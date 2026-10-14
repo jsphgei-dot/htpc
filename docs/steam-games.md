@@ -1,0 +1,62 @@
+# Steam game shortcuts
+
+Steam ROM Manager (SRM) guesses each game's title and art from its file name. On this laptop it picked the wrong art or title for about half the library, and every rescan risked new wrong guesses. **Steam game shortcuts** replaces that with a pinned list: every game's title, launch line and SteamGridDB art is written down once in a manifest, and reinstalling gives exactly the same shortcuts.
+
+Switch it on from the tray app or with `linux/install.sh --enable steam-games` (`-Enable steam-games` on Windows). SRM is still installable but optional.
+
+## What it does
+
+* Adds a shortcut for every manifest entry whose game is linked on this machine (or whose app is installed). Games that aren't there are skipped, so one manifest serves every machine.
+* Keeps each shortcut's **app ID** exactly as it was captured. Steam files art, playtime and controller layouts under that ID, so nothing already set up gets orphaned.
+* Leaves shortcuts it doesn't manage alone, and remembers the original fields of any existing shortcut it takes over.
+* Places art from SteamGridDB: the pinned image when there is one, otherwise the top ranked image for the pinned game. Art already in Steam for a shortcut is kept on first run, so on the laptop nothing changes until you fix an entry.
+* Closes Steam while it writes (Steam rewrites `shortcuts.vdf` on exit) and starts it again in Big Picture if it was running.
+
+Switching it off removes the shortcuts it added, restores the ones it changed, deletes the art it downloaded and puts back any art it replaced. Uninstall does the same.
+
+## The manifest
+
+`~/.config/htpc-suite/steam-games.toml`, placed from [`shared/suite/steam-games.toml`](../shared/suite/steam-games.toml) on first install. It was captured from the laptop's SRM shortcuts: 142 games and 32 app shortcuts. Generated on the laptop, all 173 that apply there match its existing shortcuts byte for byte.
+
+```toml
+[systems.gc]
+category = "Nintendo GameCube"
+linux = { exe = '"{launchers}/dolphin-emu.sh"', options = 'vblank_mode=0 %command% -b -e "{rom}"' }
+windows = { exe = '"{exe:Dolphin.exe}"', options = '-b -e "{rom}"' }
+
+[[game]]
+title = "Shonen Jump's One Piece - Grand Adventure (USA)"
+system = "gc"
+rom = "Shonen Jump's One Piece - Grand Adventure (USA).iso"
+appid = 3713964120
+sgdb = 37986
+art = { hero = 37661, icon = 5414, logo = 89320, long = 9545, tall = 355936 }
+```
+
+| Key | Meaning |
+|---|---|
+| `[systems.X]` | How to launch one system on each platform. `{rom}` is the linked game, `{launchers}` the EmuDeck launchers folder, `{exe:name.exe}` a Windows program found on the PATH or under Program Files |
+| `folder` | The roms subfolder when it isn't the system name (`wiiu/roms`) |
+| `category` | The Steam collection tag |
+| `[[game]]` | A game: its Steam `title`, `system`, `rom` file name inside the system folder, and `appid` |
+| `[[app]]` | A program shortcut with its own `linux` and `windows` launch lines. `flatpak = "id"` skips it when that flatpak isn't installed |
+| `sgdb` | The SteamGridDB game ID |
+| `art` | Pinned SteamGridDB image IDs per type: `tall` (portrait), `long` (wide), `hero`, `logo`, `icon` |
+
+## Fixing a wrong title or art
+
+1. Find the right game: `htpc-steam-games search "Pikmin 2"` prints SteamGridDB IDs and names.
+2. Pin it: `htpc-steam-games fix "Pikmin 2 (USA)" ID` with the ID from the search. This sets `sgdb` and drops the old image pins.
+3. Apply: `htpc-steam-games apply` (or switch the part off and on). The new art downloads and replaces the old.
+
+To rename a game, change its `title` and apply. The app ID stays the same, so its playtime and layout follow.
+
+`htpc-steam-games review` lists every entry next to the name of the SteamGridDB game it points at, least alike first, which is the quickest way to spot the wrong half.
+
+Only 56 entries came with art pins, since SRM only records an image when one is picked by hand. On a fresh machine, entries without a `sgdb` ID get one looked up by title on first apply, and the pick is written into the manifest so it can be reviewed and fixed the same way.
+
+## The SteamGridDB key
+
+Art downloads need a free API key from [steamgriddb.com/profile/preferences/api](https://www.steamgriddb.com/profile/preferences/api). Give it once with `--sgdb-key KEY` (`-SgdbKey KEY` on Windows), or paste it when the tray app asks. It's saved in `~/.config/htpc-suite/steamgriddb.key`, readable only by you, and never goes in the repo. Without a key, shortcuts are still written and art already on the machine is used.
+
+Use of SteamGridDB art is subject to SteamGridDB's terms and each artist's rights. The suite stores image IDs, not the images themselves.

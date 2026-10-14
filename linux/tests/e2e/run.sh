@@ -14,9 +14,24 @@ podman build -q -t "$image" -f "$here/Containerfile" "$here" >/dev/null
 podman rm -f "$name" >/dev/null 2>&1 || true
 kiosk=${KIOSK_REPO:-$repo/../youtube-tv-kiosk}
 [ -f "$kiosk/linux/youtube-tv-kiosk.sh" ] || { echo "needs the youtube-tv-kiosk checkout at $kiosk" >&2; exit 1; }
-gh release download --repo jsphgei-dot/youtube-tv-kiosk --pattern youtube-tv-kiosk-linux.zip --dir "$release"
-podman run -d --name "$name" --systemd=always -v "$repo:/src:ro,Z" -v "$kiosk:/youtube-tv-kiosk:ro,Z" \
-    -v "$release/youtube-tv-kiosk-linux.zip:/kiosk-release.zip:ro,Z" "$image" >/dev/null
+if [ -n "${KIOSK_ZIP:-}" ]; then
+    cp "$KIOSK_ZIP" "$release/youtube-tv-kiosk-linux.zip"
+else
+    gh release download --repo jsphgei-dot/youtube-tv-kiosk --pattern youtube-tv-kiosk-linux.zip --dir "$release"
+fi
+podman run -d --name "$name" --systemd=always \
+    --mount type=tmpfs,destination=/home/tester/fake-share,tmpfs-mode=1777 "$image" >/dev/null
+
+# Copies a host folder into the container without its git and node folders
+copy_in() {
+    podman exec "$name" mkdir -p "$2"
+    tar -C "$1" --exclude=.git --exclude=node_modules -cf - . | podman exec -i "$name" tar -C "$2" --no-same-owner -xf -
+    podman exec "$name" chmod -R a+rX "$2"
+}
+copy_in "$repo" /src
+copy_in "$kiosk" /youtube-tv-kiosk
+podman cp "$release/youtube-tv-kiosk-linux.zip" "$name:/kiosk-release.zip"
+podman exec "$name" chmod a+r /kiosk-release.zip
 
 as_tester() {
     local uid
@@ -41,6 +56,7 @@ wait_boot() {
 
 wait_boot
 as_tester python3 /src/linux/tests/e2e/check.py install
+as_tester python3 /src/linux/tests/e2e/check.py cli
 as_tester python3 /src/linux/tests/e2e/check.py gui
 echo "rebooting the container"
 podman restart -t 5 "$name" >/dev/null

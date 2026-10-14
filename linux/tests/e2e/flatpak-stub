@@ -6,8 +6,8 @@ for arg in "$@"; do app=$arg; done
 case "$1" in
     info) grep -qxF "$app" "$state" 2>/dev/null ;;
     list) cat "$state" 2>/dev/null ;;
-    remote-add) exit 0 ;;
+    remote-add|override) exit 0 ;;
     install) echo "$app" >> "$state" ;;
-    uninstall) grep -vxF "$app" "$state" > "$state.new"; mv "$state.new" "$state" ;;
+    uninstall) grep -qxF "$app" "$state" || exit 1; grep -vxF "$app" "$state" > "$state.new"; mv "$state.new" "$state" ;;
     *) exit 1 ;;
 esac

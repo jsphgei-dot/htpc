@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+# Links shared ROM folder games into the EmuDeck roms folders and only ever touches links into the share
+import argparse
+import fnmatch
+import os
+import re
+import sys
+import tomllib
+from pathlib import PurePosixPath
+
+from suite_common import CONFIG, expand, toml_string
+
+DEFAULT_CONFIG = CONFIG / "rom-links.toml"
+TAGS = re.compile(r"\s*\[[^\]]*\]")
+
+
+def load(path):
+    with open(path, "rb") as f:
+        conf = tomllib.load(f)
+    conf["share"] = expand(conf.get("share", "~/Emulation/roms-share"))
+    conf["roms"] = expand(conf.get("roms", "~/Emulation/roms"))
+    conf.setdefault("rule", [])
+    conf.setdefault("skip", [])
+    conf.setdefault("renames", {})
+    return conf
+
+
+def share_ready(share):
+    if not os.path.isdir(share):
+        return False
+    if sys.platform != "win32" and not os.path.ismount(share):
+        return False
+    try:
+        return any(os.scandir(share))
+    except OSError:
+        return False
+
+
+def matches(name, patterns):
+    return any(fnmatch.fnmatch(name.lower(), p.lower()) for p in patterns)
+
+
+def default_name(rule, rel, is_dir):
+    parts = PurePosixPath(rel).parts
+    if is_dir:
+        return TAGS.sub("", parts[-1]).strip()
+    if rule.get("name") == "folder" and len(parts) > 1:
+        return parts[0] + PurePosixPath(rel).suffix
+    return parts[-1]
+
+
+# Yields the share relative path of every game a rule finds and whether that game is a folder
+def candidates(share, rule):
+    base = os.path.join(share, *rule["folder"].split("/"))
+    if not os.path.isdir(base):
+        return
+    exclude = rule.get("exclude", [])
+    marker = rule.get("dirs")
+    for root, dirs, files in os.walk(base):
+        rel_root = os.path.relpath(root, base).replace(os.sep, "/")
+        rel_root = "" if rel_root == "." else rel_root + "/"
+        dirs.sort()
+        if marker:
+            for d in list(dirs):
+                if os.path.isfile(os.path.join(root, d, marker)):
+                    dirs.remove(d)
+                    if matches(d, rule.get("match", ["*"])) and not matches(rel_root + d, exclude):
+                        yield f"{rule['folder']}/{rel_root}{d}", True
+        else:
+            for f in sorted(files):
+                rel = rel_root + f
+                if matches(f, rule.get("match", ["*"])) and not matches(rel, exclude):
+                    yield f"{rule['folder']}/{rel}", False
+        if rule.get("recursive"):
+            dirs[:] = [d for d in dirs if not matches(rel_root + d, exclude)]
+        else:
+            dirs.clear()
+
+
+# Maps every link path to the share path it should point at
+def plan(conf):
+    links, skipped = {}, set(conf["skip"])
+    for rule in conf["rule"]:
+        for rel, is_dir in candidates(conf["share"], rule):
+            if rel in skipped:
+                continue
+            inner = rel[len(rule["folder"]) + 1:]
+            name = conf["renames"].get(rel) or default_name(rule, inner, is_dir)
+            link = os.path.join(conf["roms"], *rule["system"].split("/"), name)
+            target = os.path.join(conf["share"], *rel.split("/"))
+            if links.get(link, target) != target:
+                print(f"  {rel} skipped since another game already uses the name {name}", file=sys.stderr)
+                continue
+            links[link] = target
+    return links
+
+
+# Maps every symlink under the roms folder that points into the share to its target
+def existing(conf):
+    found, prefix = {}, conf["share"] + os.sep
+    stack = [conf["roms"]]
+    while stack:
+        try:
+            entries = list(os.scandir(stack.pop()))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_symlink():
+                target = os.readlink(entry.path)
+                if target.startswith(prefix):
+                    found[entry.path] = target
+            elif entry.is_dir():
+                stack.append(entry.path)
+    return found
+
+
+def apply(conf, dry_run=False):
+    want = plan(conf)
+    have = existing(conf)
+    made = removed = 0
+    for link, target in have.items():
+        if want.get(link) != target:
+            print(f"remove {link}")
+            removed += 1
+            if not dry_run:
+                os.remove(link)
+    for link, target in sorted(want.items()):
+        if have.get(link) == target:
+            continue
+        if os.path.lexists(link):
+            print(f"  left alone since it is not a share link: {link}", file=sys.stderr)
+            continue
+        print(f"link {link}")
+        made += 1
+        if not dry_run:
+            os.makedirs(os.path.dirname(link), exist_ok=True)
+            os.symlink(target, link, target_is_directory=os.path.isdir(target))
+    print(f"{len(want)} games linked with {made} new and {removed} removed")
+
+
+# Prints a skip list and renames that rebuild exactly the share links already in the roms folder
+def capture(conf):
+    def by_target(links):
+        return {os.path.relpath(t, conf["share"]).replace(os.sep, "/"): os.path.basename(l) for l, t in links.items()}
+
+    have = by_target(existing(conf))
+    planned = by_target(plan(dict(conf, skip=[], renames={})))
+    print("skip = [")
+    for rel in sorted(set(planned) - set(have)):
+        print(f"    {toml_string(rel)},")
+    print("]\n\n[renames]")
+    for rel in sorted(have):
+        if rel in planned and planned[rel] != have[rel]:
+            print(f"{toml_string(rel)} = {toml_string(have[rel])}")
+    for rel in sorted(set(have) - set(planned)):
+        print(f"# no rule finds {rel}", file=sys.stderr)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Link the shared ROM folder into the EmuDeck roms folders")
+    parser.add_argument("--config", default=str(DEFAULT_CONFIG))
+    parser.add_argument("--roms", help="build the links here instead of the configured roms folder")
+    parser.add_argument("--dry-run", action="store_true", help="show what would change")
+    parser.add_argument("--capture", action="store_true", help="print a skip list and renames that match the current links")
+    args = parser.parse_args()
+    conf = load(args.config)
+    if args.roms:
+        conf["roms"] = expand(args.roms)
+    if not share_ready(conf["share"]):
+        print(f"{conf['share']} is not mounted or is empty so nothing was changed")
+        return 0
+    if args.capture:
+        capture(conf)
+    else:
+        apply(conf, args.dry_run)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

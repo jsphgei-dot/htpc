@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+# Writes Steam shortcuts and their art from a pinned manifest so titles and art never depend on fuzzy matching
+import argparse
+import functools
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import vdf
+from suite_common import CONFIG, HOME, LOCALAPPDATA, SHARE, WINDOWS, download, expand, installed_flatpaks, read_json, toml_string, write_json
+
+MANIFEST = CONFIG / "steam-games.toml"
+KEY_FILE = CONFIG / "steamgriddb.key"
+RECORD = SHARE / "steam-games.json"
+BACKUP = SHARE / "steam-games-backup"
+PLATFORM = "windows" if WINDOWS else "linux"
+SGDB = os.environ.get("HTPC_SUITE_SGDB", "https://www.steamgriddb.com/api/v2")
+ART = {
+    "tall": ("p", "grids", "600x900,342x482,660x930"),
+    "long": ("", "grids", "460x215,920x430"),
+    "hero": ("_hero", "heroes", ""),
+    "logo": ("_logo", "logos", ""),
+    "icon": ("_icon", "icons", ""),
+}
+WINDOWS_DIRS = ["C:/RetroArch-Win64", "C:/Program Files", "C:/Program Files (x86)", str(LOCALAPPDATA / "Programs")]
+
+
+def steam_root():
+    if WINDOWS:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+            return Path(winreg.QueryValueEx(k, "SteamPath")[0])
+    for p in (HOME / ".local/share/Steam", HOME / ".steam/steam", HOME / ".var/app/com.valvesoftware.Steam/data/Steam"):
+        if (p / "userdata").is_dir():
+            return p
+    return HOME / ".local/share/Steam"
+
+
+def accounts():
+    return sorted(d for d in (steam_root() / "userdata").glob("*") if d.name.isdigit() and d.name != "0" and (d / "config").is_dir())
+
+
+@functools.cache
+def find_exe(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    for base in WINDOWS_DIRS:
+        hits = glob.glob(os.path.join(base, "*", name)) + glob.glob(os.path.join(base, name))
+        if hits:
+            return hits[0].replace("/", "\\")
+    return None
+
+
+# Fills a launch template and returns None when a program it names is not installed
+def fill(template, values):
+    missing = []
+
+    def sub(m):
+        key = m.group(1)
+        if key.startswith("exe:"):
+            exe = find_exe(key[4:])
+            if not exe:
+                missing.append(key[4:])
+            return exe or ""
+        return values[key]
+
+    out = re.sub(r"\{([^}]+)\}", sub, template)
+    return None if missing else out
+
+
+def template_values(m):
+    return {"launchers": m["launchers"], "home": str(HOME), "localappdata": str(LOCALAPPDATA)}
+
+
+def load_manifest(path=MANIFEST):
+    with open(path, "rb") as f:
+        m = tomllib.load(f)
+    m.setdefault("systems", {})
+    m.setdefault("game", [])
+    m.setdefault("app", [])
+    m["roms"] = expand(m.get("roms", "~/Emulation/roms"))
+    m["launchers"] = expand(m.get("launchers", "~/Emulation/tools/launchers"))
+    return m
+
+
+# Builds the shortcuts this machine can run as appid to shortcut fields plus the art pins
+def wanted(m):
+    values = template_values(m)
+    flatpaks = installed_flatpaks() if any(a.get(PLATFORM, {}).get("flatpak") for a in m["app"]) else set()
+    out = {}
+    for g in m["game"]:
+        system = m["systems"].get(g["system"], {})
+        spec = system.get(PLATFORM)
+        rom = os.path.join(m["roms"], *system.get("folder", g["system"]).split("/"), g["rom"])
+        if not spec or not os.path.lexists(rom):
+            continue
+        entry = shortcut(g, spec, dict(values, rom=rom), system.get("category", ""))
+        if entry:
+            out[g["appid"]] = entry
+    for a in m["app"]:
+        spec = a.get(PLATFORM)
+        if not spec or (spec.get("flatpak") and spec["flatpak"] not in flatpaks):
+            continue
+        entry = shortcut(a, spec, values, a.get("category", ""))
+        if entry:
+            out[a["appid"]] = entry
+    return out
+
+
+def shortcut(item, spec, values, category):
+    exe = fill(spec["exe"], values)
+    options = fill(spec.get("options", ""), values)
+    start = fill(spec.get("start", ""), values)
+    if exe is None or options is None or start is None:
+        return None
+    program = exe.split('"')[1] if exe.startswith('"') else exe.split()[0]
+    if os.path.isabs(program) and not os.path.exists(program):
+        return None
+    if not start:
+        start = os.path.dirname(program)
+    fields = {"appname": item["title"], "exe": exe, "StartDir": start, "LaunchOptions": options}
+    return {"fields": fields, "category": category, "art": item.get("art", {}), "sgdb": item.get("sgdb")}
+
+
+def new_entry(appid, w):
+    return {
+        "appid": vdf.signed(appid), "appname": "", "exe": "", "StartDir": "", "icon": "",
+        "ShortcutPath": "", "LaunchOptions": "", "IsHidden": 0, "AllowDesktopConfig": 1, "AllowOverlay": 1,
+        "OpenVR": 0, "Devkit": 0, "DevkitGameID": "", "DevkitOverrideAppID": 0, "LastPlayTime": 0,
+        "FlatpakAppID": "", "sortas": "", "tags": {"0": w["category"]} if w["category"] else {},
+    }
+
+
+def key_of(entry, name):
+    return next((k for k in entry if k.lower() == name.lower()), name)
+
+
+def read_shortcuts(account):
+    path = account / "config/shortcuts.vdf"
+    data = vdf.loads(path.read_bytes()) if path.exists() else {}
+    return path, data.get("shortcuts", {})
+
+
+def write_shortcuts(path, shortcuts):
+    ordered = {str(i): s for i, s in enumerate(shortcuts.values())}
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(vdf.dumps({"shortcuts": ordered}))
+    os.replace(tmp, path)
+
+
+def by_appid(shortcuts):
+    return {vdf.unsigned(s["appid"]): k for k, s in shortcuts.items()}
+
+
+# Lists a grid folder once and keys each art file by its name without the extension
+class Grid:
+    def __init__(self, path):
+        self.path = path
+        path.mkdir(parents=True, exist_ok=True)
+        self.files = {}
+        for f in path.iterdir():
+            self.files.setdefault(f.name.rsplit(".", 1)[0], []).append(f)
+
+    def get(self, stem):
+        return sorted(self.files.get(stem, []))
+
+    def replace(self, stem, new):
+        self.files[stem] = [new]
+
+
+def steam_running():
+    if WINDOWS:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq steam.exe"], capture_output=True, text=True).stdout
+        return "steam.exe" in out.lower()
+    return subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode == 0
+
+
+def steam_command():
+    if WINDOWS:
+        return [str(steam_root() / "steam.exe")]
+    return ["steam"] if shutil.which("steam") else ["flatpak", "run", "com.valvesoftware.Steam"]
+
+
+# Closes Steam for the write and starts it again in Big Picture if it was running
+class SteamClosed:
+    def __enter__(self):
+        self.was_running = steam_running()
+        if self.was_running:
+            print("closing Steam while the shortcuts are written")
+            subprocess.run(steam_command() + ["-shutdown"], capture_output=True)
+            for _ in range(120):
+                if not steam_running():
+                    break
+                time.sleep(0.5)
+            else:
+                raise RuntimeError("Steam did not close so nothing was changed")
+        return self
+
+    def __exit__(self, *exc):
+        if self.was_running:
+            flags = {"creationflags": 0x00000008} if WINDOWS else {"start_new_session": True}
+            subprocess.Popen(steam_command() + ["-silent", "-bigpicture"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, **flags)
+
+
+def api_key():
+    key = os.environ.get("STEAMGRIDDB_API_KEY", "").strip()
+    if not key and KEY_FILE.exists():
+        key = KEY_FILE.read_text().strip()
+    return key
+
+
+def require_key():
+    key = api_key()
+    if not key:
+        sys.exit(f"needs a SteamGridDB API key in {KEY_FILE} or STEAMGRIDDB_API_KEY")
+    return key
+
+
+def sgdb_get(path, key, params=None):
+    url = f"{SGDB}/{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}", "User-Agent": "htpc-suite"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def sgdb_search(term, key):
+    return sgdb_get(f"search/autocomplete/{urllib.parse.quote(term)}", key).get("data") or []
+
+
+# Finds the download URL of a pinned artwork or the top ranked one for the game when none is pinned
+def art_url(kind, game, pinned, key):
+    _, endpoint, dims = ART[kind]
+    first = None
+    for page in range(20):
+        params = {"page": page, "nsfw": "any", "humor": "any", "types": "static,animated"}
+        if dims:
+            params["dimensions"] = dims
+        items = sgdb_get(f"{endpoint}/game/{game}", key, params).get("data") or []
+        for item in items:
+            first = first or item
+            if not pinned or item["id"] == pinned:
+                return item["id"], item["url"]
+        if not items or not pinned:
+            break
+    if pinned:
+        print(f"  artwork {pinned} is gone from SteamGridDB so the top {kind} art for game {game} is used")
+    return (first["id"], first["url"]) if first else (None, None)
+
+
+def backup(account, path):
+    dest = BACKUP / account.name / path.name
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dest)
+
+
+# Places each pinned art file and skips ones already in place from an earlier run
+def place_art(account, grid, appid, w, record, key):
+    placed = record.setdefault("art", {}).setdefault(account.name, {}).setdefault(str(appid), {})
+    for kind, (suffix, _, _) in ART.items():
+        stem = f"{appid}{suffix}"
+        present = grid.get(stem)
+        pin = {"game": w["sgdb"], "pin": w["art"].get(kind)}
+        if present and (kind not in placed or {k: placed[kind].get(k) for k in pin} == pin):
+            placed.setdefault(kind, dict(pin, file=None))
+            continue
+        if not w["sgdb"] or not key:
+            continue
+        art_id, url = art_url(kind, w["sgdb"], pin["pin"], key)
+        if not url:
+            continue
+        dest = grid.path / f"{stem}{os.path.splitext(urllib.parse.urlparse(url).path)[1] or '.png'}"
+        for old in present:
+            backup(account, old)
+            old.unlink()
+        download(url, dest, timeout=60)
+        grid.replace(stem, dest)
+        replaced = placed.get(kind, {}).get("replaced", []) if placed.get(kind, {}).get("file") else [p.name for p in present]
+        placed[kind] = dict(pin, id=art_id, file=dest.name, replaced=replaced)
+        print(f"  {kind} art for {w['fields']['appname']}")
+
+
+def apply(manifest, art=True):
+    want = wanted(load_manifest(manifest))
+    key = api_key() if art else ""
+    if art and not key:
+        print("no SteamGridDB API key so only art already on this machine is used")
+    if key:
+        for appid, game in resolve(manifest, key, want).items():
+            want[appid]["sgdb"] = game
+    record = read_json(RECORD)
+    with SteamClosed():
+        for account in accounts():
+            path, shortcuts = read_shortcuts(account)
+            index = by_appid(shortcuts)
+            mine = record.setdefault("shortcuts", {}).setdefault(account.name, {})
+            for appid, w in want.items():
+                slot = index.get(appid)
+                if slot is None:
+                    slot = str(max((int(k) for k in shortcuts), default=-1) + 1)
+                    shortcuts[slot] = new_entry(appid, w)
+                    mine.setdefault(str(appid), {"how": "added"})
+                elif str(appid) not in mine:
+                    old = {key_of(shortcuts[slot], k): shortcuts[slot].get(key_of(shortcuts[slot], k)) for k in w["fields"]}
+                    mine[str(appid)] = {"how": "kept", "before": old}
+                entry = shortcuts[slot]
+                for k, v in w["fields"].items():
+                    entry[key_of(entry, k)] = v
+                if w["category"]:
+                    entry["tags"] = entry.get("tags") or {"0": w["category"]}
+            grid = Grid(account / "config/grid")
+            if art:
+                for appid, w in want.items():
+                    try:
+                        place_art(account, grid, appid, w, record, key)
+                    except OSError as e:
+                        print(f"  art for {w['fields']['appname']} failed: {e}")
+            for entry in shortcuts.values():
+                icons = grid.get(f"{vdf.unsigned(entry['appid'])}_icon")
+                if icons and not entry.get("icon"):
+                    entry["icon"] = str(icons[0])
+            write_shortcuts(path, shortcuts)
+            write_json(RECORD, record)
+            print(f"{len(want)} shortcuts in place for Steam account {account.name}")
+    write_json(RECORD, record)
+
+
+# Takes back every shortcut and art file the suite placed and puts back what it replaced
+def remove():
+    record = read_json(RECORD)
+    with SteamClosed():
+        for account in accounts():
+            path, shortcuts = read_shortcuts(account)
+            index = by_appid(shortcuts)
+            for appid, how in record.get("shortcuts", {}).get(account.name, {}).items():
+                slot = index.get(int(appid))
+                if slot is None:
+                    continue
+                if how["how"] == "added":
+                    del shortcuts[slot]
+                else:
+                    shortcuts[slot].update(how.get("before", {}))
+            if path.exists():
+                write_shortcuts(path, shortcuts)
+            grid = account / "config/grid"
+            for appid, kinds in record.get("art", {}).get(account.name, {}).items():
+                for placed in kinds.values():
+                    if placed.get("file"):
+                        (grid / placed["file"]).unlink(missing_ok=True)
+                    for name in placed.get("replaced", []):
+                        saved = BACKUP / account.name / name
+                        if saved.exists():
+                            shutil.move(saved, grid / name)
+    RECORD.unlink(missing_ok=True)
+    shutil.rmtree(BACKUP, ignore_errors=True)
+
+
+def is_applied():
+    record = read_json(RECORD).get("shortcuts", {})
+    if not any(record.values()):
+        return False
+    for account in accounts():
+        mine = record.get(account.name)
+        if mine and not set(map(int, mine)) <= set(by_appid(read_shortcuts(account)[1])):
+            return False
+    return True
+
+
+def template_regex(template, values):
+    parts = re.split(r"(\{[^}]+\})", template)
+    out = ""
+    for p in parts:
+        if p == "{rom}":
+            out += "(?P<rom>.+)"
+        elif p.startswith("{"):
+            out += re.escape(values[p[1:-1]])
+        else:
+            out += re.escape(p)
+    return re.compile(out + "$")
+
+
+# Prints manifest entries for the shortcuts Steam ROM Manager made with the art it picked
+def capture(manifest):
+    m = load_manifest(manifest)
+    values = template_values(m)
+    srm = HOME / ".config/steam-rom-manager/userData/artworkCache.json"
+    pins = {}
+    for kind, games in read_json(srm).get("sgdbToArt", {}).items():
+        for game, v in games.items():
+            appid = int(v["appId"]) >> 32
+            pins.setdefault(appid, {"sgdb": int(game), "art": {}})["art"][kind] = int(v["artworkId"])
+    systems = []
+    for name, system in m["systems"].items():
+        spec = system.get("linux", {})
+        folder = os.path.join(m["roms"], *system.get("folder", name).split("/"))
+        systems.append((name, folder, template_regex(spec.get("exe", ""), values), template_regex(spec.get("options", ""), values)))
+    known = {e["appid"] for e in m["game"] + m["app"]}
+    seen = set()
+    for account in accounts():
+        for entry in read_shortcuts(account)[1].values():
+            appid = vdf.unsigned(entry["appid"])
+            if appid in seen or appid in known:
+                continue
+            seen.add(appid)
+            exe, options, title = (entry.get(key_of(entry, k), "") for k in ("exe", "LaunchOptions", "appname"))
+            if m["launchers"] not in exe and appid not in pins:
+                continue
+            found = None
+            for name, folder, exe_regex, options_regex in systems:
+                on_exe, on_options = exe_regex.match(exe), options_regex.match(options)
+                if not (on_exe and on_options):
+                    continue
+                path = on_exe.groupdict().get("rom") or on_options.groupdict().get("rom") or ""
+                if path.startswith(folder + os.sep):
+                    found = (name, path[len(folder) + 1:])
+                    break
+            pin = pins.get(appid, {})
+            if found:
+                print(f"[[game]]\ntitle = {toml_string(title)}\nsystem = {toml_string(found[0])}\nrom = {toml_string(found[1])}")
+            else:
+                tidy = lambda t: t.replace(m["launchers"], "{launchers}").replace(str(HOME), "{home}")
+                print(f"[[app]]\ntitle = {toml_string(title)}")
+                print(f"linux = {{ exe = {toml_string(tidy(exe))}, options = {toml_string(tidy(options))} }}")
+            print(f"appid = {appid}")
+            if pin:
+                art = ", ".join(f"{k} = {v}" for k, v in sorted(pin["art"].items()))
+                print(f"sgdb = {pin['sgdb']}\nart = {{ {art} }}")
+            print()
+
+
+def clean_title(title):
+    title = re.sub(r"\s*[\[(][^\])]*[\])]", "", title)
+    return re.sub(r"^(.*), The( - |$)", r"The \1\2", title).strip()
+
+
+# Sets the SteamGridDB game of manifest entries by appid and drops their art pins so fresh art is fetched
+def pin_games(manifest, games):
+    if not games:
+        return
+    parts = re.split(r"(?m)^(?=\[\[(?:game|app)\]\])", Path(manifest).read_text())
+    for i, block in enumerate(parts):
+        hit = re.search(r"(?m)^appid = (\d+)$", block)
+        if hit and int(hit.group(1)) in games:
+            block = re.sub(r"(?m)^(sgdb|art) = .*\n", "", block)
+            parts[i] = block.rstrip("\n") + f"\nsgdb = {games[int(hit.group(1))]}\n\n"
+    Path(manifest).write_text("".join(parts))
+
+
+def fix(manifest, title, game):
+    m = load_manifest(manifest)
+    hits = [e["appid"] for e in m["game"] + m["app"] if e["title"] == title]
+    if not hits:
+        sys.exit(f"no entry titled {title} in {manifest}")
+    pin_games(manifest, {appid: game for appid in hits})
+    print(f"{title} now uses SteamGridDB game {game} so run apply to fetch its art")
+
+
+# Looks up a SteamGridDB game for each wanted entry without one and records the picks in the manifest
+def resolve(manifest, key, want):
+    picks = {}
+    for appid, w in want.items():
+        if w["sgdb"]:
+            continue
+        hits = sgdb_search(clean_title(w["fields"]["appname"]), key)
+        if hits:
+            picks[appid] = hits[0]["id"]
+            print(f"  matched {w['fields']['appname']} to {hits[0]['name']} ({hits[0]['id']})")
+    pin_games(manifest, picks)
+    return picks
+
+
+# Lists each title next to the SteamGridDB game it uses with the least alike names first
+def review(manifest):
+    import difflib
+
+    key = require_key()
+    rows = []
+    for e in (m := load_manifest(manifest))["game"] + m["app"]:
+        if not e.get("sgdb"):
+            rows.append((0.0, e["title"], "no game picked yet"))
+            continue
+        name = sgdb_get(f"games/id/{e['sgdb']}", key).get("data", {}).get("name", "?")
+        score = difflib.SequenceMatcher(None, clean_title(e["title"]).lower(), name.lower()).ratio()
+        rows.append((score, e["title"], f"{name} ({e['sgdb']})"))
+    for score, title, name in sorted(rows):
+        print(f"{score:.2f}  {title}  ->  {name}")
+
+
+def search(term):
+    for g in sgdb_search(term, require_key())[:10]:
+        print(f"{g['id']}\t{g['name']}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Manage the Steam shortcuts and art for the htpc suite")
+    parser.add_argument("--manifest", default=str(MANIFEST))
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("apply", help="write the shortcuts and fetch any missing art")
+    a.add_argument("--no-art", action="store_true")
+    sub.add_parser("remove", help="take back every shortcut and art file the suite placed")
+    sub.add_parser("status", help="exit 0 when the shortcuts are in place")
+    sub.add_parser("capture", help="print manifest entries for shortcuts not in the manifest yet")
+    f = sub.add_parser("fix", help="point a title at a different SteamGridDB game")
+    f.add_argument("title")
+    f.add_argument("game", type=int)
+    sub.add_parser("review", help="list each title next to the SteamGridDB game it uses")
+    s = sub.add_parser("search", help="look up SteamGridDB game ids by name")
+    s.add_argument("term")
+    args = parser.parse_args()
+    if args.cmd == "apply":
+        apply(args.manifest, art=not args.no_art)
+    elif args.cmd == "remove":
+        remove()
+    elif args.cmd == "status":
+        return 0 if is_applied() else 1
+    elif args.cmd == "capture":
+        capture(args.manifest)
+    elif args.cmd == "fix":
+        fix(args.manifest, args.title, args.game)
+    elif args.cmd == "review":
+        review(args.manifest)
+    elif args.cmd == "search":
+        search(args.term)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

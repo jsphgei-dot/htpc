@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fake Steam that keeps running until another call passes -shutdown
+echo "$*" >> /tmp/steam-calls
+case " $* " in
+    *" -shutdown "*) pkill -x steam; exit 0 ;;
+esac
+while :; do sleep 1; done

@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# ds-bottom-screen on|off|status|prep|restore
+#
+# Phone bottom screen for melonDS (DS), Azahar (3DS) and Cemu (Wii U GamePad).
+#   on / off   master switch, stored as a flag file (on by default)
+#   prep       run by the EmuDeck launchers before a game starts. If the switch is on and an
+#              external display (the TV) is connected: turns on the laptop panel at 1024x768 to
+#              the right of the TV, splits the emulator so the bottom screen gets its own window,
+#              and starts ds-phone-vnc, which shares that window to the phone over VNC (port 5902).
+#              Otherwise the emulator keeps its normal single-window layout.
+#   restore    run when the launcher exits: normal layouts back, phone share stopped, and the
+#              laptop panel turned off again (only while the TV is connected, never the only screen)
+set -uo pipefail
+flag=~/.config/ds-bottom-screen/enabled
+state=~/.config/ds-bottom-screen/azahar-layout
+
+melon=~/.var/app/net.kuribo64.melonDS/config/melonDS/melonDS.toml
+azahar=~/.config/azahar-emu/qt-config.ini
+
+# melonDS: Window0 is the TV window, Window1 the extra window.
+# ScreenSizing 3 = auto, 4 = top only, 5 = bottom only. ScreenLayout 0 = natural, 3 = hybrid
+set_melon() {  # $1 = window0 sizing, $2 = window0 layout, $3 = window1 enabled, $4 = window1 sizing
+    python3 -I - "$melon" "$1" "$2" "$3" "$4" <<'PY'
+import sys, re
+path, s0, l0, en, s1 = sys.argv[1:]
+text = open(path).read()
+def section(name, body_fn):
+    global text
+    pat = re.compile(r'(^\[' + re.escape(name) + r'\]\n)(.*?)(?=^\[|\Z)', re.S | re.M)
+    m = pat.search(text)
+    body = body_fn(m.group(2) if m else '')
+    if m: text = text[:m.start()] + m.group(1) + body + text[m.end():]
+    else: text = text.rstrip('\n') + '\n\n[' + name + ']\n' + body
+def setkey(body, key, val):
+    if re.search(r'^' + key + r' = ', body, re.M):
+        return re.sub(r'^' + key + r' = .*$', key + ' = ' + val, body, flags=re.M)
+    return key + ' = ' + val + '\n' + body
+section('Instance0.Window0', lambda b: setkey(setkey(b, 'ScreenSizing', s0), 'ScreenLayout', l0))
+section('Instance0.Window1', lambda b: setkey(setkey(setkey(b, 'Enabled', en), 'ScreenSizing', s1), 'ScreenLayout', '0'))
+if not text.endswith('\n\n'): text = text.rstrip('\n') + '\n\n'
+open(path, 'w').write(text)
+PY
+}
+# Azahar: layout_option 4 = separate windows; restore whatever was saved before
+set_azahar() { sed -i -E "s/^layout_option=.*/layout_option=$1/; s/^layout_option\\\\default=.*/layout_option\\\\default=false/" "$azahar"; }
+
+# Cemu: open_pad opens the Wii U GamePad screen in its own window
+set_cemu() { sed -i "s#<open_pad>[a-z]*</open_pad>#<open_pad>$1</open_pad>#" ~/.config/Cemu/settings.xml; }
+
+tv_connected() {
+    # kernel connector state; instant and needs no session services (kscreen-doctor -j hung inside a launcher)
+    local c
+    for c in /sys/class/drm/card*-*; do
+        case "$c" in *eDP*|*Writeback*) continue ;; esac
+        [ "$(cat "$c/status" 2>/dev/null)" = connected ] && [ "$(cat "$c/enabled" 2>/dev/null)" = enabled ] && return 0
+    done
+    return 1
+}
+
+split_layouts() {
+    [ -f "$state" ] || grep -oP '^layout_option=\K.*' "$azahar" > "$state"
+    set_melon 4 0 true 5
+    set_azahar 4
+    set_cemu true
+}
+normal_layouts() {
+    set_melon 3 3 false 5
+    [ -f "$state" ] && { set_azahar "$(cat "$state")"; rm -f "$state"; }
+    set_cemu false
+}
+
+case "${1:-status}" in
+on)  touch "$flag"; echo "phone bottom screen: on (used automatically while the TV is connected)" ;;
+off) rm -f "$flag"; echo "phone bottom screen: off (games use their normal layouts)" ;;
+prep)
+    if [ -f "$flag" ] && tv_connected; then
+        split_layouts
+        timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor output.eDP-1.enable output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0 >/dev/null 2>&1
+        systemctl --user start ds-phone-vnc.service
+    else
+        normal_layouts
+    fi
+    ;;
+restore)
+    systemctl --user stop ds-phone-vnc.service 2>/dev/null
+    normal_layouts
+    tv_connected && timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor output.eDP-1.disable >/dev/null 2>&1
+    ;;
+status)
+    [ -f "$flag" ] && echo "switch: on" || echo "switch: off"
+    tv_connected && echo "tv: connected" || echo "tv: not connected"
+    echo "phone share: $(systemctl --user is-active ds-phone-vnc.service)"
+    ;;
+*) echo "usage: ds-bottom-screen on|off|status|prep|restore"; exit 2 ;;
+esac

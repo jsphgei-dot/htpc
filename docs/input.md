@@ -40,3 +40,18 @@ The layout is in [`shared/heliboard/dpad.json`](../shared/heliboard/dpad.json). 
 3. Open the D-pad with HeliBoard's **D-pad key** (turn it on in settings if it isn't showing), or set a space bar swipe to toggle the D-pad.
 
 If remote input from the phone stops working, check `journalctl --user -b | grep kdeconnect` for "RemoteDesktop portal not authenticated". See [Known issues](known-issues.md#kde-connect-remote-input-refused). On Windows, KDE Connect has its own Windows build, and HeliBoard works the same since it runs on the phone.
+
+## Phone as the DS, 3DS and GamePad bottom screen
+
+DS, 3DS and Wii U games need a second, touchable screen. While the TV is connected, the phone becomes that screen. Switch on **Phone bottom screen** and **EmuDeck couch fixes** in the suite, then run `linux/install.sh --vnc-box` once to create the `vnc-box` distrobox (x11vnc and adb) and pick the VNC password.
+
+When an EmuDeck launcher starts melonDS, Azahar or Cemu:
+
+1. [`ds-bottom-screen`](../linux/bin/ds-bottom-screen) `prep` checks that the TV is connected, turns on the laptop panel at 1024x768 beside it, and switches the emulator to a separate bottom screen window (melonDS window 1, Azahar's separate windows layout, Cemu's GamePad view).
+2. `ds-phone-vnc.service` runs [`ds-phone-vnc`](../linux/bin/ds-phone-vnc), which finds that window and shares only it with x11vnc from the distrobox.
+3. The phone's VNC app connects to port **5902**. Over USB with debugging allowed, [`ds-phone-adb`](../linux/bin/ds-phone-adb) forwards the phone's own `127.0.0.1:5902` to the laptop, so a cable works too.
+4. On exit, `restore` puts the normal layouts back, stops the share and turns the laptop panel off again.
+
+**The 50 ms touch extension.** Port 5902, where the phone expects the VNC server, is really [`ds-phone-tap-relay`](../linux/bin/ds-phone-tap-relay), which passes everything through to x11vnc on 5903. A phone tap arrives as a press and a release a few milliseconds apart, faster than the emulated touch screen is polled, so many taps never register. The relay holds every press down, and every release up, for at least 50 ms, so each tap spans a few frames. All other VNC traffic is untouched.
+
+`ds-bottom-screen off` (and `on`) is the master switch. With the TV unplugged, the games keep their normal single screen layout.

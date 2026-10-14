@@ -1,0 +1,1186 @@
+# Steam shortcuts and SteamGridDB art pins for htpc-steam-games
+# The keys are explained in docs/steam-games.md
+
+roms = "~/Emulation/roms"
+launchers = "~/Emulation/tools/launchers"
+
+[systems.n3ds]
+category = "Nintendo 3DS - Azahar (Standalone)"
+linux = { exe = '"{launchers}/azahar.sh"  "{rom}"' }
+windows = { exe = '"{exe:azahar.exe}"', options = '"{rom}"' }
+
+[systems.nds]
+category = "Nintendo DS - melonDS (Standalone)"
+linux = { exe = '"{launchers}/melonds.sh"', options = '"{rom}" -f' }
+windows = { exe = '"{exe:melonDS.exe}"', options = '"{rom}" -f' }
+
+[systems.gba]
+category = "Nintendo Game Boy Advance"
+linux = { exe = '"{launchers}/retroarch.sh" -L /mgba_libretro.so "{rom}"' }
+windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/mgba_libretro.dll "{rom}"' }
+
+[systems.nes]
+category = "Nintendo NES"
+linux = { exe = '"{launchers}/retroarch.sh" -L /mesen_libretro.so "{rom}"' }
+windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/mesen_libretro.dll "{rom}"' }
+
+[systems.snes]
+category = "Nintendo SNES (Super Nintendo)"
+linux = { exe = '"{launchers}/retroarch.sh" -L /snes9x_libretro.so "{rom}"' }
+windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/snes9x_libretro.dll "{rom}"' }
+
+[systems.n64]
+category = "Nintendo 64"
+linux = { exe = '"{launchers}/retroarch.sh" -L /mupen64plus_next_libretro.so "{rom}"' }
+windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/mupen64plus_next_libretro.dll "{rom}"' }
+
+[systems.gc]
+category = "Nintendo GameCube"
+linux = { exe = '"{launchers}/dolphin-emu.sh"', options = 'vblank_mode=0 %command% -b -e "{rom}"' }
+windows = { exe = '"{exe:Dolphin.exe}"', options = '-b -e "{rom}"' }
+
+[systems.wiiu]
+category = "Nintendo Wii U - Cemu Native"
+folder = "wiiu/roms"
+linux = { exe = '"{launchers}/cemu.sh"', options = 'vblank_mode=0 %command% -f -g "{rom}/title.tmd"' }
+windows = { exe = '"{exe:Cemu.exe}"', options = '-f -g "{rom}/title.tmd"' }
+
+[systems.ps2]
+category = "Sony PlayStation 2"
+linux = { exe = '"{launchers}/pcsx2-qt.sh"', options = '-batch -fullscreen -nogui "{rom}"' }
+windows = { exe = '"{exe:pcsx2-qt.exe}"', options = '-batch -fullscreen -nogui "{rom}"' }
+
+[[app]]
+title = "youtube-tv-kiosk.sh"
+appid = 2499359185
+linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/" }
+windows = { exe = '"{localappdata}/Programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"' }
+
+[[app]]
+title = "Switchfin"
+appid = 3372764245
+linux = { exe = '"/usr/bin/flatpak"', start = "/usr/bin/", options = '"run" "--branch=stable" "--arch=x86_64" "--command=/app/bin/Switchfin" "fun.dragonfly.switchfin"', flatpak = "fun.dragonfly.switchfin" }
+windows = { exe = '"{exe:Switchfin.exe}"' }
+
+[[app]]
+title = "EmulationStationDE"
+appid = 3165913599
+category = "favorite"
+linux = { exe = '"{launchers}/es-de/es-de.sh"', start = '"{home}/Applications/"', options = "gamescope -W 1920 -H 1080 -r 120 -f -- %command%" }
+
+[[app]]
+title = "Kodi"
+appid = 3470773425
+linux = { exe = '"/usr/bin/flatpak"', start = "/usr/bin/", options = '"run" "--branch=stable" "--arch=x86_64" "--command=kodi" "tv.kodi.Kodi"', flatpak = "tv.kodi.Kodi" }
+windows = { exe = '"{exe:kodi.exe}"' }
+
+[[app]]
+title = "Xenia"
+linux = { exe = "\"{launchers}/xenia.sh\"", options = "" }
+appid = 4093831082
+
+[[app]]
+title = "Xenia (Emulator)"
+linux = { exe = "\"{launchers}/xenia-emu.sh\"", options = "" }
+appid = 2306974105
+
+[[app]]
+title = "xemu (Emulator)"
+linux = { exe = "\"{launchers}/xemu-emu.sh\"", options = "" }
+appid = 4186900852
+
+[[app]]
+title = "Vita3K (Emulator)"
+linux = { exe = "\"{launchers}/vita3k.sh\"", options = "" }
+appid = 3867831913
+
+[[app]]
+title = "Supermodel (Emulator)"
+linux = { exe = "\"{launchers}/supermodel.sh\"", options = "" }
+appid = 3054126075
+
+[[app]]
+title = "shadPS4 (Emulator)"
+linux = { exe = "\"{launchers}/shadps4.sh\"", options = "" }
+appid = 3035765078
+
+[[app]]
+title = "ScummVM"
+linux = { exe = "\"{launchers}/scummvm.sh\"", options = "" }
+appid = 2720864306
+
+[[app]]
+title = "Ryujinx (Emulator)"
+linux = { exe = "\"{launchers}/ryujinx.sh\"", options = "" }
+appid = 2216313180
+
+[[app]]
+title = "RPCS3 (Emulator)"
+linux = { exe = "\"{launchers}/rpcs3.sh\"", options = "" }
+appid = 2850373201
+
+[[app]]
+title = "Rosalie's Mupen GUI (Emulator)"
+linux = { exe = "\"{launchers}/rosaliesmupengui.sh\"", options = "" }
+appid = 3846964102
+sgdb = 5369404
+art = { hero = 92580, long = 278858, tall = 286036 }
+
+[[app]]
+title = "RetroArch"
+linux = { exe = "\"{launchers}/retroarch.sh\"", options = "" }
+windows = { exe = '"{exe:retroarch.exe}"' }
+appid = 3573388461
+
+[[app]]
+title = "PrimeHack"
+linux = { exe = "\"{launchers}/primehack.sh\"", options = "" }
+appid = 2190041468
+
+[[app]]
+title = "PPSSPP (Emulator)"
+linux = { exe = "\"{launchers}/ppsspp.sh\"", options = "" }
+appid = 3972988833
+
+[[app]]
+title = "pcsx2-qt"
+linux = { exe = "\"{launchers}/pcsx2-qt.sh\"", options = "" }
+windows = { exe = '"{exe:pcsx2-qt.exe}"' }
+appid = 2950267806
+sgdb = 35439
+art = { hero = 23942, icon = 3974, logo = 1884, long = 74081, tall = 162646 }
+
+[[app]]
+title = "Model 2 (emulator)"
+linux = { exe = "\"{launchers}/model-2-emulator.sh\"", options = "" }
+appid = 2794349291
+
+[[app]]
+title = "mGBA (Emulator)"
+linux = { exe = "\"{launchers}/mgba.sh\"", options = "" }
+appid = 2402708048
+
+[[app]]
+title = "melonDS (Emulator)"
+linux = { exe = "\"{launchers}/melonds.sh\"", options = "" }
+windows = { exe = '"{exe:melonDS.exe}"' }
+appid = 3368102557
+
+[[app]]
+title = "MAME (Emulator)"
+linux = { exe = "\"{launchers}/mame.sh\"", options = "" }
+appid = 2874068933
+
+[[app]]
+title = "flycast (Emulator)"
+linux = { exe = "\"{launchers}/flycast.sh\"", options = "" }
+appid = 3192364615
+
+[[app]]
+title = "Eden"
+linux = { exe = "\"{launchers}/eden.sh\"", options = "" }
+appid = 3966656898
+
+[[app]]
+title = "DuckStation (Emulator)"
+linux = { exe = "\"{launchers}/duckstation.sh\"", options = "" }
+appid = 2747494874
+
+[[app]]
+title = "Dolphin (Emulator)"
+linux = { exe = "\"{launchers}/dolphin-emu.sh\"", options = "" }
+windows = { exe = '"{exe:Dolphin.exe}"' }
+appid = 3599511441
+
+[[app]]
+title = "Citron (Emulator)"
+linux = { exe = "\"{launchers}/citron.sh\"", options = "" }
+appid = 3038553856
+sgdb = 5471414
+art = { hero = 129950, long = 507429, tall = 629552 }
+
+[[app]]
+title = "Cemu (Emulator)"
+linux = { exe = "\"{launchers}/cemu.sh\"", options = "" }
+windows = { exe = '"{exe:Cemu.exe}"' }
+appid = 3837154555
+
+[[app]]
+title = "BigPEmu"
+linux = { exe = "\"{launchers}/bigpemu.sh\"", options = "" }
+appid = 3089454877
+
+[[app]]
+title = "Azahar (Emulator)"
+linux = { exe = "\"{launchers}/azahar.sh\"", options = "" }
+windows = { exe = '"{exe:azahar.exe}"' }
+appid = 3361532509
+
+[[app]]
+title = "armsx2"
+linux = { exe = "\"{launchers}/armsx2.sh\"", options = "" }
+appid = 2605644704
+
+[[app]]
+title = "ares (Emulator)"
+linux = { exe = "\"{launchers}/ares-emu.sh\"", options = "" }
+appid = 3775129170
+
+[[game]]
+title = "Wipeout 3"
+system = "n3ds"
+rom = "Wipeout 3.cci"
+appid = 2404586707
+sgdb = 5276779
+art = { hero = 51971, icon = 91712, logo = 82922, long = 713295, tall = 126476 }
+
+[[game]]
+title = "Wipeout 2"
+system = "n3ds"
+rom = "Wipeout 2.cci"
+appid = 3249536941
+sgdb = 5331658
+art = { tall = 235880 }
+
+[[game]]
+title = "WarioWare Gold (Demo)"
+system = "n3ds"
+rom = "WarioWare Gold (Demo).app"
+appid = 3182614190
+
+[[game]]
+title = "The Legend of Zelda - Tri Force Heroes"
+system = "n3ds"
+rom = "The Legend of Zelda - Tri Force Heroes.app"
+appid = 3805615862
+
+[[game]]
+title = "The Legend of Zelda - Link's Awakening DX"
+system = "n3ds"
+rom = "The Legend of Zelda - Link's Awakening DX.app"
+appid = 3574267763
+
+[[game]]
+title = "The Legend of Zelda - A Link Between Worlds"
+system = "n3ds"
+rom = "The Legend of Zelda - A Link Between Worlds.cci"
+appid = 3108486242
+
+[[game]]
+title = "Tetris Axis"
+system = "n3ds"
+rom = "Tetris Axis.cci"
+appid = 3603772274
+
+[[game]]
+title = "Terraria"
+system = "n3ds"
+rom = "Terraria.app"
+appid = 2956149847
+sgdb = 1226
+art = { hero = 22743, icon = 103177, logo = 9297, long = 1937, tall = 225608 }
+
+[[game]]
+title = "Super Smash Bros. for Nintendo 3DS"
+system = "n3ds"
+rom = "Super Smash Bros. for Nintendo 3DS.cci"
+appid = 2851778552
+
+[[game]]
+title = "Super Mario 3D Land"
+system = "n3ds"
+rom = "Super Mario 3D Land.cci"
+appid = 2152698417
+sgdb = 36776
+art = { hero = 1855, icon = 404, logo = 938, long = 29653, tall = 45009 }
+
+[[game]]
+title = "Sonic the Hedgehog - Triple Trouble"
+system = "n3ds"
+rom = "Sonic the Hedgehog - Triple Trouble.app"
+appid = 3358729331
+
+[[game]]
+title = "Shovel Knight - Treasure Trove"
+system = "n3ds"
+rom = "Shovel Knight - Treasure Trove.app"
+appid = 3140224835
+
+[[game]]
+title = "Shantae and the Pirate's Curse"
+system = "n3ds"
+rom = "Shantae and the Pirate's Curse.app"
+appid = 4286534742
+sgdb = 6498
+art = { hero = 21256, icon = 9418, logo = 19143, long = 335869, tall = 113254 }
+
+[[game]]
+title = "Scribblenauts Unlimited"
+system = "n3ds"
+rom = "Scribblenauts Unlimited.cci"
+appid = 2270344298
+sgdb = 2219
+art = { hero = 2238, icon = 120117, logo = 2787, long = 332093, tall = 39082 }
+
+[[game]]
+title = "Pokemon X"
+system = "n3ds"
+rom = "Pokemon X.cci"
+appid = 2790564684
+sgdb = 5245290
+art = { hero = 68364, icon = 65890, logo = 73503, long = 87565, tall = 152069 }
+
+[[game]]
+title = "Pokemon Super Mystery Dungeon"
+system = "n3ds"
+rom = "Pokemon Super Mystery Dungeon.cci"
+appid = 2535925906
+sgdb = 5248972
+art = { hero = 18042, icon = 23779, logo = 8469, long = 102957, tall = 203981 }
+
+[[game]]
+title = "Pokemon Omega Ruby"
+system = "n3ds"
+rom = "Pokemon Omega Ruby.cci"
+appid = 3501927822
+sgdb = 36709
+art = { hero = 35734, icon = 439, logo = 73564, long = 7410, tall = 647748 }
+
+[[game]]
+title = "Pokemon Moon"
+system = "n3ds"
+rom = "Pokemon Moon.cci"
+appid = 2434563903
+sgdb = 35665
+art = { hero = 149607, icon = 732, logo = 8657, long = 263681, tall = 646240 }
+
+[[game]]
+title = "Pokemon Crystal"
+system = "n3ds"
+rom = "Pokemon Crystal.app"
+appid = 2929766098
+sgdb = 5361486
+art = { hero = 110568, long = 459458, tall = 459457 }
+
+[[game]]
+title = "Pokemon Blue"
+system = "n3ds"
+rom = "Pokemon Blue.app"
+appid = 4053620769
+sgdb = 5509443
+art = { tall = 676739 }
+
+[[game]]
+title = "Pilotwings Resort"
+system = "n3ds"
+rom = "Pilotwings Resort.cci"
+appid = 3105100190
+sgdb = 5274055
+art = { hero = 39664, icon = 4476, logo = 29694, long = 291842, tall = 121006 }
+
+[[game]]
+title = "Paper Mario - Sticker Star"
+system = "n3ds"
+rom = "Paper Mario - Sticker Star.cci"
+appid = 2314915973
+
+[[game]]
+title = "Nintendogs + Cats"
+system = "n3ds"
+rom = "Nintendogs + Cats.cci"
+appid = 2333479784
+
+[[game]]
+title = "New Super Mario Bros. 2"
+system = "n3ds"
+rom = "New Super Mario Bros. 2.cci"
+appid = 3883688031
+sgdb = 5245271
+art = { hero = 18728, icon = 409, logo = 990, long = 104730, tall = 113050 }
+
+[[game]]
+title = "Monster Hunter 4 Ultimate"
+system = "n3ds"
+rom = "Monster Hunter 4 Ultimate.app"
+appid = 2699485920
+sgdb = 5252764
+art = { hero = 50228, icon = 276, logo = 8259, long = 119417, tall = 62491 }
+
+[[game]]
+title = "Miitopia"
+system = "n3ds"
+rom = "Miitopia.app"
+appid = 3269116991
+sgdb = 5254522
+art = { hero = 21539, icon = 4462, logo = 21944, long = 474696, tall = 475072 }
+
+[[game]]
+title = "Mega Man Legacy Collection"
+system = "n3ds"
+rom = "Mega Man Legacy Collection.app"
+appid = 4135074330
+sgdb = 7333
+art = { hero = 1716, icon = 101227, logo = 51692, long = 28966, tall = 129686 }
+
+[[game]]
+title = "Mario Tennis Open"
+system = "n3ds"
+rom = "Mario Tennis Open.cci"
+appid = 3150673529
+sgdb = 5253136
+art = { hero = 3518, icon = 415, logo = 32146, long = 144515, tall = 500459 }
+
+[[game]]
+title = "Mario Party - Island Tour"
+system = "n3ds"
+rom = "Mario Party - Island Tour.cci"
+appid = 2483099558
+
+[[game]]
+title = "Mario Kart 7"
+system = "n3ds"
+rom = "Mario Kart 7.cci"
+appid = 3677798837
+sgdb = 35506
+art = { hero = 3552, icon = 2418, logo = 946, long = 28773, tall = 277952 }
+
+[[game]]
+title = "Mario & Luigi - Dream Team"
+system = "n3ds"
+rom = "Mario & Luigi - Dream Team.cci"
+appid = 2457499104
+
+[[game]]
+title = "Luigi's Mansion"
+system = "n3ds"
+rom = "Luigi's Mansion.app"
+appid = 2940763775
+sgdb = 38627
+art = { hero = 211, icon = 408, logo = 7102, long = 33908, tall = 82475 }
+
+[[game]]
+title = "Luigi's Mansion - Dark Moon"
+system = "n3ds"
+rom = "Luigi's Mansion - Dark Moon.cci"
+appid = 2189436216
+
+[[game]]
+title = "LEGO Star Wars III - The Clone Wars"
+system = "n3ds"
+rom = "LEGO Star Wars III - The Clone Wars.cci"
+appid = 4092264825
+
+[[game]]
+title = "LEGO City Undercover - The Chase Begins"
+system = "n3ds"
+rom = "LEGO City Undercover - The Chase Begins.cci"
+appid = 2327054953
+
+[[game]]
+title = "Kirby - Triple Deluxe"
+system = "n3ds"
+rom = "Kirby - Triple Deluxe.cci"
+appid = 3832574016
+
+[[game]]
+title = "Kirby - Planet Robobot"
+system = "n3ds"
+rom = "Kirby - Planet Robobot.cci"
+appid = 2439061567
+
+[[game]]
+title = "Gunman Clive"
+system = "n3ds"
+rom = "Gunman Clive.app"
+appid = 2853395790
+sgdb = 3392
+art = { hero = 4021, icon = 78952, logo = 2095, long = 631263, tall = 79723 }
+
+[[game]]
+title = "Animal Crossing - New Leaf"
+system = "n3ds"
+rom = "Animal Crossing - New Leaf.cci"
+appid = 2320862621
+
+[[game]]
+title = "3D Sonic the Hedgehog"
+system = "n3ds"
+rom = "3D Sonic the Hedgehog.app"
+appid = 2895706009
+
+[[game]]
+title = "Yoshi's Story (U) (M2) [!]"
+system = "n64"
+rom = "Yoshi's Story (U) (M2) [!].z64"
+appid = 2851892156
+
+[[game]]
+title = "Worms - Armageddon (U) (M3) [!]"
+system = "n64"
+rom = "Worms - Armageddon (U) (M3) [!].z64"
+appid = 3679935621
+
+[[game]]
+title = "Wave Race 64 (U) (V1.1) [!]"
+system = "n64"
+rom = "Wave Race 64 (U) (V1.1) [!].z64"
+appid = 2221475546
+
+[[game]]
+title = "Tony Hawk's Pro Skater 3 (U)"
+system = "n64"
+rom = "Tony Hawk's Pro Skater 3 (U).z64"
+appid = 2343914549
+
+[[game]]
+title = "Superman (U) (M3) [!]"
+system = "n64"
+rom = "Superman (U) (M3) [!].z64"
+appid = 2330162598
+sgdb = 5467326
+art = { hero = 119438, long = 493492, tall = 493502 }
+
+[[game]]
+title = "Super Smash Bros. (U) [!]"
+system = "n64"
+rom = "Super Smash Bros. (U) [!].z64"
+appid = 2282783241
+sgdb = 33624
+art = { hero = 17344, long = 425197, tall = 46868 }
+
+[[game]]
+title = "Super Mario 64 (U) [!]"
+system = "n64"
+rom = "Super Mario 64 (U) [!].z64"
+appid = 3918449918
+
+[[game]]
+title = "Star Wars Episode I - Battle for Naboo (U) [!]"
+system = "n64"
+rom = "Star Wars Episode I - Battle for Naboo (U) [!].z64"
+appid = 2737091787
+
+[[game]]
+title = "Star Wars - Shadows of the Empire (U) (V1.2) [!]"
+system = "n64"
+rom = "Star Wars - Shadows of the Empire (U) (V1.2) [!].z64"
+appid = 3831042797
+
+[[game]]
+title = "Star Wars - Rogue Squadron (U) (M3) [!]"
+system = "n64"
+rom = "Star Wars - Rogue Squadron (U) (M3) [!].z64"
+appid = 3766266460
+sgdb = 38815
+art = { hero = 10021, long = 200529, tall = 254879 }
+
+[[game]]
+title = "Star Fox 64 (U) (V1.1) [!]"
+system = "n64"
+rom = "Star Fox 64 (U) (V1.1) [!].z64"
+appid = 2476050592
+
+[[game]]
+title = "Rush 2 - Extreme Racing USA (U) [!]"
+system = "n64"
+rom = "Rush 2 - Extreme Racing USA (U) [!].z64"
+appid = 4198371765
+
+[[game]]
+title = "Pokemon Stadium (USA) (Rev B)"
+system = "n64"
+rom = "Pokemon Stadium (USA) (Rev B).n64"
+appid = 2982907554
+
+[[game]]
+title = "Paper Mario (U) [!]"
+system = "n64"
+rom = "Paper Mario (U) [!].z64"
+appid = 3744314350
+
+[[game]]
+title = "Off Road Challenge (USA)"
+system = "n64"
+rom = "Off Road Challenge (USA).n64"
+appid = 3733656679
+
+[[game]]
+title = "New Tetris, The (U) [!]"
+system = "n64"
+rom = "New Tetris, The (U) [!].z64"
+appid = 3565647232
+
+[[game]]
+title = "Namco Museum 64 (U) [!]"
+system = "n64"
+rom = "Namco Museum 64 (U) [!].z64"
+appid = 3109265140
+
+[[game]]
+title = "NASCAR 99 (U) [!]"
+system = "n64"
+rom = "NASCAR 99 (U) [!].z64"
+appid = 3036678787
+
+[[game]]
+title = "NASCAR 2000 (U) [!]"
+system = "n64"
+rom = "NASCAR 2000 (U) [!].z64"
+appid = 3385214927
+
+[[game]]
+title = "Monster Truck Madness 64 (U) [!]"
+system = "n64"
+rom = "Monster Truck Madness 64 (U) [!].z64"
+appid = 3340265455
+
+[[game]]
+title = "Monopoly (U) [!]"
+system = "n64"
+rom = "Monopoly (U) [!].z64"
+appid = 3230907990
+
+[[game]]
+title = "Mega Man 64 (U) [!]"
+system = "n64"
+rom = "Mega Man 64 (U) [!].z64"
+appid = 2601602608
+
+[[game]]
+title = "Mario Tennis (U) [!]"
+system = "n64"
+rom = "Mario Tennis (U) [!].z64"
+appid = 3140017903
+
+[[game]]
+title = "Mario Party 3 (U) [!]"
+system = "n64"
+rom = "Mario Party 3 (U) [!].z64"
+appid = 3570651350
+
+[[game]]
+title = "Mario Party 2 (U) [!]"
+system = "n64"
+rom = "Mario Party 2 (U) [!].z64"
+appid = 3445160705
+
+[[game]]
+title = "Mario Party (U) [!]"
+system = "n64"
+rom = "Mario Party (U) [!].z64"
+appid = 3664617533
+
+[[game]]
+title = "Mario Kart 64 (U) [!]"
+system = "n64"
+rom = "Mario Kart 64 (U) [!].z64"
+appid = 3476433051
+
+[[game]]
+title = "Mario Golf (U) [!]"
+system = "n64"
+rom = "Mario Golf (U) [!].z64"
+appid = 3138098577
+
+[[game]]
+title = "Legend of Zelda, The - Ocarina of Time (U) (V1.2) [!]"
+system = "n64"
+rom = "Legend of Zelda, The - Ocarina of Time (U) (V1.2) [!].z64"
+appid = 3090339714
+sgdb = 5505561
+art = { hero = 186381, long = 851632, tall = 851633 }
+
+[[game]]
+title = "Legend of Zelda, The - Majora's Mask (U) [!]"
+system = "n64"
+rom = "Legend of Zelda, The - Majora's Mask (U) [!].z64"
+appid = 3966627806
+
+[[game]]
+title = "Kirby 64 - The Crystal Shards (U) [!]"
+system = "n64"
+rom = "Kirby 64 - The Crystal Shards (U) [!].z64"
+appid = 3145520669
+
+[[game]]
+title = "F-ZERO X (U) [!]"
+system = "n64"
+rom = "F-ZERO X (U) [!].z64"
+appid = 3426126727
+
+[[game]]
+title = "Yoshi's Island DS"
+system = "nds"
+rom = "Yoshi's Island DS.nds"
+appid = 3103989124
+sgdb = 37
+art = { hero = 110767, icon = 5557, logo = 16047, long = 9731, tall = 45020 }
+
+[[game]]
+title = "The Legend of Zelda - Spirit Tracks"
+system = "nds"
+rom = "The Legend of Zelda - Spirit Tracks.nds"
+appid = 2371490236
+
+[[game]]
+title = "Star Wars - The Clone Wars - Jedi Alliance"
+system = "nds"
+rom = "Star Wars - The Clone Wars - Jedi Alliance.nds"
+appid = 3271369088
+
+[[game]]
+title = "Sonic Colors"
+system = "nds"
+rom = "Sonic Colors.nds"
+appid = 2977108886
+sgdb = 4584
+art = { hero = 6615, icon = 76157, logo = 24959, long = 26115, tall = 163323 }
+
+[[game]]
+title = "Puzzler"
+system = "nds"
+rom = "Puzzler.nds"
+appid = 2221426948
+sgdb = 22112
+art = { hero = 153715, logo = 128017, long = 679266, tall = 512732 }
+
+[[game]]
+title = "Pokemon White"
+system = "nds"
+rom = "Pokemon White.nds"
+appid = 2213770061
+sgdb = 5245275
+art = { long = 157486, tall = 96273 }
+
+[[game]]
+title = "Pokemon Platinum"
+system = "nds"
+rom = "Pokemon Platinum.nds"
+appid = 2754184391
+sgdb = 5366054
+art = { long = 272945, tall = 272944 }
+
+[[game]]
+title = "Pokemon Platinum Plus"
+system = "nds"
+rom = "Pokemon Platinum Plus.nds"
+appid = 2866079002
+sgdb = 38536
+art = { icon = 10381, logo = 73565 }
+
+[[game]]
+title = "Pokemon Mystery Dungeon - Explorers of Time"
+system = "nds"
+rom = "Pokemon Mystery Dungeon - Explorers of Time.nds"
+appid = 2166080879
+
+[[game]]
+title = "Pokemon Moon Black 2"
+system = "nds"
+rom = "Pokemon Moon Black 2.nds"
+appid = 3082574480
+sgdb = 5453878
+art = { hero = 141813, logo = 166011, long = 595491, tall = 746867 }
+
+[[game]]
+title = "Pokemon - SoulSilver Version"
+system = "nds"
+rom = "Pokemon - SoulSilver Version.nds"
+appid = 3206787000
+
+[[game]]
+title = "Pokemon - HeartGold Version"
+system = "nds"
+rom = "Pokemon - HeartGold Version.nds"
+appid = 2284234032
+
+[[game]]
+title = "Plants Vs Zombies"
+system = "nds"
+rom = "Plants Vs Zombies.nds"
+appid = 3288799759
+sgdb = 5483971
+art = { long = 592418, tall = 592419 }
+
+[[game]]
+title = "New Super Mario Bros."
+system = "nds"
+rom = "New Super Mario Bros..nds"
+appid = 2569175917
+sgdb = 37981
+art = { hero = 80404, icon = 3369, logo = 85325, long = 335965, tall = 45003 }
+
+[[game]]
+title = "Namco Museum DS"
+system = "nds"
+rom = "Namco Museum DS.nds"
+appid = 3376733053
+sgdb = 5276806
+art = { hero = 113145, icon = 8722, logo = 118459, long = 470655, tall = 470656 }
+
+[[game]]
+title = "Marvel Super Hero Squad"
+system = "nds"
+rom = "Marvel Super Hero Squad.nds"
+appid = 3738199618
+sgdb = 38945
+art = { hero = 39829, icon = 7515, logo = 27445, long = 28080, tall = 476804 }
+
+[[game]]
+title = "Marvel Super Hero Squad - The Infinity Gauntlet"
+system = "nds"
+rom = "Marvel Super Hero Squad - The Infinity Gauntlet.nds"
+appid = 2296094081
+
+[[game]]
+title = "Mario Party DS"
+system = "nds"
+rom = "Mario Party DS.nds"
+appid = 4126605099
+sgdb = 34995
+art = { hero = 10112, icon = 2244, logo = 12691, long = 123469, tall = 97439 }
+
+[[game]]
+title = "Mario Kart DS"
+system = "nds"
+rom = "Mario Kart DS.nds"
+appid = 4071094861
+sgdb = 25624
+art = { hero = 73013, icon = 298, logo = 1111, long = 9501, tall = 48189 }
+
+[[game]]
+title = "Mario & Luigi - Bowser's Inside Story"
+system = "nds"
+rom = "Mario & Luigi - Bowser's Inside Story.nds"
+appid = 3288943358
+
+[[game]]
+title = "LEGO Star Wars - The Complete Saga"
+system = "nds"
+rom = "LEGO Star Wars - The Complete Saga.nds"
+appid = 3354870280
+
+[[game]]
+title = "LEGO Harry Potter - Years 1-4"
+system = "nds"
+rom = "LEGO Harry Potter - Years 1-4.nds"
+appid = 3454825249
+
+[[game]]
+title = "Kirby Super Star Ultra"
+system = "nds"
+rom = "Kirby Super Star Ultra.nds"
+appid = 3759639543
+
+[[game]]
+title = "Kirby Mass Attack"
+system = "nds"
+rom = "Kirby Mass Attack.nds"
+appid = 3473300159
+sgdb = 34717
+art = { hero = 20232, icon = 112917, logo = 68223, long = 263725, tall = 83048 }
+
+[[game]]
+title = "Flash Focus"
+system = "nds"
+rom = "Flash Focus.nds"
+appid = 4111494624
+
+[[game]]
+title = "Brain Age"
+system = "nds"
+rom = "Brain Age.nds"
+appid = 2559157072
+sgdb = 5333809
+art = { long = 836915, tall = 532999 }
+
+[[game]]
+title = "Avatar - The Last Airbender"
+system = "nds"
+rom = "Avatar - The Last Airbender.nds"
+appid = 2719420075
+
+[[game]]
+title = "Pokemon - FireRed Version (USA, Europe)"
+system = "gba"
+rom = "Pokemon - FireRed Version (USA, Europe).gba"
+appid = 2709288894
+
+[[game]]
+title = "Pokemon - Emerald Version (USA, Europe)"
+system = "gba"
+rom = "Pokemon - Emerald Version (USA, Europe).gba"
+appid = 4268690818
+
+[[game]]
+title = "Super Smash Bros. Melee (USA) (En,Ja) (Rev 2)"
+system = "gc"
+rom = "Super Smash Bros. Melee (USA) (En,Ja) (Rev 2).rvz"
+appid = 4086499083
+
+[[game]]
+title = "Shonen Jump's One Piece - Grand Adventure (USA)"
+system = "gc"
+rom = "Shonen Jump's One Piece - Grand Adventure (USA).iso"
+appid = 3713964120
+sgdb = 37986
+art = { hero = 37661, icon = 5414, logo = 89320, long = 9545, tall = 355936 }
+
+[[game]]
+title = "Pikmin 2 (USA)"
+system = "gc"
+rom = "Pikmin 2 (USA).iso"
+appid = 3457519405
+
+[[game]]
+title = "Pikmin (USA) (v1.01)"
+system = "gc"
+rom = "Pikmin (USA) (v1.01).iso"
+appid = 3901877908
+
+[[game]]
+title = "Paper Mario - The Thousand-Year Door (USA)"
+system = "gc"
+rom = "Paper Mario - The Thousand-Year Door (USA).iso"
+appid = 2251482411
+
+[[game]]
+title = "Pac-Man World 2 (USA)"
+system = "gc"
+rom = "Pac-Man World 2 (USA).rvz"
+appid = 3324879391
+
+[[game]]
+title = "Legend of Zelda, The - The Wind Waker (USA)"
+system = "gc"
+rom = "Legend of Zelda, The - The Wind Waker (USA).iso"
+appid = 2202772122
+
+[[game]]
+title = "Crazy Taxi (USA)"
+system = "gc"
+rom = "Crazy Taxi (USA).iso"
+appid = 4034636264
+
+[[game]]
+title = "Burnout 2 - Point of Impact (USA)"
+system = "gc"
+rom = "Burnout 2 - Point of Impact (USA).iso"
+appid = 2699724620
+
+[[game]]
+title = "Animal Crossing (USA)"
+system = "gc"
+rom = "Animal Crossing (USA).iso"
+appid = 2213299732
+
+[[game]]
+title = "ATV - Quad Power Racing 2 (USA)"
+system = "gc"
+rom = "ATV - Quad Power Racing 2 (USA).iso"
+appid = 4251187135
+
+[[game]]
+title = "Super Mario World (USA)"
+system = "snes"
+rom = "Super Mario World (USA).sfc"
+appid = 3463894191
+
+[[game]]
+title = "Kirby Super Star (USA)"
+system = "snes"
+rom = "Kirby Super Star (USA).sfc"
+appid = 3668665174
+
+[[game]]
+title = "Yoshi's Woolly World"
+system = "wiiu"
+rom = "Yoshi's Woolly World"
+appid = 4183735149
+sgdb = 34485
+art = { hero = 3888, icon = 414, logo = 25886, long = 157134, tall = 80945 }
+
+[[game]]
+title = "Wii Party U"
+system = "wiiu"
+rom = "Wii Party U"
+appid = 3037538521
+sgdb = 35070
+art = { hero = 22161, icon = 8643, logo = 24489, long = 331357, tall = 373028 }
+
+[[game]]
+title = "The Legend of Zelda - Twilight Princess HD"
+system = "wiiu"
+rom = "The Legend of Zelda - Twilight Princess HD"
+appid = 2588192088
+
+[[game]]
+title = "The Legend of Zelda - The Wind Waker HD"
+system = "wiiu"
+rom = "The Legend of Zelda - The Wind Waker HD"
+appid = 3135453006
+
+[[game]]
+title = "The Legend of Zelda - Phantom Hourglass"
+system = "wiiu"
+rom = "The Legend of Zelda - Phantom Hourglass"
+appid = 2667956837
+
+[[game]]
+title = "The Legend of Zelda - A Link to the Past"
+system = "wiiu"
+rom = "The Legend of Zelda - A Link to the Past"
+appid = 4055450425
+
+[[game]]
+title = "Super Mario Maker"
+system = "wiiu"
+rom = "Super Mario Maker"
+appid = 4253636681
+sgdb = 37538
+art = { hero = 22737, icon = 116939, logo = 125645, long = 693632, tall = 551581 }
+
+[[game]]
+title = "Super Mario 3D World"
+system = "wiiu"
+rom = "Super Mario 3D World"
+appid = 2327622974
+sgdb = 36415
+art = { hero = 56795, icon = 3187, logo = 914, long = 408389, tall = 408388 }
+
+[[game]]
+title = "Shovel Knight"
+system = "wiiu"
+rom = "Shovel Knight"
+appid = 4103048976
+sgdb = 5439113
+art = { hero = 95168, icon = 92181, logo = 58792, long = 393557, tall = 192745 }
+
+[[game]]
+title = "Pushmo World"
+system = "wiiu"
+rom = "Pushmo World"
+appid = 4291534039
+sgdb = 5256109
+art = { hero = 22027, icon = 18664, logo = 23392, long = 112094, tall = 112093 }
+
+[[game]]
+title = "Pikmin 3"
+system = "wiiu"
+rom = "Pikmin 3"
+appid = 2626912410
+sgdb = 35063
+art = { hero = 17976, icon = 119537, logo = 24459, long = 85989, tall = 47396 }
+
+[[game]]
+title = "Kirby and the Rainbow Curse"
+system = "wiiu"
+rom = "Kirby and the Rainbow Curse"
+appid = 3530210875
+sgdb = 34662
+art = { hero = 4066, icon = 67596, logo = 2222, long = 545404, tall = 184595 }
+
+[[game]]
+title = "Little Inferno"
+system = "wiiu"
+rom = "Little Inferno"
+appid = 2490802716
+sgdb = 2284
+art = { hero = 21974, icon = 16137, logo = 4222, long = 450898, tall = 48092 }
+
+[[game]]
+title = "Kirby 64 The Crystal Shards"
+system = "wiiu"
+rom = "Kirby 64 The Crystal Shards"
+appid = 3674092276
+
+[[game]]
+title = "Captain Toad Treasure Tracker"
+system = "wiiu"
+rom = "Captain Toad Treasure Tracker"
+appid = 2846225948
+
+[[game]]
+title = "Van Helsing (USA)"
+system = "ps2"
+rom = "Van Helsing (USA).chd"
+appid = 2548505424
+
+[[game]]
+title = "Splashdown"
+system = "ps2"
+rom = "Splashdown.iso"
+appid = 3582407287
+sgdb = 4578
+art = { hero = 25430, icon = 32118, logo = 72366, long = 7407, tall = 284604 }
+
+[[game]]
+title = "SSX Tricky (USA)"
+system = "ps2"
+rom = "SSX Tricky (USA).chd"
+appid = 2737695957
+
+[[game]]
+title = "Resident Evil 4 (USA)"
+system = "ps2"
+rom = "Resident Evil 4 (USA).chd"
+appid = 2990621542
+
+[[game]]
+title = "Gran Turismo 4 - Spec II"
+system = "ps2"
+rom = "Gran Turismo 4 - Spec II.iso"
+appid = 3098359804
+
+[[game]]
+title = "Gran Turismo 4 (USA) (Online Public Beta)"
+system = "ps2"
+rom = "Gran Turismo 4 (USA) (Online Public Beta).iso"
+appid = 3203444510
+
+[[game]]
+title = "Gran Turismo 3 - A-Spec (USA) (v1.10)"
+system = "ps2"
+rom = "Gran Turismo 3 - A-Spec (USA) (v1.10).chd"
+appid = 3046051465
+
+[[game]]
+title = "Final Fantasy X (USA)"
+system = "ps2"
+rom = "Final Fantasy X (USA).chd"
+appid = 2217787589
+
+[[game]]
+title = "Devil May Cry 3 - Dante's Awakening (USA) (En,Ja,Ko)"
+system = "ps2"
+rom = "Devil May Cry 3 - Dante's Awakening (USA) (En,Ja,Ko).chd"
+appid = 2616674283
+
+[[game]]
+title = "Ace Combat 04 - Shattered Skies (USA)"
+system = "ps2"
+rom = "Ace Combat 04 - Shattered Skies (USA).chd"
+appid = 3578654475
+
+[[game]]
+title = "Pokemon Black 2"
+system = "nds"
+rom = "Pokemon Black 2.nds"
+appid = 3997102529
+sgdb = 34483
+art = { hero = 69567, icon = 46535, logo = 3054, long = 157485, tall = 96274 }
+
+[[game]]
+title = "Gran Turismo 4 (USA) (Beta)"
+system = "ps2"
+rom = "Gran Turismo 4 (USA) (Beta).iso"
+appid = 2322753112
+sgdb = 36712
+art = { hero = 10430, icon = 99631, logo = 35792, long = 28181, tall = 164288 }
+
+[[game]]
+title = "Heavy Barrel (USA)"
+system = "nes"
+rom = "Heavy Barrel (USA).nes"
+appid = 2986814286
+

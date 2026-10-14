@@ -1,0 +1,20 @@
+# Elevated side of the htpc suite on Windows that takes enable or disable and one fixed component name
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidateSet('enable', 'disable')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('l3r3-quit', 'controller-wake')][string]$Component
+)
+
+$ErrorActionPreference = 'Stop'
+$files = Join-Path $PSScriptRoot 'files'
+
+switch ($Component) {
+    'l3r3-quit' {
+        $script = Join-Path $files 'l3r3-quit\install-l3r3-quit.ps1'
+        if ($Action -eq 'enable') { & $script } else { & $script -Uninstall }
+    }
+    'controller-wake' {
+        $script = Join-Path $files 'controller-wake\enable-controller-wake.ps1'
+        if ($Action -eq 'enable') { & $script } else { & $script -Disable }
+    }
+}

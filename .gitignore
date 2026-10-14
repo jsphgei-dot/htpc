@@ -1,7 +1,7 @@
 # Built from windows/l3r3-quit by build.cmd
 windows/l3r3-quit.exe
-bin/
-obj/
+windows/**/bin/
+windows/**/obj/
 
 # Python bytecode from running the suite and its tests
 __pycache__/

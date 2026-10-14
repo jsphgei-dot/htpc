@@ -9,6 +9,8 @@ OWNED=$SHARE/owned
 BACKUP=.htpc-suite.bak
 LOGIN=/etc/plasmalogin.conf
 RULES=(99-controller-wakeup.rules 99-powercap.rules)
+CRED=/etc/htpc-suite/rom-share.cred
+FSTAB_MARK='#htpc-suite# '
 
 owned() { grep -qxF "$1" "$OWNED" 2>/dev/null; }
 own() { owned "$1" || echo "$1" >> "$OWNED"; }
@@ -80,6 +82,107 @@ file() {
     if [ "$1" = enable ]; then place "$2"; else unplace "$2"; fi
 }
 
+rom_share_paths() {
+    local user home
+    user=$(login_user)
+    home=$(getent passwd "$user" | cut -d: -f6)
+    SHARE_UID=$(id -u "$user")
+    SHARE_GID=$(id -g "$user")
+    WHERE=$(realpath -m "$home/Emulation/roms-share")
+    UNIT=/etc/systemd/system/$(systemd-escape --path "$WHERE")
+}
+
+# Comments out or brings back fstab lines that mount the shared folder
+fstab_lines() {
+    local mode=$1 tmp line where
+    [ -f /etc/fstab ] || return 0
+    tmp=$(mktemp)
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [ "$mode" = hide ] && [[ $line != \#* ]]; then
+            where=$(awk '{print $2}' <<< "$line")
+            if [ -n "$where" ] && [ "$(realpath -m "$where" 2>/dev/null)" = "$WHERE" ]; then
+                line="$FSTAB_MARK$line"
+            fi
+        elif [ "$mode" = show ] && [[ $line == "$FSTAB_MARK"* ]]; then
+            line=${line#"$FSTAB_MARK"}
+        fi
+        printf '%s\n' "$line"
+    done < /etc/fstab > "$tmp"
+    if ! cmp -s "$tmp" /etc/fstab; then
+        [ -e "/etc/fstab$BACKUP" ] || cp -a /etc/fstab "/etc/fstab$BACKUP"
+        cat "$tmp" > /etc/fstab
+    fi
+    rm -f "$tmp"
+    if [ "$mode" = show ] && ! grep -q "^$FSTAB_MARK" /etc/fstab; then rm -f "/etc/fstab$BACKUP"; fi
+}
+
+# Reads the server, share, user name and password as four lines on stdin
+enable_rom_share() {
+    local server share username password
+    IFS= read -r server || true
+    IFS= read -r share || true
+    IFS= read -r username || true
+    IFS= read -r password || true
+    if [[ ! $server =~ ^[A-Za-z0-9.-]+$ ]] || [[ ! $share =~ ^[A-Za-z0-9._\$-]+$ ]] || [[ ! $username =~ ^[A-Za-z0-9._@\\-]+$ ]]; then
+        echo "the server, share or user name has characters a share mount cannot have" >&2
+        exit 2
+    fi
+    rom_share_paths
+    if [ ! -d "$WHERE" ]; then
+        install -d -o "$SHARE_UID" -g "$SHARE_GID" -m 0775 "$WHERE"
+    fi
+    install -d -m 0700 "$(dirname "$CRED")"
+    (umask 077; printf 'username=%s\npassword=%s\n' "$username" "$password" > "$CRED")
+    cat > "$UNIT.mount" <<EOF
+[Unit]
+Description=Shared ROM folder from the htpc suite
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Mount]
+What=//$server/$share
+Where=$WHERE
+Type=cifs
+Options=credentials=$CRED,uid=$SHARE_UID,gid=$SHARE_GID,file_mode=0664,dir_mode=0775,iocharset=utf8,soft,_netdev
+TimeoutSec=20
+EOF
+    cat > "$UNIT.automount" <<EOF
+[Unit]
+Description=Mount the shared ROM folder when it is used
+
+[Automount]
+Where=$WHERE
+TimeoutIdleSec=600
+
+[Install]
+WantedBy=remote-fs.target
+EOF
+    umount "$WHERE" 2>/dev/null || true
+    fstab_lines hide
+    systemctl daemon-reload
+    systemctl enable "$(basename "$UNIT").automount"
+    systemctl restart "$(basename "$UNIT").automount" 2>/dev/null || echo "the share mounts after the next reboot" >&2
+}
+
+disable_rom_share() {
+    rom_share_paths
+    local name
+    name=$(basename "$UNIT")
+    systemctl disable --now "$name.automount" 2>/dev/null || true
+    systemctl stop "$name.mount" 2>/dev/null || true
+    umount "$WHERE" 2>/dev/null || true
+    rm -f "$UNIT.mount" "$UNIT.automount" "$CRED"
+    fstab_lines hide
+    systemctl daemon-reload
+}
+
+purge_rom_share() {
+    rom_share_paths
+    if [ -e "$UNIT.automount" ]; then disable_rom_share; fi
+    fstab_lines show
+    systemctl daemon-reload
+}
+
 case "${1:-}" in
     enable|disable)
         case "${2:-}" in
@@ -88,16 +191,21 @@ case "${1:-}" in
             controller-wake) file "$1" /etc/udev/rules.d/99-controller-wakeup.rules; reload_udev usb ;;
             powercap) file "$1" /etc/udev/rules.d/99-powercap.rules; reload_udev powercap ;;
             autologin) file "$1" "$LOGIN" ;;
+            rom-share) if [ "$1" = enable ]; then enable_rom_share; else disable_rom_share; fi ;;
             *) echo "unknown component: ${2:-}" >&2; exit 2 ;;
         esac
         ;;
     refresh)
+        changed=0
         while read -r dest; do
-            if owned "$dest" || source_of "$dest" | cmp -s - "$dest"; then
+            if source_of "$dest" | cmp -s - "$dest"; then
+                own "$dest"
+            elif owned "$dest"; then
                 place "$dest"
+                changed=1
             fi
         done < <(managed)
-        reload_udev usb powercap
+        [ "$changed" = 0 ] || reload_udev usb powercap
         ;;
     purge)
         while read -r dest; do
@@ -107,6 +215,7 @@ case "${1:-}" in
             fi
         done < <(managed)
         rm -f "$OWNED"
+        purge_rom_share
         reload_udev
         ;;
     *) echo "unknown action: ${1:-}" >&2; exit 2 ;;

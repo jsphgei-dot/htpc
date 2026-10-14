@@ -10,13 +10,23 @@ can't). Run from an elevated PowerShell.
 [CmdletBinding()]
 param(
     # Device names to arm, as a regular expression.
-    [string]$Match = 'controller|xbox|gamepad|xinput|game pad'
+    [string]$Match = 'controller|xbox|gamepad|xinput|game pad',
+    # Disarms the matching devices instead
+    [switch]$Disable
 )
 
 $ErrorActionPreference = 'Stop'
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run this from an elevated PowerShell (Run as administrator).'
+}
+
+if ($Disable) {
+    foreach ($device in @(powercfg /devicequery wake_armed | Where-Object { $_ -and $_ -ne 'NONE' -and $_ -match $Match })) {
+        powercfg /devicedisablewake "$device"
+        if ($LASTEXITCODE -eq 0) { Write-Output "Wake disabled: $device" } else { Write-Warning "Could not disable wake: $device" }
+    }
+    return
 }
 
 $candidates = @(powercfg /devicequery wake_programmable | Where-Object { $_ -and $_ -ne 'NONE' -and $_ -match $Match })

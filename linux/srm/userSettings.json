@@ -1,0 +1,42 @@
+{
+  "fuzzyMatcher": {
+    "timestamps": {
+      "check": 1791434827127,
+      "download": 1791434827127
+    },
+    "verbose": false,
+    "filterProviders": true
+  },
+  "environmentVariables": {
+    "steamDirectory": "/home/user/.steam/steam",
+    "romsDirectory": "/home/user/Emulation/roms",
+    "retroarchPath": "/home/user/Emulation/tools/launchers/retroarch.sh",
+    "raCoresDirectory": "",
+    "localImagesDirectory": "",
+    "userAccounts": []
+  },
+  "previewSettings": {
+    "imageLoadStrategy": "loadLazy",
+    "retrieveCurrentSteamImages": true,
+    "disableCategories": false,
+    "deleteDisabledShortcuts": false,
+    "imageZoomPercentage": 30,
+    "hideUserAccount": false
+  },
+  "enabledProviders": [
+    "sgdb"
+  ],
+  "language": "en-US",
+  "offlineMode": false,
+  "navigationWidth": 256,
+  "clearLogOnTest": false,
+  "version": 11,
+  "theme": "EmuDeck",
+  "dnsServers": [],
+  "batchDownloadSize": 50,
+  "emudeckInstall": false,
+  "autoUpdate": true,
+  "autoKillSteam": true,
+  "autoRestartSteam": true,
+  "parserGroups": []
+}
