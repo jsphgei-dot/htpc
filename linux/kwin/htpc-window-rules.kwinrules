@@ -1,16 +1,12 @@
 # KWin window rules the htpc suite merges into ~/.config/kwinrulesrc
-# Bottom screens go to the laptop panel at 1920,0 to the right of the TV, games fullscreen on the TV
+# Bottom screens go fullscreen at 1920,0 (the laptop panel or the virtual screen beside the TV), games fullscreen on the TV
 
 [melonds-bottom-screen]
-Description=melonDS bottom screen on phone monitor
-fullscreen=false
+Description=melonDS bottom screen fullscreen on the bottom screen
+fullscreen=true
 fullscreenrule=2
-noborder=true
-noborderrule=2
 position=1920,0
 positionrule=2
-size=1024,798
-sizerule=2
 title=[w2]
 titlematch=2
 types=1

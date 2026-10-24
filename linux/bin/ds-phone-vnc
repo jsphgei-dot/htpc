@@ -24,10 +24,15 @@ trap 'stop_adb; kill $relay' EXIT
 while true; do
     wid=$(find_bottom)
     if [ -z "$wid" ]; then sleep 2; continue; fi
-    # melonDS keeps its menu bar in the bottom window; the window is 30px taller (rule), so send only the 4:3 game area
+    # fullscreen on the bottom screen (laptop panel or virtual screen); window rules only catch titles set at startup
+    DISPLAY=:0 XAUTHORITY="$auth" xdotool windowstate --add FULLSCREEN "$wid" 2>/dev/null
+    sleep 1
+    # melonDS keeps its 30px menu bar even fullscreen, so send only the game area below it
     clip=()
     case "$(DISPLAY=:0 XAUTHORITY="$auth" xdotool getwindowname "$wid" 2>/dev/null)" in
-        "[w2]"*melonDS*) clip=(-clip 1024x768+0+30) ;;
+        "[w2]"*melonDS*)
+            eval "$(DISPLAY=:0 XAUTHORITY="$auth" xdotool getwindowgeometry --shell "$wid")"
+            clip=(-clip "${WIDTH}x$((HEIGHT - 30))+0+30") ;;
     esac
     echo "sharing bottom window $wid ${clip[*]}"
     distrobox enter vnc-box -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \

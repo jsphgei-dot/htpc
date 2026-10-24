@@ -43,17 +43,19 @@ If remote input from the phone stops working, check `journalctl --user -b | grep
 
 ## Phone as the DS, 3DS and GamePad bottom screen
 
-DS, 3DS and Wii U games need a second, touchable screen. While the TV is connected, the phone becomes that screen. Switch on **Phone bottom screen** and **EmuDeck couch fixes** in the suite, then run `linux/install.sh --vnc-box` once to create the `vnc-box` distrobox (x11vnc and adb) and pick the VNC password.
+DS, 3DS and Wii U games need a second, touchable screen, and the phone becomes that screen. Switch on **Phone bottom screen** and **EmuDeck couch fixes** in the suite, then run `linux/install.sh --vnc-box` once to create the `vnc-box` distrobox (x11vnc and adb) and pick the VNC password.
 
 When an EmuDeck launcher starts melonDS, Azahar or Cemu:
 
-1. [`ds-bottom-screen`](../linux/bin/ds-bottom-screen) `prep` checks that the TV is connected, turns on the laptop panel at 1024x768 beside it, and switches the emulator to a separate bottom screen window (melonDS window 1, Azahar's separate windows layout, Cemu's GamePad view).
-2. `ds-phone-vnc.service` runs [`ds-phone-vnc`](../linux/bin/ds-phone-vnc), which finds that window and shares only it with x11vnc from the distrobox.
+1. [`ds-bottom-screen`](../linux/bin/ds-bottom-screen) `prep` gives the bottom screen a screen of its own at 1920,0. With the TV connected and the lid open, that's the laptop panel at 1024x768 beside the TV. With no separate screen (no TV, lid closed, or no panel), it's a 1024x768 virtual screen from Plasma's `krfb-virtualmonitor`. Then it switches the emulator to a separate bottom screen window (melonDS window 1, Azahar's separate windows layout, Cemu's GamePad view).
+2. `ds-phone-vnc.service` runs [`ds-phone-vnc`](../linux/bin/ds-phone-vnc), which finds that window, makes it fullscreen on the bottom screen and shares only it with x11vnc from the distrobox (without melonDS's menu bar).
 3. The phone's VNC app connects to port **5902**. Over USB with debugging allowed, [`ds-phone-adb`](../linux/bin/ds-phone-adb) forwards the phone's own `127.0.0.1:5902` to the laptop, so a cable works too.
-4. On exit, `restore` puts the normal layouts back, stops the share and turns the laptop panel off again.
+4. On exit, `restore` puts the normal layouts back, stops the share, removes the virtual screen and turns the laptop panel off again.
+
+**Why x11vnc and not the virtual screen's own VNC server.** `krfb-virtualmonitor` is a VNC server too, but on Wayland its input goes through the remote desktop portal, which asks for permission on screen. So it only provides the screen: it gets a random password on port 5904 that nobody uses, and the phone keeps using x11vnc, the tap relay and the USB forward on 5902 as before. Games on the virtual screen still run at full speed with nothing watching it.
 
 **The 50 ms touch extension.** Port 5902, where the phone expects the VNC server, is really [`ds-phone-tap-relay`](../linux/bin/ds-phone-tap-relay), which passes everything through to x11vnc on 5903. A phone tap arrives as a press and a release a few milliseconds apart, faster than the emulated touch screen is polled, so many taps never register. The relay holds every press down, and every release up, for at least 50 ms, so each tap spans a few frames. All other VNC traffic is untouched.
 
-**Where the windows go.** Switch on **Emulator window rules** too. It merges KWin rules from [`linux/kwin/htpc-window-rules.kwinrules`](../linux/kwin/htpc-window-rules.kwinrules) into `~/.config/kwinrulesrc` (other rules are kept, and switching it off takes out only these): melonDS fullscreen, the melonDS and Azahar bottom screens on the laptop panel at 1920,0, and for Cemu the game fullscreen on the TV and the GamePad view fullscreen on the panel. The GamePad view can't take focus, so L3 + R3 closes the game rather than just the GamePad window. Without these rules Cemu opened both of its windows on the laptop panel.
+**Where the windows go.** Switch on **Emulator window rules** too. It merges KWin rules from [`linux/kwin/htpc-window-rules.kwinrules`](../linux/kwin/htpc-window-rules.kwinrules) into `~/.config/kwinrulesrc` (other rules are kept, and switching it off takes out only these): melonDS fullscreen, the melonDS and Azahar bottom screens fullscreen at 1920,0 (the panel or the virtual screen), and for Cemu the game fullscreen on the TV and the GamePad view fullscreen there too. The GamePad view can't take focus, so L3 + R3 closes the game rather than just the GamePad window. Without these rules Cemu opened both of its windows on the laptop panel.
 
-`ds-bottom-screen off` (and `on`) is the master switch. With the TV unplugged, the games keep their normal single screen layout.
+`ds-bottom-screen off` (and `on`) is the master switch. While it's off, the games keep their normal single screen layout. `ds-bottom-screen status` shows which bottom screen the next game will use.

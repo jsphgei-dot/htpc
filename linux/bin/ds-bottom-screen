@@ -3,16 +3,17 @@
 #
 # Phone bottom screen for melonDS (DS), Azahar (3DS) and Cemu (Wii U GamePad).
 #   on / off   master switch, stored as a flag file (on by default)
-#   prep       run by the EmuDeck launchers before a game starts. If the switch is on and an
-#              external display (the TV) is connected: turns on the laptop panel at 1024x768 to
-#              the right of the TV, splits the emulator so the bottom screen gets its own window,
-#              and starts ds-phone-vnc, which shares that window to the phone over VNC (port 5902).
-#              Otherwise the emulator keeps its normal single-window layout.
-#   restore    run when the launcher exits: normal layouts back, phone share stopped, and the
-#              laptop panel turned off again (only while the TV is connected, never the only screen)
+#   prep       run by the EmuDeck launchers before a game starts. If the switch is on, gives the bottom
+#              screen a screen of its own at 1920,0: the laptop panel at 1024x768 to the right of the TV,
+#              or a 1024x768 virtual screen when there is no separate screen (no TV, lid closed or no
+#              panel). Then splits the emulator so the bottom screen gets its own window there, and
+#              starts ds-phone-vnc, which shares that window to the phone over VNC (port 5902).
+#   restore    run when the launcher exits: normal layouts back, phone share stopped, the virtual
+#              screen removed and the laptop panel turned off again (only while the TV is connected)
 set -uo pipefail
 flag=~/.config/ds-bottom-screen/enabled
 state=~/.config/ds-bottom-screen/azahar-layout
+virtual=dsbottom
 
 melon=~/.var/app/net.kuribo64.melonDS/config/melonDS/melonDS.toml
 azahar=~/.config/azahar-emu/qt-config.ini
@@ -57,6 +58,34 @@ tv_connected() {
     return 1
 }
 
+panel_free() {
+    # the laptop panel can be the bottom screen while the TV is the main one and the lid is open
+    compgen -G '/sys/class/drm/card*-eDP-1' >/dev/null || return 1
+    ! grep -qs closed /proc/acpi/button/lid/*/state
+}
+
+kscreen() { timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor "$@" >/dev/null 2>&1; }
+
+# KWin's virtual monitor; its own VNC server only serves Plasma, the phone still goes through x11vnc and the tap relay
+virtual_on() {
+    command -v krfb-virtualmonitor >/dev/null || { echo "krfb-virtualmonitor is missing so there is no virtual bottom screen" >&2; return 1; }
+    systemctl --user is-active -q ds-virtual-screen.service || systemd-run --user -q --collect --unit ds-virtual-screen \
+        krfb-virtualmonitor --name "$virtual" --resolution 1024x768 --port 5904 --password "$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9)"
+    local i
+    for i in $(seq 20); do
+        # kscreen-doctor succeeds even for an output that is not there yet, so wait until it is listed
+        if timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor -o 2>/dev/null | grep -q "Virtual-$virtual"; then
+            kscreen output."Virtual-$virtual".position.1920,0
+            return 0
+        fi
+        sleep 0.5
+    done
+    echo "the virtual bottom screen did not appear" >&2
+    virtual_off
+    return 1
+}
+virtual_off() { systemctl --user stop ds-virtual-screen.service 2>/dev/null; }
+
 split_layouts() {
     [ -f "$state" ] || grep -oP '^layout_option=\K.*' "$azahar" > "$state"
     set_melon 4 0 true 5
@@ -70,12 +99,17 @@ normal_layouts() {
 }
 
 case "${1:-status}" in
-on)  touch "$flag"; echo "phone bottom screen: on (used automatically while the TV is connected)" ;;
+on)  touch "$flag"; echo "phone bottom screen: on (the laptop panel next to the TV, otherwise a virtual screen)" ;;
 off) rm -f "$flag"; echo "phone bottom screen: off (games use their normal layouts)" ;;
 prep)
-    if [ -f "$flag" ] && tv_connected; then
+    if [ ! -f "$flag" ]; then
+        normal_layouts
+    elif tv_connected && panel_free; then
         split_layouts
-        timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor output.eDP-1.enable output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0 >/dev/null 2>&1
+        kscreen output.eDP-1.enable output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0
+        systemctl --user start ds-phone-vnc.service
+    elif virtual_on; then
+        split_layouts
         systemctl --user start ds-phone-vnc.service
     else
         normal_layouts
@@ -84,11 +118,14 @@ prep)
 restore)
     systemctl --user stop ds-phone-vnc.service 2>/dev/null
     normal_layouts
-    tv_connected && timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor output.eDP-1.disable >/dev/null 2>&1
+    virtual_off
+    tv_connected && kscreen output.eDP-1.disable
     ;;
 status)
     [ -f "$flag" ] && echo "switch: on" || echo "switch: off"
     tv_connected && echo "tv: connected" || echo "tv: not connected"
+    tv_connected && panel_free && echo "bottom screen: laptop panel" || echo "bottom screen: virtual screen"
+    echo "virtual screen: $(systemctl --user is-active ds-virtual-screen.service)"
     echo "phone share: $(systemctl --user is-active ds-phone-vnc.service)"
     ;;
 *) echo "usage: ds-bottom-screen on|off|status|prep|restore"; exit 2 ;;

@@ -191,7 +191,7 @@ COMPONENTS = [
             ("ds-phone-vnc.service", ".config/systemd/user/ds-phone-vnc.service", 0o644),
             ("enabled", ".config/ds-bottom-screen/enabled", 0o644),
         ), reload=USER_RELOAD),
-        note="Needs the vnc-box distrobox and a VNC password from install.sh --vnc-box",
+        note="Needs the vnc-box distrobox and a VNC password from install.sh --vnc-box. Without the laptop panel beside the TV it uses a virtual screen from krfb",
     ),
     Component(
         "l3r3-quit", "L3 + R3 quit", "Pressing both sticks closes the focused window", "System",
