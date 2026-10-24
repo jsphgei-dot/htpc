@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Writes Steam shortcuts and their art from a pinned manifest so titles and art never depend on fuzzy matching
 import argparse
+import base64
 import functools
 import glob
 import json
@@ -26,6 +27,10 @@ PENDING = SHARE / "steam-games-pending.json"
 CONSOLES = {"nes": "NES", "snes": "SNES", "n64": "N64", "gba": "GBA", "gb": "Game Boy", "gbc": "Game Boy Color", "nds": "DS",
             "n3ds": "3DS", "gc": "GameCube", "wii": "Wii", "wiiu": "Wii U", "ps2": "PS2", "psx": "PS1", "psp": "PSP", "switch": "Switch"}
 BACKUP = SHARE / "steam-games-backup"
+# The Steam library collection each console's games go in
+COLLECTIONS = {"nes": "NES", "snes": "SNES", "n64": "Nintendo 64", "gb": "Game Boy", "gbc": "Game Boy Color", "gba": "Game Boy Advance",
+               "nds": "Nintendo DS", "n3ds": "Nintendo 3DS", "gc": "GameCube", "wii": "Wii", "wiiu": "Wii U", "switch": "Switch",
+               "psx": "PlayStation", "ps2": "PlayStation 2", "psp": "PSP"}
 PLATFORM = "windows" if WINDOWS else "linux"
 SGDB = os.environ.get("HTPC_SUITE_SGDB", "https://www.steamgriddb.com/api/v2")
 ART = {
@@ -117,6 +122,7 @@ def wanted(m):
             continue
         entry = shortcut(g, spec, dict(values, rom=rom), system.get("category", ""))
         if entry:
+            entry["collection"] = COLLECTIONS.get(g["system"], CONSOLES.get(g["system"], g["system"]))
             out[g["appid"]] = entry
     for a in m["app"]:
         spec = a.get(PLATFORM)
@@ -349,6 +355,81 @@ def remove_layouts(account, record):
                 configset.write_text(text.replace(configset_entry(folder), ""), encoding="utf-8")
 
 
+# Steam keeps library collections in its cloud storage file, which it reads at start and syncs up, so these are written with Steam closed
+# A version newer than Steam's own counters (the time, as Steam ROM Manager uses) makes Steam keep the local copy
+def cloud_storage(account):
+    folder = account / "config/cloudstorage"
+    active = 1
+    try:
+        counters = json.loads((folder / "cloud-storage-namespaces.json").read_text(encoding="utf-8"))
+        top = max(counters, key=lambda c: int(c[1]))
+        if top[1] != "0":
+            active = top[0]
+    except (OSError, ValueError):
+        pass
+    return folder / f"cloud-storage-namespace-{active}.json"
+
+
+def collection_key(name):
+    return "htpc-" + base64.urlsafe_b64encode(name.encode()).decode().rstrip("=")
+
+
+# Puts each wanted game in its console's collection and takes the suite's games out of collections they no longer belong in
+# A collection already named for the console is used as it is, and the suite only ever adds or takes back its own games
+def place_collections(account, want, record):
+    path = cloud_storage(account)
+    if not path.exists():
+        return
+    data = json.loads(path.read_text(encoding="utf-8"))
+    where = {item[0]: i for i, item in enumerate(data)}
+    live = {item[0]: json.loads(item[1]["value"]) for item in data
+            if item[0].startswith("user-collections.") and not item[1].get("is_deleted") and item[1].get("value")}
+    by_name = {c["name"].upper(): key for key, c in live.items()}
+    mine = record.setdefault("collections", {}).setdefault(account.name, {})
+    groups = {}
+    for appid, w in want.items():
+        if w.get("collection"):
+            groups.setdefault(w["collection"], set()).add(appid)
+    targets = {by_name.get(name.upper(), f"user-collections.{collection_key(name)}"): (name, ids) for name, ids in groups.items()}
+    for key in list(mine):
+        if key not in targets and key in live:
+            targets[key] = (live[key]["name"], set())
+        elif key not in targets:
+            del mine[key]
+    changed = False
+    for key, (name, ids) in targets.items():
+        coll = live.get(key, {"id": key.split(".", 1)[1], "name": name, "added": [], "removed": []})
+        before = set(mine.get(key, []))
+        # A game taken out of the collection in Steam after the suite put it there stays out
+        now = ids - (set(coll.get("removed") or []) & before)
+        added = [a for a in coll.get("added") or [] if a not in before - now] + sorted(now - set(coll.get("added") or []))
+        removed = [a for a in coll.get("removed") or [] if a not in now]
+        if now:
+            mine[key] = sorted(now)
+        else:
+            mine.pop(key, None)
+        if key in live and added == coll.get("added") and removed == coll.get("removed"):
+            continue
+        changed = True
+        coll.update(added=added, removed=removed)
+        stamp = int(time.time())
+        entry = [key, {"key": key, "timestamp": stamp, "value": json.dumps(coll, separators=(",", ":")), "version": str(stamp),
+                       "conflictResolutionMethod": "custom", "strMethodId": "union-collections"}]
+        if not added and key.startswith("user-collections.htpc-"):
+            entry[1]["is_deleted"] = True
+        if key in where:
+            data[where[key]] = entry
+        else:
+            where[key] = len(data)
+            data.append(entry)
+        print(f"  {name} collection now has {len(added)} games")
+    if not changed:
+        return
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def apply(manifest, art=True):
     want = wanted(load_manifest(manifest))
     key = api_key() if art else ""
@@ -391,6 +472,7 @@ def apply(manifest, art=True):
             write_shortcuts(path, shortcuts)
             for w in want.values():
                 place_layout(account, layout_folder(w["fields"]["appname"]), record)
+            place_collections(account, want, record)
             write_json(RECORD, record)
             print(f"{len(want)} shortcuts in place for Steam account {account.name}")
     write_json(RECORD, record)
@@ -415,6 +497,7 @@ def remove():
             if path.exists():
                 write_shortcuts(path, shortcuts)
             remove_layouts(account, record)
+            place_collections(account, {}, record)
             grid = account / "config/grid"
             for appid, kinds in record.get("art", {}).get(account.name, {}).items():
                 for placed in kinds.values():

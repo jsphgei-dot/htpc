@@ -316,6 +316,46 @@ class SteamGames(unittest.TestCase):
             self.assertEqual((configs / "configset_controller_xboxone.vdf").read_text(),
                              '"controller_config"\n{\n\t"440"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n')
 
+    def test_games_go_in_console_collections(self):
+        import json
+        account = Path(tempfile.mkdtemp()) / "123"
+        store = account / "config/cloudstorage/cloud-storage-namespace-1.json"
+        mine = {"key": "user-collections.uc-mine", "timestamp": 1, "version": "3", "conflictResolutionMethod": "custom",
+                "strMethodId": "union-collections", "value": json.dumps({"id": "uc-mine", "name": "gamecube", "added": [440], "removed": []})}
+        touch(store, json.dumps([["user-collections.uc-mine", mine], ["sc-version", {"key": "sc-version", "value": "6"}]]))
+        (account / "config/cloudstorage/cloud-storage-namespaces.json").write_text('[[1,"27"],[3,"0"]]')
+        want = {3001: {"collection": "Nintendo 3DS"}, 3002: {"collection": "Nintendo 3DS"}, 4001: {"collection": "GameCube"}, 5: {}}
+
+        def collections():
+            return {k: dict(json.loads(e["value"]), deleted=e.get("is_deleted", False))
+                    for k, e in json.loads(store.read_text()) if k.startswith("user-collections.")}
+
+        record = {}
+        steam_games.place_collections(account, want, record)
+        got = collections()
+        n3ds = "user-collections." + steam_games.collection_key("Nintendo 3DS")
+        self.assertEqual(got[n3ds]["added"], [3001, 3002])
+        self.assertEqual(got["user-collections.uc-mine"]["added"], [440, 4001])
+        self.assertIn(["sc-version", {"key": "sc-version", "value": "6"}], json.loads(store.read_text()))
+
+        # A game taken out in Steam stays out, and nothing is rewritten when nothing changed
+        entries = json.loads(store.read_text())
+        for e in entries:
+            if e[0] == n3ds:
+                e[1]["value"] = json.dumps(dict(json.loads(e[1]["value"]), added=[3001], removed=[3002]))
+        store.write_text(json.dumps(entries))
+        stamp = store.stat().st_mtime_ns
+        steam_games.place_collections(account, want, record)
+        self.assertEqual(store.stat().st_mtime_ns, stamp)
+        self.assertEqual(collections()[n3ds]["added"], [3001])
+
+        steam_games.place_collections(account, {}, record)
+        got = collections()
+        self.assertTrue(got[n3ds]["deleted"])
+        self.assertEqual(got["user-collections.uc-mine"]["added"], [440])
+        self.assertFalse(got["user-collections.uc-mine"]["deleted"])
+        self.assertEqual(record["collections"]["123"], {})
+
     def test_kiosk_layout_sends_keys_and_volume(self):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
         kiosk = next(a["title"] for a in m["app"] if a["appid"] == 2499359185)

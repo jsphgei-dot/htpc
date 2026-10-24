@@ -10,9 +10,12 @@ Switch it on from the tray app or with `linux/install.sh --enable steam-games` (
 * Keeps each shortcut's **app ID** exactly as it was captured. Steam files art, playtime and controller layouts under that ID, so nothing already set up gets orphaned.
 * Leaves shortcuts it doesn't manage alone, and remembers the original fields of any existing shortcut it takes over.
 * Places art from SteamGridDB: the pinned image when there is one, otherwise the top ranked image for the pinned game. Art already in Steam for a shortcut is kept on first run, so on the laptop nothing changes until you fix an entry.
+* Puts every game in a library collection for its console (Nintendo 3DS, Nintendo DS, GameCube, Wii U, PlayStation 2 and so on), so new games land in the right place too. A collection you already have with that name (in any letter case) is used as it is. A game you take out of its collection in Steam stays out.
 * Closes Steam while it writes (Steam rewrites `shortcuts.vdf` on exit) and starts it again in Big Picture if it was running.
 
-Switching it off removes the shortcuts it added, restores the ones it changed, deletes the art it downloaded and puts back any art it replaced. Uninstall does the same.
+Collections live in Steam's cloud storage file (`userdata/<account>/config/cloudstorage/cloud-storage-namespace-1.json`). Each one is written with the current time as its version, as Steam ROM Manager does, so Steam keeps the local copy and syncs it up.
+
+Switching it off removes the shortcuts it added, takes its games back out of the collections (and removes the console collections it made once they are empty), restores the ones it changed, deletes the art it downloaded and puts back any art it replaced. Uninstall does the same.
 
 ## The manifest
 
@@ -37,7 +40,7 @@ art = { hero = 37661, icon = 5414, logo = 89320, long = 9545, tall = 355936 }
 |---|---|
 | `[systems.X]` | How to launch one system on each platform. `{rom}` is the linked game, `{launchers}` the EmuDeck launchers folder, `{exe:name.exe}` a Windows program found on the PATH or under Program Files |
 | `folder` | The roms subfolder when it isn't the system name (`wiiu/roms`) |
-| `category` | The Steam collection tag |
+| `category` | The old style Steam category tag. Current Steam ignores it, so collections come from the system instead (above) |
 | `[[game]]` | A game: its Steam `title`, `system`, `rom` file name inside the system folder, and `appid` |
 | `[[app]]` | A program shortcut with its own `linux` and `windows` launch lines. `flatpak = "id"` skips it when that flatpak isn't installed |
 | `sgdb` | The SteamGridDB game ID |
