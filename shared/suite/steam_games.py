@@ -64,27 +64,29 @@ def find_exe(name):
     if found:
         return found
     for base in WINDOWS_DIRS:
-        hits = glob.glob(os.path.join(base, "*", name)) + glob.glob(os.path.join(base, name))
+        hits = glob.glob(os.path.join(base, "*", name)) + glob.glob(os.path.join(base, "*", "bin", name)) + glob.glob(os.path.join(base, name))
         if hits:
             return max(hits, key=os.path.getmtime).replace("/", "\\")
     return None
 
 
 # Fills a launch template and returns None when a program it names is not installed
+# A program named with exe? is optional, so the template is left out instead
 def fill(template, values):
-    missing = []
+    missing, optional = [], []
 
     def sub(m):
         key = m.group(1)
-        if key.startswith("exe:"):
-            exe = find_exe(key[4:])
+        if key.startswith(("exe:", "exe?:")):
+            name = key.split(":", 1)[1]
+            exe = find_exe(name)
             if not exe:
-                missing.append(key[4:])
+                (optional if key.startswith("exe?") else missing).append(name)
             return exe or ""
         return values[key]
 
     out = re.sub(r"\{([^}]+)\}", sub, template)
-    return None if missing else out
+    return None if missing else "" if optional else out
 
 
 def template_values(m):

@@ -220,8 +220,8 @@ COMPONENTS = [
             ("ublock-origin", ".var/app/com.brave.Browser/data/ublock-origin", 0o755),
         )),
         Spec("user-files", files=(("youtube-tv-kiosk", "{localappdata}/Programs/youtube-tv-kiosk", 0o755),)),
-        note="Needs Brave" + ("" if WINDOWS else " and AntiMicroX from Flathub"),
-        needs=("Brave.Brave",) if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
+        note="Needs Brave and AntiMicroX" + (", with Steam Input Forced Off for the shortcut" if WINDOWS else " from Flathub"),
+        needs=("Brave.Brave", "AntiMicroX.antimicrox") if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
     ),
     Component(
         "autologin", "Autologin", "Logs straight into Plasma at boot", "System", Spec("autologin", "/etc/plasmalogin.conf"),
@@ -360,9 +360,16 @@ def _save_owned(owned):
     OWNED.write_text("".join(f"{p}\n" for p in sorted(owned)))
 
 
+# A folder is moved aside first, since Windows refuses that while a program in it runs and deleting would get halfway
 def _remove(path):
     if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
+        old = path.with_name(path.name + ".old")
+        shutil.rmtree(old, ignore_errors=True)
+        try:
+            path.rename(old)
+        except OSError:
+            raise SuiteError(f"close what runs from {path} first, since Windows will not replace a running program")
+        shutil.rmtree(old, ignore_errors=True)
     else:
         path.unlink(missing_ok=True)
 

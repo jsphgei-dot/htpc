@@ -241,6 +241,25 @@ class SteamGames(unittest.TestCase):
         with mock.patch.object(steam_games, "find_exe", return_value=None):
             self.assertIsNone(steam_games.fill('"{exe:Dolphin.exe}"', {}))
 
+    def test_running_program_folder_is_left_whole(self):
+        import suite_core
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "kiosk/inject.js")
+        touch(tmp / "kiosk/youtube-tv-kiosk.exe")
+        with mock.patch.object(Path, "rename", side_effect=PermissionError("in use")):
+            with self.assertRaises(suite_core.SuiteError):
+                suite_core._remove(tmp / "kiosk")
+        self.assertTrue((tmp / "kiosk/inject.js").exists())
+        suite_core._remove(tmp / "kiosk")
+        self.assertFalse((tmp / "kiosk").exists())
+        self.assertFalse((tmp / "kiosk.old").exists())
+
+    def test_missing_optional_program_leaves_out_its_options(self):
+        with mock.patch.object(steam_games, "find_exe", return_value=None):
+            self.assertEqual(steam_games.fill('-AntiMicroX "{exe?:antimicrox.exe}"', {}), "")
+        with mock.patch.object(steam_games, "find_exe", return_value="C:\\A\\antimicrox.exe"):
+            self.assertEqual(steam_games.fill('-AntiMicroX "{exe?:antimicrox.exe}"', {}), '-AntiMicroX "C:\\A\\antimicrox.exe"')
+
     def test_winget_links_are_found_without_path(self):
         tmp = Path(tempfile.mkdtemp())
         touch(tmp / "links/melonDS.exe")

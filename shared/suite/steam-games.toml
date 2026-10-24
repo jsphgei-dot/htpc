@@ -54,7 +54,7 @@ windows = { exe = '"{exe:pcsx2-qt.exe}"', options = '-batch -fullscreen -nogui "
 title = "youtube-tv-kiosk"
 appid = 2499359185
 linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/" }
-windows = { exe = '"{localappdata}/Programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"' }
+windows = { exe = '"{localappdata}/Programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '-AntiMicroX "{exe?:antimicrox.exe}"' }
 
 [[app]]
 title = "Switchfin"
