@@ -7,7 +7,7 @@ The same couch setup on Windows 10 or 11: boot into Big Picture, drive everythin
 | `l3r3-quit` (Python, systemd) | **`l3r3-quit.exe`** in [`windows/`](../windows/), run by a logon task |
 | Autologin + Steam autostart | Windows autologin + Steam's own startup settings (below) |
 | Wake: BIOS + `usb-wake` + udev rule + kernel args | BIOS + [`enable-controller-wake.ps1`](../windows/enable-controller-wake.ps1) |
-| AntiMicroX for the kiosk | Not needed: Steam Input keyboard emulation works on Windows |
+| AntiMicroX for the kiosk | Not needed: Steam Input keyboard emulation works on Windows, so the suite places a Steam Input layout for the kiosk instead (below). The kiosk launcher still takes `-AntiMicroX` as a fallback |
 | Decky Loader (EmuDecky) | **Not available.** Decky is Linux only |
 | HTPC Suite tray app and installer | [`windows/install.ps1`](../windows/install.ps1), below |
 | Tailscale, SSH, KDE Connect | All available for Windows. Hosting Remote Desktop needs Windows Pro |
@@ -21,14 +21,18 @@ powershell -ExecutionPolicy Bypass -File .\windows\install.ps1                 #
 powershell -ExecutionPolicy Bypass -File .\windows\install.ps1 -List           # every part and whether it is on
 powershell -ExecutionPolicy Bypass -File .\windows\install.ps1 -Enable dolphin,rom-links
 powershell -ExecutionPolicy Bypass -File .\windows\install.ps1 -RomShare \\SERVER\ROMs
+powershell -ExecutionPolicy Bypass -File .\windows\install.ps1 -NoUpdate       # install or update but leave out of date parts alone
 powershell -ExecutionPolicy Bypass -File .\windows\install.ps1 -Uninstall      # put back everything it changed
 ```
+
+**Updates:** every run also updates the parts that are on but out of date. That covers programs winget has a newer version of (including ones you installed before the suite), PySide6 in the suite's own Python, the L3 + R3 helper when its source changed (through a UAC prompt), and the editable configs you haven't changed (ones you edited are kept as they are). A broken or too old suite Python environment is made again. Afterwards, if Steam game shortcuts are on and an update moved a program, the shortcuts are pointed at its new place under the same appids, so art and play time stay. That closes Steam for a moment. `htpc-suite --list` marks parts with an update, `htpc-suite --update [KEYS]` runs the same updates by hand, the tray app shows an Update button for them, and `htpc-steam-games stale` lists shortcuts that need pointing again.
 
 It installs Python 3.13 for your user with winget if there's no Python 3.11 or newer, puts PySide6 in its own environment under `%LOCALAPPDATA%\htpc-suite`, adds **HTPC Suite** to the Start menu and to startup (hidden in the tray), and adds `htpc-suite`, `htpc-rom-links` and `htpc-steam-games` commands to your PATH. Uninstall reverses every part it switched on, uninstalls programs it installed (but not ones you already had), and removes all of that.
 
 | Part | On Windows |
 |---|---|
-| Programs: RetroArch, Dolphin, melonDS, Azahar, PCSX2, Cemu, Switchfin | winget packages `Libretro.RetroArch`, `DolphinEmulator.Dolphin`, `melonDS.melonDS`, `AzaharEmu.Azahar`, `PCSX2Team.PCSX2`, `Cemu.Cemu`, `dragonflylee.switchfin` |
+| Programs: RetroArch, melonDS, Azahar, PCSX2, Cemu, Switchfin | winget packages `Libretro.RetroArch`, `melonDS.melonDS`, `AzaharEmu.Azahar`, `PCSX2Team.PCSX2`, `Cemu.Cemu`, `dragonflylee.switchfin` |
+| Program: Dolphin | The latest release from dolphin-emu.org, unpacked to `%LOCALAPPDATA%\Programs\Dolphin-x64`, since winget only has Dolphin 5.0 from 2016 and its download now answers 403. Updates replace that folder, so Steam shortcuts keep working, and settings stay in `Documents\Dolphin Emulator` |
 | Shared ROM folder | Saved login in Credential Manager plus a folder link to `\\SERVER\SHARE`. Needs Developer Mode. See [Shared ROM folder](shared-roms.md) |
 | ROM library links | Scheduled task every 15 minutes. Needs Developer Mode for the links |
 | Steam game shortcuts | Same manifest, with Windows launch lines that start each emulator directly. See [Steam game shortcuts](steam-games.md). RetroArch needs its cores downloaded once from its Online Updater |
@@ -39,7 +43,7 @@ It installs Python 3.13 for your user with winget if there's no Python 3.11 or n
 
 **Linux only, not offered on Windows:** autologin (it would mean storing the password in the registry, so use `netplwiz` below), USB wake (a Linux kernel setting), EmuDeck couch fixes, the phone bottom screen (it relies on X11 tools), the emulator window rules (KWin) and the emulator settings (captured from the Linux Flatpaks; Windows emulators keep their configs elsewhere).
 
-**Tested how:** the shared Python core has unit tests that also load it as Windows (`python -m unittest discover -s shared/suite/tests`), and the PowerShell scripts parse cleanly in PowerShell 7. Nothing has run on a Windows machine yet, so treat the first run there as a test: the winget IDs are checked against the winget catalog, but where each emulator puts its executable, and Developer Mode links to a network share, still need confirming on real hardware.
+**Tested how:** the shared Python core has unit tests that also load it as Windows (`python -m unittest discover -s shared/suite/tests`), and they pass on Windows 11 with Python 3.13. The installer has run on Windows 11 in Windows PowerShell 5.1 from a normal (not elevated) token: a first install on a PC with only the Microsoft Store `python.exe` alias, then update runs. Where each emulator puts its executable, and Developer Mode links to a network share, still need confirming on real hardware.
 
 ## L3 + R3 quit helper
 
@@ -85,4 +89,6 @@ As on Linux, it depends on the controller: wired Xbox style controllers usually 
 | Switchfin | Windows zip from its GitHub releases |
 | EmuDeck, Prism Launcher, Steam | Official Windows installers |
 
-Steam Input layouts in [`shared/steam-controller-layouts/`](../shared/steam-controller-layouts/) work on Windows too. Steam keeps them in `Steam\steamapps\common\Steam Controller Configs\<account>\config\<shortcut>\`.
+Steam Input layouts in [`shared/steam-controller-layouts/`](../shared/steam-controller-layouts/) work on Windows too. Steam keeps them in `Steam\steamapps\common\Steam Controller Configs\<account>\config\<shortcut>\`, where `<shortcut>` is the shortcut's title in lower case with only letters, digits, dashes and underscores. When Steam game shortcuts are on, the suite places the shipped layout for any of its shortcuts whose title matches a layout folder and that has no layout yet, so a layout you change in Steam is never replaced. Uninstall takes back only the layouts it placed.
+
+The YouTube TV kiosk layout (`youtube-tv-kiosk`, for the shortcut of the same name) gives the kiosk what the AntiMicroX profile gives it on Linux: D-pad for the arrow keys, A for Enter, B for Escape, X for Volume Down and Y for Volume Up, with both sticks and L3 + R3 passed through so the kiosk's own exit menu works. For Steam to use it, Steam Input has to be on for the shortcut: in Big Picture, open the shortcut, then Controller settings, and set Steam Input to Enabled if it is not already. To use AntiMicroX instead, install it, add `-AntiMicroX "<path to antimicrox.exe>"` to the shortcut's launch options and set Steam Input to Forced Off.

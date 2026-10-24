@@ -10,10 +10,12 @@ import shutil
 import socket
 import subprocess
 import sys
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from suite_common import CONFIG, HOME, LOCALAPPDATA, SHARE, WINDOWS, installed_flatpaks, read_json, write_json
+from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS, download, installed_flatpaks, read_json, which,
+                          write_json)
 
 FILES = SHARE / "files"
 OWNED = SHARE / "owned"
@@ -65,6 +67,7 @@ class Spec:
     asset: str = ""
     dest: str = ""
     command: str = ""
+    stamp: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -128,9 +131,12 @@ COMPONENTS = [
         "retroarch", "RetroArch", "NES, SNES, N64 and Game Boy Advance cores", "Programs",
         flatpak("org.libretro.RetroArch", *XWAYLAND), winget("Libretro.RetroArch"),
     ),
+    # winget only has Dolphin 5.0 from 2016 and its download is gone, so Windows takes Dolphin's own releases
     Component(
         "dolphin", "Dolphin", "GameCube and Wii", "Programs",
-        flatpak("org.DolphinEmu.dolphin-emu"), winget("DolphinEmulator.Dolphin"),
+        flatpak("org.DolphinEmu.dolphin-emu"),
+        Spec("release", "https://dolphin-emu.org/update/latest/beta/", asset="Windows x64",
+             dest="{localappdata}/Programs/Dolphin-x64"),
     ),
     Component(
         "melonds", "melonDS", "Nintendo DS", "Programs",
@@ -195,7 +201,8 @@ COMPONENTS = [
     ),
     Component(
         "l3r3-quit", "L3 + R3 quit", "Pressing both sticks closes the focused window", "System",
-        Spec("user-unit", "l3r3-quit.service"), Spec("task", "L3R3 Quit"),
+        Spec("user-unit", "l3r3-quit.service"),
+        Spec("task", "L3R3 Quit", stamp=("l3r3-quit/l3r3-quit", "{localappdata}/Programs/l3r3-quit/source.sha256")),
     ),
     Component(
         "steam-autostart", "Steam Big Picture at login", "Starts Steam straight into Big Picture", "System",
@@ -240,7 +247,7 @@ class SuiteError(Exception):
 
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    return subprocess.run(cmd, capture_output=True, text=True, **NO_WINDOW, **kw)
 
 
 def check(cmd, what, **kw):
@@ -279,13 +286,26 @@ def installed_packages():
     return installed_winget() if WINDOWS else installed_flatpaks()
 
 
+# winget has no machine readable upgrade list, so an id counts when it shows up as a whole word in the table
+def upgradable_winget():
+    if not shutil.which("winget"):
+        return set()
+    out = run(["winget", "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"]).stdout
+    return {word for line in out.splitlines() for word in line.split()}
+
+
 # Each kind answers for its own components and may batch them into one probe
+# Kinds that can go out of date also name which of their switched on components are behind and update them
 class Kind:
     released = False
 
     @classmethod
     def states(cls, components):
         return {c.key: cls.state(c) for c in components}
+
+    @staticmethod
+    def outdated(components):
+        return set()
 
 
 def all_states(components=None):
@@ -506,6 +526,107 @@ class Winget(Package):
     def disable(c):
         check(["winget", "uninstall", "--id", c.spec.target, "-e", "--silent", "--disable-interactivity"], f"uninstalling {c.name}")
 
+    @staticmethod
+    def outdated(components):
+        behind = upgradable_winget()
+        return {c.key for c in components if c.spec.target in behind}
+
+    @staticmethod
+    def update(c):
+        check(["winget", "upgrade", "--id", c.spec.target, "-e", "--silent", "--accept-package-agreements",
+               "--accept-source-agreements", "--disable-interactivity"], f"updating {c.name}")
+
+
+# A program unpacked from its project's own latest release into one folder that keeps its path across updates
+# The folder notes which release it holds, and the program keeps its settings outside it
+class Release(Kind):
+    VERSION = ".htpc-suite-release"
+
+    @staticmethod
+    def folder(c):
+        return dest_path(c.spec.dest)
+
+    @classmethod
+    def installed(cls, c):
+        try:
+            return (cls.folder(c) / cls.VERSION).read_text().strip()
+        except OSError:
+            return ""
+
+    @classmethod
+    def state(cls, c):
+        return bool(cls.installed(c))
+
+    @staticmethod
+    def latest(c, timeout=30):
+        req = urllib.request.Request(c.spec.target, headers={"User-Agent": "htpc-suite"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                info = json.load(r)
+        except (OSError, ValueError) as e:
+            raise SuiteError(f"could not reach the {c.name} releases ({e})")
+        url = next((a["url"] for a in info.get("artifacts", []) if a.get("system") == c.spec.asset), None)
+        if not info.get("shortrev") or not url:
+            raise SuiteError(f"the latest {c.name} release has no {c.spec.asset} download")
+        return info["shortrev"], url
+
+    @classmethod
+    def enable(cls, c, params):
+        version, url = cls.latest(c)
+        work = SHARE / "downloads" / c.key
+        shutil.rmtree(work, ignore_errors=True)
+        archive = work / url.rsplit("/", 1)[-1]
+        try:
+            download(url, archive)
+        except OSError as e:
+            raise SuiteError(f"downloading {c.name} {version} failed ({e})")
+        tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/tar.exe"
+        check([str(tar), "-xf", str(archive), "-C", str(work)], f"unpacking {c.name}")
+        unpacked = [p for p in work.iterdir() if p.is_dir()]
+        if len(unpacked) != 1:
+            raise SuiteError(f"the {c.name} download did not hold one program folder")
+        folder = cls.folder(c)
+        old = folder.with_name(folder.name + ".old")
+        shutil.rmtree(old, ignore_errors=True)
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if folder.exists():
+                folder.rename(old)
+        except OSError:
+            raise SuiteError(f"close {c.name} first, since Windows will not move a running program")
+        unpacked[0].rename(folder)
+        (folder / cls.VERSION).write_text(version + "\n")
+        shutil.rmtree(old, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+    @classmethod
+    def disable(cls, c):
+        try:
+            shutil.rmtree(cls.folder(c))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            raise SuiteError(f"close {c.name} first, since Windows will not remove a running program")
+
+    # An unreachable release server only means no update is known right now
+    @classmethod
+    def outdated(cls, components):
+        behind = set()
+        for c in components:
+            have = cls.installed(c)
+            if not have:
+                continue
+            try:
+                if cls.latest(c, timeout=5)[0] != have:
+                    behind.add(c.key)
+            except SuiteError:
+                pass
+        return behind
+
+    @classmethod
+    def update(cls, c):
+        cls.enable(c, {})
+
 
 class UserUnit(Kind):
     @staticmethod
@@ -711,10 +832,34 @@ class KwinRules(Kind):
         cls._write(c, False)
 
 
+def source_digest(folder):
+    return hashlib.sha256("".join(_digest(p) for p in sorted(folder.glob("*.cs"))).encode()).hexdigest()
+
+
+# A task built from staged source is behind when the stamp its installer wrote names other source
 class Task(Elevated):
     @staticmethod
     def state(c):
         return run(["schtasks", "/Query", "/TN", c.spec.target]).returncode == 0
+
+    @classmethod
+    def outdated(cls, components):
+        behind = set()
+        for c in components:
+            if not c.spec.stamp or not cls.state(c):
+                continue
+            source, stamp = FILES / c.spec.stamp[0], dest_path(c.spec.stamp[1])
+            try:
+                installed = stamp.read_text(encoding="utf-8-sig").strip()
+            except OSError:
+                installed = ""
+            if any(source.glob("*.cs")) and installed != source_digest(source):
+                behind.add(c.key)
+        return behind
+
+    @staticmethod
+    def update(c):
+        Elevated.enable(c, {})
 
 
 class UserTask(Task):
@@ -773,31 +918,45 @@ def valid_share(server, share):
     return re.fullmatch(r"[A-Za-z0-9.\-]+", server or "") and re.fullmatch(r"[A-Za-z0-9._$\-]+", share or "")
 
 
+# Windows reads a share link back as \\?\UNC\SERVER\SHARE, so that prefix is turned back into \\
+def share_target():
+    target = os.readlink(ROM_SHARE_LINK)
+    return "\\\\" + target[8:] if target.upper().startswith("\\\\?\\UNC\\") else target
+
+
 class RomShareLink(Kind):
     @staticmethod
     def state(c):
-        return ROM_SHARE_LINK.is_symlink() and os.readlink(ROM_SHARE_LINK).startswith("\\\\")
+        return ROM_SHARE_LINK.is_symlink() and share_target().startswith("\\\\")
 
     @staticmethod
     def enable(c, params):
         server, share, user, password = (params.get(p.name, "") for p in SHARE_PARAMS)
         if not valid_share(server, share):
             raise SuiteError("the server or share name has characters a share path cannot have")
-        check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share login")
         if os.path.lexists(ROM_SHARE_LINK):
             if not ROM_SHARE_LINK.is_symlink():
                 raise SuiteError(f"{ROM_SHARE_LINK} already exists and is not a link")
             ROM_SHARE_LINK.unlink()
         ROM_SHARE_LINK.parent.mkdir(parents=True, exist_ok=True)
+        # The link comes first since it fails without Developer Mode and a saved login would then be left behind
         try:
             os.symlink(f"\\\\{server}\\{share}", ROM_SHARE_LINK, target_is_directory=True)
         except OSError as e:
-            raise SuiteError(f"making the folder link failed so turn on Developer Mode ({e})")
+            if getattr(e, "winerror", None) == 1314:
+                raise SuiteError("Windows only lets programs make folder links with Developer Mode on, so turn it on in "
+                                 "Settings, System, For developers and try again")
+            raise SuiteError(f"making the folder link failed ({e})")
+        try:
+            check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share login")
+        except SuiteError:
+            ROM_SHARE_LINK.unlink()
+            raise
 
     @staticmethod
     def disable(c):
         if ROM_SHARE_LINK.is_symlink():
-            server = os.readlink(ROM_SHARE_LINK).lstrip("\\").split("\\")[0]
+            server = share_target().lstrip("\\").split("\\")[0]
             ROM_SHARE_LINK.unlink()
             run(["cmdkey", f"/delete:{server}"])
 
@@ -845,6 +1004,7 @@ KINDS = {
     "emudeck-hook": EmuDeckHook,
     "flatpak": Flatpak,
     "winget": Winget,
+    "release": Release,
     "user-unit": UserUnit,
     "system-unit": SystemUnit,
     "system-file": SystemFile,
@@ -864,16 +1024,108 @@ def _digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# Places each editable config once and leaves it alone on later updates
+# Places each editable config once and on later updates only replaces copies nobody has changed since
 def place_configs():
     ledger = read_json(LEDGER)
     placed = ledger.setdefault("configs", {})
     for src in sorted((FILES / "config").glob("*")):
         dest = CONFIG / src.name
-        if not dest.exists():
+        untouched = dest.exists() and placed.get(str(dest)) == _digest(dest)
+        if not dest.exists() or (untouched and _digest(src) != placed[str(dest)]):
+            if dest.exists():
+                dest.unlink()
             _copy(src, dest, 0o644)
             placed[str(dest)] = _digest(dest)
     write_json(LEDGER, ledger)
+
+
+def outdated(components=None):
+    groups = {}
+    for c in components or AVAILABLE:
+        groups.setdefault(c.spec.kind, []).append(c)
+    out = set()
+    for kind, members in groups.items():
+        out |= KINDS[kind].outdated(members)
+    return out
+
+
+# Rewrites the suite's Steam shortcuts whose launch lines no longer match where the programs are now
+def repoint_steam():
+    c = BY_KEY.get("steam-games")
+    if not c or not is_enabled(c):
+        return []
+    import steam_games
+
+    try:
+        moved = steam_games.stale()
+        if moved:
+            print(f"Pointing Steam at the new place of {', '.join(moved)}")
+            steam_games.apply(str(steam_games.MANIFEST), art=False)
+    except (RuntimeError, OSError, ValueError) as e:
+        return [f"{c.name}: {e}"]
+    return []
+
+
+# The installer notes the git checkout and commit it installed from so the suite can tell when it is behind
+SOURCE = SHARE / "source.json"
+# git must never stop to ask for a login while running in the background
+GIT_QUIET = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+
+
+def source():
+    try:
+        src = json.loads(SOURCE.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        src = {}
+    if not src.get("repo") or not src.get("commit"):
+        raise SuiteError("the installer did not record a git checkout, so rerun it from a git clone of the htpc repo")
+    return src
+
+
+def git(repo, *args):
+    exe = which("git")
+    if not exe:
+        raise SuiteError("git is not installed")
+    return check([exe, "-C", repo, *args], f"git {args[0]}", env=dict(os.environ, **GIT_QUIET))
+
+
+# Counts the commits on the checkout's upstream branch that the installed suite does not have yet
+def suite_behind():
+    src = source()
+    git(src["repo"], "fetch", "--quiet")
+    return int(git(src["repo"], "rev-list", "--count", f"{src['commit']}..@{{u}}").stdout.strip() or 0)
+
+
+# Pulls the checkout and reruns the installer, which restarts the tray app on the new code
+def update_suite():
+    src = source()
+    behind = suite_behind()
+    if not behind:
+        print("HTPC Suite is up to date")
+        return
+    git(src["repo"], "pull", "--ff-only", "--quiet")
+    if not WINDOWS:
+        print(f"Pulled {behind} new changes, so run linux/install.sh in {src['repo']} to install them")
+        return
+    log = open(SHARE / "suite-update.log", "w")
+    subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File",
+                      str(Path(src["repo"]) / "windows/install.ps1"), "-NoUpdate"],
+                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                     creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP)
+    print(f"Installing {behind} new change{'s' if behind != 1 else ''} to HTPC Suite, which restarts in a moment")
+
+
+# Updates every switched on part that is behind, or only the given keys, then keeps Steam pointed at them
+def update(keys=None):
+    problems = []
+    for key in sorted(outdated([BY_KEY[k] for k in keys if k in BY_KEY] if keys else None)):
+        c = BY_KEY[key]
+        try:
+            KINDS[c.spec.kind].update(c)
+            print(f"{c.name} updated")
+        except (SuiteError, OSError) as e:
+            problems.append(f"{c.name}: {e}")
+    return problems + repoint_steam()
 
 
 def release_configs():

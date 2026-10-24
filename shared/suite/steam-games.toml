@@ -51,7 +51,7 @@ linux = { exe = '"{launchers}/pcsx2-qt.sh"', options = '-batch -fullscreen -nogu
 windows = { exe = '"{exe:pcsx2-qt.exe}"', options = '-batch -fullscreen -nogui "{rom}"' }
 
 [[app]]
-title = "youtube-tv-kiosk.sh"
+title = "youtube-tv-kiosk"
 appid = 2499359185
 linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/" }
 windows = { exe = '"{localappdata}/Programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"' }

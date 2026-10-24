@@ -16,7 +16,8 @@ import urllib.request
 from pathlib import Path
 
 import vdf
-from suite_common import CONFIG, HOME, LOCALAPPDATA, SHARE, WINDOWS, download, expand, installed_flatpaks, read_json, toml_string, write_json
+from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS, download, expand, installed_flatpaks, read_json,
+                          toml_string, which, write_json)
 
 MANIFEST = CONFIG / "steam-games.toml"
 KEY_FILE = CONFIG / "steamgriddb.key"
@@ -34,7 +35,9 @@ ART = {
     "logo": ("_logo", "logos", ""),
     "icon": ("_icon", "icons", ""),
 }
-WINDOWS_DIRS = ["C:/RetroArch-Win64", "C:/Program Files", "C:/Program Files (x86)", str(LOCALAPPDATA / "Programs")]
+# winget's Links folders come first since portable programs keep the same path there across updates
+WINDOWS_DIRS = [str(LOCALAPPDATA / "Microsoft/WinGet/Links"), "C:/Program Files/WinGet/Links", "C:/RetroArch-Win64",
+                "C:/Program Files", "C:/Program Files (x86)", str(LOCALAPPDATA / "Programs")]
 
 
 def steam_root():
@@ -53,15 +56,17 @@ def accounts():
     return sorted(d for d in (steam_root() / "userdata").glob("*") if d.name.isdigit() and d.name != "0" and (d / "config").is_dir())
 
 
+# An update can leave the old copy behind next to the new one, so the newest copy wins
+# which also looks through the PATH Windows has saved now, since winget adds portable programs to it later
 @functools.cache
 def find_exe(name):
-    found = shutil.which(name)
+    found = which(name)
     if found:
         return found
     for base in WINDOWS_DIRS:
         hits = glob.glob(os.path.join(base, "*", name)) + glob.glob(os.path.join(base, name))
         if hits:
-            return hits[0].replace("/", "\\")
+            return max(hits, key=os.path.getmtime).replace("/", "\\")
     return None
 
 
@@ -184,7 +189,7 @@ class Grid:
 
 def steam_running():
     if WINDOWS:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq steam.exe"], capture_output=True, text=True).stdout
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq steam.exe"], capture_output=True, text=True, **NO_WINDOW).stdout
         return "steam.exe" in out.lower()
     return subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode == 0
 
@@ -201,7 +206,7 @@ class SteamClosed:
         self.was_running = steam_running()
         if self.was_running:
             print("closing Steam while the shortcuts are written")
-            subprocess.run(steam_command() + ["-shutdown"], capture_output=True)
+            subprocess.run(steam_command() + ["-shutdown"], capture_output=True, **NO_WINDOW)
             for _ in range(120):
                 if not steam_running():
                     break
@@ -295,6 +300,53 @@ def place_art(account, grid, appid, w, record, key):
         print(f"  {kind} art for {w['fields']['appname']}")
 
 
+# Steam Input layouts the installer stages from shared/steam-controller-layouts, one folder per shortcut title
+LAYOUTS = SHARE / "files" / "steam-layouts"
+
+
+def controller_configs(account):
+    return steam_root() / "steamapps/common/Steam Controller Configs" / account.name / "config"
+
+
+# Steam files a shortcut's layout under its title in lower case with only letters, digits, dashes and underscores
+def layout_folder(title):
+    return re.sub(r"[^a-z0-9_-]", "", title.lower())
+
+
+def configset_entry(folder):
+    return f'\t"{folder}"\n\t{{\n\t\t"autosave"\t\t"1"\n\t}}\n'
+
+
+# Places the shipped layout for a shortcut that has none yet, so a layout changed in Steam's own settings is never replaced
+def place_layout(account, folder, record):
+    src = LAYOUTS / folder
+    dest = controller_configs(account) / folder
+    if not src.is_dir() or dest.exists():
+        return
+    dest.mkdir(parents=True)
+    for f in sorted(src.glob("controller_*.vdf")):
+        url = "autosave://" + str(dest / f.name).replace("\\", "/")
+        text = re.sub(r'(?m)^(\t"url"\t\t)".*"$', lambda m: f'{m.group(1)}"{url}"', f.read_text(encoding="utf-8"))
+        (dest / f.name).write_text(text, encoding="utf-8")
+        configset = controller_configs(account) / f"configset_{f.stem}.vdf"
+        current = configset.read_text(encoding="utf-8") if configset.exists() else '"controller_config"\n{\n}\n'
+        if f'"{folder}"' not in current:
+            configset.write_text(current[:current.rstrip().rfind("}")] + configset_entry(folder) + "}\n", encoding="utf-8")
+    placed = record.setdefault("layouts", {}).setdefault(account.name, [])
+    if folder not in placed:
+        placed.append(folder)
+    print(f"  Steam Input layout for {folder}")
+
+
+def remove_layouts(account, record):
+    for folder in record.get("layouts", {}).get(account.name, []):
+        shutil.rmtree(controller_configs(account) / folder, ignore_errors=True)
+        for configset in controller_configs(account).glob("configset_*.vdf"):
+            text = configset.read_text(encoding="utf-8")
+            if configset_entry(folder) in text:
+                configset.write_text(text.replace(configset_entry(folder), ""), encoding="utf-8")
+
+
 def apply(manifest, art=True):
     want = wanted(load_manifest(manifest))
     key = api_key() if art else ""
@@ -335,6 +387,8 @@ def apply(manifest, art=True):
                 if icons and not entry.get("icon"):
                     entry["icon"] = str(icons[0])
             write_shortcuts(path, shortcuts)
+            for w in want.values():
+                place_layout(account, layout_folder(w["fields"]["appname"]), record)
             write_json(RECORD, record)
             print(f"{len(want)} shortcuts in place for Steam account {account.name}")
     write_json(RECORD, record)
@@ -358,6 +412,7 @@ def remove():
                     shortcuts[slot].update(how.get("before", {}))
             if path.exists():
                 write_shortcuts(path, shortcuts)
+            remove_layouts(account, record)
             grid = account / "config/grid"
             for appid, kinds in record.get("art", {}).get(account.name, {}).items():
                 for placed in kinds.values():
@@ -369,6 +424,21 @@ def remove():
                             shutil.move(saved, grid / name)
     RECORD.unlink(missing_ok=True)
     shutil.rmtree(BACKUP, ignore_errors=True)
+
+
+# Titles of shortcuts the suite placed whose launch lines differ from what this machine has now, like after an update moved a program
+def stale(manifest=MANIFEST):
+    want = wanted(load_manifest(manifest))
+    record = read_json(RECORD).get("shortcuts", {})
+    out = set()
+    for account in accounts():
+        mine = record.get(account.name, {})
+        shortcuts = read_shortcuts(account)[1]
+        for appid, slot in by_appid(shortcuts).items():
+            entry, w = shortcuts[slot], want.get(appid)
+            if w and str(appid) in mine and any(entry.get(key_of(entry, k)) != v for k, v in w["fields"].items()):
+                out.add(w["fields"]["appname"])
+    return sorted(out)
 
 
 def is_applied():
@@ -567,6 +637,7 @@ def main():
     a.add_argument("--no-art", action="store_true")
     sub.add_parser("remove", help="take back every shortcut and art file the suite placed")
     sub.add_parser("status", help="exit 0 when the shortcuts are in place")
+    sub.add_parser("stale", help="list shortcuts whose programs moved, and exit 1 when there are any")
     y = sub.add_parser("sync", help="pin newly linked games and write their shortcuts when Steam is closed")
     y.add_argument("--no-art", action="store_true")
     sub.add_parser("capture", help="print manifest entries for shortcuts not in the manifest yet")
@@ -583,6 +654,11 @@ def main():
         remove()
     elif args.cmd == "status":
         return 0 if is_applied() else 1
+    elif args.cmd == "stale":
+        moved = stale(args.manifest)
+        for title in moved:
+            print(title)
+        return 1 if moved else 0
     elif args.cmd == "sync":
         sync(args.manifest, art=not args.no_art)
     elif args.cmd == "capture":

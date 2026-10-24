@@ -2,8 +2,9 @@
 import json
 import os
 import sys
+import threading
 
-from PySide6.QtCore import QProcess, QTimer
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from PySide6.QtGui import QAction, QFont, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
@@ -17,10 +18,21 @@ from htpc_suite import APP_NAME, INSTANCE_KEY
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "htpc_suite.py")
 STEAM_GAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steam_games.py")
 PENDING_CHECK_MS = 60000
+# pythonw has no console, so the work the window starts never opens a window of its own
+_PYTHONW = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+PYTHON = _PYTHONW if core.WINDOWS and os.path.exists(_PYTHONW) else sys.executable
+# Without its own id Windows files the window under pythonw.exe, which the taskbar shows as Python's IDLE
+APP_ID = "HTPC.Suite"
+# The Windows installer saves the game controller icon of the Start menu shortcut here in a few sizes
+ICONS = core.SHARE / "icons"
 
 
 def app_icon():
     icon = QIcon.fromTheme("input-gaming")
+    if icon.isNull():
+        icon = QIcon()
+        for png in sorted(ICONS.glob("controller-*.png")):
+            icon.addFile(str(png))
     return QApplication.style().standardIcon(QStyle.SP_ComputerIcon) if icon.isNull() else icon
 
 def add_captions(layout, c, indent=0):
@@ -44,7 +56,7 @@ class ScriptRow(QWidget):
         layout.addWidget(self.box)
         add_captions(layout, c, indent=26)
 
-    def show_state(self, enabled, busy):
+    def show_state(self, enabled, busy, behind=False):
         self.box.setChecked(enabled)
         self.box.setEnabled(not busy)
 
@@ -75,20 +87,31 @@ class ProgramRow(QWidget):
         if QMessageBox.question(self, APP_NAME, f"Uninstall {self.c.name}? Its settings are kept.") == QMessageBox.Yes:
             self.on_toggle(self.c, False)
 
-    def show_state(self, installed, busy):
+    def show_state(self, installed, busy, behind=False):
         if busy:
             self.button.setText("Installing..." if installed else "Removing...")
         else:
-            self.button.setText("Installed" if installed else "Install")
-        self.button.setEnabled(not installed and not busy)
+            self.button.setText(("Update" if behind else "Installed") if installed else "Install")
+        self.button.setEnabled((behind or not installed) and not busy)
         self.trash.setVisible(installed and not busy)
+
+# Brings results from the background check back to the window's thread
+class Probe(QObject):
+    finished = Signal(object)
+
 
 class Window(QWidget):
     def __init__(self, tray_available):
         super().__init__()
         self.tray_available = tray_available
         self.quitting = False
+        self.told_tray = False
         self.busy = {}
+        self.states = {}
+        self.probe = Probe()
+        self.probe.finished.connect(self.probed)
+        self.probing = False
+        self.probe_again = None
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(app_icon())
         self.resize(520, 760)
@@ -101,8 +124,22 @@ class Window(QWidget):
         self.add_games.clicked.connect(self.add_new_games)
         self.add_games.hide()
         self.pending_seen = 0
+        self.behind = set()
+        self.update_all = QPushButton()
+        self.update_all.setObjectName("update-all")
+        self.update_all.setToolTip("Steam may close for a moment if its game shortcuts need pointing at the updated programs")
+        self.update_all.clicked.connect(lambda: self.update_parts(sorted(self.behind)))
+        self.update_all.hide()
+        self.update_suite = QPushButton()
+        self.update_suite.setObjectName("update-suite")
+        self.update_suite.setToolTip("Pulls the newest HTPC Suite into its git checkout and reinstalls it, then the tray app restarts")
+        self.update_suite.clicked.connect(self.run_suite_update)
+        self.update_suite.hide()
         refresh = QPushButton("Refresh")
-        refresh.clicked.connect(self.refresh)
+        refresh.clicked.connect(lambda: self.refresh())
+        check = QPushButton("Check for updates")
+        check.setObjectName("check-updates")
+        check.clicked.connect(lambda: self.check_updates())
         quit_button = QPushButton("Quit")
         quit_button.clicked.connect(self.quit)
 
@@ -124,17 +161,21 @@ class Window(QWidget):
         scroll.setWidget(body)
         layout = QVBoxLayout(self)
         layout.addWidget(scroll, 1)
+        layout.addWidget(self.update_suite)
+        layout.addWidget(self.update_all)
         layout.addWidget(self.add_games)
         layout.addWidget(self.status)
         buttons = QHBoxLayout()
         buttons.addWidget(refresh)
+        buttons.addWidget(check)
         buttons.addStretch()
         buttons.addWidget(quit_button)
         layout.addLayout(buttons)
 
         self.tray_actions = {}
         self.menu = QMenu()
-        self.menu.addAction("Show", self.show_window)
+        self.menu.addAction("Show", lambda: self.show_window())
+        self.menu.addAction("Check for updates", lambda: self.check_updates())
         self.menu.addSeparator()
         for c in core.SCRIPTS:
             action = QAction(c.name, self.menu, checkable=True)
@@ -149,6 +190,7 @@ class Window(QWidget):
         self.tray.activated.connect(self.tray_activated)
         if tray_available:
             self.tray.show()
+        self.status.setText("Checking what is on...")
         self.refresh()
         self.pending_timer = QTimer(self)
         self.pending_timer.timeout.connect(self.check_pending)
@@ -179,7 +221,7 @@ class Window(QWidget):
         self.status.setText("Adding the new games to Steam...")
         proc.finished.connect(lambda code, _status: self.games_added(proc, code))
         proc.errorOccurred.connect(lambda _err: self.games_added(proc, -1))
-        proc.start(sys.executable, [STEAM_GAMES, "apply"])
+        proc.start(PYTHON, [STEAM_GAMES, "apply"])
 
     def games_added(self, proc, code):
         if self.busy.get("add-new-games") is not proc:
@@ -190,15 +232,111 @@ class Window(QWidget):
         proc.deleteLater()
         self.check_pending()
 
-    def refresh(self):
-        states = core.all_states()
-        for c in core.AVAILABLE:
-            if c.key not in self.busy:
-                self.show_state(c, states[c.key])
+    # The checks run winget and reach the network, so they run off the window's thread and clicks keep working meanwhile
+    def refresh(self, check_suite=False):
+        if self.probing:
+            self.probe_again = bool(self.probe_again) or check_suite
+            return
+        self.probing = True
+
+        def work():
+            result = {"check_suite": check_suite}
+            try:
+                result["states"] = core.all_states()
+                result["behind"] = core.outdated()
+                if check_suite:
+                    try:
+                        result["suite"] = core.suite_behind()
+                    except core.SuiteError as e:
+                        result["suite_error"] = str(e)
+            except Exception as e:  # anything that breaks a probe is shown rather than ending the thread silently
+                result["error"] = str(e)
+            self.probe.finished.emit(result)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def check_updates(self):
+        self.show_window(refresh=False)
+        self.status.setText("Checking for updates...")
+        self.refresh(check_suite=True)
+
+    def probed(self, result):
+        self.probing = False
+        if "error" in result:
+            self.status.setText(f"Could not check the parts: {result['error']}")
+        else:
+            self.states, self.behind = result["states"], result["behind"]
+            for c in core.AVAILABLE:
+                if c.key not in self.busy:
+                    self.show_state(c, self.states[c.key])
+            names = [core.BY_KEY[k].name for k in sorted(self.behind)]
+            self.update_all.setText(f"Update {len(names)} part{'s' if len(names) != 1 else ''}: {', '.join(names)}")
+            self.update_all.setEnabled("update" not in self.busy)
+            self.update_all.setVisible(bool(names))
+            if self.status.text() == "Checking what is on...":
+                self.status.setText("")
+            if result["check_suite"]:
+                self.show_check(names, result.get("suite", 0), result.get("suite_error"))
+        again, self.probe_again = self.probe_again, None
+        if again is not None:
+            self.refresh(again)
+
+    def show_check(self, names, suite, suite_error):
+        self.update_suite.setText(f"Update HTPC Suite ({suite} new change{'s' if suite != 1 else ''})")
+        self.update_suite.setEnabled("suite" not in self.busy)
+        self.update_suite.setVisible(bool(suite))
+        found = ([f"HTPC Suite ({suite} new change{'s' if suite != 1 else ''})"] if suite else []) + names
+        text = f"Updates found: {', '.join(found)}" if found else "Everything is up to date"
+        if suite_error:
+            text += f". Could not check HTPC Suite itself: {suite_error}"
+        self.status.setText(text)
+
+    def run_suite_update(self):
+        if "suite" in self.busy:
+            return
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+        self.busy["suite"] = proc
+        self.update_suite.setEnabled(False)
+        self.status.setText("Updating HTPC Suite...")
+        proc.finished.connect(lambda code, _status: self.suite_updated(proc, code))
+        proc.errorOccurred.connect(lambda _err: self.suite_updated(proc, -1))
+        proc.start(PYTHON, [CLI, "--update-suite"])
+
+    def suite_updated(self, proc, code):
+        if self.busy.get("suite") is not proc:
+            return
+        del self.busy["suite"]
+        lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
+        self.status.setText(lines[-1] if lines else ("HTPC Suite updated" if code == 0 else f"Could not update HTPC Suite: {proc.errorString()}"))
+        self.update_suite.setEnabled(True)
+        proc.deleteLater()
+
+    # Runs the update for the given parts and the Steam shortcut check that follows it
+    def update_parts(self, keys):
+        if "update" in self.busy or not keys:
+            return
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+        self.busy["update"] = proc
+        self.update_all.setEnabled(False)
+        self.status.setText(f"Updating {', '.join(core.BY_KEY[k].name for k in keys)}...")
+        proc.finished.connect(lambda code, _status: self.updated(proc, code))
+        proc.errorOccurred.connect(lambda _err: self.updated(proc, -1))
+        proc.start(PYTHON, [CLI, "--update", ",".join(keys)])
+
+    def updated(self, proc, code):
+        if self.busy.get("update") is not proc:
+            return
+        del self.busy["update"]
+        lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
+        self.status.setText("\n".join(lines) if code == 0 else (lines[-1] if lines else f"Could not update: {proc.errorString()}"))
+        proc.deleteLater()
+        self.refresh()
 
     def show_state(self, c, enabled):
         busy = c.key in self.busy
-        self.rows[c.key].show_state(enabled, busy)
+        self.rows[c.key].show_state(enabled, busy, c.key in self.behind)
         action = self.tray_actions.get(c.key)
         if action:
             action.setChecked(enabled)
@@ -207,11 +345,14 @@ class Window(QWidget):
     def toggle(self, c, enable):
         if c.key in self.busy:
             return
+        if enable and c.program and c.key in self.behind:
+            self.update_parts([c.key])
+            return
         params = {}
         if enable and c.params:
             params = ask_params(self, c)
             if params is None:
-                self.show_state(c, core.is_enabled(c))
+                self.show_state(c, self.states.get(c.key, False))
                 return
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.MergedChannels)
@@ -222,7 +363,7 @@ class Window(QWidget):
         proc.finished.connect(lambda code, _status: self.done(c, enable, proc, code))
         proc.errorOccurred.connect(lambda _err: self.done(c, enable, proc, -1))
         flag = "--enable" if enable else "--disable"
-        proc.start(sys.executable, [CLI, flag, c.key, "--params-stdin"])
+        proc.start(PYTHON, [CLI, flag, c.key, "--params-stdin"])
         proc.write(json.dumps(params).encode())
         proc.closeWriteChannel()
 
@@ -231,25 +372,31 @@ class Window(QWidget):
             return
         del self.busy[c.key]
         output = bytes(proc.readAll()).decode(errors="replace").strip()
-        state = core.is_enabled(c)
-        if state == enable and code == 0:
+        # The command checks the new state itself and fails when it did not stick, so its exit code is enough here
+        if code == 0:
             self.status.setText(output or c.name)
+            self.states[c.key] = enable
         else:
             lines = [l for l in output.splitlines() if l.strip()]
             reason = lines[-1] if lines else proc.errorString() or f"exit {code}"
             self.status.setText(reason if reason.startswith("Could not") else f"Could not change {c.name}: {reason}")
-        self.show_state(c, state)
+        self.show_state(c, self.states.get(c.key, False))
         proc.deleteLater()
-
-    def show_window(self):
         self.refresh()
+
+    def show_window(self, refresh=True):
+        if refresh:
+            self.refresh()
         self.showNormal()
         self.raise_()
         self.activateWindow()
 
+    # Windows sends a click and then a double click for one double click, so a double click only ever opens the window
     def tray_activated(self, reason):
         if reason == QSystemTrayIcon.Trigger:
             self.hide() if self.isVisible() else self.show_window()
+        elif reason == QSystemTrayIcon.DoubleClick:
+            self.show_window()
 
     def closeEvent(self, event):
         if self.quitting or not self.tray_available:
@@ -258,6 +405,10 @@ class Window(QWidget):
             return
         event.ignore()
         self.hide()
+        if not self.told_tray:
+            self.told_tray = True
+            self.tray.showMessage(APP_NAME, "Still running in the tray. On Windows it can sit under Show hidden icons. "
+                                  "Use Quit to close it.")
 
     def quit(self):
         self.quitting = True
@@ -287,6 +438,10 @@ def ask_params(parent, c):
 
 
 def run(hidden):
+    if core.WINDOWS:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName("htpc-suite")

@@ -12,6 +12,8 @@ HOME = Path.home()
 LOCALAPPDATA = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData/Local")
 SHARE = LOCALAPPDATA / "htpc-suite" if WINDOWS else HOME / ".local/share/htpc-suite"
 CONFIG = HOME / ".config/htpc-suite"
+# The tray app has no console, so without this every console program it starts opens a window of its own
+NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 
 
 def expand(path):
@@ -48,6 +50,25 @@ def download(url, dest, mode=None, timeout=300):
     if mode is not None:
         tmp.chmod(mode)
     os.replace(tmp, dest)
+
+
+# The PATH Windows has saved now, since installers add to it after this process started
+def saved_path():
+    import winreg
+
+    parts = []
+    for root, key in ((winreg.HKEY_CURRENT_USER, "Environment"),
+                      (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+        try:
+            with winreg.OpenKey(root, key) as k:
+                parts.append(os.path.expandvars(winreg.QueryValueEx(k, "Path")[0]))
+        except OSError:
+            pass
+    return os.pathsep.join(parts)
+
+
+def which(name):
+    return shutil.which(name) or (shutil.which(name, path=saved_path()) if WINDOWS else None)
 
 
 def installed_flatpaks():

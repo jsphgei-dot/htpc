@@ -1,5 +1,6 @@
 # Installs updates or removes the htpc suite and its tray app for the current Windows user
 # Nothing is switched on unless a flag asks for it since every part is opt in
+# Parts that are already on but out of date are updated unless -NoUpdate is passed
 [CmdletBinding()]
 param(
     [switch]$List,
@@ -9,6 +10,7 @@ param(
     [string]$RomShare = '',
     [string]$SgdbKey = '',
     [string]$KioskZip = '',
+    [switch]$NoUpdate,
     [switch]$Uninstall
 )
 
@@ -36,21 +38,101 @@ function Invoke-Suite {
     if ($LASTEXITCODE -ne 0) { $script:Failed = $true }
 }
 
+# Runs a probe whose errors only mean no, since Windows PowerShell turns any stderr line into a stop under Stop
+function Invoke-Probe([string]$Exe, [string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
+    try { $out = & $Exe @Arguments 2>$null } catch { return $null }
+    if ($LASTEXITCODE -ne 0) { return $null }
+    return "$out".Trim()
+}
+
 # Returns a python 3.11 or newer and installs one from winget when there is none
+# The Microsoft Store python.exe alias only prints where to get Python and fails, so it never counts
 function Get-BasePython {
-    $check = 'import sys; print(sys.executable if sys.version_info >= (3, 11) else "")'
+    # No double quotes in the code since Windows PowerShell drops them on the way to python
+    $check = 'import sys; print(sys.executable if sys.version_info >= (3, 11) else str())'
     foreach ($name in 'py', 'python') {
         if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { continue }
-        $exe = if ($name -eq 'py') { & py -3 -c $check 2>$null } else { & python -c $check 2>$null }
-        if ($LASTEXITCODE -eq 0 -and $exe) { return "$exe".Trim() }
+        $exe = if ($name -eq 'py') { Invoke-Probe py '-3', '-c', $check } else { Invoke-Probe python '-c', $check }
+        if ($exe) { return $exe }
     }
     Say 'Installing Python 3.13 for this user'
-    winget install --id Python.Python.3.13 -e --scope user --silent --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+    $out = winget install --id Python.Python.3.13 -e --scope user --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
     $exe = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'
-    if (-not (Test-Path -LiteralPath $exe)) { throw 'Python could not be installed. Install Python 3.11 or newer and run this again.' }
+    if (-not (Test-Path -LiteralPath $exe)) {
+        $out | Where-Object { "$_".Trim() -match '\w{3}' } | Select-Object -Last 3 | ForEach-Object { Write-Host "    $_" }
+        throw 'Python could not be installed. Install Python 3.11 or newer and run this again.'
+    }
     return $exe
 }
 
+# Writes System.AppUserModel.ID into a shortcut, which WScript.Shell cannot do
+$ShortcutId = @'
+using System;
+using System.Runtime.InteropServices;
+public static class HtpcShortcutId {
+    [StructLayout(LayoutKind.Sequential)] struct PropertyKey { public Guid Format; public uint Id; }
+    [StructLayout(LayoutKind.Sequential)] struct PropVariant { public ushort Type; ushort R1, R2, R3; public IntPtr Value; IntPtr Value2; }
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+        [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
+        [PreserveSig] int Commit();
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr bind, int flags, ref Guid iid, out IPropertyStore store);
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant value);
+    public static void Set(string path, string appId) {
+        Guid iid = typeof(IPropertyStore).GUID;
+        IPropertyStore store;
+        Marshal.ThrowExceptionForHR(SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, 2, ref iid, out store));
+        try {
+            PropertyKey key = new PropertyKey { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
+            PropVariant value = new PropVariant { Type = 31, Value = Marshal.StringToCoTaskMemUni(appId) };
+            try {
+                Marshal.ThrowExceptionForHR(store.SetValue(ref key, ref value));
+                Marshal.ThrowExceptionForHR(store.Commit());
+            } finally { PropVariantClear(ref value); }
+        } finally { Marshal.ReleaseComObject(store); }
+    }
+}
+'@
+
+# Saves the game controller icon inside joy.cpl as PNGs for the tray app, since Qt only gets the plain .cpl file icon
+function Save-AppIcon {
+    $dir = Join-Path $Share 'icons'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    try {
+        Add-Type -AssemblyName System.Drawing
+        if (-not ('HtpcIconPull' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class HtpcIconPull {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, int[] ids, uint count, uint flags);
+    [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
+}
+'@
+        }
+        foreach ($size in 16, 24, 32, 48, 256) {
+            $icons = New-Object IntPtr[] 1
+            $ids = New-Object int[] 1
+            $found = [HtpcIconPull]::PrivateExtractIcons("$env:SystemRoot\System32\joy.cpl", 0, $size, $size, $icons, $ids, 1, 0)
+            if ($found -lt 1 -or $icons[0] -eq [IntPtr]::Zero) { continue }
+            $bitmap = [Drawing.Icon]::FromHandle($icons[0]).ToBitmap()
+            $bitmap.Save((Join-Path $dir "controller-$size.png"), [Drawing.Imaging.ImageFormat]::Png)
+            $bitmap.Dispose()
+            [HtpcIconPull]::DestroyIcon($icons[0]) | Out-Null
+        }
+    } catch {
+        Write-Warning "The tray app keeps a plain icon since the controller icon could not be saved ($($_.Exception.Message))"
+    }
+}
+
+# The app id matches APP_ID in suite_gui.py so the taskbar shows the window as HTPC Suite with this shortcut's icon
 function New-Shortcut([string]$Path, [string]$Arguments) {
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($Path)
@@ -59,6 +141,12 @@ function New-Shortcut([string]$Path, [string]$Arguments) {
     $link.WorkingDirectory = $Share
     $link.IconLocation = "$env:SystemRoot\System32\joy.cpl,0"
     $link.Save()
+    try {
+        if (-not ('HtpcShortcutId' -as [type])) { Add-Type -TypeDefinition $ShortcutId }
+        [HtpcShortcutId]::Set($Path, 'HTPC.Suite')
+    } catch {
+        Write-Warning "The taskbar may show HTPC Suite as Python since its app id could not be set ($($_.Exception.Message))"
+    }
 }
 
 function Stop-TrayApp {
@@ -80,7 +168,7 @@ function Save-Kiosk {
     if ($KioskZip) {
         Copy-Item -LiteralPath $KioskZip -Destination $zip
     } elseif (Get-Command gh -ErrorAction SilentlyContinue) {
-        gh release download --repo $KioskRepo --pattern $KioskAsset --output $zip 2>$null | Out-Null
+        Invoke-Probe gh 'release', 'download', '--repo', $KioskRepo, '--pattern', $KioskAsset, '--output', $zip | Out-Null
     }
     if (-not (Test-Path -LiteralPath $zip)) {
         try { Invoke-WebRequest "https://github.com/$KioskRepo/releases/latest/download/$KioskAsset" -OutFile $zip -UseBasicParsing } catch { }
@@ -96,6 +184,16 @@ function Save-Kiosk {
     if ($exe) { Copy-Fresh $exe.DirectoryName (Join-Path $Files 'youtube-tv-kiosk\youtube-tv-kiosk') }
     else { Write-Warning 'The kiosk release has no youtube-tv-kiosk.exe' }
     Remove-Item -LiteralPath $zip, $unpacked -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Notes the git checkout and commit this install came from so the tray app can check for a newer suite
+function Save-Source {
+    $source = [ordered]@{ repo = $Repo; commit = '' }
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $commit = Invoke-Probe git '-C', $Repo, 'rev-parse', 'HEAD'
+        if ($commit) { $source.commit = $commit }
+    }
+    $source | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Share 'source.json') -Encoding UTF8
 }
 
 function Add-UserPath {
@@ -129,16 +227,26 @@ function Install-Suite {
     Say ($(if ($first) { 'Installing the htpc suite' } else { 'Updating the htpc suite' }))
     New-Item -ItemType Directory -Force -Path $Share, $Files, $Bin | Out-Null
 
+    # A venv stops working when the Python it was made from is upgraded past it or removed, so it is made again
+    if ((Test-Path -LiteralPath $Py) -and -not (Invoke-Probe $Py '-c', 'import sys; print(sys.version_info >= (3, 11) or str())')) {
+        Stop-TrayApp | Out-Null
+        Say 'The suite Python environment is broken or too old so it is made again'
+        Remove-Item -LiteralPath (Join-Path $Share 'venv') -Recurse -Force
+    }
     if (-not (Test-Path -LiteralPath $Py)) {
         $base = Get-BasePython
         Say 'Making the suite its own Python environment'
         & $base -m venv (Join-Path $Share 'venv')
+        if ($LASTEXITCODE -ne 0) { throw 'The suite Python environment could not be made' }
     }
-    & $Py -c 'import PySide6' 2>$null
-    if ($LASTEXITCODE -ne 0) {
+    if (-not (Invoke-Probe $Py '-c', 'import PySide6; print(1)')) {
         Say 'Installing PySide6 for the tray app'
-        & $Py -m pip install --quiet PySide6
+        & $Py -m pip install --quiet --disable-pip-version-check PySide6
         if ($LASTEXITCODE -ne 0) { throw 'PySide6 could not be installed' }
+    } elseif (-not $first -and -not $NoUpdate) {
+        Say 'Updating PySide6 if there is a newer one'
+        & $Py -m pip install --quiet --disable-pip-version-check --upgrade PySide6
+        if ($LASTEXITCODE -ne 0) { Write-Warning 'PySide6 could not be updated so the installed one is kept' }
     }
 
     Say 'Staging the opt in parts'
@@ -151,6 +259,7 @@ function Install-Suite {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-l3r3-quit.ps1') -Destination (Join-Path $Files 'l3r3-quit') -Force
     Copy-Fresh (Join-Path $PSScriptRoot 'l3r3-quit') (Join-Path $Files 'l3r3-quit\l3r3-quit')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'enable-controller-wake.ps1') -Destination (Join-Path $Files 'controller-wake') -Force
+    Copy-Fresh (Join-Path $Repo 'shared\steam-controller-layouts') (Join-Path $Files 'steam-layouts')
     Save-Kiosk
 
     Say 'Installing the HTPC Suite tray app and commands'
@@ -159,12 +268,22 @@ function Install-Suite {
         Set-Content -LiteralPath (Join-Path $Bin "$name.cmd") -Value "@`"$Py`" `"$(Join-Path $Share $commands[$name])`" %*" -Encoding ASCII
     }
     Add-UserPath
+    Save-Source
+    Save-AppIcon
     New-Shortcut $StartMenu ''
     New-Shortcut $Startup '--hidden'
 
     Say 'Refreshing the parts that are switched on'
     Invoke-Suite --refresh-files
     Set-Content -LiteralPath (Join-Path $Share '.installed') -Value 'installed'
+
+    # Programs that were already here count as on, so old copies get updated before anything is switched on
+    if ($NoUpdate) {
+        Say 'Leaving out of date parts alone'
+    } else {
+        Say 'Updating parts that are out of date and keeping Steam pointed at them'
+        Invoke-Suite --update
+    }
 
     if ($SgdbKey) {
         $SgdbKey | & $Py $App --save-sgdb-key

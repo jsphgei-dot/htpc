@@ -93,7 +93,7 @@ class RomLinkGuesses(unittest.TestCase):
     def test_folders_without_rules_get_guessed_rules(self):
         conf = {"share": str(self.share), "roms": str(self.tmp / "roms"), "skip": [], "renames": {}, "rule": []}
         conf["rule"] = rom_links.guessed_rules(conf["share"], [])
-        names = {os.path.relpath(l, conf["roms"]) for l in rom_links.plan(conf)}
+        names = {os.path.relpath(l, conf["roms"]).replace(os.sep, "/") for l in rom_links.plan(conf)}
         self.assertEqual(names, {"gc/Melee.iso", "gc/Pikmin.rvz", "gc/Unknown.iso", "wii/Wii Sports.iso", "wii/Galaxy.rvz",
                                  "snes/Mario World.sfc"})
 
@@ -241,8 +241,68 @@ class SteamGames(unittest.TestCase):
         with mock.patch.object(steam_games, "find_exe", return_value=None):
             self.assertIsNone(steam_games.fill('"{exe:Dolphin.exe}"', {}))
 
+    def test_winget_links_are_found_without_path(self):
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "links/melonDS.exe")
+        touch(tmp / "programs/melonDS/melonDS.exe")
+        steam_games.find_exe.cache_clear()
+        with mock.patch.object(steam_games.shutil, "which", return_value=None), \
+                mock.patch.object(steam_games, "WINDOWS_DIRS", [str(tmp / "links"), str(tmp / "programs")]):
+            found = steam_games.find_exe("melonDS.exe")
+        steam_games.find_exe.cache_clear()
+        self.assertEqual(Path(found).parent, tmp / "links")
+
     def test_clean_title_for_search(self):
         self.assertEqual(steam_games.clean_title("Legend of Zelda, The - Majora's Mask (U) [!]"), "The Legend of Zelda - Majora's Mask")
+
+    def test_moved_program_makes_its_shortcut_stale(self):
+        tmp = Path(tempfile.mkdtemp())
+        account = tmp / "userdata/123"
+        (account / "config").mkdir(parents=True)
+        old = {"appid": vdf.signed(2), "appname": "Melee", "exe": '"C:\\Old\\Dolphin.exe"', "StartDir": "C:\\Old", "LaunchOptions": "-b"}
+        steam_games.write_shortcuts(account / "config/shortcuts.vdf", {"0": old})
+        record = tmp / "record.json"
+        record.write_text('{"shortcuts": {"123": {"2": {"how": "added"}}}}')
+        moved = {2: {"fields": {"appname": "Melee", "exe": '"C:\\New\\Dolphin.exe"', "StartDir": "C:\\New", "LaunchOptions": "-b"}}}
+        with mock.patch.object(steam_games, "RECORD", record), mock.patch.object(steam_games, "accounts", return_value=[account]), \
+                mock.patch.object(steam_games, "load_manifest"), mock.patch.object(steam_games, "wanted", return_value=moved):
+            self.assertEqual(steam_games.stale(), ["Melee"])
+            steam_games.write_shortcuts(account / "config/shortcuts.vdf", {"0": dict(old, **moved[2]["fields"])})
+            self.assertEqual(steam_games.stale(), [])
+
+    def test_shipped_layout_is_placed_once_and_taken_back(self):
+        tmp = Path(tempfile.mkdtemp())
+        account = tmp / "userdata/123"
+        configs = tmp / "steam/steamapps/common/Steam Controller Configs/123/config"
+        touch(tmp / "layouts/youtube-tv-kiosksh/controller_xboxone.vdf",
+              '"controller_mappings"\n{\n\t"url"\t\t"autosave:///home/x/controller_xboxone.vdf"\n}\n')
+        touch(configs / "configset_controller_xboxone.vdf", '"controller_config"\n{\n\t"440"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n')
+        record = {}
+        with mock.patch.object(steam_games, "LAYOUTS", tmp / "layouts"), mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"):
+            folder = steam_games.layout_folder("youtube-tv-kiosk.sh")
+            self.assertEqual(folder, "youtube-tv-kiosksh")
+            steam_games.place_layout(account, folder, record)
+            placed = configs / folder / "controller_xboxone.vdf"
+            self.assertIn("autosave://", placed.read_text())
+            self.assertNotIn("/home/x", placed.read_text())
+            configset = (configs / "configset_controller_xboxone.vdf").read_text()
+            self.assertIn('"440"', configset)
+            self.assertIn(steam_games.configset_entry(folder), configset)
+            placed.write_text("changed in Steam")
+            steam_games.place_layout(account, folder, record)
+            self.assertEqual(placed.read_text(), "changed in Steam")
+            self.assertEqual(record["layouts"]["123"], [folder])
+            steam_games.remove_layouts(account, record)
+            self.assertFalse((configs / folder).exists())
+            self.assertEqual((configs / "configset_controller_xboxone.vdf").read_text(),
+                             '"controller_config"\n{\n\t"440"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n')
+
+    def test_kiosk_layout_sends_keys_and_volume(self):
+        m = steam_games.load_manifest(HERE / "steam-games.toml")
+        kiosk = next(a["title"] for a in m["app"] if a["appid"] == 2499359185)
+        text = (HERE.parent / "steam-controller-layouts" / steam_games.layout_folder(kiosk) / "controller_xboxone.vdf").read_text(encoding="utf-8")
+        for binding in ("key_press RETURN", "key_press ESCAPE", "key_press VOLUME_DOWN", "key_press VOLUME_UP", "key_press UP_ARROW"):
+            self.assertIn(binding, text)
 
     def test_manifest_pins_resolve(self):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
@@ -274,7 +334,8 @@ class WindowsComponents(unittest.TestCase):
         keys = set(core.BY_KEY)
         self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
         self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "phone-screen", "window-rules"} & keys)
-        self.assertEqual(core.BY_KEY["dolphin"].spec.kind, "winget")
+        self.assertEqual(core.BY_KEY["dolphin"].spec.kind, "release")
+        self.assertEqual(core.BY_KEY["retroarch"].spec.kind, "winget")
         kiosk = core.dest_path(core.BY_KEY["youtube-tv-kiosk"].spec.files[0][1])
         self.assertEqual(kiosk, core.LOCALAPPDATA / "Programs/youtube-tv-kiosk")
 
@@ -283,6 +344,119 @@ class WindowsComponents(unittest.TestCase):
             core = self.load_as(platform)
             for c in core.AVAILABLE:
                 self.assertIn(c.spec.kind, core.KINDS, c.key)
+
+    def test_old_winget_programs_are_found(self):
+        core = self.load_as("win32")
+        table = "Name      Id                 Version  Available Source\n" \
+                "RetroArch Libretro.RetroArch 1.19     1.21      winget\n" \
+                "Cemu      Cemu.Cemu.Beta     2.4      2.6       winget\n"
+        with mock.patch.object(core.shutil, "which", return_value="winget"), \
+                mock.patch.object(core, "run", return_value=mock.Mock(returncode=0, stdout=table)):
+            self.assertEqual(core.Winget.outdated([core.BY_KEY["retroarch"], core.BY_KEY["cemu"], core.BY_KEY["pcsx2"]]), {"retroarch"})
+
+    def test_release_programs_follow_their_latest_release(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        c = core.BY_KEY["dolphin"]
+        with mock.patch.object(core, "LOCALAPPDATA", tmp), mock.patch.object(core.Release, "latest", return_value=("2609a", "u")):
+            self.assertFalse(core.Release.state(c))
+            self.assertEqual(core.Release.outdated([c]), set())
+            touch(tmp / "Programs/Dolphin-x64" / core.Release.VERSION, "2603\n")
+            self.assertTrue(core.Release.state(c))
+            self.assertEqual(core.Release.outdated([c]), {"dolphin"})
+            touch(tmp / "Programs/Dolphin-x64" / core.Release.VERSION, "2609a\n")
+            self.assertEqual(core.Release.outdated([c]), set())
+
+    def test_unreachable_releases_are_not_updates(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "Programs/Dolphin-x64" / core.Release.VERSION, "2603\n")
+        with mock.patch.object(core, "LOCALAPPDATA", tmp), mock.patch.object(core.Release, "latest", side_effect=core.SuiteError("offline")):
+            self.assertEqual(core.Release.outdated([core.BY_KEY["dolphin"]]), set())
+
+    def test_l3r3_quit_is_behind_its_source(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        c = core.BY_KEY["l3r3-quit"]
+        touch(tmp / "files" / c.spec.stamp[0] / "A.cs", "one")
+        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "LOCALAPPDATA", tmp), \
+                mock.patch.object(core.Task, "state", return_value=True):
+            self.assertEqual(core.Task.outdated([c]), {"l3r3-quit"})
+            touch(core.dest_path(c.spec.stamp[1]), core.source_digest(tmp / "files" / c.spec.stamp[0]))
+            self.assertEqual(core.Task.outdated([c]), set())
+            touch(tmp / "files" / c.spec.stamp[0] / "A.cs", "two")
+            self.assertEqual(core.Task.outdated([c]), {"l3r3-quit"})
+
+    def test_untouched_configs_follow_the_shipped_copy(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "CONFIG", tmp / "config"), \
+                mock.patch.object(core, "LEDGER", tmp / "ledger.json"):
+            touch(tmp / "files/config/a.toml", "v1")
+            touch(tmp / "files/config/b.toml", "v1")
+            core.place_configs()
+            (tmp / "config/b.toml").write_text("mine")
+            touch(tmp / "files/config/a.toml", "v2")
+            touch(tmp / "files/config/b.toml", "v2")
+            core.place_configs()
+            self.assertEqual((tmp / "config/a.toml").read_text(), "v2")
+            self.assertEqual((tmp / "config/b.toml").read_text(), "mine")
+
+    def test_update_repoints_steam_after_a_move(self):
+        core = self.load_as("win32")
+        with mock.patch.object(core, "outdated", return_value={"retroarch"}), mock.patch.object(core.Winget, "update") as upgrade, \
+                mock.patch.object(core, "is_enabled", return_value=True), \
+                mock.patch.object(steam_games, "stale", return_value=["Melee"]), mock.patch.object(steam_games, "apply") as apply:
+            self.assertEqual(core.update(), [])
+            upgrade.assert_called_once_with(core.BY_KEY["retroarch"])
+            apply.assert_called_once_with(str(steam_games.MANIFEST), art=False)
+
+    def test_share_link_without_developer_mode_saves_no_login(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        no_privilege = type("NoPrivilege", (OSError,), {"winerror": 1314})()
+        params = {"server": "fileserver", "share": "ROMs", "username": "couch", "password": "pw"}
+        with mock.patch.object(core, "ROM_SHARE_LINK", tmp / "roms-share"), mock.patch.object(core, "check") as check, \
+                mock.patch.object(core.os, "symlink", side_effect=no_privilege):
+            with self.assertRaisesRegex(core.SuiteError, "Developer Mode"):
+                core.RomShareLink.enable(core.BY_KEY["rom-share"], params)
+            check.assert_not_called()
+
+    def test_switching_the_share_off_forgets_its_login(self):
+        core = self.load_as("win32")
+        with mock.patch.object(core, "ROM_SHARE_LINK", mock.Mock(is_symlink=lambda: True)), \
+                mock.patch.object(core.os, "readlink", return_value="\\\\?\\UNC\\fileserver\\ROMs"), \
+                mock.patch.object(core, "run") as run:
+            self.assertTrue(core.RomShareLink.state(core.BY_KEY["rom-share"]))
+            core.RomShareLink.disable(core.BY_KEY["rom-share"])
+            run.assert_called_once_with(["cmdkey", "/delete:fileserver"])
+
+    def test_suite_counts_commits_it_is_behind(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "source.json").write_text('{"repo": "C:/htpc", "commit": "abc"}', encoding="utf-8-sig")
+        calls = []
+
+        def git(repo, *args):
+            calls.append(args)
+            return mock.Mock(stdout="3\n" if args[0] == "rev-list" else "")
+
+        with mock.patch.object(core, "SOURCE", tmp / "source.json"), mock.patch.object(core, "git", side_effect=git):
+            self.assertEqual(core.suite_behind(), 3)
+        self.assertEqual(calls, [("fetch", "--quiet"), ("rev-list", "--count", "abc..@{u}")])
+
+    def test_suite_without_a_recorded_checkout_says_so(self):
+        core = self.load_as("win32")
+        with mock.patch.object(core, "SOURCE", Path(tempfile.mkdtemp()) / "missing.json"):
+            with self.assertRaisesRegex(core.SuiteError, "git clone"):
+                core.suite_behind()
+
+    def test_git_never_asks_for_a_login(self):
+        core = self.load_as("win32")
+        with mock.patch.object(core, "which", return_value="git"), mock.patch.object(core, "check") as check:
+            core.git("C:/htpc", "fetch")
+        env = check.call_args.kwargs["env"]
+        self.assertEqual((env["GIT_TERMINAL_PROMPT"], env["GCM_INTERACTIVE"]), ("0", "never"))
 
     def test_share_names_are_checked(self):
         core = self.load_as("win32")

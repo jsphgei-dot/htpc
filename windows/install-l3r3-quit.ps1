@@ -33,16 +33,23 @@ if ($Uninstall) {
     return
 }
 
+# Always built from the source next to this script, so an update to the source reaches the installed exe
 $built = Join-Path $PSScriptRoot 'l3r3-quit.exe'
-if (-not (Test-Path -LiteralPath $built)) {
-    & cmd.exe /c (Join-Path $PSScriptRoot 'l3r3-quit\build.cmd')
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $built)) { throw 'Build failed. See the compiler output above.' }
-}
+Remove-Item -LiteralPath $built -Force -ErrorAction SilentlyContinue
+& cmd.exe /c (Join-Path $PSScriptRoot 'l3r3-quit\build.cmd')
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $built)) { throw 'Build failed. See the compiler output above.' }
+
+# The same digest suite_core.source_digest makes, so the suite can tell when the installed exe is behind its source
+$sources = Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'l3r3-quit') -Filter '*.cs' | Sort-Object Name
+$joined = ($sources | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }) -join ''
+$sha = [Security.Cryptography.SHA256]::Create()
+$stamp = -join ($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($joined)) | ForEach-Object { $_.ToString('x2') })
 
 Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 Get-Process -Name 'l3r3-quit' -ErrorAction SilentlyContinue | Stop-Process -Force
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item -LiteralPath $built -Destination $Exe -Force
+Set-Content -LiteralPath (Join-Path $InstallDir 'source.sha256') -Value $stamp -Encoding ASCII
 
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute $Exe

@@ -26,11 +26,39 @@ def prompt_params(c):
 
 def cli_list():
     states = core.all_states()
+    behind = core.outdated()
     for group in core.GROUPS:
         print(group)
         for c in core.AVAILABLE:
             if c.group == group:
-                print(f"  {'on ' if states[c.key] else 'off'}  {c.key:<18} {c.name}")
+                print(f"  {'on ' if states[c.key] else 'off'}  {c.key:<18} {c.name}" + ("  (update available)" if c.key in behind else ""))
+
+
+def cli_check():
+    behind = sorted(core.outdated())
+    for key in behind:
+        print(f"{core.BY_KEY[key].name} has an update, run htpc-suite --update")
+    if not behind:
+        print("Every part that is on is up to date")
+    try:
+        count = core.suite_behind()
+        print(f"HTPC Suite is {count} change{'s' if count != 1 else ''} behind, run htpc-suite --update-suite" if count
+              else "HTPC Suite is up to date")
+    except core.SuiteError as e:
+        print(f"Could not check HTPC Suite itself: {e}")
+    return 0
+
+
+def cli_update(keys):
+    unknown = [k for k in keys if k not in core.BY_KEY]
+    for key in unknown:
+        print(f"unknown component {key} for this platform, see --list", file=sys.stderr)
+    if keys and len(unknown) == len(keys):
+        return 1
+    problems = core.update(keys)
+    for p in problems:
+        print(f"Could not update {p}", file=sys.stderr)
+    return 1 if problems or unknown else 0
 
 
 def cli_switch(keys, enable, params_stdin):
@@ -66,6 +94,10 @@ def main():
     parser.add_argument("--enable", type=keys_arg, metavar="KEYS", help="comma separated parts to install or switch on")
     parser.add_argument("--disable", type=keys_arg, metavar="KEYS", help="comma separated parts to uninstall or switch off")
     parser.add_argument("--all", action="store_true", help="install and switch on every part for this platform")
+    parser.add_argument("--update", type=keys_arg, nargs="?", const=[], metavar="KEYS",
+                        help="update the parts that are on and out of date, or only the given ones, and keep Steam pointed at them")
+    parser.add_argument("--check", action="store_true", help="list parts with updates and whether HTPC Suite itself is behind")
+    parser.add_argument("--update-suite", action="store_true", help="pull the newest HTPC Suite into its checkout and install it")
     parser.add_argument("--params-stdin", action="store_true", help="read details like the share login as JSON on stdin")
     parser.add_argument("--refresh-files", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key on stdin and save it")
@@ -87,6 +119,17 @@ def main():
         return 1 if problems else 0
     if args.list:
         cli_list()
+        return 0
+    if args.update is not None:
+        return cli_update(args.update)
+    if args.check:
+        return cli_check()
+    if args.update_suite:
+        try:
+            core.update_suite()
+        except (core.SuiteError, OSError) as e:
+            print(f"Could not update HTPC Suite: {e}", file=sys.stderr)
+            return 1
         return 0
     enable = [c.key for c in core.AVAILABLE] if args.all else args.enable
     if enable or args.disable:
