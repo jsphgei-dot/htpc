@@ -172,6 +172,11 @@ stage_kiosk() {
         return
     fi
     cp "$scripts/youtube-tv-kiosk.sh" "$scripts/youtube-tv.gamecontroller.amgp" "$js" "$dest.new/"
+    # SponsorBlock lookups run in the extension since the 2026-10-23 kiosk fix; older releases have no such files
+    local f
+    for f in sponsorblock-bridge.js sponsorblock-background.js; do
+        if [ -f "$(dirname "$js")/$f" ]; then cp "$(dirname "$js")/$f" "$dest.new/"; fi
+    done
     if [ -f "$scripts/youtube-tv-adlog" ]; then cp "$scripts/youtube-tv-adlog" "$dest.new/"; fi
     if [ -f "$src/ublock-origin/manifest.json" ]; then
         cp -r "$src/ublock-origin" "$dest.new/"
@@ -189,6 +194,7 @@ stage_kiosk() {
 stage_all() {
     stage steam-autostart "$here/steam-autostart.desktop" steam.desktop
     stage es-de "$here/bin/retroarch-xcb-wrapper.sh"
+    stage window-rules "$here/kwin/htpc-window-rules.kwinrules"
     for f in "$here"/es-de/custom_systems/*.xml; do stage es-de "$f"; done
     for f in "$here"/emulators/*; do stage emulator-settings "$f"; done
     for f in "$here"/srm/*.json; do stage srm-parsers "$f"; done
@@ -242,7 +248,7 @@ install_suite() {
     local first=0 old new python
     [ -e "$SHARE/.installed" ] || first=1
     old=$(cat "$SHARE/.installed" 2>/dev/null || true)
-    new=$(git -C "$here" describe --always --dirty 2>/dev/null || echo unknown)
+    new=$(git -C "$here" describe --always --dirty 2>/dev/null || cat "$here/../VERSION" 2>/dev/null || echo unknown)
     if [ "$first" = 1 ]; then
         say "Installing the htpc suite ($new)"
     else

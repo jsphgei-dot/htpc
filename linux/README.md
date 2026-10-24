@@ -17,7 +17,10 @@ linux/install.sh --kiosk DIR              # take the YouTube TV kiosk from this 
 linux/install.sh --kiosk-zip FILE         # or from a downloaded youtube-tv-kiosk-linux.zip release
 linux/install.sh --kargs                  # also add the kernel arguments listed at the bottom
 linux/install.sh --uninstall              # put back everything the suite changed
+linux/build-installer.sh                  # build dist/htpc-suite-setup.run, the single file installer
 ```
+
+`build-installer.sh` packs the suite, the YouTube TV kiosk from its checkout next to this repo (so unreleased kiosk fixes ship) and uBlock Origin from the kiosk's latest release into one self extracting file. Opened with no options it installs the suite and opens the HTPC Suite window; any `install.sh` option passes through, like `./htpc-suite-setup.run --uninstall`. Started by a double click, it opens a terminal for the password prompt.
 
 Run it as your normal user. It asks for sudo for the system files, and paths are rewritten for whoever runs it. Options combine, and a rerun with new options keeps every earlier choice.
 
@@ -51,6 +54,7 @@ Every change in the window runs the same `htpc-suite --enable` or `--disable` co
 
 | File | Installed at | What it does |
 |---|---|---|
+| `kwin/htpc-window-rules.kwinrules` | merged into `~/.config/kwinrulesrc` | Emulator window placement: games fullscreen on the TV, bottom screens on the laptop panel. The **Emulator window rules** part |
 | `bin/l3r3-quit.py` | `~/.local/bin/` | Closes the focused window on L3 + R3. See [Input](../docs/input.md) |
 | `systemd-user/l3r3-quit.service` | `~/.config/systemd/user/` | Runs it for the graphical session |
 | `bin/retroarch-xcb-wrapper.sh` | `~/bin/` | Keeps ES-DE waiting while a RetroArch game runs (the Flatpak launcher exits early) |

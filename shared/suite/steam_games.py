@@ -21,6 +21,9 @@ from suite_common import CONFIG, HOME, LOCALAPPDATA, SHARE, WINDOWS, download, e
 MANIFEST = CONFIG / "steam-games.toml"
 KEY_FILE = CONFIG / "steamgriddb.key"
 RECORD = SHARE / "steam-games.json"
+PENDING = SHARE / "steam-games-pending.json"
+CONSOLES = {"nes": "NES", "snes": "SNES", "n64": "N64", "gba": "GBA", "gb": "Game Boy", "gbc": "Game Boy Color", "nds": "DS",
+            "n3ds": "3DS", "gc": "GameCube", "wii": "Wii", "wiiu": "Wii U", "ps2": "PS2", "psx": "PS1", "psp": "PSP", "switch": "Switch"}
 BACKUP = SHARE / "steam-games-backup"
 PLATFORM = "windows" if WINDOWS else "linux"
 SGDB = os.environ.get("HTPC_SUITE_SGDB", "https://www.steamgriddb.com/api/v2")
@@ -335,6 +338,7 @@ def apply(manifest, art=True):
             write_json(RECORD, record)
             print(f"{len(want)} shortcuts in place for Steam account {account.name}")
     write_json(RECORD, record)
+    PENDING.unlink(missing_ok=True)
 
 
 # Takes back every shortcut and art file the suite placed and puts back what it replaced
@@ -440,6 +444,58 @@ def capture(manifest):
             print()
 
 
+# Pins every linked game the manifest doesn't list yet as a new entry and returns their titles
+def add_new_games(manifest):
+    m = load_manifest(manifest)
+    values = template_values(m)
+    known = {(g["system"], g["rom"]) for g in m["game"]}
+    taken = {clean_title(e["title"]).lower() for e in m["game"] + m["app"]}
+    blocks, added = [], []
+    for key, system in m["systems"].items():
+        spec = system.get(PLATFORM)
+        folder = os.path.join(m["roms"], *system.get("folder", key).split("/"))
+        if not spec or not os.path.isdir(folder):
+            continue
+        for entry in sorted(os.scandir(folder), key=lambda e: e.name.lower()):
+            # only links count as games, so notes and settings files in the roms folders are left out
+            if not entry.is_symlink() or (key, entry.name) in known:
+                continue
+            title = clean_title(entry.name if entry.is_dir() else os.path.splitext(entry.name)[0])
+            if title.lower() in taken:
+                title = f"{title} ({CONSOLES.get(key.split('/')[0], key)})"  # the same game on another console
+            exe = fill(spec["exe"], dict(values, rom=entry.path))
+            if not title or exe is None:
+                continue
+            taken.add(title.lower())
+            added.append(title)
+            blocks.append(f"[[game]]\ntitle = {toml_string(title)}\nsystem = {toml_string(key)}\n"
+                          f"rom = {toml_string(entry.name)}\nappid = {vdf.shortcut_id(exe, title)}\n")
+    if blocks:
+        text = Path(manifest).read_text()
+        Path(manifest).write_text(text.rstrip("\n") + "\n\n# Added when the game showed up on the shared folder\n" + "\n".join(blocks))
+    return added
+
+
+def pending():
+    return read_json(PENDING).get("games", [])
+
+
+# Adds new linked games to the manifest and writes their shortcuts now when Steam is closed
+# With Steam open they wait in PENDING for the tray app's button since writing means closing Steam
+def sync(manifest, art=True):
+    added = add_new_games(manifest)
+    waiting = pending() + [t for t in added if t not in pending()]
+    if not waiting:
+        print("no new games")
+        return []
+    if steam_running():
+        write_json(PENDING, {"games": waiting})
+        print(f"{len(waiting)} new games wait for Steam to close or for the tray app's button")
+        return waiting
+    apply(manifest, art=art)
+    return waiting
+
+
 def clean_title(title):
     title = re.sub(r"\s*[\[(][^\])]*[\])]", "", title)
     return re.sub(r"^(.*), The( - |$)", r"The \1\2", title).strip()
@@ -511,6 +567,8 @@ def main():
     a.add_argument("--no-art", action="store_true")
     sub.add_parser("remove", help="take back every shortcut and art file the suite placed")
     sub.add_parser("status", help="exit 0 when the shortcuts are in place")
+    y = sub.add_parser("sync", help="pin newly linked games and write their shortcuts when Steam is closed")
+    y.add_argument("--no-art", action="store_true")
     sub.add_parser("capture", help="print manifest entries for shortcuts not in the manifest yet")
     f = sub.add_parser("fix", help="point a title at a different SteamGridDB game")
     f.add_argument("title")
@@ -525,6 +583,8 @@ def main():
         remove()
     elif args.cmd == "status":
         return 0 if is_applied() else 1
+    elif args.cmd == "sync":
+        sync(args.manifest, art=not args.no_art)
     elif args.cmd == "capture":
         capture(args.manifest)
     elif args.cmd == "fix":

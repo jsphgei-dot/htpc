@@ -22,6 +22,8 @@ def load(path):
     conf.setdefault("rule", [])
     conf.setdefault("skip", [])
     conf.setdefault("renames", {})
+    if conf.get("guess", True):
+        conf["rule"] = conf["rule"] + guessed_rules(conf["share"], conf["rule"], conf.get("ignore", []))
     return conf
 
 
@@ -38,6 +40,67 @@ def share_ready(share):
 
 def matches(name, patterns):
     return any(fnmatch.fnmatch(name.lower(), p.lower()) for p in patterns)
+
+
+# GameCube or Wii from a disc image header, None when the file isn't a disc image this can read
+def disc_kind(path):
+    if path.lower().endswith(".wbfs"):
+        return "wii"
+    try:
+        with open(path, "rb") as f:
+            head = f.read(0x80)
+    except OSError:
+        return None
+    base = 0x58 if head[:3] in (b"RVZ", b"WIA") else 0  # RVZ and WIA keep a copy of the disc header here
+    if head[base + 0x18:base + 0x1C] == b"\x5d\x1c\x9e\xa3":
+        return "wii"
+    if head[base + 0x1C:base + 0x20] == b"\xc2\x33\x9f\x3d":
+        return "gc"
+    return None
+
+
+# Wii rules take only Wii discs while GameCube rules also keep images whose header can't be read
+def disc_fits(path, want):
+    kind = disc_kind(path)
+    return kind == "wii" if want == "wii" else kind != "wii"
+
+
+# Starting rules for a share folder no rule mentions, guessed from its name
+GUESSES = (
+    (r"wii ?u", {"system": "wiiu/roms", "dirs": "title.tmd", "match": ["*[[]Game]*"]}),
+    (r"3ds", {"system": "n3ds", "match": ["*.cci", "*.3ds"]}),
+    (r"\bn?ds\b|nintendo ds", {"system": "nds", "match": ["*.nds"]}),
+    (r"gba|game ?boy advance", {"system": "gba", "match": ["*.gba"]}),
+    (r"n64|nintendo 64", {"system": "n64", "match": ["*.z64", "*.n64", "*.v64"]}),
+    (r"snes|super nintendo", {"system": "snes", "match": ["*.sfc", "*.smc"]}),
+    (r"\bnes\b|famicom", {"system": "nes", "match": ["*.nes"]}),
+    (r"ps2|playstation 2", {"system": "ps2", "match": ["*.iso", "*.chd"]}),
+    (r"psp", {"system": "psp", "match": ["*.iso", "*.cso", "*.chd"]}),
+    (r"wii|gamecube|\bgc\b", {"system": "gc", "match": ["*.iso", "*.rvz", "*.gcz", "*.ciso", "*.wbfs"], "disc": "gc"}),
+)
+GUESS_EXCLUDE = ["*bios*", "*nand*"]
+
+
+def guessed_rules(share, rules, ignore=()):
+    used = {r["folder"].split("/")[0].lower() for r in rules}
+    out = []
+    try:
+        folders = sorted(e.name for e in os.scandir(share) if e.is_dir() and not e.name.startswith("."))
+    except OSError:
+        return out
+    for folder in folders:
+        if folder.lower() in used or folder in ignore:
+            continue
+        for pattern, rule in GUESSES:
+            if re.search(pattern, folder.lower()):
+                base = dict(rule, folder=folder, recursive="dirs" not in rule, exclude=GUESS_EXCLUDE)
+                if "dirs" not in rule:
+                    base["name"] = "folder"
+                out.append(base)
+                if rule.get("disc") == "gc":
+                    out.append(dict(base, system="wii", disc="wii"))
+                break
+    return out
 
 
 def default_name(rule, rel, is_dir):
@@ -70,6 +133,8 @@ def candidates(share, rule):
             for f in sorted(files):
                 rel = rel_root + f
                 if matches(f, rule.get("match", ["*"])) and not matches(rel, exclude):
+                    if rule.get("disc") and not disc_fits(os.path.join(root, f), rule["disc"]):
+                        continue
                     yield f"{rule['folder']}/{rel}", False
         if rule.get("recursive"):
             dirs[:] = [d for d in dirs if not matches(rel_root + d, exclude)]
@@ -173,7 +238,20 @@ def main():
         capture(conf)
     else:
         apply(conf, args.dry_run)
+        if not args.dry_run and not args.roms:
+            sync_steam()
     return 0
+
+
+# Gives newly linked games their Steam shortcuts when the Steam game shortcuts part is on
+def sync_steam():
+    import steam_games
+
+    try:
+        if steam_games.MANIFEST.exists() and steam_games.is_applied():
+            steam_games.sync(str(steam_games.MANIFEST))
+    except (OSError, ValueError, RuntimeError) as e:
+        print(f"could not add new games to Steam: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":

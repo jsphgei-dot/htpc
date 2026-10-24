@@ -5,3 +5,6 @@ windows/**/obj/
 
 # Python bytecode from running the suite and its tests
 __pycache__/
+
+# Single file installer built by linux/build-installer.sh
+dist/

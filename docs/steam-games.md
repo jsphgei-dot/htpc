@@ -16,7 +16,7 @@ Switching it off removes the shortcuts it added, restores the ones it changed, d
 
 ## The manifest
 
-`~/.config/htpc-suite/steam-games.toml`, placed from [`shared/suite/steam-games.toml`](../shared/suite/steam-games.toml) on first install. It was captured from the laptop's SRM shortcuts: 142 games and 32 app shortcuts. Generated on the laptop, all 173 that apply there match its existing shortcuts byte for byte.
+`~/.config/htpc-suite/steam-games.toml`, placed from [`shared/suite/steam-games.toml`](../shared/suite/steam-games.toml) on first install. It was captured from the laptop's SRM shortcuts: 142 games and 32 app shortcuts. Generated on the laptop, all 173 that apply there match its existing shortcuts byte for byte. Four more (WALL-E, Luigi's Mansion on GameCube, Spirit Tracks on Wii U and ATV on PS2) were added on 2026-10-23 by [New games](#new-games): their links existed but SRM had never made shortcuts for them.
 
 ```toml
 [systems.gc]
@@ -54,6 +54,15 @@ To rename a game, change its `title` and apply. The app ID stays the same, so it
 `htpc-steam-games review` lists every entry next to the name of the SteamGridDB game it points at, least alike first, which is the quickest way to spot the wrong half.
 
 Only 56 entries came with art pins, since SRM only records an image when one is picked by hand. On a fresh machine, entries without a `sgdb` ID get one looked up by title on first apply, and the pick is written into the manifest so it can be reviewed and fixed the same way.
+
+## New games
+
+When a game shows up on the shared folder, the ROM link timer links it and, with **Steam game shortcuts** on, pins it in the manifest as a new `[[game]]` entry: its title comes from the file name without tags like `(USA)`, and its app ID is the one Steam would give it. If a title is already taken (Luigi's Mansion on GameCube and on 3DS), the console's category is added to the new one.
+
+* **Steam closed:** the shortcut is written straight away, with art when there's a SteamGridDB key.
+* **Steam open:** writing shortcuts means closing Steam, which would interrupt someone playing. So the new games wait, the tray app shows a notification, and its window shows an **Add N new games to Steam** button. One click closes Steam, writes the shortcuts and art, and opens Big Picture again. `htpc-steam-games apply` does the same from a terminal.
+
+New entries are ordinary manifest entries, so `fix` and `review` work on them like on any other.
 
 ## The SteamGridDB key
 

@@ -54,4 +54,6 @@ When an EmuDeck launcher starts melonDS, Azahar or Cemu:
 
 **The 50 ms touch extension.** Port 5902, where the phone expects the VNC server, is really [`ds-phone-tap-relay`](../linux/bin/ds-phone-tap-relay), which passes everything through to x11vnc on 5903. A phone tap arrives as a press and a release a few milliseconds apart, faster than the emulated touch screen is polled, so many taps never register. The relay holds every press down, and every release up, for at least 50 ms, so each tap spans a few frames. All other VNC traffic is untouched.
 
+**Where the windows go.** Switch on **Emulator window rules** too. It merges KWin rules from [`linux/kwin/htpc-window-rules.kwinrules`](../linux/kwin/htpc-window-rules.kwinrules) into `~/.config/kwinrulesrc` (other rules are kept, and switching it off takes out only these): melonDS fullscreen, the melonDS and Azahar bottom screens on the laptop panel at 1920,0, and for Cemu the game fullscreen on the TV and the GamePad view fullscreen on the panel. The GamePad view can't take focus, so L3 + R3 closes the game rather than just the GamePad window. Without these rules Cemu opened both of its windows on the laptop panel.
+
 `ds-bottom-screen off` (and `on`) is the master switch. With the TV unplugged, the games keep their normal single screen layout.

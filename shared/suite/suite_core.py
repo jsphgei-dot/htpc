@@ -1,4 +1,5 @@
 # Components of the htpc suite and how to switch each one on or off on Linux and Windows
+import configparser
 import functools
 import getpass
 import hashlib
@@ -6,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import urllib.request
@@ -95,6 +97,10 @@ def flatpak(app, *overrides):
     return Spec("flatpak", app, overrides=("--filesystem=~/Emulation",) + overrides)
 
 
+# Steam drops a game's controller layout when a native Wayland window opens, so these run through XWayland
+XWAYLAND = ("--nosocket=wayland", "--socket=x11")
+
+
 def winget(app):
     return Spec("winget", app)
 
@@ -122,7 +128,7 @@ COMPONENTS = [
     ),
     Component(
         "retroarch", "RetroArch", "NES, SNES, N64 and Game Boy Advance cores", "Programs",
-        flatpak("org.libretro.RetroArch"), winget("Libretro.RetroArch"),
+        flatpak("org.libretro.RetroArch", *XWAYLAND), winget("Libretro.RetroArch"),
     ),
     Component(
         "dolphin", "Dolphin", "GameCube and Wii", "Programs",
@@ -130,20 +136,20 @@ COMPONENTS = [
     ),
     Component(
         "melonds", "melonDS", "Nintendo DS", "Programs",
-        flatpak("net.kuribo64.melonDS"), winget("melonDS.melonDS"),
+        flatpak("net.kuribo64.melonDS", *XWAYLAND), winget("melonDS.melonDS"),
     ),
     Component(
         "azahar", "Azahar", "Nintendo 3DS", "Programs",
-        flatpak("org.azahar_emu.Azahar", "--filesystem=xdg-config/azahar-emu", "--filesystem=xdg-data/azahar-emu"),
+        flatpak("org.azahar_emu.Azahar", "--filesystem=xdg-config/azahar-emu", "--filesystem=xdg-data/azahar-emu", *XWAYLAND),
         winget("AzaharEmu.Azahar"),
     ),
     Component(
         "pcsx2", "PCSX2", "PlayStation 2", "Programs",
-        flatpak("net.pcsx2.PCSX2", "--nofilesystem=xdg-config/PCSX2"), winget("PCSX2Team.PCSX2"),
+        flatpak("net.pcsx2.PCSX2", "--nofilesystem=xdg-config/PCSX2", *XWAYLAND), winget("PCSX2Team.PCSX2"),
     ),
     Component(
         "cemu", "Cemu", "Wii U", "Programs",
-        flatpak("info.cemu.Cemu", "--filesystem=xdg-config/Cemu", "--filesystem=xdg-data/Cemu", "--filesystem=xdg-cache/Cemu"),
+        flatpak("info.cemu.Cemu", "--filesystem=xdg-config/Cemu", "--filesystem=xdg-data/Cemu", "--filesystem=xdg-cache/Cemu", *XWAYLAND),
         winget("Cemu.Cemu"),
     ),
     Component(
@@ -173,6 +179,11 @@ COMPONENTS = [
         "emulator-settings", "Emulator settings", "Controller, display and path settings for the six emulators", "Games",
         Spec("user-files", files=SETTINGS_FILES, settings=True),
         note="Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so their flatpaks run",
+    ),
+    Component(
+        "window-rules", "Emulator window rules", "Puts games fullscreen on the TV and DS, 3DS and GamePad bottom screens on the laptop panel", "Games",
+        Spec("kwin-rules", ".config/kwinrulesrc", asset="htpc-window-rules.kwinrules"),
+        note="KDE Plasma only. The laptop panel sits to the right of the TV at 1920,0",
     ),
     Component(
         "emudeck-couch", "EmuDeck couch fixes", "Keeps Steam controller layouts in emulators and runs the phone bottom screen", "Games",
@@ -221,6 +232,8 @@ COMPONENTS = [
             ("youtube-tv-kiosk.sh", ".local/bin/youtube-tv-kiosk.sh", 0o755),
             ("youtube-tv-adlog", ".local/bin/youtube-tv-adlog", 0o755),
             ("inject.js", ".local/bin/inject.js", 0o644),
+            ("sponsorblock-bridge.js", ".local/bin/sponsorblock-bridge.js", 0o644),
+            ("sponsorblock-background.js", ".local/bin/sponsorblock-background.js", 0o644),
             ("youtube-tv.gamecontroller.amgp", "youtube-tv.gamecontroller.amgp", 0o644),
             ("ublock-origin", ".var/app/com.brave.Browser/data/ublock-origin", 0o755),
         )),
@@ -625,11 +638,127 @@ def rom_share_units():
     return f"{escaped}.mount", f"{escaped}.automount"
 
 
+def tailscale_peer(name):
+    """Tailscale address of the device called name, ignoring case and dashes"""
+    if not shutil.which("tailscale"):
+        return None
+    try:
+        peers = json.loads(run(["tailscale", "status", "--json"]).stdout or "{}").get("Peer") or {}
+    except ValueError:
+        return None
+    want = re.sub(r"[^a-z0-9]", "", name.lower())
+    for p in peers.values():
+        names = (p.get("HostName", ""), p.get("DNSName", "").split(".")[0])
+        if any(re.sub(r"[^a-z0-9]", "", n.lower()) == want for n in names) and p.get("TailscaleIPs"):
+            return p["TailscaleIPs"][0]
+    return None
+
+
+def smb_open(address, timeout=4):
+    try:
+        with socket.create_connection((address, 445), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+# Picks the address to mount the share from
+# A Tailscale device with that name wins even while it sleeps, since home routers often answer any name
+# with their own address. Otherwise an address that answers for file sharing, otherwise the name as typed
+def find_share_host(server):
+    peer = tailscale_peer(server)
+    if peer:
+        return peer
+    if re.fullmatch(r"[0-9.]+", server):
+        return server
+    try:
+        address = socket.gethostbyname(server)
+    except OSError:
+        address = None
+    if address and smb_open(address):
+        return address
+    devices = ""
+    if shutil.which("tailscale"):
+        names = [l.split()[1] for l in run(["tailscale", "status"]).stdout.splitlines() if l.startswith("100.")]
+        if names:
+            devices = f" Devices on Tailscale: {', '.join(names)}"
+    print(f"{server} does not answer for file sharing right now, so the share opens once it does.{devices}", file=sys.stderr)
+    return server
+
+
 class RomShareMount(SystemFile):
     @staticmethod
     def state(c):
         automount = rom_share_units()[1]
         return unit_states([automount]).get(automount) in ("enabled", "generated")
+
+    @staticmethod
+    def enable(c, params):
+        params = dict(params)
+        params["server"] = find_share_host(params.get("server", "").strip().lstrip("/\\"))
+        Elevated.enable(c, params)
+
+
+# Merges the suite's KWin window rules into kwinrulesrc and takes only those back out
+class KwinRules(Kind):
+    @staticmethod
+    def _load(path):
+        cp = configparser.ConfigParser(interpolation=None, strict=False, delimiters=("=",))
+        cp.optionxform = str
+        if path.exists():
+            cp.read(path)
+        return cp
+
+    @staticmethod
+    def _rules(cp):
+        names = cp.get("General", "rules", fallback="")
+        return [n for n in (x.strip() for x in names.split(",")) if n]
+
+    @classmethod
+    def _ours(cls, c):
+        return cls._load(FILES / c.key / c.spec.asset)
+
+    @classmethod
+    def state(cls, c):
+        ours = [g for g in cls._ours(c).sections()]
+        return bool(ours) and set(ours) <= set(cls._rules(cls._load(HOME / c.spec.target)))
+
+    @classmethod
+    def _write(cls, c, change):
+        path = HOME / c.spec.target
+        if path.exists() and not Path(f"{path}{BACKUP}").exists() and not cls.state(c):
+            shutil.copy2(path, f"{path}{BACKUP}")
+        cp = cls._load(path)
+        ours = cls._ours(c)
+        rules = [r for r in cls._rules(cp) if r not in ours.sections()]
+        for g in ours.sections():
+            cp.remove_section(g)
+        if change:
+            # the suite's rules go first so they win over older rules for the same windows
+            for g in ours.sections():
+                cp[g] = dict(ours[g])
+            rules = ours.sections() + rules
+        if not cp.has_section("General"):
+            cp.add_section("General")
+        cp["General"]["count"] = str(len(rules))
+        cp["General"]["rules"] = ",".join(rules)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w") as f:
+            cp.write(f, space_around_delimiters=False)
+        for cmd in (["qdbus", "org.kde.KWin", "/KWin", "reconfigure"],
+                    ["dbus-send", "--session", "--type=method_call", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"]):
+            if shutil.which(cmd[0]) and run(cmd).returncode == 0:
+                break
+
+    @classmethod
+    def enable(cls, c, params):
+        if not (FILES / c.key / c.spec.asset).exists():
+            raise SuiteError("nothing staged for it so rerun the installer")
+        cls._write(c, True)
+
+    @classmethod
+    def disable(cls, c):
+        cls._write(c, False)
 
 
 class Task(Elevated):
@@ -772,6 +901,7 @@ KINDS = {
     "system-file": SystemFile,
     "autologin": Autologin,
     "rom-share-mount": RomShareMount,
+    "kwin-rules": KwinRules,
     "elevated": Elevated,
     "task": Task,
     "user-task": UserTask,

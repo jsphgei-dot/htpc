@@ -1184,3 +1184,27 @@ system = "nes"
 rom = "Heavy Barrel (USA).nes"
 appid = 2986814286
 
+# Added when the game showed up on the shared folder
+[[game]]
+title = "WALL-E"
+system = "nds"
+rom = "WALL-E.nds"
+appid = 3077366890
+
+[[game]]
+title = "Luigi's Mansion (GameCube)"
+system = "gc"
+rom = "Luigi's Mansion (USA).rvz"
+appid = 3593850304
+
+[[game]]
+title = "The Legend of Zelda - Spirit Tracks (Wii U)"
+system = "wiiu"
+rom = "The Legend of Zelda - Spirit Tracks"
+appid = 2677998766
+
+[[game]]
+title = "ATV - Quad Power Racing 2 (PS2)"
+system = "ps2"
+rom = "ATV - Quad Power Racing 2 (USA).iso"
+appid = 3033280875

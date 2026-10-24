@@ -3,7 +3,7 @@ import json
 import os
 import sys
 
-from PySide6.QtCore import QProcess
+from PySide6.QtCore import QProcess, QTimer
 from PySide6.QtGui import QAction, QFont, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
@@ -15,6 +15,8 @@ import suite_core as core
 from htpc_suite import APP_NAME, INSTANCE_KEY
 
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "htpc_suite.py")
+STEAM_GAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steam_games.py")
+PENDING_CHECK_MS = 60000
 
 
 def app_icon():
@@ -93,6 +95,12 @@ class Window(QWidget):
         self.rows = {c.key: (ProgramRow if c.program else ScriptRow)(c, self.toggle) for c in core.AVAILABLE}
         self.status = QLabel()
         self.status.setWordWrap(True)
+        self.add_games = QPushButton()
+        self.add_games.setObjectName("add-new-games")
+        self.add_games.setToolTip("Steam closes for a moment while the shortcuts are written, then opens in Big Picture again")
+        self.add_games.clicked.connect(self.add_new_games)
+        self.add_games.hide()
+        self.pending_seen = 0
         refresh = QPushButton("Refresh")
         refresh.clicked.connect(self.refresh)
         quit_button = QPushButton("Quit")
@@ -116,6 +124,7 @@ class Window(QWidget):
         scroll.setWidget(body)
         layout = QVBoxLayout(self)
         layout.addWidget(scroll, 1)
+        layout.addWidget(self.add_games)
         layout.addWidget(self.status)
         buttons = QHBoxLayout()
         buttons.addWidget(refresh)
@@ -141,6 +150,45 @@ class Window(QWidget):
         if tray_available:
             self.tray.show()
         self.refresh()
+        self.pending_timer = QTimer(self)
+        self.pending_timer.timeout.connect(self.check_pending)
+        self.pending_timer.start(PENDING_CHECK_MS)
+        self.check_pending()
+
+    # Shows the button for games the ROM link timer found while Steam was open
+    def check_pending(self):
+        if "add-new-games" in self.busy:
+            return
+        import steam_games
+
+        games = steam_games.pending()
+        if games:
+            self.add_games.setText(f"Add {len(games)} new game{'s' if len(games) != 1 else ''} to Steam")
+            self.add_games.setEnabled(True)
+            if len(games) > self.pending_seen and self.tray.isVisible():
+                self.tray.showMessage(APP_NAME, f"New on the shared folder: {', '.join(games[:3])}"
+                                      + (" and more" if len(games) > 3 else "") + ". Open HTPC Suite to add them to Steam.")
+        self.pending_seen = len(games)
+        self.add_games.setVisible(bool(games))
+
+    def add_new_games(self):
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+        self.busy["add-new-games"] = proc
+        self.add_games.setEnabled(False)
+        self.status.setText("Adding the new games to Steam...")
+        proc.finished.connect(lambda code, _status: self.games_added(proc, code))
+        proc.errorOccurred.connect(lambda _err: self.games_added(proc, -1))
+        proc.start(sys.executable, [STEAM_GAMES, "apply"])
+
+    def games_added(self, proc, code):
+        if self.busy.get("add-new-games") is not proc:
+            return
+        del self.busy["add-new-games"]
+        lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
+        self.status.setText("New games added to Steam" if code == 0 else f"Could not add the new games: {lines[-1] if lines else proc.errorString()}")
+        proc.deleteLater()
+        self.check_pending()
 
     def refresh(self):
         states = core.all_states()

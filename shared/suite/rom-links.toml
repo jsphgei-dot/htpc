@@ -46,11 +46,18 @@ folder = "N64 ROMs/Keep"
 system = "n64"
 match = ["*.z64", "*.n64", "*.v64"]
 
-# The share keeps GameCube discs in its Wii folder
+# The share keeps GameCube and Wii discs in one folder, sorted by each disc's header
 [[rule]]
 folder = "Wii ROMs"
 system = "gc"
 match = ["*.iso", "*.rvz", "*.gcz", "*.ciso"]
+disc = "gc"
+
+[[rule]]
+folder = "Wii ROMs"
+system = "wii"
+match = ["*.iso", "*.rvz", "*.gcz", "*.ciso", "*.wbfs"]
+disc = "wii"
 
 [[rule]]
 folder = "PS2 ROMs"

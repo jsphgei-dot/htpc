@@ -1,0 +1,64 @@
+# KWin window rules the htpc suite merges into ~/.config/kwinrulesrc
+# Bottom screens go to the laptop panel at 1920,0 to the right of the TV, games fullscreen on the TV
+
+[melonds-bottom-screen]
+Description=melonDS bottom screen on phone monitor
+fullscreen=false
+fullscreenrule=2
+noborder=true
+noborderrule=2
+position=1920,0
+positionrule=2
+size=1024,798
+sizerule=2
+title=[w2]
+titlematch=2
+types=1
+wmclass=melonds
+wmclassmatch=2
+
+[azahar-bottom-screen]
+Description=Azahar bottom screen on phone monitor
+fullscreen=true
+fullscreenrule=3
+position=1920,0
+positionrule=3
+title=Secondary Window
+titlematch=2
+types=1
+wmclass=azahar
+wmclassmatch=2
+
+[melonds-fullscreen]
+Description=melonDS fullscreen
+fullscreen=true
+fullscreenrule=3
+types=1
+wmclass=melonds
+wmclassmatch=2
+
+[cemu-gamepad-screen]
+Description=Cemu GamePad View fullscreen on the laptop panel
+acceptfocus=false
+acceptfocusrule=2
+fullscreen=true
+fullscreenrule=2
+position=1920,0
+positionrule=2
+title=GamePad View
+titlematch=2
+types=1
+wmclass=Cemu
+wmclasscomplete=false
+wmclassmatch=2
+
+[cemu-tv]
+Description=Cemu main window fullscreen on the TV
+fullscreen=true
+fullscreenrule=3
+position=0,0
+positionrule=2
+types=1
+wmclass=Cemu
+wmclasscomplete=false
+wmclassmatch=2

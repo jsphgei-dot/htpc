@@ -45,6 +45,8 @@ In the tray app, ticking **Shared ROM folder** asks for the server, share name, 
 | Login | `/etc/htpc-suite/rom-share.cred`, readable only by root. The password is never in a unit file or on a command line | Windows Credential Manager (`cmdkey`) |
 | Library links | `rom-links.timer`, every 15 minutes and 2 minutes after login | Scheduled task **HTPC ROM links**, every 15 minutes |
 
+**The server name.** Type the name you know the PC by, like `redacted`. When a Tailscale device has that name (ignoring case and dashes, so `redacted` matches too), its Tailscale address is used, even if the PC is asleep at the time. That matters because many home routers answer *any* name with their own address: on the laptop's network `redacted` resolves to the router. Otherwise the suite uses the address the name resolves to if it answers for file sharing, or the name as typed (with a note) so the share opens once the PC is reachable.
+
 If `/etc/fstab` already mounts something at `~/Emulation/roms-share` (as the laptop's hand made setup did), the folder shows as **on** before the suite touches it. Switching it on with new details comments that fstab line out with a `#htpc-suite#` marker, and uninstall puts it back.
 
 Switching it off removes the units and the saved login. Uninstall also brings back any fstab line the suite set aside. The links already in `~/Emulation/roms` stay, since they're your library, and uninstall leaves them too.
@@ -68,6 +70,13 @@ It only ever creates or removes **symlinks that point into the share**. A real f
 | `dirs` | Link each game **folder** that holds this file, like `title.tmd` for Wii U games |
 | `skip` | Share paths never to link, written as `"3DS ROMs/file.cci"` |
 | `[renames]` | Share path to link name, for files whose own name isn't the game's name |
+| `disc = "gc"` or `"wii"` | Sort disc images by their header, so one folder can hold both. A GameCube rule also keeps images whose header can't be read |
+| `guess` | `false` turns off the guessed rules below (on by default) |
+| `ignore` | Top level share folders the guessed rules should leave alone, like `["Music"]` |
+
+### Folders without a rule
+
+A top level folder on the share that no rule mentions gets a rule guessed from its name: `3DS`, `DS`/`NDS`, `GBA`, `N64`, `SNES`, `NES`, `PS2`, `PSP`, `Wii U`, and `Wii` or `GameCube` (sorted into `gc` and `wii` by disc header). Guessed rules look in subfolders, name a game after its folder when that's where it sits, and skip folders with `bios` or `nand` in the name. So a share laid out like the table below works with no editing, and a folder you add later is picked up on the next run. Write a rule for a folder to take over from the guess.
 
 Bracketed tags like `[Game] [0005000010145c00]` are dropped from folder names automatically.
 
@@ -85,9 +94,23 @@ Bracketed tags like `[Game] [0005000010145c00]` are dropped from folder names au
 | `NES ROMs` | `nes` | RetroArch Mesen |
 | `SNES ROMs` | `snes` | RetroArch Snes9x |
 | `N64 ROMs/Keep` (the curated set, not the full romset) | `n64` | RetroArch Mupen64Plus Next |
-| `Wii ROMs` (actually GameCube discs) | `gc` | Dolphin |
+| `Wii ROMs` (GameCube and Wii discs, sorted by header; today all GameCube) | `gc`, `wii` | Dolphin |
 | `PS2 ROMs` (`.iso`, `.chd`) | `ps2` | PCSX2 |
 | `Wii U ROMs` (`[Game]` folders only) | `wiiu/roms` | Cemu |
 | `Switch ROMs` (empty) | `switch` | none set up |
 
 Wii U updates and DLC (`[Update]`, `[DLC]` folders) are installed from inside Cemu rather than linked. vWii titles (Skyward Sword, Kirby's Epic Yarn) and the Super Mario Maker data title are left out because Cemu can't run them. 3DS `.cia` files need installing in Azahar first, so they aren't linked either.
+
+New games get Steam shortcuts on their own when **Steam game shortcuts** is on, see [Steam game shortcuts](steam-games.md#new-games).
+
+## Sharing the folder from Windows
+
+On the PC that has the games (Windows 10 or 11):
+
+1. **Make an account for the laptop.** Settings, Accounts, Other users, Add account, "I don't have this person's sign in information", "Add a user without a Microsoft account". Call it something like `couch` with a strong password. The laptop reads the share with it, so nobody's own login is stored on the laptop.
+2. **Share the folder read only.** Right click the folder, Properties, Sharing, Advanced Sharing. Tick **Share this folder**, name it `ROMs`, then under **Permissions** remove **Everyone** and give `couch` **Read** only. On the **Security** tab make sure `couch` (or Users) can read the folder too.
+3. **Network profile.** The PC's network must be set to **Private**, or Windows blocks file sharing.
+4. **Different homes:** install [Tailscale](https://tailscale.com/download) on both PCs, signed in to the same account. Never forward port 445 on a router; that exposes the share to the internet.
+5. **Sleep.** Windows doesn't know someone is playing from the share. A game that is already loaded keeps running, but a new one can't start while the PC sleeps, so either keep it awake while people play or wake it first.
+
+Then on the laptop, tick **Shared ROM folder** in HTPC Suite and fill in the PC's name, `ROMs`, `couch` and its password.
