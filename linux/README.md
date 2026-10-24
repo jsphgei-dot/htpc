@@ -1,6 +1,6 @@
 # Linux configs
 
-Copies of everything hand made on the Linux (Bazzite) machine that no package or installer restores. Secrets are removed: the Steam ID in the controller layouts is zeroed, the RetroAchievements login in the EmuDeck settings is blanked, the Steam account is left out of the SRM settings, and the shared folder login is never stored in the repo.
+Copies of everything hand made on the Linux (Bazzite) machine that no package or installer restores. Secrets are removed: the Steam ID in the controller layouts is zeroed, the RetroAchievements login in the EmuDeck settings is blanked, and the shared folder login is never stored in the repo.
 
 ## Installing
 
@@ -28,7 +28,7 @@ Run it as your normal user. It asks for sudo for the system files, and paths are
 
 **Uninstall puts the machine back how it was.** The suite records each part's state before it first changed it. Uninstall returns every part to that state: programs it installed are uninstalled, programs you already had stay, replaced files come back, and the fstab line or Steam shortcuts it set aside are restored. Config files you edited (`~/.config/htpc-suite/`) and the ROM links in `~/Emulation/roms` are your data, so they stay.
 
-**Running it again updates an existing install.** It refreshes the tray app and every part that is switched on, restarts the tray app and a running `l3r3-quit` so the new versions take effect, and keeps every on and off choice. It only touches files the suite put there, so a hand made file (like a kiosk symlink into a dev checkout) is left alone until you switch that part on. Emulator settings, SRM parsers and the editable configs are placed once and never overwritten by an update, so changes made inside an emulator stick.
+**Running it again updates an existing install.** It refreshes the tray app and every part that is switched on, restarts the tray app and a running `l3r3-quit` so the new versions take effect, and keeps every on and off choice. It only touches files the suite put there, so a hand made file (like a kiosk symlink into a dev checkout) is left alone until you switch that part on. Emulator settings and the editable configs are placed once and never overwritten by an update, so changes made inside an emulator stick.
 
 The YouTube TV kiosk comes from the [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk) checkout next to this repo (`../youtube-tv-kiosk`) when there is one, otherwise from its latest release. uBlock Origin is only in the release zip. The repo is private, so downloading it needs `gh auth login` or `--kiosk-zip`. Without either, the installer warns and the kiosk runs without uBlock Origin.
 
@@ -38,9 +38,9 @@ Steam controller layouts are not installed, since they need your Steam account. 
 
 The tray app is [`shared/suite/`](../shared/suite/), the same code on Linux and Windows. The window has three groups:
 
-* **Programs** have an Install button that greys out to "Installed", with a trash icon beside it to uninstall (after a confirm): Switchfin, RetroArch, Dolphin, melonDS, Azahar, PCSX2 and Cemu from Flathub per user (no password, each with the folder access it needs), and Steam ROM Manager as an AppImage from its latest release.
-* **Games** are checkboxes: Shared ROM folder ([details](../docs/shared-roms.md)), ROM library links, Steam game shortcuts ([details](../docs/steam-games.md)), Emulator settings, EmuDeck couch fixes, Phone bottom screen, Steam ROM Manager parsers and the ES-DE emulator rules.
-* **System** are checkboxes: L3 + R3 quit, Steam Big Picture at login, the YouTube TV kiosk, autologin, USB wake, the controller wake rule, the emulation drive link and CPU power readings. The two wake switches also need USB wake from S3 sleep turned on in the BIOS or UEFI setup, which the window notes under each one.
+* **Programs** have an Install button that greys out to "Installed", with a trash icon beside it to uninstall (after a confirm): Switchfin, RetroArch, Dolphin, melonDS, Azahar, PCSX2 and Cemu from Flathub per user (no password, each with the folder access it needs).
+* **Games** are checkboxes: Shared ROM folder ([details](../docs/shared-roms.md)), ROM library links, Steam game shortcuts ([details](../docs/steam-games.md)), Emulator settings, EmuDeck couch fixes, Emulator window rules and Phone bottom screen.
+* **System** are checkboxes: L3 + R3 quit, Steam Big Picture at login, the YouTube TV kiosk, autologin, USB wake and the controller wake rule. The two wake switches also need USB wake from S3 sleep turned on in the BIOS or UEFI setup, which the window notes under each one.
 
 Parts that need details (the share login, the SteamGridDB key) ask for them in a small dialog. Closing the window hides it to the system tray. Click the tray icon to bring it back, or right click it to flip a part or quit. It starts hidden at login and is in the app menu as **HTPC Suite**.
 
@@ -57,18 +57,13 @@ Every change in the window runs the same `htpc-suite --enable` or `--disable` co
 | `kwin/htpc-window-rules.kwinrules` | merged into `~/.config/kwinrulesrc` | Emulator window placement: games fullscreen on the TV, bottom screens on the laptop panel. The **Emulator window rules** part |
 | `bin/l3r3-quit.py` | `~/.local/bin/` | Closes the focused window on L3 + R3. See [Input](../docs/input.md) |
 | `systemd-user/l3r3-quit.service` | `~/.config/systemd/user/` | Runs it for the graphical session |
-| `bin/retroarch-xcb-wrapper.sh` | `~/bin/` | Keeps ES-DE waiting while a RetroArch game runs (the Flatpak launcher exits early) |
 | `systemd-user/rom-links.*` | `~/.config/systemd/user/` | Runs `htpc-rom-links` 2 minutes after login and every 15 minutes. See [Shared ROM folder](../docs/shared-roms.md) |
 | `emulators/*` | Each emulator's config folder (Flatpak or `~/.config`) | Tuned settings for Dolphin, melonDS, PCSX2, Azahar and Cemu. See [Apps](../docs/apps.md#emulators) |
-| `srm/*.json` | `~/.config/steam-rom-manager/userData/` | The ten Steam ROM Manager parsers for the shared folder systems, with the Steam account left out |
 | `emudeck/htpc-couch.sh` | `~/.config/EmuDeck/`, sourced from `settings.sh` | XWayland and generic pad settings for every EmuDeck launcher, plus the phone bottom screen hook |
 | `bin/ds-bottom-screen`, `bin/ds-phone-*` | `~/.local/bin/` | Phone as the DS, 3DS and GamePad bottom screen, with the 50 ms tap relay. See [Input](../docs/input.md#phone-as-the-ds-3ds-and-gamepad-bottom-screen) |
 | `systemd-user/ds-phone-vnc.service` | `~/.config/systemd/user/` | Shares the bottom screen window while a game runs |
-| `es-de/custom_systems/*.xml` | `~/ES-DE/custom_systems/` | ES-DE system and emulator rules, including pointing RetroArch at the wrapper |
 | `udev/99-controller-wakeup.rules` | `/etc/udev/rules.d/` | Lets the wired PowerA Xbox Series X controller wake the laptop. Its Bluetooth adapter rule (meant for the 8BitDo) does nothing, since the 8BitDo can't wake it. See [Wake from suspend](../docs/boot-to-couch.md#wake-from-suspend) |
-| `udev/99-powercap.rules` | `/etc/udev/rules.d/` | Makes CPU energy readings readable without root (for performance overlays) |
 | `systemd-system/usb-wake.service` | `/etc/systemd/system/` | Fixed version of the USB wake unit |
-| `systemd-system/ballin-symlink.*` | `/etc/systemd/system/` | Links the external "Ballin" drive to the path EmuDeck expects |
 | `etc/plasmalogin.conf` | `/etc/` | Autologin into Plasma |
 | `steam-autostart.desktop` | `~/.config/autostart/steam.desktop` | Starts Steam in Big Picture at login |
 | [`../shared/steam-controller-layouts/`](../shared/steam-controller-layouts/)`<shortcut>/*.vdf` | `~/.local/share/Steam/steamapps/common/Steam Controller Configs/<account>/config/<shortcut>/` | Steam Input layouts for non Steam shortcuts, which Steam Cloud doesn't back up |

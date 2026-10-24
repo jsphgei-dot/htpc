@@ -10,11 +10,10 @@ import shutil
 import socket
 import subprocess
 import sys
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from suite_common import CONFIG, HOME, LOCALAPPDATA, SHARE, WINDOWS, download, installed_flatpaks, read_json, write_json
+from suite_common import CONFIG, HOME, LOCALAPPDATA, SHARE, WINDOWS, installed_flatpaks, read_json, write_json
 
 FILES = SHARE / "files"
 OWNED = SHARE / "owned"
@@ -22,7 +21,6 @@ LEDGER = SHARE / "ledger.json"
 HELPER = str(SHARE / "htpc-suite-helper.ps1") if WINDOWS else "/usr/local/libexec/htpc-suite-helper"
 BACKUP = ".htpc-suite.bak"
 FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
-GITHUB_API = os.environ.get("HTPC_SUITE_GITHUB_API", "https://api.github.com")
 BIOS_NOTE = "Needs USB wake from S3 sleep enabled in the BIOS or UEFI setup"
 EMUDECK_NOTE = "Needs EmuDeck for its launchers in ~/Emulation/tools/launchers"
 HOOK_LINE = '[ -f "$HOME/.config/EmuDeck/htpc-couch.sh" ] && . "$HOME/.config/EmuDeck/htpc-couch.sh"  # htpc-suite'
@@ -153,13 +151,6 @@ COMPONENTS = [
         winget("Cemu.Cemu"),
     ),
     Component(
-        "srm", "Steam ROM Manager", "Adds games to Steam by scanning the roms folders", "Programs",
-        Spec("appimage", "SteamGridDB/steam-rom-manager", asset=r"^Steam-ROM-Manager-[0-9.]+\.AppImage$",
-             dest="Emulation/tools/Steam-ROM-Manager.AppImage"),
-        winget("SteamGridDB.RomManager"),
-        note="Optional since Steam game shortcuts does the same from a pinned list",
-    ),
-    Component(
         "rom-share", "Shared ROM folder", "Mounts a network share at ~/Emulation/roms-share whenever it is used", "Games",
         Spec("rom-share-mount", params=SHARE_PARAMS), Spec("rom-share-link", params=SHARE_PARAMS),
         note="Asks for the server, share name and login" + (" and needs Developer Mode for the folder link" if WINDOWS else ""),
@@ -203,22 +194,6 @@ COMPONENTS = [
         note="Needs the vnc-box distrobox and a VNC password from install.sh --vnc-box",
     ),
     Component(
-        "srm-parsers", "Steam ROM Manager parsers", "The ten parsers that match the shared folder systems", "Games",
-        Spec("user-files", files=(
-            ("userConfigurations.json", ".config/steam-rom-manager/userData/userConfigurations.json", 0o644),
-            ("userSettings.json", ".config/steam-rom-manager/userData/userSettings.json", 0o644),
-        ), settings=True),
-        note=EMUDECK_NOTE,
-    ),
-    Component(
-        "es-de", "ES-DE emulator rules", "Custom ES-DE systems and the RetroArch wrapper that keeps ES-DE waiting", "Games",
-        Spec("user-files", files=(
-            ("es_systems.xml", "ES-DE/custom_systems/es_systems.xml", 0o644),
-            ("es_find_rules.xml", "ES-DE/custom_systems/es_find_rules.xml", 0o644),
-            ("retroarch-xcb-wrapper.sh", "bin/retroarch-xcb-wrapper.sh", 0o755),
-        )),
-    ),
-    Component(
         "l3r3-quit", "L3 + R3 quit", "Pressing both sticks closes the focused window", "System",
         Spec("user-unit", "l3r3-quit.service"), Spec("task", "L3R3 Quit"),
     ),
@@ -251,14 +226,6 @@ COMPONENTS = [
     Component(
         "controller-wake", "Controller wake rule", "Lets the wired controller wake this machine from sleep", "System",
         Spec("system-file", "/etc/udev/rules.d/99-controller-wakeup.rules"), Spec("elevated", CONTROLLERS), note=BIOS_NOTE,
-    ),
-    Component(
-        "ballin-symlink", "Emulation drive link", "Links the external emulation drive to the path EmuDeck expects", "System",
-        Spec("system-unit", "ballin-symlink.path"),
-    ),
-    Component(
-        "powercap", "CPU power readings", "Lets performance overlays read CPU energy without root", "System",
-        Spec("system-file", "/etc/udev/rules.d/99-powercap.rules"),
     ),
 ]
 
@@ -540,25 +507,6 @@ class Winget(Package):
         check(["winget", "uninstall", "--id", c.spec.target, "-e", "--silent", "--disable-interactivity"], f"uninstalling {c.name}")
 
 
-class AppImage(Kind):
-    @staticmethod
-    def state(c):
-        return (HOME / c.spec.dest).exists()
-
-    @staticmethod
-    def enable(c, params):
-        with urllib.request.urlopen(f"{GITHUB_API}/repos/{c.spec.target}/releases/latest", timeout=30) as r:
-            assets = json.load(r).get("assets", [])
-        asset = next((a for a in assets if re.match(c.spec.asset, a["name"])), None)
-        if not asset:
-            raise SuiteError(f"no {c.name} AppImage in its latest release")
-        download(asset["browser_download_url"], HOME / c.spec.dest, mode=0o755)
-
-    @staticmethod
-    def disable(c):
-        (HOME / c.spec.dest).unlink(missing_ok=True)
-
-
 class UserUnit(Kind):
     @staticmethod
     def states(components):
@@ -745,6 +693,8 @@ class KwinRules(Kind):
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w") as f:
             cp.write(f, space_around_delimiters=False)
+        if not change:
+            Path(f"{path}{BACKUP}").unlink(missing_ok=True)  # the file is back to how it was without the backup
         for cmd in (["qdbus", "org.kde.KWin", "/KWin", "reconfigure"],
                     ["dbus-send", "--session", "--type=method_call", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"]):
             if shutil.which(cmd[0]) and run(cmd).returncode == 0:
@@ -895,7 +845,6 @@ KINDS = {
     "emudeck-hook": EmuDeckHook,
     "flatpak": Flatpak,
     "winget": Winget,
-    "appimage": AppImage,
     "user-unit": UserUnit,
     "system-unit": SystemUnit,
     "system-file": SystemFile,

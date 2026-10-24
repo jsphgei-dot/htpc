@@ -7,7 +7,7 @@ The goal: from power off or suspend to a controller driven Big Picture screen, w
 1. **Wake:** power button, or the PowerA Xbox Series X controller's Home button from suspend (see [Wake from suspend](#wake-from-suspend)).
 2. **Login:** Plasma Login autologs into a Plasma (Wayland) session. Config: [`linux/etc/plasmalogin.conf`](../linux/etc/plasmalogin.conf), installed at `/etc/plasmalogin.conf`.
 3. **Steam:** `~/.config/autostart/steam.desktop` launches Steam straight into Big Picture (`bazzite-steam steam://open/bigpicture`). Copy: [`linux/steam-autostart.desktop`](../linux/steam-autostart.desktop).
-4. **Helpers start with the session:** `l3r3-quit` (user service) and, at boot, `usb-wake` and `ballin-symlink` (system units). See [Input](input.md) and [Apps](apps.md).
+4. **Helpers start with the session:** `l3r3-quit` (user service) and, at boot, `usb-wake` (a system unit). See [Input](input.md) and [Apps](apps.md).
 
 ## OS
 

@@ -206,6 +206,7 @@ class WindowRules(unittest.TestCase):
             self.assertFalse(kind.state(c))
             kind.enable(c, {})
             self.assertTrue(kind.state(c))
+            self.assertTrue(Path(f"{rc}{suite_core.BACKUP}").exists())
             cp = kind._load(rc)
             self.assertEqual(kind._rules(cp), ["melonds-bottom-screen", "azahar-bottom-screen", "melonds-fullscreen",
                                                "cemu-gamepad-screen", "cemu-tv", "mine"])
@@ -216,7 +217,7 @@ class WindowRules(unittest.TestCase):
             self.assertEqual(kind._rules(cp), ["mine"])
             self.assertEqual(cp["mine"]["Description"], "Mine")
             self.assertFalse(cp.has_section("cemu-tv"))
-            self.assertTrue(Path(f"{rc}{suite_core.BACKUP}").exists())
+            self.assertFalse(Path(f"{rc}{suite_core.BACKUP}").exists())
 
 
 class Vdf(unittest.TestCase):
@@ -271,8 +272,8 @@ class WindowsComponents(unittest.TestCase):
         core = self.load_as("win32")
         self.assertTrue(core.WINDOWS)
         keys = set(core.BY_KEY)
-        self.assertTrue({"retroarch", "dolphin", "srm", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
-        self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "phone-screen", "es-de"} & keys)
+        self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
+        self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "phone-screen", "window-rules"} & keys)
         self.assertEqual(core.BY_KEY["dolphin"].spec.kind, "winget")
         kiosk = core.dest_path(core.BY_KEY["youtube-tv-kiosk"].spec.files[0][1])
         self.assertEqual(kiosk, core.LOCALAPPDATA / "Programs/youtube-tv-kiosk")

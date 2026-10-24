@@ -1,7 +1,0 @@
-[Unit]
-Description=Symlink /run/media/redacted/Ballin to actual Ballin mount point
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/mkdir -p /run/media/redacted
-ExecStart=/usr/bin/ln -sfn /run/media/system/Ballin /run/media/redacted/Ballin

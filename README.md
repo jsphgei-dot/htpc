@@ -1,6 +1,6 @@
 # htpc
 
-The software stack that turns a portable laptop into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Kodi or emulators without touching a keyboard or mouse.
+The software stack that turns a portable laptop into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Minecraft or emulated games without touching a keyboard or mouse.
 
 It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows.md) of the stack.
 
@@ -16,8 +16,8 @@ It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows
  ┌──────────▼───────────────────────────────────────────────┐
  │ Steam Big Picture  (autostarts at login)                 │
  │   Steam Input  ·  Decky Loader (EmuDecky)                │
- │   Shortcuts: YouTube TV kiosk · Switchfin · Kodi ·       │
- │              EmulationStation DE · Prism Launcher ·      │
+ │   Shortcuts: YouTube TV kiosk · Switchfin ·              │
+ │              Prism Launcher (Minecraft) ·                │
  │              every game, with pinned titles and art      │
  ├──────────────────────────────────────────────────────────┤
  │ Emulators (Flatpak): RetroArch · Dolphin · melonDS ·     │
@@ -64,8 +64,8 @@ It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows
 | OS | [Bazzite](https://github.com/ublue-os/bazzite) |
 | Big Picture add ons | [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader), [EmuDecky](https://github.com/EmuDeck/EmuDecky) |
 | Games | [Prism Launcher](https://github.com/PrismLauncher/PrismLauncher) (Minecraft) |
-| Emulation | [EmuDeck](https://github.com/dragoonDorise/EmuDeck), [ES-DE](https://gitlab.com/es-de/emulationstation-de) (GitLab), [RetroArch](https://github.com/libretro/RetroArch), [Dolphin](https://github.com/dolphin-emu/dolphin), [melonDS](https://github.com/melonDS-emu/melonDS), [Azahar](https://github.com/azahar-emu/azahar), [PCSX2](https://github.com/PCSX2/pcsx2), [Cemu](https://github.com/cemu-project/Cemu), [Steam ROM Manager](https://github.com/SteamGridDB/steam-rom-manager), [SteamGridDB](https://www.steamgriddb.com) (art) |
-| Video | [Switchfin](https://github.com/dragonflylee/switchfin), [Kodi](https://github.com/xbmc/xbmc), [Jellyfin MPV Shim](https://github.com/jellyfin/jellyfin-mpv-shim) |
+| Emulation | [EmuDeck](https://github.com/dragoonDorise/EmuDeck), [RetroArch](https://github.com/libretro/RetroArch), [Dolphin](https://github.com/dolphin-emu/dolphin), [melonDS](https://github.com/melonDS-emu/melonDS), [Azahar](https://github.com/azahar-emu/azahar), [PCSX2](https://github.com/PCSX2/pcsx2), [Cemu](https://github.com/cemu-project/Cemu), [SteamGridDB](https://www.steamgriddb.com) (art) |
+| Video | [Switchfin](https://github.com/dragonflylee/switchfin), [Jellyfin MPV Shim](https://github.com/jellyfin/jellyfin-mpv-shim) |
 | Kiosk browser and blocking | [Brave](https://github.com/brave/brave-browser), [uBlock Origin](https://github.com/gorhill/uBlock), [SponsorBlock](https://github.com/ajayyy/SponsorBlock) |
 | Controller input | [AntiMicroX](https://github.com/AntiMicroX/antimicrox), [python-evdev](https://github.com/gvalkov/python-evdev) (used by the Linux L3 + R3 helper) |
 | Phone as remote | [KDE Connect](https://invent.kde.org/network/kdeconnect-kde) (KDE GitLab), [HeliBoard](https://github.com/HeliBorg/HeliBoard) |

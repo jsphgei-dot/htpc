@@ -14,9 +14,9 @@ POLKIT_RULE=/etc/polkit-1/rules.d/49-htpc-suite.rules
 BIN=$HOME/.local/bin
 USER_UNITS=$HOME/.config/systemd/user
 AUTOSTART=$HOME/.config/autostart
-SYSTEM_UNITS=(usb-wake.service ballin-symlink.service ballin-symlink.path)
-SWITCHABLE_UNITS=(usb-wake.service ballin-symlink.path)
-UDEV_RULES=(99-controller-wakeup.rules 99-powercap.rules)
+SYSTEM_UNITS=(usb-wake.service)
+SWITCHABLE_UNITS=(usb-wake.service)
+UDEV_RULES=(99-controller-wakeup.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer)
 SUITE_PY=(htpc_suite.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py)
 declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py)
@@ -193,11 +193,8 @@ stage_kiosk() {
 
 stage_all() {
     stage steam-autostart "$here/steam-autostart.desktop" steam.desktop
-    stage es-de "$here/bin/retroarch-xcb-wrapper.sh"
     stage window-rules "$here/kwin/htpc-window-rules.kwinrules"
-    for f in "$here"/es-de/custom_systems/*.xml; do stage es-de "$f"; done
     for f in "$here"/emulators/*; do stage emulator-settings "$f"; done
-    for f in "$here"/srm/*.json; do stage srm-parsers "$f"; done
     stage emudeck-couch "$here/emudeck/htpc-couch.sh"
     for f in "$here"/bin/ds-*; do stage phone-screen "$f"; done
     stage phone-screen "$here/systemd-user/ds-phone-vnc.service"

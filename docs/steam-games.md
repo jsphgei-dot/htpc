@@ -2,7 +2,7 @@
 
 Steam ROM Manager (SRM) guesses each game's title and art from its file name. On this laptop it picked the wrong art or title for about half the library, and every rescan risked new wrong guesses. **Steam game shortcuts** replaces that with a pinned list: every game's title, launch line and SteamGridDB art is written down once in a manifest, and reinstalling gives exactly the same shortcuts.
 
-Switch it on from the tray app or with `linux/install.sh --enable steam-games` (`-Enable steam-games` on Windows). SRM is still installable but optional.
+Switch it on from the tray app or with `linux/install.sh --enable steam-games` (`-Enable steam-games` on Windows).
 
 ## What it does
 
@@ -16,7 +16,7 @@ Switching it off removes the shortcuts it added, restores the ones it changed, d
 
 ## The manifest
 
-`~/.config/htpc-suite/steam-games.toml`, placed from [`shared/suite/steam-games.toml`](../shared/suite/steam-games.toml) on first install. It was captured from the laptop's SRM shortcuts: 142 games and 32 app shortcuts. Generated on the laptop, all 173 that apply there match its existing shortcuts byte for byte. Four more (WALL-E, Luigi's Mansion on GameCube, Spirit Tracks on Wii U and ATV on PS2) were added on 2026-10-23 by [New games](#new-games): their links existed but SRM had never made shortcuts for them.
+`~/.config/htpc-suite/steam-games.toml`, placed from [`shared/suite/steam-games.toml`](../shared/suite/steam-games.toml) on first install. It was captured from the laptop's SRM shortcuts: 142 games and 32 app shortcuts. Generated on the laptop, all 173 that apply there match its existing shortcuts byte for byte. On 2026-10-23 the app shortcuts were trimmed to the three in use: the YouTube TV kiosk, Switchfin, and Minecraft through Prism Launcher (added then, since SRM never had it). The 30 dropped were 28 emulator shortcuts that had never been started, the broken ES-DE shortcut and Kodi. Four more (WALL-E, Luigi's Mansion on GameCube, Spirit Tracks on Wii U and ATV on PS2) were added on 2026-10-23 by [New games](#new-games): their links existed but SRM had never made shortcuts for them.
 
 ```toml
 [systems.gc]
