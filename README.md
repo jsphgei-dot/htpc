@@ -8,6 +8,24 @@ It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows
 
 **Hardware, briefly:** an Acer Aspire 5 A515-44-R2SA laptop (Ryzen 7 4700U, Radeon Vega graphics with no AV1 hardware decode) connected over HDMI, with a wired PowerA Xbox Series X controller as the main controller. It's a laptop, not a dedicated HTPC. It moves between setups, so the display varies. See [Displays](docs/boot-to-couch.md#displays).
 
+## Requirements
+
+**Linux**
+* Bazzite (or another Fedora Atomic image) with KDE Plasma 6 on Wayland, plus Steam and Flatpak with Flathub
+* Python 3.11 or newer. PySide6 is used if it's there, otherwise the installer puts it in its own environment
+* `sudo` for the one time system setup
+* A git clone of this repo, so the tray app can tell when the suite has an update (the single file installer can't)
+* Only for the parts that use them: `python3-evdev` (L3 + R3 quit), EmuDeck (its launchers, which save sync and the couch fixes hook into), Decky Loader (Panel in Steam), FUSE (game streaming cache, already on Bazzite), distrobox and `xdotool` (phone bottom screen), `gh` logged in (YouTube TV kiosk release, since that repo is private)
+
+**Windows**
+* Windows 10 or 11 with winget and Windows PowerShell 5.1
+* Python 3.11 or newer, which the installer gets with winget if it's missing
+* Developer Mode, for the shared ROM folder and ROM library links
+* git, for suite update notifications
+
+**Shared ROM folder and save sync**
+* A PC that shares its game folder over SMB with a login, reachable by name, Tailscale or address. Save sync also needs to write to it
+
 ## The stack
 
 ```
