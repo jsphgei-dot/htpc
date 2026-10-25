@@ -504,7 +504,7 @@ def sync(timeout=15):
     prune_backups()
     for kind in ("pushed", "pulled", "errors"):
         for key in report[kind]:
-            log(f"{kind[:-1] if kind != 'errors' else 'error'} {key}")
+            log(f"{ {'pushed': 'sent', 'pulled': 'brought in', 'errors': 'error'}[kind]} {key}")
     return report
 
 
