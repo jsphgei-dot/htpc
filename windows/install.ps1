@@ -28,7 +28,8 @@ $StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'HTPC Suite.ln
 $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HTPC Suite.lnk'
 $KioskRepo = 'jsphgei-dot/youtube-tv-kiosk'
 $KioskAsset = 'youtube-tv-kiosk-windows.zip'
-$SuitePy = 'htpc_suite.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py'
+$SuitePy = 'htpc_suite.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
+    'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py'
 $script:Failed = $false
 
 function Say([string]$Text) { Write-Host "==> $Text" }

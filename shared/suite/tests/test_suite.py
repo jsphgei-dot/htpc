@@ -524,5 +524,125 @@ class WindowsComponents(unittest.TestCase):
         self.assertFalse(core.valid_share("fileserver", "../x"))
 
 
+class EmulatorSettings(unittest.TestCase):
+    def setUp(self):
+        import emulator_settings
+        self.es = emulator_settings
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def roundtrip(self, name, style, text, wanted):
+        path = self.tmp / name
+        touch(path, text)
+        record = {}
+        self.es.patch_file(path, style, wanted, record)
+        changed = path.read_text()
+        self.es.patch_file(path, style, wanted, record)
+        self.assertEqual(path.read_text(), changed)
+        self.es.restore_file(path, record[str(path)])
+        self.assertEqual(path.read_text(), text)
+        return changed
+
+    def test_ini_keys_change_and_come_back(self):
+        text = "[Core]\nSIDevice0 = 6\nCPUThread = True\n[Display]\nFullscreen = False\n"
+        changed = self.roundtrip("Dolphin.ini", "ini", text, {("Core", "SIDevice1"): "6", ("Display", "Fullscreen"): "True",
+                                                               ("Interface", "ConfirmStop"): "False"})
+        self.assertIn("[Core]\nSIDevice0 = 6\nCPUThread = True\nSIDevice1 = 6\n", changed)
+        self.assertIn("Fullscreen = True", changed)
+        self.assertTrue(changed.endswith("[Interface]\nConfirmStop = False\n"))
+
+    def test_qt_defaults_are_turned_off_and_restored(self):
+        text = "[UI]\nfullscreen\\default=true\nfullscreen=false\nconfirmClose=true\n"
+        changed = self.roundtrip("qt-config.ini", "qt", text, {("UI", "fullscreen"): "true"})
+        self.assertIn("fullscreen\\default=false\nfullscreen=true\n", changed)
+
+    def test_retroarch_values_are_quoted(self):
+        changed = self.roundtrip("retroarch.cfg", "cfg", 'video_fullscreen = "false"\nmenu_driver = "ozone"\n',
+                                 {(None, "video_fullscreen"): "true", (None, "input_max_users"): "4"})
+        self.assertEqual(changed, 'video_fullscreen = "true"\nmenu_driver = "ozone"\ninput_max_users = "4"\n')
+
+    def test_new_file_is_removed_again(self):
+        path = self.tmp / "inis/PCSX2.ini"
+        record = {}
+        self.es.patch_file(path, "ini", self.es.pcsx2_files()[0][2], record)
+        self.assertIn("[Pad2]\nType = DualShock2\nUp = XInput-1/DPadUp", path.read_text())
+        self.assertNotIn("[Pad3]", path.read_text())
+        self.es.restore_file(path, record[str(path)])
+        self.assertFalse(path.exists())
+
+    def test_four_players_on_four_pads(self):
+        pads = dict(item for n in range(4) for item in self.es.gc_pad(n).items())
+        self.assertEqual([pads[(f"GCPad{n}", "Device")] for n in range(1, 5)], [f"XInput/{n}/Gamepad" for n in range(4)])
+        gamepad, pro = self.es.cemu_profile(0), self.es.cemu_profile(1)
+        self.assertIn("<type>Wii U GamePad</type>", gamepad)
+        self.assertEqual(gamepad.count("<entry>"), 24)
+        self.assertIn("<uuid>1</uuid>", pro)
+        self.assertEqual(pro.count("<entry>"), 24)
+        self.assertNotIn("<mapping>11</mapping>", pro)
+
+    def test_cemu_settings_skip_first_run_and_come_back(self):
+        exe = self.tmp / "Cemu_2.6/Cemu.exe"
+        touch(exe)
+        cemu = self.tmp / "Roaming/Cemu"
+        touch(cemu / "controllerProfiles/controller0.xml", "mine")
+        record = {}
+        with mock.patch.object(self.es, "APPDATA", self.tmp / "Roaming"):
+            self.es.patch_cemu(exe, record)
+            text = (cemu / "settings.xml").read_text()
+            self.assertIn("<check_update>false</check_update>", text)
+            self.assertIn("<mlc_path>", text)
+            self.assertIn("<TVDevice>default</TVDevice>", text)
+            self.assertIn("XInput", (cemu / "controllerProfiles/controller0.xml").read_text())
+            for path, saved in record.items():
+                (self.es.restore_xml if saved["style"] == "xml" else self.es.restore_whole)(path, saved)
+        self.assertFalse((cemu / "settings.xml").exists())
+        self.assertEqual((cemu / "controllerProfiles/controller0.xml").read_text(), "mine")
+        self.assertFalse((cemu / "controllerProfiles/controller1.xml").exists())
+
+    def test_cores_come_from_the_manifest(self):
+        m = steam_games.load_manifest(HERE / "steam-games.toml")
+        self.assertEqual(self.es.wanted_cores(m), {"mgba_libretro", "mesen_libretro", "snes9x_libretro", "mupen64plus_next_libretro"})
+
+    def test_text_vdf_round_trip(self):
+        import text_vdf
+        text = '"UserLocalConfigStore"\n{\n\t"apps"\n\t{\n\t\t"440"\n\t\t{\n\t\t\t"UseSteamControllerConfig"\t\t"2"\n\t\t}\n\t}\n' \
+               '\t"path"\t\t"C:\\\\x \\"y\\""\n}\n'
+        data = text_vdf.loads(text)
+        self.assertEqual(data["UserLocalConfigStore"]["path"], 'C:\\x "y"')
+        self.assertEqual(text_vdf.dumps(data), text)
+
+    def test_games_start_through_play_with_steam_input(self):
+        account = self.tmp / "123"
+        touch(account / "config/localconfig.vdf", '"UserLocalConfigStore"\n{\n\t"apps"\n\t{\n\t\t"7"\n\t\t{\n'
+                                                  '\t\t\t"UseSteamControllerConfig"\t\t"1"\n\t\t}\n\t}\n}\n')
+        original = (account / "config/localconfig.vdf").read_text()
+        fields = {"exe": '"C:\\Azahar\\azahar.exe"', "LaunchOptions": '"C:\\r\\a.cci"'}
+        steam_games.through_play(fields)
+        self.assertEqual(fields["exe"], f'"{steam_games.PYTHONW}"')
+        self.assertEqual(fields["LaunchOptions"], f'"{steam_games.PLAY}" "C:\\Azahar\\azahar.exe" "C:\\r\\a.cci"')
+        record = {}
+        steam_games.place_steam_input(account, {7: {"steam_input": "2"}, 8: {"steam_input": "0"}, 9: {}}, record)
+        import text_vdf
+        apps = text_vdf.loads((account / "config/localconfig.vdf").read_text())["UserLocalConfigStore"]["apps"]
+        self.assertEqual((apps["7"]["UseSteamControllerConfig"], apps["8"]["UseSteamControllerConfig"]), ("2", "0"))
+        self.assertNotIn("9", apps)
+        steam_games.remove_steam_input(account, record)
+        apps = text_vdf.loads((account / "config/localconfig.vdf").read_text())["UserLocalConfigStore"]["apps"]
+        self.assertEqual(apps["7"], {"UseSteamControllerConfig": "1"})
+        self.assertEqual(apps["8"], {})
+        self.assertTrue(original)
+
+    @unittest.skipUnless(sys.platform == "win32", "play.py drives Windows windows")
+    def test_play_adds_fullscreen_once(self):
+        import play
+        flags, files, match = play.emulators("C:\\Cemu\\Cemu.exe")
+        self.assertEqual(flags, ["-f"])
+        self.assertTrue(match("GamePad View - FPS: 60.00"))
+        self.assertFalse(match("Cemu 2.6"))
+        _, melon, melon_match = play.emulators(str(self.tmp / "melonDS.exe"))
+        self.assertEqual(melon[0][2][("Instance0.Window1", "Enabled")], "true")
+        self.assertTrue(melon_match("[w2] melonDS 1.1"))
+        self.assertEqual(play.emulators("C:\\x\\other.exe"), ([], [], None))
+
+
 if __name__ == "__main__":
     unittest.main()

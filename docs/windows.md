@@ -35,13 +35,30 @@ It installs Python 3.13 for your user with winget if there's no Python 3.11 or n
 | Program: Dolphin | The latest release from dolphin-emu.org, unpacked to `%LOCALAPPDATA%\Programs\Dolphin-x64`, since winget only has Dolphin 5.0 from 2016 and its download now answers 403. Updates replace that folder, so Steam shortcuts keep working, and settings stay in `Documents\Dolphin Emulator` |
 | Shared ROM folder | Saved login in Credential Manager plus a folder link to `\\SERVER\SHARE`. Needs Developer Mode. See [Shared ROM folder](shared-roms.md) |
 | ROM library links | Scheduled task every 15 minutes. Needs Developer Mode for the links |
-| Steam game shortcuts | Same manifest, with Windows launch lines that start each emulator directly. See [Steam game shortcuts](steam-games.md). RetroArch needs its cores downloaded once from its Online Updater |
+| Steam game shortcuts | Same manifest, with Windows launch lines. Each game starts through the suite's `play.py` (below) with Steam Input set to Enabled, and the kiosk shortcut gets Forced Off when it runs AntiMicroX. See [Steam game shortcuts](steam-games.md) |
+| Emulator settings | Changes only the settings below, remembers what each was, and puts them back when switched off. Emulators installed later get theirs on the next update run |
 | L3 + R3 quit | The helper below, switched on and off through a UAC prompt |
 | Controller wake rule | `enable-controller-wake.ps1`, and `-Disable` to switch it off, through a UAC prompt |
 | Steam Big Picture at login | Steam's own `Run` registry entry with `-bigpicture`. Switching off puts back what was there |
 | YouTube TV kiosk | The Windows release, unpacked to `%LOCALAPPDATA%\Programs\youtube-tv-kiosk`. Needs Brave |
 
-**Linux only, not offered on Windows:** autologin (it would mean storing the password in the registry, so use `netplwiz` below), USB wake (a Linux kernel setting), EmuDeck couch fixes, the phone bottom screen (it relies on X11 tools), the emulator window rules (KWin) and the emulator settings (captured from the Linux Flatpaks; Windows emulators keep their configs elsewhere).
+**Linux only, not offered on Windows:** autologin (it would mean storing the password in the registry, so use `netplwiz` below), USB wake (a Linux kernel setting), EmuDeck couch fixes, the phone bottom screen (it relies on X11 tools) and the emulator window rules (KWin; on Windows `play.py` places the windows instead).
+
+### Emulators on Windows
+
+Steam Input turns each controller into a numbered virtual Xbox pad, and **Emulator settings** binds the emulators to those pads by number, so players 1 to 4 work without setup. Player order follows Steam (Big Picture can reorder controllers while a game runs).
+
+| Emulator | Players | What changes |
+|---|---|---|
+| RetroArch | 1 to 4 | Its own autoconfig maps every XInput pad. Fullscreen, Start + Select opens its menu, and the cores the shortcuts use are downloaded |
+| Dolphin | 1 to 4 | GameCube ports 1 to 4 and Wii Remotes with Nunchuk on XInput pads 0 to 3. Fullscreen, no stop prompt, shaders compiled in the background |
+| PCSX2 | 1 and 2 | Ports 1 and 2 on XInput pads 0 and 1. Players 3 and 4 need the multitap, which some games trip over, so turn it on per game in PCSX2. The BIOS folder is pointed at `PS2 ROMs\ps2 bios` on the shared folder when there is one (it has to be dumped from your own console). Fullscreen, no setup wizard |
+| Cemu | 1 to 4 | GamePad plus three Pro Controllers on XInput 0 to 3. Fullscreen, no update prompt, and a first `settings.xml` that skips the getting started dialog and names the default audio device |
+| melonDS, Azahar | 1 | The DS and 3DS are single player, so the first pad. Fullscreen, and no Azahar update or close prompts |
+
+**One screen or two.** `play.py` counts screens each time a game starts. With one screen, the emulator keeps its normal single window layout. With two, melonDS and Azahar open the bottom screen in its own window and Cemu opens the GamePad view, and `play.py` covers the second (non main) screen with that window while the game stays fullscreen on the main one. The split settings are put back when the game exits. `play.py` also adds each emulator's fullscreen flag, and closing it (Steam's Stop) closes the emulator too.
+
+**Tested how:** on this Windows 11 PC, one game per emulator was started through Steam (Pokemon Emerald, Mario Kart DS, Tetris Axis, Pac-Man World 2, Van Helsing and Kirby 64), and each opened fullscreen and ran. That PC had one screen and was used over Remote Desktop, whose 32 Hz display made RetroArch audio and Dolphin video stutter. The two screen split and real multiplayer still need trying on the TV.
 
 **Tested how:** the shared Python core has unit tests that also load it as Windows (`python -m unittest discover -s shared/suite/tests`), and they pass on Windows 11 with Python 3.13. The installer has run on Windows 11 in Windows PowerShell 5.1 from a normal (not elevated) token: a first install on a PC with only the Microsoft Store `python.exe` alias, then update runs. Where each emulator puts its executable, and Developer Mode links to a network share, still need confirming on real hardware.
 

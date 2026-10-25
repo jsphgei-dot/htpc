@@ -1,0 +1,449 @@
+# Couch settings for the Windows emulators: Steam Input pads as players 1 to 4, fullscreen, and no first run prompts
+# Only the keys listed here are changed, and the value each had before is kept so switching off puts it back
+import os
+import re
+from pathlib import Path
+
+from suite_common import HOME, LOCALAPPDATA, SHARE, download, read_json, write_json
+
+RECORD = SHARE / "emulator-settings.json"
+APPDATA = Path(os.environ.get("APPDATA") or HOME / "AppData/Roaming")
+DOCUMENTS = HOME / "Documents"
+
+# How each file style writes a key: separator, whether a section is needed, and how a value is quoted
+STYLES = {
+    "ini": (" = ", lambda v: v),
+    "qt": ("=", lambda v: v),
+    "cfg": (" = ", lambda v: f'"{v}"'),
+    "toml": (" = ", lambda v: v),
+}
+
+
+def _section_span(lines, section):
+    if section is None:
+        start = 0
+    else:
+        head = f"[{section}]"
+        start = next((i + 1 for i, line in enumerate(lines) if line.strip() == head), None)
+        if start is None:
+            return None
+    end = next((i for i in range(start, len(lines)) if lines[i].lstrip().startswith("[")), len(lines)) if section else len(lines)
+    return start, end
+
+
+def _key_line(lines, span, key, sep):
+    pattern = re.compile(r"^\s*" + re.escape(key) + r"\s*" + re.escape(sep.strip()) + r"\s?(.*)$")
+    for i in range(*span):
+        m = pattern.match(lines[i])
+        if m:
+            return i, m.group(1)
+    return None, None
+
+
+def read_value(text, section, key, style):
+    lines = text.splitlines()
+    span = _section_span(lines, section)
+    if span is None:
+        return None
+    return _key_line(lines, span, key, STYLES[style][0])[1]
+
+
+# Sets or, with value None, removes one key and returns the new text
+def set_value(text, section, key, value, style):
+    sep, _ = STYLES[style]
+    lines = text.splitlines()
+    span = _section_span(lines, section)
+    if span is None:
+        if value is None:
+            return text
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.append(f"[{section}]")
+        span = (len(lines), len(lines))
+    i, _ = _key_line(lines, span, key, sep)
+    if value is None:
+        if i is not None:
+            del lines[i]
+    elif i is not None:
+        lines[i] = f"{key}{sep}{value}"
+    else:
+        lines.insert(span[1] if section else len(lines), f"{key}{sep}{value}")
+    return "\n".join(lines) + "\n"
+
+
+# Applies one file's wanted keys and records what each was before, unless the suite set it already
+def patch_file(path, style, wanted, record):
+    path = Path(path)
+    text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
+    before = record.setdefault(str(path), {"style": style, "keys": {}, "created": not path.exists(), "sections": []})
+    if style == "qt":
+        # Qt settings ignore a value while its \default companion says true
+        wanted = {**wanted, **{(s, f"{k}\\default"): "false" for s, k in wanted}}
+    lines = text.splitlines()
+    for section in {s for s, _ in wanted if s} - set(before.get("sections", [])):
+        if _section_span(lines, section) is None:
+            before.setdefault("sections", []).append(section)
+    for (section, key), value in wanted.items():
+        name = f"{section or ''}\t{key}"
+        if name not in before["keys"]:
+            before["keys"][name] = read_value(text, section, key, style)
+        text = set_value(text, section, key, STYLES[style][1](value), style)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def restore_file(path, saved):
+    path = Path(path)
+    if saved.get("created"):
+        path.unlink(missing_ok=True)
+        return
+    if not path.exists():
+        return
+    text = path.read_text(encoding="utf-8-sig")
+    for name, old in saved["keys"].items():
+        section, key = name.split("\t", 1)
+        text = set_value(text, section or None, key, old, saved["style"])
+    # Sections the suite added go again once nothing else was put in them
+    lines = text.splitlines()
+    for section in saved.get("sections", []):
+        span = _section_span(lines, section)
+        if span and not any(line.strip() for line in lines[span[0]:span[1]]):
+            start = span[0] - 1
+            if start > 0 and not lines[start - 1].strip():
+                start -= 1
+            del lines[start:span[1]]
+    text = "\n".join(lines) + "\n" if lines else ""
+    path.write_text(text, encoding="utf-8")
+
+
+# Dolphin --------------------------------------------------------------------------------------------------------------
+
+def dolphin_dir():
+    import winreg
+
+    exe_dir = LOCALAPPDATA / "Programs/Dolphin-x64"
+    if (exe_dir / "portable.txt").exists():
+        return exe_dir / "User"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Dolphin Emulator") as k:
+            return Path(winreg.QueryValueEx(k, "UserConfigPath")[0])
+    except OSError:
+        pass
+    docs = DOCUMENTS / "Dolphin Emulator"
+    return docs if docs.is_dir() else APPDATA / "Dolphin Emulator"
+
+
+def gc_pad(n):
+    pad = f"XInput/{n}/Gamepad"
+    keys = {
+        "Device": pad, "Buttons/A": "`Button A`", "Buttons/B": "`Button B`", "Buttons/X": "`Button X`", "Buttons/Y": "`Button Y`",
+        "Buttons/Z": "`Shoulder R`", "Buttons/Start": "Start",
+        "Main Stick/Up": "`Left Y+`", "Main Stick/Down": "`Left Y-`", "Main Stick/Left": "`Left X-`", "Main Stick/Right": "`Left X+`",
+        "C-Stick/Up": "`Right Y+`", "C-Stick/Down": "`Right Y-`", "C-Stick/Left": "`Right X-`", "C-Stick/Right": "`Right X+`",
+        "Triggers/L": "`Trigger L`", "Triggers/R": "`Trigger R`", "Triggers/L-Analog": "`Trigger L`", "Triggers/R-Analog": "`Trigger R`",
+        "D-Pad/Up": "`Pad N`", "D-Pad/Down": "`Pad S`", "D-Pad/Left": "`Pad W`", "D-Pad/Right": "`Pad E`",
+        "Rumble/Motor": "`Motor L` | `Motor R`",
+    }
+    return {(f"GCPad{n + 1}", k): v for k, v in keys.items()}
+
+
+# Wii games get a Wii Remote with Nunchuk on each pad, the layout most Wii games expect
+def wiimote(n):
+    keys = {
+        "Device": f"XInput/{n}/Gamepad", "Source": "1", "Extension": "Nunchuk",
+        "Buttons/A": "`Button A`", "Buttons/B": "`Trigger R`", "Buttons/1": "`Button X`", "Buttons/2": "`Button Y`",
+        "Buttons/-": "Back", "Buttons/+": "Start", "Buttons/Home": "`Thumb R`",
+        "D-Pad/Up": "`Pad N`", "D-Pad/Down": "`Pad S`", "D-Pad/Left": "`Pad W`", "D-Pad/Right": "`Pad E`",
+        "Shake/X": "`Button B`", "Shake/Y": "`Button B`", "Shake/Z": "`Button B`",
+        "IR/Up": "`Right Y+`", "IR/Down": "`Right Y-`", "IR/Left": "`Right X-`", "IR/Right": "`Right X+`",
+        "Nunchuk/Stick/Up": "`Left Y+`", "Nunchuk/Stick/Down": "`Left Y-`", "Nunchuk/Stick/Left": "`Left X-`",
+        "Nunchuk/Stick/Right": "`Left X+`", "Nunchuk/Buttons/C": "`Shoulder L`", "Nunchuk/Buttons/Z": "`Trigger L`",
+        "Rumble/Motor": "`Motor L`",
+    }
+    return {(f"Wiimote{n + 1}", k): v for k, v in keys.items()}
+
+
+def dolphin_files():
+    config = dolphin_dir() / "Config"
+    main = {("Core", f"SIDevice{n}"): "6" for n in range(4)}
+    main.update({("Display", "Fullscreen"): "True", ("Interface", "ConfirmStop"): "False",
+                 ("Analytics", "PermissionAsked"): "True", ("Analytics", "Enabled"): "False"})
+    pads, motes = {}, {}
+    for n in range(4):
+        pads.update(gc_pad(n))
+        motes.update(wiimote(n))
+    # Hybrid ubershaders compile shaders in the background instead of pausing the game each time a new effect shows up
+    gfx = {("Settings", "ShaderCompilationMode"): "2", ("Settings", "WaitForShadersBeforeStarting"): "True"}
+    return [(config / "Dolphin.ini", "ini", main), (config / "GCPadNew.ini", "ini", pads), (config / "WiimoteNew.ini", "ini", motes),
+            (config / "GFX.ini", "ini", gfx)]
+
+
+# PCSX2 ----------------------------------------------------------------------------------------------------------------
+
+def pcsx2_dir():
+    exe_dir = Path(r"C:\Program Files\PCSX2")
+    if (exe_dir / "portable.ini").exists() or (exe_dir / "portable.txt").exists():
+        return exe_dir
+    return DOCUMENTS / "PCSX2"
+
+
+def ps2_pad(n):
+    x = f"XInput-{n}/"
+    keys = {
+        "Type": "DualShock2", "Up": "DPadUp", "Right": "DPadRight", "Down": "DPadDown", "Left": "DPadLeft",
+        "Triangle": "Y", "Circle": "B", "Cross": "A", "Square": "X", "Select": "Back", "Start": "Start",
+        "L1": "LeftShoulder", "L2": "+LeftTrigger", "R1": "RightShoulder", "R2": "+RightTrigger", "L3": "LeftStick", "R3": "RightStick",
+        "LUp": "-LeftY", "LRight": "+LeftX", "LDown": "+LeftY", "LLeft": "-LeftX",
+        "RUp": "-RightY", "RRight": "+RightX", "RDown": "+RightY", "RLeft": "-RightX",
+        "LargeMotor": "LargeMotor", "SmallMotor": "SmallMotor",
+    }
+    return {(f"Pad{n + 1}", k): (v if k == "Type" else x + v) for k, v in keys.items()}
+
+
+# Two players, since players 3 and 4 need the multitap that some games trip over
+def pcsx2_files(bios=None):
+    wanted = {("InputSources", "XInput"): "true", ("InputSources", "SDL"): "false",
+              # Without its settings version PCSX2 asks to reset everything to defaults
+              ("UI", "SettingsVersion"): "1",
+              ("UI", "SetupWizardIncomplete"): "false", ("UI", "StartFullscreen"): "true", ("UI", "HideMouseCursor"): "true",
+              ("UI", "ConfirmShutdown"): "false"}
+    if bios:
+        wanted[("Folders", "Bios")] = str(bios)
+    for n in range(2):
+        wanted.update(ps2_pad(n))
+    return [(pcsx2_dir() / "inis/PCSX2.ini", "ini", wanted)]
+
+
+# melonDS --------------------------------------------------------------------------------------------------------------
+
+# melonDS reads raw SDL joysticks: a button index, a hat (0x100 | dir) and an axis direction can share one value
+MELONDS_PAD = {"A": 1, "B": 0, "X": 3, "Y": 2, "L": 4, "R": 5, "Select": 6, "Start": 7,
+               "Up": 0x01110101, "Down": 0x01010104, "Left": 0x00110108, "Right": 0x00010102}
+
+
+# The official Windows build keeps its config next to the exe, so the real file behind winget's link is used
+def melonds_toml(exe):
+    folder = Path(os.path.realpath(exe)).parent
+    return (folder / "portable" if (folder / "portable").is_dir() else folder) / "melonDS.toml"
+
+
+def melonds_files(exe):
+    wanted = {("Instance0", "JoystickID"): "0"}
+    wanted.update({("Instance0.Joystick", k): str(v) for k, v in MELONDS_PAD.items()})
+    return [(melonds_toml(exe), "toml", wanted)]
+
+
+# Azahar ---------------------------------------------------------------------------------------------------------------
+
+AZAHAR_PAD = {
+    "button_a": "button:1", "button_b": "button:0", "button_x": "button:3", "button_y": "button:2",
+    "button_up": "button:11", "button_down": "button:12", "button_left": "button:13", "button_right": "button:14",
+    "button_l": "button:9", "button_r": "button:10", "button_start": "button:6", "button_select": "button:4", "button_home": "button:5",
+    "button_zl": "axis:4,direction:+,threshold:0.5", "button_zr": "axis:5,direction:+,threshold:0.5",
+    "circle_pad": "axis_x:0,axis_y:1,deadzone:0.1", "c_stick": "axis_x:2,axis_y:3,deadzone:0.1",
+}
+
+
+def azahar_ini():
+    portable = Path(r"C:\Program Files\Azahar\user")
+    return (portable if portable.is_dir() else APPDATA / "Azahar") / "config/qt-config.ini"
+
+
+# guid 0 and port 0 mean the first controller of any kind, which is Steam Input's first pad
+def azahar_files():
+    wanted = {("Controls", f"profiles\\1\\{k}"): f'"engine:sdl,api:controller,guid:0,port:0,{v}"' for k, v in AZAHAR_PAD.items()}
+    wanted.update({("UI", "fullscreen"): "true", ("UI", "confirmClose"): "false", ("UI", "check_for_update_on_start"): "false",
+                   ("UI", "hideInactiveMouse"): "true", ("UI", "firstStart"): "false"})
+    return [(azahar_ini(), "qt", wanted)]
+
+
+# Cemu -----------------------------------------------------------------------------------------------------------------
+
+def cemu_dir(exe):
+    folder = Path(os.path.realpath(exe)).parent
+    if (folder / "portable").is_dir():
+        return folder / "portable"
+    return folder if (folder / "settings.xml").exists() else APPDATA / "Cemu"
+
+
+# XInput button codes in Cemu's profiles, Nintendo style like Cemu's own defaults (Wii U A is the Xbox B button)
+CEMU_FACE = {1: 13, 2: 12, 3: 15, 4: 14, 5: 8, 6: 9, 7: 42, 8: 43, 9: 4, 10: 5}
+CEMU_REST = [0, 1, 2, 3, 6, 7, 39, 45, 44, 38, 41, 47, 46, 40]
+
+
+def cemu_profile(n):
+    kind = "Wii U GamePad" if n == 0 else "Wii U Pro Controller"
+    first = 11 if n == 0 else 12
+    mapping = dict(CEMU_FACE)
+    mapping.update({first + i: code for i, code in enumerate(CEMU_REST)})
+    entries = "".join(f"   <entry><mapping>{m}</mapping><button>{b}</button></entry>\n" for m, b in sorted(mapping.items()))
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<emulated_controller>\n'
+            f" <type>{kind}</type>\n <controller>\n  <api>XInput</api>\n  <uuid>{n}</uuid>\n  <display_name>Controller {n + 1}</display_name>\n"
+            f"  <mappings>\n{entries}  </mappings>\n </controller>\n</emulated_controller>\n")
+
+
+CEMU_SETTINGS = {"fullscreen": "true", "check_update": "false", "vk_warning": "true", "gp_download": "true", "fullscreen_menubar": "false"}
+
+
+def xml_set(text, tag, value):
+    if value is None:
+        return re.sub(r"\n?\s*<" + tag + r">[^<]*</" + tag + ">", "", text, count=1)
+    if re.search(r"<" + tag + r">[^<]*</" + tag + ">", text):
+        return re.sub(r"<" + tag + r">[^<]*</" + tag + ">", f"<{tag}>{value}</{tag}>", text, count=1)
+    return text.replace("</content>", f"    <{tag}>{value}</{tag}>\n</content>", 1)
+
+
+def xml_get(text, tag):
+    m = re.search(r"<" + tag + r">([^<]*)</" + tag + ">", text)
+    return m.group(1) if m else None
+
+
+# A settings.xml written before Cemu's first start also skips its getting started dialog, so it names the mlc folder too
+def patch_cemu(exe, record):
+    folder = cemu_dir(exe)
+    path = folder / "settings.xml"
+    created = not path.exists()
+    text = path.read_text(encoding="utf-8-sig") if path.exists() else '<?xml version="1.0" encoding="UTF-8"?>\n<content>\n</content>\n'
+    wanted = dict(CEMU_SETTINGS)
+    if created:
+        wanted["mlc_path"] = str(folder / "mlc01")
+        (folder / "mlc01").mkdir(parents=True, exist_ok=True)
+    saved = record.setdefault(str(path), {"style": "xml", "keys": {}, "created": created})
+    for tag, value in wanted.items():
+        saved["keys"].setdefault(tag, xml_get(text, tag))
+        text = xml_set(text, tag, value)
+    # Cemu reads a settings.xml without an audio device as no device at all, so a new one names the default
+    if "<TVDevice>" not in text and saved["created"]:
+        text = text.replace("</content>", "    <Audio>\n        <TVDevice>default</TVDevice>\n        <TVVolume>50</TVVolume>\n"
+                                          "    </Audio>\n</content>", 1)
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    for n in range(4):
+        profile = folder / "controllerProfiles" / f"controller{n}.xml"
+        if str(profile) not in record:
+            backup = profile.with_name(profile.name + ".htpc-suite.bak")
+            if profile.exists():
+                profile.replace(backup)
+            record[str(profile)] = {"style": "whole", "backup": str(backup) if backup.exists() else None}
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_text(cemu_profile(n), encoding="utf-8")
+
+
+def restore_xml(path, saved):
+    path = Path(path)
+    if saved.get("created"):
+        path.unlink(missing_ok=True)
+        return
+    if path.exists():
+        text = path.read_text(encoding="utf-8-sig")
+        for tag, old in saved["keys"].items():
+            text = xml_set(text, tag, old)
+        path.write_text(text, encoding="utf-8")
+
+
+def restore_whole(path, saved):
+    Path(path).unlink(missing_ok=True)
+    if saved.get("backup") and Path(saved["backup"]).exists():
+        Path(saved["backup"]).replace(path)
+
+
+# RetroArch ------------------------------------------------------------------------------------------------------------
+
+RETROARCH = Path(r"C:\RetroArch-Win64")
+
+
+# Its own autoconfig maps every XInput pad, so it only needs fullscreen and a controller way back to its menu
+def retroarch_files():
+    wanted = {(None, "video_fullscreen"): "true", (None, "input_joypad_driver"): "xinput", (None, "input_autodetect_enable"): "true",
+              (None, "input_max_users"): "4", (None, "input_menu_toggle_gamepad_combo"): "4", (None, "pause_on_disconnect"): "true"}
+    cfg = RETROARCH / "retroarch.cfg"
+    if not cfg.exists() and (APPDATA / "RetroArch/retroarch.cfg").exists():
+        cfg = APPDATA / "RetroArch/retroarch.cfg"
+    return [(cfg, "cfg", wanted)]
+
+
+CORES = "https://buildbot.libretro.com/nightly/windows/x86_64/latest/{}.dll.zip"
+
+
+# Fetches the cores the Steam shortcuts name, which RetroArch otherwise only gets from its Online Updater
+def fetch_cores(names, record):
+    import zipfile
+
+    for name in sorted(names):
+        dest = RETROARCH / "cores" / f"{name}.dll"
+        if dest.exists():
+            continue
+        archive = SHARE / "downloads" / f"{name}.dll.zip"
+        download(CORES.format(name), archive)
+        with zipfile.ZipFile(archive) as z:
+            z.extract(f"{name}.dll", dest.parent)
+        archive.unlink()
+        record.setdefault("cores", []).append(str(dest))
+        print(f"  RetroArch core {name}")
+
+
+# The cores the manifest's Windows launch lines load
+def wanted_cores(manifest):
+    names = set()
+    for system in manifest.get("systems", {}).values():
+        names.update(re.findall(r"cores/(\w+_libretro)\.dll", system.get("windows", {}).get("options", "")))
+    return names
+
+
+# Everything together -------------------------------------------------------------------------------------------------
+
+EXES = ("Dolphin.exe", "pcsx2-qt.exe", "retroarch.exe", "melonDS.exe", "azahar.exe", "Cemu.exe")
+
+
+def installed(find_exe):
+    return sorted(e for e in EXES if find_exe(e))
+
+
+# Emulators installed since the settings were applied still need theirs
+def missing(find_exe):
+    record = read_json(RECORD)
+    return record.get("on", False) and set(installed(find_exe)) - set(record.get("emulators", []))
+
+
+# Emulators that aren't installed are skipped, and each one is set up the next time this runs after it is
+def apply(find_exe, manifest, bios=None):
+    record = read_json(RECORD)
+    record["emulators"] = installed(find_exe)
+    files = []
+    if find_exe("Dolphin.exe"):
+        files += dolphin_files()
+    if find_exe("pcsx2-qt.exe"):
+        files += pcsx2_files(bios)
+    if find_exe("retroarch.exe"):
+        files += retroarch_files()
+        fetch_cores(wanted_cores(manifest), record)
+    if find_exe("melonDS.exe"):
+        files += melonds_files(find_exe("melonDS.exe"))
+    if find_exe("azahar.exe"):
+        files += azahar_files()
+    for path, style, wanted in files:
+        patch_file(path, style, wanted, record)
+    if find_exe("Cemu.exe"):
+        patch_cemu(find_exe("Cemu.exe"), record)
+    record["on"] = True
+    write_json(RECORD, record)
+
+
+def is_applied():
+    return read_json(RECORD).get("on", False)
+
+
+def remove():
+    record = read_json(RECORD)
+    for path, saved in record.items():
+        if not isinstance(saved, dict) or "style" not in saved:
+            continue
+        if saved["style"] == "xml":
+            restore_xml(path, saved)
+        elif saved["style"] == "whole":
+            restore_whole(path, saved)
+        else:
+            restore_file(path, saved)
+    for core in record.get("cores", []):
+        Path(core).unlink(missing_ok=True)
+    RECORD.unlink(missing_ok=True)

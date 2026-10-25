@@ -174,8 +174,10 @@ COMPONENTS = [
     ),
     Component(
         "emulator-settings", "Emulator settings", "Controller, display and path settings for the six emulators", "Games",
-        Spec("user-files", files=SETTINGS_FILES, settings=True),
-        note="Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so their flatpaks run",
+        Spec("user-files", files=SETTINGS_FILES, settings=True), Spec("emulator-settings"),
+        note=("Steam Input pads as players 1 to 4 (1 and 2 on PS2), fullscreen and no first run prompts. Only those settings "
+              "change, and switching off puts back what they were" if WINDOWS else
+              "Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so their flatpaks run"),
     ),
     Component(
         "window-rules", "Emulator window rules", "Puts games fullscreen on the TV and DS, 3DS and GamePad bottom screens on the laptop panel", "Games",
@@ -1006,7 +1008,49 @@ class SteamGames(Kind):
             raise SuiteError(str(e))
 
 
+# The PS2 BIOS has to come from your own console, so a dump kept on the shared ROM folder is used where there is one
+def ps2_bios():
+    folder = ROM_SHARE_LINK / "PS2 ROMs/ps2 bios"
+    return folder if folder.is_dir() else None
+
+
+class EmulatorSettings(Kind):
+    @staticmethod
+    def state(c):
+        import emulator_settings
+
+        return emulator_settings.is_applied()
+
+    @staticmethod
+    def enable(c, params):
+        import emulator_settings
+        import steam_games
+
+        try:
+            emulator_settings.apply(steam_games.find_exe, steam_games.load_manifest(), ps2_bios())
+        except OSError as e:
+            raise SuiteError(f"writing the emulator settings failed ({e})")
+
+    @staticmethod
+    def disable(c):
+        import emulator_settings
+
+        emulator_settings.remove()
+
+    @staticmethod
+    def outdated(components):
+        import emulator_settings
+        import steam_games
+
+        return {c.key for c in components if emulator_settings.missing(steam_games.find_exe)}
+
+    @classmethod
+    def update(cls, c):
+        cls.enable(c, {})
+
+
 KINDS = {
+    "emulator-settings": EmulatorSettings,
     "user-files": UserFiles,
     "emudeck-hook": EmuDeckHook,
     "flatpak": Flatpak,

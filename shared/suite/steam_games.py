@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import text_vdf
 import vdf
 from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS, download, expand, installed_flatpaks, read_json,
                           toml_string, which, write_json)
@@ -123,6 +124,9 @@ def wanted(m):
         entry = shortcut(g, spec, dict(values, rom=rom), system.get("category", ""))
         if entry:
             entry["collection"] = COLLECTIONS.get(g["system"], CONSOLES.get(g["system"], g["system"]))
+            entry["steam_input"] = "2"
+            if WINDOWS:
+                through_play(entry["fields"])
             out[g["appid"]] = entry
     for a in m["app"]:
         spec = a.get(PLATFORM)
@@ -130,8 +134,21 @@ def wanted(m):
             continue
         entry = shortcut(a, spec, values, a.get("category", ""))
         if entry:
+            # AntiMicroX only sees the controller while Steam Input leaves it alone
+            if "-AntiMicroX" in entry["fields"]["LaunchOptions"]:
+                entry["steam_input"] = "0"
             out[a["appid"]] = entry
     return out
+
+
+# On Windows games start through play.py, which puts the emulator fullscreen and splits off the bottom screen onto a second screen
+PLAY = SHARE / "play.py"
+PYTHONW = SHARE / "venv/Scripts/pythonw.exe"
+
+
+def through_play(fields):
+    fields["LaunchOptions"] = f'"{PLAY}" {fields["exe"]} {fields["LaunchOptions"]}'.strip()
+    fields["exe"] = f'"{PYTHONW}"'
 
 
 def shortcut(item, spec, values, category):
@@ -430,6 +447,51 @@ def place_collections(account, want, record):
     os.replace(tmp, path)
 
 
+# Steam keeps each game's Steam Input choice in localconfig.vdf under its unsigned appid: "0" forced off, "2" enabled
+def place_steam_input(account, want, record):
+    path = account / "config/localconfig.vdf"
+    if not path.exists():
+        return
+    data = text_vdf.loads(path.read_text(encoding="utf-8"))
+    apps = data.setdefault("UserLocalConfigStore", {}).setdefault("apps", {})
+    before = record.setdefault("steam_input", {}).setdefault(account.name, {})
+    changed = False
+    for appid, w in want.items():
+        value = w.get("steam_input")
+        app = apps.get(str(appid), {})
+        if value is None or app.get("UseSteamControllerConfig") == value:
+            continue
+        before.setdefault(str(appid), app.get("UseSteamControllerConfig"))
+        apps.setdefault(str(appid), {})["UseSteamControllerConfig"] = value
+        changed = True
+    if changed:
+        write_text_vdf(path, data)
+
+
+def remove_steam_input(account, record):
+    path = account / "config/localconfig.vdf"
+    saved = record.get("steam_input", {}).get(account.name, {})
+    if not saved or not path.exists():
+        return
+    data = text_vdf.loads(path.read_text(encoding="utf-8"))
+    apps = data.get("UserLocalConfigStore", {}).get("apps", {})
+    for appid, old in saved.items():
+        app = apps.get(appid)
+        if app is None:
+            continue
+        if old is None:
+            app.pop("UseSteamControllerConfig", None)
+        else:
+            app["UseSteamControllerConfig"] = old
+    write_text_vdf(path, data)
+
+
+def write_text_vdf(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text_vdf.dumps(data), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def apply(manifest, art=True):
     want = wanted(load_manifest(manifest))
     key = api_key() if art else ""
@@ -473,6 +535,7 @@ def apply(manifest, art=True):
             for w in want.values():
                 place_layout(account, layout_folder(w["fields"]["appname"]), record)
             place_collections(account, want, record)
+            place_steam_input(account, want, record)
             write_json(RECORD, record)
             print(f"{len(want)} shortcuts in place for Steam account {account.name}")
     write_json(RECORD, record)
@@ -498,6 +561,7 @@ def remove():
                 write_shortcuts(path, shortcuts)
             remove_layouts(account, record)
             place_collections(account, {}, record)
+            remove_steam_input(account, record)
             grid = account / "config/grid"
             for appid, kinds in record.get("art", {}).get(account.name, {}).items():
                 for placed in kinds.values():

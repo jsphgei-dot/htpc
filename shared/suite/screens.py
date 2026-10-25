@@ -1,0 +1,114 @@
+# Windows screens, emulator windows and a job object, for the game launcher
+import ctypes
+import time
+from ctypes import wintypes
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+MONITORINFOF_PRIMARY = 1
+GWL_STYLE = -16
+WS_CAPTION = 0x00C00000
+WS_THICKFRAME = 0x00040000
+SWP_NOZORDER = 0x0004
+SWP_FRAMECHANGED = 0x0020
+SWP_SHOWWINDOW = 0x0040
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+JobObjectExtendedLimitInformation = 9
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+
+MonitorEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+WindowEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.GetWindowLongW.restype = ctypes.c_long
+user32.SetWindowLongW.restype = ctypes.c_long
+
+
+# Each screen as (left, top, width, height), the main one first
+def screens():
+    found = []
+
+    def each(handle, _dc, _rect, _data):
+        info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+        user32.GetMonitorInfoW(handle, ctypes.byref(info))
+        r = info.rcMonitor
+        found.append((not info.dwFlags & MONITORINFOF_PRIMARY, (r.left, r.top, r.right - r.left, r.bottom - r.top)))
+        return True
+
+    user32.EnumDisplayMonitors(None, None, MonitorEnumProc(each), 0)
+    return [rect for _, rect in sorted(found)]
+
+
+def window_title(hwnd):
+    buf = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(hwnd, buf, 512)
+    return buf.value
+
+
+# Visible top level windows of the given processes as (handle, title)
+def windows(pids):
+    out = []
+
+    def each(hwnd, _data):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids and user32.IsWindowVisible(hwnd):
+            out.append((hwnd, window_title(hwnd)))
+        return True
+
+    user32.EnumWindows(WindowEnumProc(each), 0)
+    return out
+
+
+# Waits for a window whose title passes match and returns its handle, or None when time runs out
+def wait_window(pids, match, timeout=60):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        for hwnd, title in windows(pids):
+            if match(title):
+                return hwnd
+        time.sleep(0.25)
+    return None
+
+
+# Makes a window cover one screen without a frame, the way borderless fullscreen does
+def cover(hwnd, rect):
+    style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+    user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~(WS_CAPTION | WS_THICKFRAME))
+    left, top, width, height = rect
+    user32.SetWindowPos(hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+
+
+def window_rect(hwnd):
+    r = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+
+
+class IO_COUNTERS(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_ulonglong) for n in ("r", "w", "o", "rb", "wb", "ob")]
+
+
+class BASIC_LIMIT(ctypes.Structure):
+    _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+                ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t), ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD), ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD)]
+
+
+class EXTENDED_LIMIT(ctypes.Structure):
+    _fields_ = [("BasicLimitInformation", BASIC_LIMIT), ("IoInfo", IO_COUNTERS), ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+
+# Puts a process in a job Windows closes with this one, so Steam's Stop also ends the emulator
+def tie_to_me(process_handle):
+    job = kernel32.CreateJobObjectW(None, None)
+    info = EXTENDED_LIMIT()
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    kernel32.SetInformationJobObject(job, JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info))
+    kernel32.AssignProcessToJobObject(job, wintypes.HANDLE(process_handle))
+    return job
