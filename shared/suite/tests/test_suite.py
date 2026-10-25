@@ -801,6 +801,7 @@ class SaveSync(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.remote = self.tmp / "share/Saves"
         self.remote.mkdir(parents=True)
+        self.account = {}
         self.patches = [mock.patch.object(save_sync, "REMOTE", self.remote),
                         mock.patch.object(save_sync, "reachable", return_value=True),
                         mock.patch.object(save_sync, "LOG", self.tmp / "log")]
@@ -811,13 +812,14 @@ class SaveSync(unittest.TestCase):
         for p in self.patches:
             p.stop()
 
-    # Runs one step as the named machine, each with its own saves folder and sync state
+    # Runs one step as the named machine, each with its own saves folder, sync state and logged in Steam account
     def on(self, machine, fn, *args):
         base = self.tmp / machine
         sets = [("melonds", base / "saves", ["*.sav"], []),
                 ("azahar", base / "sdmc", ["Nintendo 3DS/*/*/title/*/*/data/**"], [])]
-        with mock.patch.object(self.ss, "STATE", base / "state.json"), mock.patch.object(self.ss, "BACKUPS", base / "backups"), \
-                mock.patch.object(self.ss, "CONFLICTS", base / "conflicts"), mock.patch.object(self.ss, "save_sets", return_value=sets):
+        with mock.patch.object(self.ss, "SYNC", base / "sync"), mock.patch.object(self.ss, "BACKUPS", base / "backups"), \
+                mock.patch.object(self.ss, "save_sets", return_value=sets), mock.patch.object(self.ss, "steam_users", return_value={}), \
+                mock.patch.object(self.ss, "steam_account", return_value=self.account.get(machine, "100")):
             return fn(*args)
 
     def save(self, machine, name, text):
@@ -853,14 +855,14 @@ class SaveSync(unittest.TestCase):
         self.save("desk", "Kart.sav", "desk run")
         self.assertEqual(self.on("desk", self.ss.sync)["conflicts"], ["melonds/Kart.sav"])
         self.assertEqual(self.read("desk", "Kart.sav"), "desk run")
-        self.assertEqual((self.remote / "melonds/Kart.sav").read_text(), "laptop run")
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "laptop run")
         self.assertEqual(self.on("desk", self.ss.sync)["conflicts"], [])
 
     def test_keeping_this_machine_pushes_it(self):
         self.test_both_changed_is_a_conflict_that_touches_neither_side()
         self.assertTrue(self.on("desk", self.ss.resolve, "melonds/Kart.sav", "here"))
         self.assertEqual(self.on("desk", self.ss.sync)["pushed"], ["melonds/Kart.sav"])
-        self.assertEqual((self.remote / "melonds/Kart.sav").read_text(), "desk run")
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "desk run")
         self.assertEqual([b.read_text() for b in (self.tmp / "desk/backups").rglob("Kart.sav.shared")], ["laptop run"])
 
     def test_taking_the_shared_copy_works_offline_and_backs_up(self):
@@ -876,15 +878,15 @@ class SaveSync(unittest.TestCase):
         self.on("laptop", self.ss.sync)
         (self.tmp / "laptop/saves/Kart.sav").unlink()
         self.assertEqual(self.on("laptop", self.ss.sync)["pulled"], ["melonds/Kart.sav"])
-        self.assertTrue((self.remote / "melonds/Kart.sav").exists())
+        self.assertTrue((self.remote / "100/melonds/Kart.sav").exists())
 
     def test_unreachable_share_changes_nothing_and_retries(self):
         self.save("laptop", "Kart.sav", "lap 1")
         with mock.patch.object(self.ss, "reachable", return_value=False):
             report = self.on("laptop", self.ss.sync)
         self.assertTrue(report["offline"])
-        self.assertFalse((self.remote / "melonds").exists())
-        self.assertTrue(read_state(self.tmp / "laptop/state.json")["pending"])
+        self.assertFalse((self.remote / "100/melonds").exists())
+        self.assertTrue(read_state(self.tmp / "laptop/sync/accounts/100/state.json")["pending"])
         self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["melonds/Kart.sav"])
 
     def test_a_drop_mid_copy_keeps_the_old_shared_save(self):
@@ -893,9 +895,9 @@ class SaveSync(unittest.TestCase):
         self.save("laptop", "Kart.sav", "lap 2")
         with mock.patch.object(self.ss.shutil, "copy2", side_effect=OSError("Host is down")):
             self.assertTrue(self.on("laptop", self.ss.sync)["offline"])
-        self.assertEqual((self.remote / "melonds/Kart.sav").read_text(), "lap 1")
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "lap 1")
         self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["melonds/Kart.sav"])
-        self.assertEqual((self.remote / "melonds/Kart.sav").read_text(), "lap 2")
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "lap 2")
 
     def test_only_save_data_of_installed_3ds_games_syncs(self):
         title = self.tmp / "laptop/sdmc/Nintendo 3DS/0/0/title/00040000/00126300"
@@ -913,6 +915,70 @@ class SaveSync(unittest.TestCase):
             (self.tmp / "playing").unlink()
             self.assertEqual(self.ss.background(), {})
             run.assert_called_once()
+
+    def test_each_steam_account_has_its_own_saves(self):
+        self.save("laptop", "Kart.sav", "redacted")
+        self.on("laptop", self.ss.sync)
+        self.account["laptop"] = "200"
+        report = self.on("laptop", self.ss.sync)
+        self.assertEqual(report["switched"], ["100", "200"])
+        self.assertFalse((self.tmp / "laptop/saves/Kart.sav").exists())
+        self.assertEqual((self.tmp / "laptop/sync/accounts/100/stash/melonds/Kart.sav").read_text(), "redacted")
+        self.save("laptop", "Kart.sav", "brother")
+        self.on("laptop", self.ss.sync)
+        self.assertEqual((self.remote / "200/melonds/Kart.sav").read_text(), "brother")
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "redacted")
+        self.account["laptop"] = "100"
+        self.on("laptop", self.ss.sync)
+        self.assertEqual(self.read("laptop", "Kart.sav"), "redacted")
+        self.assertEqual((self.tmp / "laptop/sync/accounts/200/stash/melonds/Kart.sav").read_text(), "brother")
+
+    def test_switching_works_offline(self):
+        self.save("laptop", "Kart.sav", "redacted")
+        with mock.patch.object(self.ss, "reachable", return_value=False):
+            self.on("laptop", self.ss.sync)
+            self.account["laptop"] = "200"
+            self.on("laptop", self.ss.sync)
+            self.assertFalse((self.tmp / "laptop/saves/Kart.sav").exists())
+            self.account["laptop"] = "100"
+            self.on("laptop", self.ss.sync)
+        self.assertEqual(self.read("laptop", "Kart.sav"), "redacted")
+
+    def test_a_stashed_account_still_gets_its_saves_from_other_machines(self):
+        self.save("laptop", "Kart.sav", "redacted 1")
+        self.on("laptop", self.ss.sync)
+        self.account["laptop"] = "200"
+        self.on("laptop", self.ss.sync)
+        self.on("desk", self.ss.sync)
+        self.save("desk", "Kart.sav", "redacted 2")
+        self.on("desk", self.ss.sync)
+        self.assertIn("100:melonds/Kart.sav", self.on("laptop", self.ss.sync)["pulled"])
+        self.account["laptop"] = "100"
+        self.on("laptop", self.ss.sync)
+        self.assertEqual(self.read("laptop", "Kart.sav"), "redacted 2")
+
+    def test_an_interrupted_switch_never_mixes_accounts(self):
+        self.save("laptop", "Kart.sav", "redacted")
+        self.on("laptop", self.ss.sync)
+        touch(self.tmp / "laptop/sync/accounts/200/stash/melonds/Mario.sav", "brother")
+        touch(self.tmp / "laptop/sync/accounts/200/stash/melonds/Zelda.sav", "brother")
+        self.account["laptop"] = "200"
+        real_move = self.ss.move
+        moves = []
+
+        def dies_after_two(src, dest):
+            moves.append(src)
+            if len(moves) == 3:
+                raise KeyboardInterrupt
+            real_move(src, dest)
+
+        with mock.patch.object(self.ss, "move", side_effect=dies_after_two):
+            with self.assertRaises(KeyboardInterrupt):
+                self.on("laptop", self.ss.sync)
+        self.on("laptop", self.ss.sync)
+        names = sorted(p.name for p in (self.tmp / "laptop/saves").iterdir())
+        self.assertEqual(names, ["Mario.sav", "Zelda.sav"])
+        self.assertEqual([p.name for p in (self.tmp / "laptop/sync/accounts/100/stash/melonds").iterdir()], ["Kart.sav"])
 
     def test_glob_patterns(self):
         r = self.ss.glob_regex("title/*/*/data/**")

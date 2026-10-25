@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-# Steam style save sync between this machine and a Saves folder on the shared ROM folder
+# Steam style save sync between this machine and a Saves folder on the shared ROM folder, one folder per Steam account
 # Games always play from local saves, sync pulls before a game and pushes after it, and the tray app retries in the background
+# The emulators hold the saves of the Steam account logged in, and the other accounts' saves wait in a stash on this machine
 # Only save files are synced, never save states or installed games, and a file is never deleted by a sync
 # Usage: save_sync.py before-game [PID] | after-game | background | sync | status | resolve KEY here|shared | resolve-all here|shared
 import datetime
@@ -20,11 +21,10 @@ from suite_common import HOME, LOCALAPPDATA, SHARE, WINDOWS, read_json, write_js
 SHARE_LINK = HOME / "Emulation/roms-share"
 REMOTE = SHARE_LINK / "Saves"
 ON = SHARE / "save-sync-on"
-STATE = SHARE / "save-sync.json"
+SYNC = SHARE / "save-sync"
 PLAYING = SHARE / "save-sync.playing"
 LOCK = SHARE / "save-sync.lock"
 LOG = SHARE / "save-sync.log"
-CONFLICTS = SHARE / "save-conflicts"
 BACKUPS = SHARE / "save-backups"
 TMP = ".htpc-sync-tmp"
 BACKUP_DAYS = 30
@@ -153,6 +153,86 @@ def scan(root, include, exclude):
     return found
 
 
+# Steam accounts -------------------------------------------------------------------------------------------------------
+
+STEAM_ID_BASE = 76561197960265728
+
+
+# Account id to login and display name for every account that ever logged in to Steam here
+def steam_users():
+    import steam_games
+    import text_vdf
+
+    try:
+        data = text_vdf.loads((steam_games.steam_root() / "config/loginusers.vdf").read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return {}
+    users = {}
+    for sid, u in (data.get("users") or {}).items():
+        if sid.isdigit() and isinstance(u, dict):
+            users[str(int(sid) - STEAM_ID_BASE)] = {"login": u.get("AccountName", ""), "name": u.get("PersonaName", ""),
+                                                     "recent": u.get("MostRecent") == "1"}
+    return users
+
+
+# The account Steam has logged in right now, or 0, and the account it logs in by itself
+def steam_registry():
+    if WINDOWS:
+        import winreg
+
+        values = []
+        for key, name in ((r"Software\Valve\Steam\ActiveProcess", "ActiveUser"), (r"Software\Valve\Steam", "AutoLoginUser")):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+                    values.append(winreg.QueryValueEx(k, name)[0])
+            except OSError:
+                values.append("")
+        return int(values[0] or 0), values[1] or ""
+    import text_vdf
+
+    try:
+        reg = text_vdf.loads((HOME / ".steam/registry.vdf").read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return 0, ""
+    steam = reg.get("Registry", {}).get("HKCU", {}).get("Software", {}).get("Valve", {}).get("Steam", {})
+    return int(steam.get("ActiveProcess", {}).get("ActiveUser", "0") or 0), steam.get("AutoLoginUser", "")
+
+
+# The account logged in now, else the one Steam logs in by itself, else the only or last one used here
+def steam_account():
+    users = steam_users()
+    active, auto = steam_registry()
+    if active:
+        return str(active)
+    for acct, u in users.items():
+        if auto and u["login"].lower() == auto.lower():
+            return acct
+    recent = [a for a, u in users.items() if u["recent"]]
+    if len(recent) == 1:
+        return recent[0]
+    return next(iter(users)) if len(users) == 1 else None
+
+
+def account_dir(acct):
+    return SYNC / "accounts" / acct
+
+
+def stash(acct):
+    return account_dir(acct) / "stash"
+
+
+def read_owner():
+    try:
+        return (SYNC / "owner").read_text().strip() or None
+    except OSError:
+        return None
+
+
+def write_owner(acct):
+    SYNC.mkdir(parents=True, exist_ok=True)
+    (SYNC / "owner").write_text(acct + "\n")
+
+
 # Sync -----------------------------------------------------------------------------------------------------------------
 
 class Offline(Exception):
@@ -180,6 +260,16 @@ def copy(src, dest):
     os.replace(tmp, dest)
 
 
+# A rename where it can be one, else a whole copy before the original goes
+def move(src, dest):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.replace(src, dest)
+    except OSError:
+        copy(src, dest)
+        os.remove(src)
+
+
 def stamp():
     return datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
 
@@ -197,10 +287,13 @@ def prune_backups():
 
 
 # The share counts only when it is really mounted or linked, so saves never land in an empty local folder of the same name
+# On the PC that hosts the share the link can also point at its own folder
 def share_ready():
     if WINDOWS:
         target = os.readlink(SHARE_LINK).replace("\\\\?\\UNC\\", "\\\\") if SHARE_LINK.is_symlink() else ""
-        if not target.startswith("\\\\") or target.startswith("\\\\?\\"):
+        target = target[4:] if target.startswith("\\\\?\\") else target
+        local = re.match(r"[A-Za-z]:\\", target) and os.path.isdir(target) and any(os.scandir(target))
+        if not (target.startswith("\\\\") or local):
             return False
     else:
         # Listing wakes the automount, which counts as a mount point even before the share is connected
@@ -227,8 +320,8 @@ def reachable(timeout):
     return bool(result and result[0])
 
 
-def load_state():
-    state = read_json(STATE)
+def load_state(acct):
+    state = read_json(account_dir(acct) / "state.json")
     for k in ("base", "conflicts"):
         state.setdefault(k, {})
     state.setdefault("stat", {}).setdefault("local", {})
@@ -236,9 +329,42 @@ def load_state():
     return state
 
 
-def sync_set(state, name, root, include, exclude, when, report):
+def save_state(acct, state):
+    write_json(account_dir(acct) / "state.json", state)
+
+
+# Puts the old account's saves in its stash and brings the new one's back, noting each step so an interrupted switch
+# finishes the same way instead of mixing two accounts' saves
+def switch(old, new, report):
+    journal_path = SYNC / "switching"
+    journal = read_json(journal_path) or {"from": old, "to": new, "step": 1}
+    write_json(journal_path, journal)
+    sets = save_sets()
+    if journal["step"] == 1:
+        for name, root, include, exclude in sets:
+            for rel, path in (scan(Path(root), include, exclude) if Path(root).is_dir() else {}).items():
+                move(path, stash(journal["from"]) / name / rel)
+        journal["step"] = 2
+        write_json(journal_path, journal)
+    when = stamp()
+    for name, root, _, _ in sets:
+        kept = stash(journal["to"]) / name
+        for rel, path in (scan(kept, ["**"], []) if kept.is_dir() else {}).items():
+            dest = Path(root) / rel
+            backup(dest, f"{journal['to']}/{name}/{rel}", when)
+            move(path, dest)
+    shutil.rmtree(stash(journal["to"]), ignore_errors=True)
+    write_owner(journal["to"])
+    journal_path.unlink(missing_ok=True)
+    report["switched"] = [journal["from"], journal["to"]]
+    log(f"switched the saves on this machine from Steam account {journal['from']} to {journal['to']}")
+    if journal["to"] != new:
+        switch(journal["to"], new, report)
+
+
+def sync_set(acct, state, name, root, include, exclude, when, report, label):
     local = scan(root, include, exclude) if root.is_dir() else {}
-    remote_root = REMOTE / name
+    remote_root = REMOTE / acct / name
     remote = scan(remote_root, ["**"], []) if remote_root.is_dir() else {}
     base, conflicts = state["base"], state["conflicts"]
     lcache, rcache = state["stat"]["local"], state["stat"]["remote"]
@@ -249,7 +375,7 @@ def sync_set(state, name, root, include, exclude, when, report):
         try:
             here = digest(local[rel], lcache, key) if rel in local else None
         except OSError as e:
-            report["errors"].append(f"{key}: {e}")
+            report["errors"].append(f"{label}{key}: {e}")
             continue
         try:
             shared = digest(remote[rel], rcache, key) if rel in remote else None
@@ -265,50 +391,78 @@ def sync_set(state, name, root, include, exclude, when, report):
                 raise Offline(str(e))
             digest(remote_root / rel, rcache, key)
             base[key] = here
-            report["pushed"].append(key)
+            report["pushed"].append(label + key)
         elif here is None or here == was:
             dest = root / rel
             try:
-                backup(dest, key, when)
+                backup(dest, f"{acct}/{key}", when)
                 copy(remote[rel], dest)
             except OSError as e:
-                report["errors"].append(f"{key}: {e}")
+                report["errors"].append(f"{label}{key}: {e}")
                 continue
             digest(dest, lcache, key)
             base[key] = shared
-            report["pulled"].append(key)
+            report["pulled"].append(label + key)
         else:
             try:
-                copy(remote[rel], CONFLICTS / key)
+                copy(remote[rel], account_dir(acct) / "conflicts" / key)
             except OSError as e:
                 raise Offline(str(e))
             conflicts[key] = {"here": here, "shared": shared, "here_time": local[rel].stat().st_mtime,
                               "shared_time": remote[rel].stat().st_mtime}
-            report["conflicts"].append(key)
-            log(f"conflict {key}")
+            report["conflicts"].append(label + key)
+            log(f"conflict {label}{key}")
 
 
-def sync(timeout=15):
-    report = {"pushed": [], "pulled": [], "conflicts": [], "errors": [], "offline": False}
-    state = load_state()
-    if not reachable(timeout):
-        report["offline"] = True
+# The logged in account syncs the emulator folders, and every stashed account syncs its stash
+def sync_account(acct, sets, online, report, label=""):
+    state = load_state(acct)
+    if not online:
         state["pending"] = True
-        write_json(STATE, state)
-        log("share unreachable, will retry")
-        return report
+        save_state(acct, state)
+        return
     when = stamp()
     try:
-        for name, root, include, exclude in save_sets():
-            sync_set(state, name, Path(root), include, exclude, when, report)
-            write_json(STATE, state)
+        names = steam_users().get(acct, {})
+        info = REMOTE / acct / "account.json"
+        if names and read_json(info).get("name") != names.get("name"):
+            # Only the display name, since the login name is half of what signs in to Steam
+            write_json(info, {"name": names.get("name", "")})
+        for name, root, include, exclude in sets:
+            sync_set(acct, state, name, Path(root), include, exclude, when, report, label)
+            save_state(acct, state)
         state["pending"] = False
         state["last_sync"] = time.time()
-    except Offline as e:
+    except (Offline, OSError) as e:
         report["offline"] = True
         state["pending"] = True
         log(f"share dropped during sync, will retry: {e}")
-    write_json(STATE, state)
+    save_state(acct, state)
+
+
+def sync(timeout=15):
+    report = {"pushed": [], "pulled": [], "conflicts": [], "errors": [], "offline": False, "account": None}
+    owner = read_owner()
+    active = steam_account() or owner
+    if active is None:
+        log("no Steam account has logged in on this machine, so nothing synced")
+        report["errors"].append("no Steam account")
+        return report
+    if owner is None:
+        # Saves already on this machine belong to the account logged in when sync first runs
+        write_owner(active)
+    elif active != owner or (SYNC / "switching").exists():
+        switch(owner, active, report)
+    report["account"] = active
+    online = reachable(timeout)
+    report["offline"] = not online
+    sets = save_sets()
+    sync_account(active, sets, online, report)
+    others = sorted(d.parent.name for d in (SYNC / "accounts").glob("*/stash") if d.parent.name != active)
+    for acct in others:
+        sync_account(acct, [(n, stash(acct) / n, ["**"], []) for n, _, _, _ in sets], online, report, label=f"{acct}:")
+    if not online:
+        log("share unreachable, will retry")
     prune_backups()
     for kind in ("pushed", "pulled", "errors"):
         for key in report[kind]:
@@ -428,17 +582,20 @@ def background():
 
 # Keeping this machine's copy lets the next sync push it, and taking the shared copy puts the saved copy of it in place now
 def resolve(key, keep):
-    state = load_state()
+    acct = read_owner()
+    if not acct:
+        return False
+    state = load_state(acct)
     c = state["conflicts"].get(key)
     if not c:
         return False
-    copy_path = CONFLICTS / key
+    copy_path = account_dir(acct) / "conflicts" / key
     name, rel = key.split("/", 1)
     roots = {n: Path(r) for n, r, _, _ in save_sets()}
     when = stamp()
     if keep == "shared":
         dest = roots[name] / rel
-        backup(dest, key, when)
+        backup(dest, f"{acct}/{key}", when)
         copy(copy_path, dest)
         digest(dest, state["stat"]["local"], key)
         state["base"][key] = c["shared"]
@@ -446,18 +603,20 @@ def resolve(key, keep):
         state["base"][key] = c["shared"]
         state["stat"]["local"].pop(key, None)
         if copy_path.exists():
-            copy(copy_path, BACKUPS / when / f"{key}.shared")
+            copy(copy_path, BACKUPS / when / acct / f"{key}.shared")
     copy_path.unlink(missing_ok=True)
     del state["conflicts"][key]
-    write_json(STATE, state)
+    save_state(acct, state)
     log(f"resolved {key} keeping {'this machine' if keep == 'here' else 'the shared copy'}")
     return True
 
 
 def status():
-    state = load_state()
-    return {"on": ON.exists(), "pending": state.get("pending", False), "last_sync": state.get("last_sync"),
-            "conflicts": state["conflicts"]}
+    acct = read_owner()
+    state = load_state(acct) if acct else {"conflicts": {}}
+    name = steam_users().get(acct, {}).get("name", "") if acct else ""
+    return {"on": ON.exists(), "account": acct, "account_name": name, "pending": state.get("pending", False),
+            "last_sync": state.get("last_sync"), "conflicts": state["conflicts"]}
 
 
 def main(argv):
@@ -474,7 +633,7 @@ def main(argv):
         print(json.dumps(status(), indent=1))
         return 0
     elif cmd in ("resolve", "resolve-all") and argv[-1] in ("here", "shared"):
-        keys = list(load_state()["conflicts"]) if cmd == "resolve-all" else argv[1:-1]
+        keys = list(status()["conflicts"]) if cmd == "resolve-all" else argv[1:-1]
         return 0 if all(resolve(k, argv[-1]) for k in keys) else 1
     else:
         print(__doc__ or "usage: save_sync.py before-game|after-game|background|sync|status|resolve KEY here|shared", file=sys.stderr)

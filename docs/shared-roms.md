@@ -116,7 +116,10 @@ The mirror uses FUSE through [mfusepy](https://github.com/mxmlnkn/mfusepy) (ISC 
 
 ## Save sync
 
-**Save sync** in HTPC Suite (Games) keeps saves the same on every machine through a `Saves` folder at the top of the share. It works like Steam Cloud:
+**Save sync** in HTPC Suite (Games) keeps saves the same on every machine through a `Saves` folder at the top of the share, with one folder per Steam account (`Saves/<account id>`, plus an `account.json` naming it). It works like Steam Cloud:
+
+* **Accounts follow Steam.** The emulators hold the saves of the Steam account logged in on that machine (the one logged in now, else Steam's auto login account). When another account logs in, the next sync (at the latest before the next game) moves the previous account's saves into a stash on the machine and brings the new account's back, so each person only ever sees their own saves. Switching works offline, stashed accounts keep syncing in the background, and a switch that gets interrupted finishes the same way on the next run instead of mixing two accounts. Saves already on a machine belong to the account logged in when sync first runs there.
+* **The PC that hosts the share** can run the suite too: its share link points at its own share (or straight at the shared folder), and its saves sync like any other machine's.
 
 * Every game plays from the saves on its own machine, so a lost network never touches a running game.
 * Before a game starts, newer saves are pulled from the share (waiting at most half a minute, then playing from the local saves). After it closes, changed saves are pushed. On Linux this runs from the EmuDeck launcher hook (EmuDeck couch fixes must be on), on Windows from the suite's game launcher.

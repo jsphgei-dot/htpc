@@ -589,7 +589,9 @@ class SaveConflicts(QDialog):
         self.setWindowTitle("Choose which saves to keep")
         self.resize(560, 360)
         layout = QVBoxLayout(self)
-        intro = QLabel("This machine and another one both changed these saves since they last synced. The copy you do not "
+        who = save_sync.status()["account_name"]
+        intro = QLabel((f"Saves of the Steam account {who}. " if who else "") +
+                       "This machine and another one both changed these saves since they last synced. The copy you do not "
                        "keep is saved in the suite's save-backups folder for 30 days.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
