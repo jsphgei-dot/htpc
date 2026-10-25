@@ -813,13 +813,14 @@ class SaveSync(unittest.TestCase):
             p.stop()
 
     # Runs one step as the named machine, each with its own saves folder, sync state and logged in Steam account
-    def on(self, machine, fn, *args):
+    def on(self, machine, fn, *args, sets=None):
         base = self.tmp / machine
-        sets = [("melonds", base / "saves", ["*.sav"], []),
-                ("azahar", base / "sdmc", ["Nintendo 3DS/*/*/title/*/*/data/**"], [])]
+        sets = sets or [("melonds", base / "saves", ["*.sav"], []),
+                        ("azahar", base / "sdmc", ["Nintendo 3DS/*/*/title/*/*/data/**"], [])]
         with mock.patch.object(self.ss, "SYNC", base / "sync"), mock.patch.object(self.ss, "BACKUPS", base / "backups"), \
                 mock.patch.object(self.ss, "save_sets", return_value=sets), mock.patch.object(self.ss, "steam_users", return_value={}), \
-                mock.patch.object(self.ss, "steam_account", return_value=self.account.get(machine, "100")):
+                mock.patch.object(self.ss, "steam_account", return_value=self.account.get(machine, "100")), \
+                mock.patch.object(self.ss, "convert_cards"):
             return fn(*args)
 
     def save(self, machine, name, text):
@@ -980,12 +981,124 @@ class SaveSync(unittest.TestCase):
         self.assertEqual(names, ["Mario.sav", "Zelda.sav"])
         self.assertEqual([p.name for p in (self.tmp / "laptop/sync/accounts/100/stash/melonds").iterdir()], ["Kart.sav"])
 
+    def test_folder_card_saves_merge_per_game_and_the_superblock_never_conflicts(self):
+        cards = {}
+        for machine, game in (("laptop", "BASLUS-20326"), ("desk", "BASCUS-97436")):
+            card = self.tmp / machine / "memcards/Mcd001.ps2"
+            touch(card / game / "data", game)
+            touch(card / "_pcsx2_superblock", f"formatted on {machine}")
+            touch(card / game / "_pcsx2_index", "order: 1")
+            cards[machine] = card
+
+        def on(machine, fn):
+            return self.on(machine, fn, sets=[("pcsx2", self.tmp / machine / "memcards", *self.ss.PCSX2)])
+
+        on("laptop", self.ss.sync)
+        report = on("desk", self.ss.sync)
+        self.assertEqual(report["conflicts"], [])
+        on("laptop", self.ss.sync)
+        for machine, card in cards.items():
+            self.assertEqual(sorted(p.name for p in card.iterdir() if p.is_dir()), ["BASCUS-97436", "BASLUS-20326"])
+            self.assertEqual((card / "_pcsx2_superblock").read_text(), f"formatted on {machine}")
+        self.assertFalse((self.remote / "100/pcsx2/Mcd001.ps2/BASLUS-20326/_pcsx2_index").exists())
+
     def test_glob_patterns(self):
         r = self.ss.glob_regex("title/*/*/data/**")
         self.assertTrue(r.match("title/a/b/data/x/y"))
         self.assertFalse(r.match("title/a/b/content/x"))
         self.assertTrue(self.ss.glob_regex("0005000*/**").match("00050000/1010ed00/user/80000001/save.dat"))
         self.assertFalse(self.ss.glob_regex("0005000*/**").match("00050010/1004a100/user/common/x"))
+
+
+# A tiny formatted PS2 card without error correction bytes holding one save folder with one file
+def ps2_card(content=b"x" * 1500, name=b"BASLUS-20326-SET0001"):
+    import struct
+
+    page, ppc, clusters, alloc = 512, 2, 64, 4
+    data = bytearray(b"\xff" * clusters * ppc * page)
+
+    def cluster(n, blob):
+        data[n * 1024:n * 1024 + len(blob)] = blob
+
+    sb = bytearray(1024)
+    sb[0:28] = b"Sony PS2 Memory Card Format "
+    sb[28:35] = b"1.2.0.0"
+    struct.pack_into("<HHH", sb, 0x28, page, ppc, 16)
+    struct.pack_into("<IIII", sb, 0x30, clusters, alloc, clusters - 1, 0)
+    struct.pack_into("<I", sb, 0x50, 2)
+    cluster(0, sb)
+    cluster(2, struct.pack("<I", 3) + b"\xff" * 1020)
+    fat = [0x80000001, 0xFFFFFFFF, 0x80000003, 0xFFFFFFFF, 0x80000005, 0xFFFFFFFF] + [0x7FFFFFFF] * 250
+    cluster(3, struct.pack("<256I", *fat))
+    when = bytes([0, 5, 30, 12, 15, 10]) + struct.pack("<H", 2026)
+
+    def entry(mode, length, first, nm):
+        e = bytearray(512)
+        struct.pack_into("<HxxI", e, 0, mode, length)
+        e[8:16] = when
+        struct.pack_into("<I", e, 0x10, first)
+        e[0x18:0x20] = when
+        e[0x40:0x40 + len(nm)] = nm
+        return bytes(e)
+
+    root = entry(0x8427, 3, 0, b".") + entry(0x8427, 0, 0, b"..") + entry(0x8427, 3, 2, name)
+    save = entry(0x8427, 3, 2, b".") + entry(0x8427, 0, 0, b"..") + entry(0x8497, len(content), 4, b"data")
+    cluster(alloc + 0, root[:1024])
+    cluster(alloc + 1, root[1024:])
+    cluster(alloc + 2, save[:1024])
+    cluster(alloc + 3, save[1024:])
+    cluster(alloc + 4, content[:1024])
+    cluster(alloc + 5, content[1024:])
+    return bytes(data)
+
+
+class Ps2Cards(unittest.TestCase):
+    def setUp(self):
+        import ps2_cards
+
+        self.pc = ps2_cards
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def test_a_card_becomes_a_folder_card_with_its_saves(self):
+        card = self.tmp / "Mcd001.ps2"
+        card.write_bytes(ps2_card())
+        self.assertEqual(self.pc.convert(card), 1)
+        self.assertEqual((card / "BASLUS-20326-SET0001/data").read_bytes(), b"x" * 1500)
+        superblock = (card / "_pcsx2_superblock").read_bytes()
+        self.assertEqual((len(superblock), superblock[0x16]), (8192, 0x6F))
+        self.assertEqual((self.tmp / "Mcd001.ps2.htpc-suite.bak").read_bytes(), ps2_card())
+        self.assertIsNone(self.pc.convert(card))
+
+    def test_a_blank_card_becomes_an_empty_folder_card(self):
+        card = self.tmp / "Mcd002.ps2"
+        card.write_bytes(b"\xff" * 65536)
+        self.assertEqual(self.pc.convert(card), 0)
+        self.assertEqual(list(card.iterdir()), [])
+
+    def test_a_card_it_cannot_read_is_left_alone(self):
+        card = self.tmp / "Mcd001.ps2"
+        broken = bytearray(ps2_card())
+        broken[5 * 1024:6 * 1024 + 1024] = b"\0" * 2048
+        broken[4 * 1024 * 0 + 0x30 + 1] = 0x7F
+        card.write_bytes(bytes(broken))
+        with self.assertRaises(self.pc.CardError):
+            self.pc.convert(card)
+        self.assertEqual(card.read_bytes(), bytes(broken))
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["Mcd001.ps2"])
+
+    def test_names_that_could_escape_the_folder_are_refused(self):
+        card = self.tmp / "Mcd001.ps2"
+        card.write_bytes(ps2_card(name=b".."))
+        card.write_bytes(ps2_card(name=b"a/b"))
+        with self.assertRaises(self.pc.CardError):
+            self.pc.convert(card)
+        self.assertTrue(card.is_file())
+
+    def test_the_cards_pcsx2_uses_come_from_its_slots(self):
+        ini = self.tmp / "PCSX2.ini"
+        ini.write_text("[MemoryCards]\nSlot1_Enable = true\nSlot1_Filename = Mcd001.ps2\nSlot2_Enable = false\n"
+                       "Slot2_Filename = Mcd002.ps2\n")
+        self.assertEqual(self.pc.slot_cards(ini, self.tmp), [self.tmp / "Mcd001.ps2"])
 
 
 class RomStream(unittest.TestCase):

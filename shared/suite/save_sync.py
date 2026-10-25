@@ -30,7 +30,8 @@ TMP = ".htpc-sync-tmp"
 BACKUP_DAYS = 30
 # A launcher that died without saying so stops holding back the background sync after this long
 PLAYING_HOURS = 12
-EMULATORS = ("dolphin-emu", "dolphin.exe", "pcsx2", "melonds", "azahar", "cemu", "retroarch")
+# Program names as the system lists them, like pcsx2-qt and dolphin-emu on Linux or Dolphin.exe on Windows
+EMULATORS = ("dolphin", "pcsx2", "melonds", "azahar", "cemu", "retroarch")
 
 
 def log(text):
@@ -70,6 +71,11 @@ def folder(value, base, default):
     return path if path.is_absolute() else Path(base) / path
 
 
+# Folder memory cards, one folder per game save, without PCSX2's own bookkeeping files
+PCSX2 = (["*.ps2/**"], ["**/_pcsx2_index", "**/_pcsx2_index.*"])
+# A card's superblock only goes to a machine without one and stays with the machine when accounts switch,
+# since PCSX2 ignores every save on a folder card without it
+SEED = re.compile(r"(^|.*/)_pcsx2_superblock\Z")
 DOLPHIN_GC = (["*/Card */*", "*/*.raw"], ["*/*/*.htpc-suite.bak"])
 DOLPHIN_WII = (["title/*/*/data/**"], [])
 AZAHAR = (["Nintendo 3DS/*/*/title/*/*/data/**", "Nintendo 3DS/*/*/extdata/**"], [])
@@ -77,18 +83,30 @@ CEMU = (["0005000*/**"], [])
 
 
 # Each set is a name the share uses on every machine, the local folder and which files in it are saves
+# PCSX2's settings file and its memory card folder
+def pcsx2_paths():
+    if WINDOWS:
+        import emulator_settings as es
+
+        base = es.pcsx2_dir()
+        ini = base / "inis/PCSX2.ini"
+    else:
+        ini = HOME / ".var/app/net.pcsx2.PCSX2/config/PCSX2/inis/PCSX2.ini"
+        if not ini.exists():
+            ini = HOME / ".config/PCSX2/inis/PCSX2.ini"
+        base = ini.parent.parent
+    return ini, folder(conf_value(ini, "MemoryCards"), base, "memcards")
+
+
 def linux_sets():
     var = HOME / ".var/app"
     dolphin = var / "org.DolphinEmu.dolphin-emu/data/dolphin-emu"
-    pcsx2_ini = var / "net.pcsx2.PCSX2/config/PCSX2/inis/PCSX2.ini"
-    if not pcsx2_ini.exists():
-        pcsx2_ini = HOME / ".config/PCSX2/inis/PCSX2.ini"
     retroarch = var / "org.libretro.RetroArch/config/retroarch"
     azahar = HOME / ".local/share/azahar-emu"
     return [
         ("dolphin-gc", dolphin / "GC", *DOLPHIN_GC),
         ("dolphin-wii", dolphin / "Wii", *DOLPHIN_WII),
-        ("pcsx2", folder(conf_value(pcsx2_ini, "MemoryCards"), pcsx2_ini.parent.parent, "memcards"), ["*"], []),
+        ("pcsx2", pcsx2_paths()[1], *PCSX2),
         ("melonds", folder(conf_value(var / "net.kuribo64.melonDS/config/melonDS/melonDS.toml", "SaveFilePath"), HOME,
                            str(HOME / "Emulation/saves/melonds/saves")), ["*.sav"], []),
         ("azahar", folder(conf_value(HOME / ".config/azahar-emu/qt-config.ini", "sdmc_directory"), azahar, "sdmc"), *AZAHAR),
@@ -103,7 +121,6 @@ def windows_sets():
     from steam_games import find_exe
 
     dolphin = es.dolphin_dir()
-    pcsx2 = es.pcsx2_dir()
     melonds_exe = find_exe("melonDS.exe")
     melonds = conf_value(es.melonds_toml(melonds_exe), "SaveFilePath") if melonds_exe else ""
     azahar_ini = es.azahar_ini()
@@ -114,7 +131,7 @@ def windows_sets():
     return [
         ("dolphin-gc", dolphin / "GC", *DOLPHIN_GC),
         ("dolphin-wii", dolphin / "Wii", *DOLPHIN_WII),
-        ("pcsx2", folder(conf_value(pcsx2 / "inis/PCSX2.ini", "MemoryCards"), pcsx2, "memcards"), ["*"], []),
+        ("pcsx2", pcsx2_paths()[1], *PCSX2),
         # Without a save folder melonDS keeps each save next to its game, which is the local ROM link folder
         ("melonds", folder(melonds, HOME, str(HOME / "Emulation/roms/nds")), ["*.sav"], []),
         ("azahar", folder(azahar, azahar_ini.parent.parent, "sdmc"), *AZAHAR),
@@ -343,7 +360,8 @@ def switch(old, new, report):
     if journal["step"] == 1:
         for name, root, include, exclude in sets:
             for rel, path in (scan(Path(root), include, exclude) if Path(root).is_dir() else {}).items():
-                move(path, stash(journal["from"]) / name / rel)
+                if not SEED.match(rel):
+                    move(path, stash(journal["from"]) / name / rel)
         journal["step"] = 2
         write_json(journal_path, journal)
     when = stamp()
@@ -351,6 +369,9 @@ def switch(old, new, report):
         kept = stash(journal["to"]) / name
         for rel, path in (scan(kept, ["**"], []) if kept.is_dir() else {}).items():
             dest = Path(root) / rel
+            if SEED.match(rel) and dest.exists():
+                path.unlink()
+                continue
             backup(dest, f"{journal['to']}/{name}/{rel}", when)
             move(path, dest)
     shutil.rmtree(stash(journal["to"]), ignore_errors=True)
@@ -382,7 +403,7 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
         except OSError as e:
             raise Offline(str(e))
         was = base.get(key)
-        if here == shared:
+        if here == shared or (here and shared and SEED.match(rel)):
             base[key] = here
         elif shared is None or (here is not None and shared == was):
             try:
@@ -412,6 +433,22 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
                               "shared_time": remote[rel].stat().st_mtime}
             report["conflicts"].append(label + key)
             log(f"conflict {label}{key}")
+
+
+# PCSX2 card files become folder cards first, so two machines' PS2 saves merge per game instead of one card winning
+def convert_cards(report):
+    import ps2_cards
+
+    ini, cards = pcsx2_paths()
+    targets = [c for c in ps2_cards.slot_cards(ini, cards) if c.is_file()]
+    if not targets or emulator_running(("pcsx2",)):
+        return
+    for card in targets:
+        try:
+            saves = ps2_cards.convert(card)
+            log(f"turned the PCSX2 card {card.name} into a folder card with {saves} saves, the old card is {card.name}{ps2_cards.BACKUP}")
+        except (ps2_cards.CardError, OSError) as e:
+            report["errors"].append(f"pcsx2/{card.name}: left as a card file, since {e}")
 
 
 # The logged in account syncs the emulator folders, and every stashed account syncs its stash
@@ -454,6 +491,7 @@ def sync(timeout=15):
     elif active != owner or (SYNC / "switching").exists():
         switch(owner, active, report)
     report["account"] = active
+    convert_cards(report)
     online = reachable(timeout)
     report["offline"] = not online
     sets = save_sets()
@@ -523,21 +561,24 @@ def pid_alive(pid):
     return code.value == 259
 
 
-def emulator_running():
+# Only a program's own name counts, so a shell or editor that mentions an emulator never looks like one running
+def emulator_running(names=EMULATORS):
     if WINDOWS:
+        import csv
+        import io
         import subprocess
 
         out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True,
-                             creationflags=subprocess.CREATE_NO_WINDOW).stdout.lower()
-        return any(e in out for e in EMULATORS)
-    for proc in Path("/proc").glob("[0-9]*/cmdline"):
-        try:
-            cmd = proc.read_bytes().replace(b"\0", b" ").decode(errors="replace").lower()
-        except OSError:
-            continue
-        if any(e in cmd for e in EMULATORS):
-            return True
-    return False
+                             creationflags=subprocess.CREATE_NO_WINDOW).stdout
+        programs = [row[0].lower() for row in csv.reader(io.StringIO(out)) if row]
+    else:
+        programs = []
+        for comm in Path("/proc").glob("[0-9]*/comm"):
+            try:
+                programs.append(comm.read_text().strip().lower())
+            except OSError:
+                continue
+    return any(p.startswith(n) for p in programs for n in names)
 
 
 def playing():
