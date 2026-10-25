@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emulator_settings as es  # noqa: E402
+import save_sync  # noqa: E402
 import screens  # noqa: E402
 from suite_common import SHARE, read_json, write_json  # noqa: E402
 
@@ -65,9 +66,18 @@ def place(pids, match, rect, stop):
         time.sleep(0.5)
 
 
+# A save sync problem is written to its log and never keeps a game from starting or closing
+def sync_saves(step):
+    try:
+        step()
+    except Exception as e:  # noqa: BLE001
+        save_sync.log(f"sync around a game failed: {e}")
+
+
 def main(argv):
     exe, args = argv[0], argv[1:]
     unsplit()
+    sync_saves(lambda: save_sync.before_game(os.getpid()))
     flags, files, match = emulators(exe)
     shown = screens.screens()
     two = match is not None and len(shown) > 1
@@ -85,6 +95,7 @@ def main(argv):
     finally:
         if two:
             unsplit()
+        sync_saves(save_sync.after_game)
     return code
 
 

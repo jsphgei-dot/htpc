@@ -31,7 +31,7 @@ $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HTPC Suite.lnk'
 $KioskRepo = 'jsphgei-dot/youtube-tv-kiosk'
 $KioskAsset = 'youtube-tv-kiosk-windows.zip'
 $SuitePy = 'htpc_suite.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
-    'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py'
+    'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py', 'save_sync.py'
 $script:Failed = $false
 
 function Say([string]$Text) { Write-Host "==> $Text" }
@@ -271,7 +271,7 @@ function Install-Suite {
     Save-Kiosk
 
     Say 'Installing the HTPC Suite tray app and commands'
-    $commands = @{ 'htpc-suite' = 'htpc_suite.py'; 'htpc-rom-links' = 'rom_links.py'; 'htpc-steam-games' = 'steam_games.py' }
+    $commands = @{ 'htpc-suite' = 'htpc_suite.py'; 'htpc-rom-links' = 'rom_links.py'; 'htpc-steam-games' = 'steam_games.py'; 'htpc-save-sync' = 'save_sync.py' }
     foreach ($name in $commands.Keys) {
         Set-Content -LiteralPath (Join-Path $Bin "$name.cmd") -Value "@`"$Py`" `"$(Join-Path $Share $commands[$name])`" %*" -Encoding ASCII
     }

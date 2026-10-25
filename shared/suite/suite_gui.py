@@ -12,11 +12,15 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QScrollArea, QStyle, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget,
 )
 
+import save_sync
 import suite_core as core
 from htpc_suite import APP_NAME, INSTANCE_KEY
 
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "htpc_suite.py")
 STEAM_GAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steam_games.py")
+SAVE_SYNC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "save_sync.py")
+# Saves a game left while the share was away go up on the next background sync
+SAVE_SYNC_MS = 15 * 60 * 1000
 PENDING_CHECK_MS = 60000
 # The first update check waits for the network after login, then one runs every few hours
 FIRST_UPDATE_CHECK_MS = 2 * 60 * 1000
@@ -144,6 +148,11 @@ class Window(QWidget):
         self.add_games.setToolTip("Steam closes for a moment while the shortcuts are written, then opens in Big Picture again")
         self.add_games.clicked.connect(self.add_new_games)
         self.add_games.hide()
+        self.save_conflicts = QPushButton()
+        self.save_conflicts.setObjectName("save-conflicts")
+        self.save_conflicts.clicked.connect(self.choose_saves)
+        self.save_conflicts.hide()
+        self.conflicts_seen = set()
         self.pending_seen = 0
         self.behind = set()
         self.suite_behind = 0
@@ -188,6 +197,7 @@ class Window(QWidget):
         layout.addWidget(self.update_suite)
         layout.addWidget(self.update_all)
         layout.addWidget(self.add_games)
+        layout.addWidget(self.save_conflicts)
         layout.addWidget(self.status)
         buttons = QHBoxLayout()
         buttons.addWidget(refresh)
@@ -203,6 +213,10 @@ class Window(QWidget):
         self.update_now.triggered.connect(self.update_everything)
         self.update_now.setVisible(False)
         self.menu.addAction(self.update_now)
+        self.conflicts_action = QAction("Save conflicts", self.menu)
+        self.conflicts_action.triggered.connect(self.choose_saves)
+        self.conflicts_action.setVisible(False)
+        self.menu.addAction(self.conflicts_action)
         self.menu.addAction("Show", lambda: self.show_window())
         self.menu.addAction("Check for updates", lambda: self.check_updates())
         self.menu.addSeparator()
@@ -224,6 +238,10 @@ class Window(QWidget):
         self.pending_timer = QTimer(self)
         self.pending_timer.timeout.connect(self.check_pending)
         self.pending_timer.start(PENDING_CHECK_MS)
+        self.save_timer = QTimer(self)
+        self.save_timer.timeout.connect(self.sync_saves)
+        self.save_timer.start(SAVE_SYNC_MS)
+        QTimer.singleShot(PENDING_CHECK_MS, self.sync_saves)
         self.check_pending()
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(lambda: self.refresh(check_suite=True))
@@ -250,6 +268,43 @@ class Window(QWidget):
                 self.tray.showMessage(APP_NAME, f"New on the shared folder: {', '.join(games[:3])}"
                                       + (" and more" if len(games) > 3 else "") + ". Open HTPC Suite to add them to Steam.")
         self.pending_seen = len(games)
+        self.check_conflicts()
+
+    # The background sync skips itself while a game runs, so this only ever starts it
+    def sync_saves(self):
+        if "saves" in self.busy or not save_sync.ON.exists():
+            return
+        proc = QProcess(self)
+        self.busy["saves"] = proc
+        proc.finished.connect(lambda *_: self.saves_synced(proc))
+        proc.errorOccurred.connect(lambda *_: self.saves_synced(proc))
+        proc.start(PYTHON, [SAVE_SYNC, "background"])
+
+    def saves_synced(self, proc):
+        if self.busy.get("saves") is proc:
+            del self.busy["saves"]
+            proc.deleteLater()
+        self.check_conflicts()
+
+    def check_conflicts(self):
+        conflicts = save_sync.status()["conflicts"]
+        count = len(conflicts)
+        text = f"Choose which save to keep ({count})" if count == 1 else f"Choose which saves to keep ({count})"
+        self.save_conflicts.setText(text)
+        self.save_conflicts.setVisible(bool(count))
+        self.conflicts_action.setText(text)
+        self.conflicts_action.setVisible(bool(count))
+        new = set(conflicts) - self.conflicts_seen
+        if new and self.tray.isVisible():
+            names = ", ".join(sorted(save_name(k) for k in new))
+            self.tray.showMessage(APP_NAME, f"Two machines changed the same save: {names}. Both copies are kept until you "
+                                            "pick one in HTPC Suite.", QSystemTrayIcon.Warning)
+        self.conflicts_seen = set(conflicts)
+
+    def choose_saves(self):
+        if SaveConflicts(self).exec() == QDialog.Accepted:
+            self.check_conflicts()
+            self.sync_saves()
         self.add_games.setVisible(bool(games))
 
     def add_new_games(self):
@@ -514,6 +569,74 @@ class Window(QWidget):
         self.quitting = True
         self.tray.hide()
         QApplication.quit()
+
+
+def save_name(key):
+    name, rel = key.split("/", 1)
+    return f"{rel.rsplit('/', 1)[-1]} ({name})"
+
+
+def when(seconds):
+    import datetime
+
+    return datetime.datetime.fromtimestamp(seconds).strftime("%b %d, %I:%M %p").replace(" 0", " ")
+
+
+# One row per save both machines changed, with when each copy was last written
+class SaveConflicts(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Choose which saves to keep")
+        self.resize(560, 360)
+        layout = QVBoxLayout(self)
+        intro = QLabel("This machine and another one both changed these saves since they last synced. The copy you do not "
+                       "keep is saved in the suite's save-backups folder for 30 days.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        body = QWidget()
+        rows = QVBoxLayout(body)
+        for key, c in sorted(save_sync.status()["conflicts"].items()):
+            rows.addWidget(self.row(key, c))
+        rows.addStretch()
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(body)
+        layout.addWidget(scroll, 1)
+        buttons = QHBoxLayout()
+        for label, keep in (("Keep all from this machine", "here"), ("Use all shared copies", "shared")):
+            b = QPushButton(label)
+            b.clicked.connect(lambda _=False, keep=keep: self.pick(list(save_sync.status()["conflicts"]), keep))
+            buttons.addWidget(b)
+        buttons.addStretch()
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+
+    def row(self, key, c):
+        row = QWidget()
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 4, 0, 4)
+        text = QLabel(f"<b>{save_name(key)}</b><br>This machine: {when(c['here_time'])}<br>Shared: {when(c['shared_time'])}")
+        line.addWidget(text, 1)
+        for label, keep in (("Keep this machine's", "here"), ("Use shared", "shared")):
+            b = QPushButton(label)
+            b.setObjectName(f"{keep}:{key}")
+            b.clicked.connect(lambda _=False, keep=keep: self.pick([key], keep, row))
+            line.addWidget(b)
+        return row
+
+    def pick(self, keys, keep, row=None):
+        try:
+            for key in keys:
+                save_sync.resolve(key, keep)
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"Could not change that save: {e}")
+            return
+        if row is not None:
+            row.hide()
+        if not save_sync.status()["conflicts"]:
+            self.accept()
 
 
 def ask_params(parent, c):

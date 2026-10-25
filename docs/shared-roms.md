@@ -103,6 +103,18 @@ Wii U updates and DLC (`[Update]`, `[DLC]` folders) are installed from inside Ce
 
 New games get Steam shortcuts on their own when **Steam game shortcuts** is on, see [Steam game shortcuts](steam-games.md#new-games).
 
+## Save sync
+
+**Save sync** in HTPC Suite (Games) keeps saves the same on every machine through a `Saves` folder at the top of the share. It works like Steam Cloud:
+
+* Every game plays from the saves on its own machine, so a lost network never touches a running game.
+* Before a game starts, newer saves are pulled from the share (waiting at most half a minute, then playing from the local saves). After it closes, changed saves are pushed. On Linux this runs from the EmuDeck launcher hook (EmuDeck couch fixes must be on), on Windows from the suite's game launcher.
+* Every 15 minutes the tray app retries anything that could not sync, skipping while an emulator runs.
+* When two machines both changed the same save, neither copy is touched. The tray sends a notification and **Choose which saves to keep** shows when each copy was written. The copy you don't keep stays in `~/.local/share/htpc-suite/save-backups` (Windows: `%LOCALAPPDATA%\htpc-suite\save-backups`) for 30 days, as does every save a pull replaced.
+* Copies land under a temporary name and replace the old file in one step, so a drop mid copy leaves the old save whole. A sync never deletes a save: one removed on one machine comes back from the share.
+
+Only real saves sync, read from each emulator's own settings: melonDS `.sav` files, PCSX2 memory cards, Dolphin GameCube cards and Wii save data, Azahar save data and extdata (never installed games), Cemu game saves under `mlc01/usr/save` and RetroArch saves. Save states stay on each machine. `htpc-save-sync status` shows the state, `htpc-save-sync sync` runs one by hand and the log is `save-sync.log` next to the backups.
+
 ## Sharing the folder from Windows
 
 On the PC that has the games (Windows 10 or 11):

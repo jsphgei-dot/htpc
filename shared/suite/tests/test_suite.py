@@ -793,5 +793,140 @@ class Updates(unittest.TestCase):
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
 
+class SaveSync(unittest.TestCase):
+    def setUp(self):
+        import save_sync
+
+        self.ss = save_sync
+        self.tmp = Path(tempfile.mkdtemp())
+        self.remote = self.tmp / "share/Saves"
+        self.remote.mkdir(parents=True)
+        self.patches = [mock.patch.object(save_sync, "REMOTE", self.remote),
+                        mock.patch.object(save_sync, "reachable", return_value=True),
+                        mock.patch.object(save_sync, "LOG", self.tmp / "log")]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    # Runs one step as the named machine, each with its own saves folder and sync state
+    def on(self, machine, fn, *args):
+        base = self.tmp / machine
+        sets = [("melonds", base / "saves", ["*.sav"], []),
+                ("azahar", base / "sdmc", ["Nintendo 3DS/*/*/title/*/*/data/**"], [])]
+        with mock.patch.object(self.ss, "STATE", base / "state.json"), mock.patch.object(self.ss, "BACKUPS", base / "backups"), \
+                mock.patch.object(self.ss, "CONFLICTS", base / "conflicts"), mock.patch.object(self.ss, "save_sets", return_value=sets):
+            return fn(*args)
+
+    def save(self, machine, name, text):
+        touch(self.tmp / machine / "saves" / name, text)
+
+    def read(self, machine, name):
+        return (self.tmp / machine / "saves" / name).read_text()
+
+    def test_a_save_travels_to_the_other_machine(self):
+        self.save("laptop", "Kart.sav", "lap 1")
+        self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["melonds/Kart.sav"])
+        self.save("desk", "Kart.sav", "lap 1")
+        self.assertEqual(self.on("desk", self.ss.sync)["pushed"], [])
+        self.save("laptop", "Kart.sav", "lap 2")
+        self.on("laptop", self.ss.sync)
+        self.assertEqual(self.on("desk", self.ss.sync)["pulled"], ["melonds/Kart.sav"])
+        self.assertEqual(self.read("desk", "Kart.sav"), "lap 2")
+        backups = list((self.tmp / "desk/backups").rglob("Kart.sav"))
+        self.assertEqual([b.read_text() for b in backups], ["lap 1"])
+
+    def test_a_new_machine_gets_saves_it_does_not_have(self):
+        self.save("laptop", "Kart.sav", "lap 1")
+        self.on("laptop", self.ss.sync)
+        self.assertEqual(self.on("desk", self.ss.sync)["pulled"], ["melonds/Kart.sav"])
+        self.assertEqual(self.read("desk", "Kart.sav"), "lap 1")
+
+    def test_both_changed_is_a_conflict_that_touches_neither_side(self):
+        self.save("laptop", "Kart.sav", "base")
+        self.on("laptop", self.ss.sync)
+        self.on("desk", self.ss.sync)
+        self.save("laptop", "Kart.sav", "laptop run")
+        self.on("laptop", self.ss.sync)
+        self.save("desk", "Kart.sav", "desk run")
+        self.assertEqual(self.on("desk", self.ss.sync)["conflicts"], ["melonds/Kart.sav"])
+        self.assertEqual(self.read("desk", "Kart.sav"), "desk run")
+        self.assertEqual((self.remote / "melonds/Kart.sav").read_text(), "laptop run")
+        self.assertEqual(self.on("desk", self.ss.sync)["conflicts"], [])
+
+    def test_keeping_this_machine_pushes_it(self):
+        self.test_both_changed_is_a_conflict_that_touches_neither_side()
+        self.assertTrue(self.on("desk", self.ss.resolve, "melonds/Kart.sav", "here"))
+        self.assertEqual(self.on("desk", self.ss.sync)["pushed"], ["melonds/Kart.sav"])
+        self.assertEqual((self.remote / "melonds/Kart.sav").read_text(), "desk run")
+        self.assertEqual([b.read_text() for b in (self.tmp / "desk/backups").rglob("Kart.sav.shared")], ["laptop run"])
+
+    def test_taking_the_shared_copy_works_offline_and_backs_up(self):
+        self.test_both_changed_is_a_conflict_that_touches_neither_side()
+        self.assertTrue(self.on("desk", self.ss.resolve, "melonds/Kart.sav", "shared"))
+        self.assertEqual(self.read("desk", "Kart.sav"), "laptop run")
+        self.assertEqual([b.read_text() for b in (self.tmp / "desk/backups").rglob("Kart.sav")], ["desk run"])
+        report = self.on("desk", self.ss.sync)
+        self.assertEqual((report["pushed"], report["pulled"], report["conflicts"]), ([], [], []))
+
+    def test_a_deleted_save_comes_back_instead_of_spreading(self):
+        self.save("laptop", "Kart.sav", "lap 1")
+        self.on("laptop", self.ss.sync)
+        (self.tmp / "laptop/saves/Kart.sav").unlink()
+        self.assertEqual(self.on("laptop", self.ss.sync)["pulled"], ["melonds/Kart.sav"])
+        self.assertTrue((self.remote / "melonds/Kart.sav").exists())
+
+    def test_unreachable_share_changes_nothing_and_retries(self):
+        self.save("laptop", "Kart.sav", "lap 1")
+        with mock.patch.object(self.ss, "reachable", return_value=False):
+            report = self.on("laptop", self.ss.sync)
+        self.assertTrue(report["offline"])
+        self.assertFalse((self.remote / "melonds").exists())
+        self.assertTrue(read_state(self.tmp / "laptop/state.json")["pending"])
+        self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["melonds/Kart.sav"])
+
+    def test_a_drop_mid_copy_keeps_the_old_shared_save(self):
+        self.save("laptop", "Kart.sav", "lap 1")
+        self.on("laptop", self.ss.sync)
+        self.save("laptop", "Kart.sav", "lap 2")
+        with mock.patch.object(self.ss.shutil, "copy2", side_effect=OSError("Host is down")):
+            self.assertTrue(self.on("laptop", self.ss.sync)["offline"])
+        self.assertEqual((self.remote / "melonds/Kart.sav").read_text(), "lap 1")
+        self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["melonds/Kart.sav"])
+        self.assertEqual((self.remote / "melonds/Kart.sav").read_text(), "lap 2")
+
+    def test_only_save_data_of_installed_3ds_games_syncs(self):
+        title = self.tmp / "laptop/sdmc/Nintendo 3DS/0/0/title/00040000/00126300"
+        touch(title / "data/00000001/main", "save")
+        touch(title / "content/00000000.app", "game")
+        self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["azahar/Nintendo 3DS/0/0/title/00040000/00126300/data/00000001/main"])
+
+    def test_background_sync_waits_while_a_game_runs(self):
+        with mock.patch.object(self.ss, "ON", self.tmp / "on"), mock.patch.object(self.ss, "PLAYING", self.tmp / "playing"), \
+                mock.patch.object(self.ss, "run_locked", return_value={}) as run, \
+                mock.patch.object(self.ss, "emulator_running", return_value=False):
+            (self.tmp / "on").touch()
+            self.ss.write_json(self.tmp / "playing", {"pid": os.getpid(), "since": __import__("time").time()})
+            self.assertIsNone(self.ss.background())
+            (self.tmp / "playing").unlink()
+            self.assertEqual(self.ss.background(), {})
+            run.assert_called_once()
+
+    def test_glob_patterns(self):
+        r = self.ss.glob_regex("title/*/*/data/**")
+        self.assertTrue(r.match("title/a/b/data/x/y"))
+        self.assertFalse(r.match("title/a/b/content/x"))
+        self.assertTrue(self.ss.glob_regex("0005000*/**").match("00050000/1010ed00/user/80000001/save.dat"))
+        self.assertFalse(self.ss.glob_regex("0005000*/**").match("00050010/1004a100/user/common/x"))
+
+
+def read_state(path):
+    import json
+
+    return json.loads(path.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

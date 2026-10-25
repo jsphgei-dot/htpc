@@ -181,6 +181,12 @@ COMPONENTS = [
         note="Closes Steam while it writes. Art downloads need a free SteamGridDB API key",
     ),
     Component(
+        "save-sync", "Save sync", "Keeps game saves the same on every machine through a Saves folder on the shared folder", "Games",
+        Spec("save-sync"), Spec("save-sync"),
+        note="Like Steam: saves sync before and after each game and play from this machine, so a lost network never stops a game. "
+             "When two machines both changed a save, HTPC Suite asks which to keep. Save states stay on each machine",
+    ),
+    Component(
         "emulator-settings", "Emulator settings", "Controller, display and path settings for the six emulators", "Games",
         Spec("user-files", files=SETTINGS_FILES, settings=True), Spec("emulator-settings"),
         note=("Steam Input pads as players 1 to 4 (1 and 2 on PS2), fullscreen and no first run prompts. Only those settings "
@@ -1048,6 +1054,30 @@ class SteamGames(Kind):
             raise SuiteError(str(e))
 
 
+# A switch the launch hooks and the tray app read, which needs the shared folder to sync with
+class SaveSync(Kind):
+    @staticmethod
+    def state(c):
+        import save_sync
+
+        return save_sync.ON.exists()
+
+    @staticmethod
+    def enable(c, params):
+        import save_sync
+
+        if not is_enabled(BY_KEY["rom-share"]):
+            raise SuiteError("switch on the shared ROM folder first, since the saves sync through it")
+        save_sync.ON.parent.mkdir(parents=True, exist_ok=True)
+        save_sync.ON.touch()
+
+    @staticmethod
+    def disable(c):
+        import save_sync
+
+        save_sync.ON.unlink(missing_ok=True)
+
+
 # Sets HKCU DWORD values and keeps what each was, so switching off puts back the old value or removes one that wasn't there
 class Registry(Kind):
     @staticmethod
@@ -1156,6 +1186,7 @@ KINDS = {
     "run-key": RunKey,
     "rom-share-link": RomShareLink,
     "steam-games": SteamGames,
+    "save-sync": SaveSync,
 }
 
 

@@ -9,14 +9,32 @@ export SDL_VIDEODRIVER=x11
 export GDK_BACKEND=x11
 unset SteamVirtualGamepadInfo
 
+# Undoes what the hooks below set up once the launcher exits
+htpc_couch_exit() {
+    if [ -n "${htpc_ds_restore:-}" ]; then "$HOME/.local/bin/ds-bottom-screen" restore; fi
+    if [ -n "${htpc_save_sync:-}" ]; then setsid -f "$HOME/.local/bin/htpc-save-sync" after-game >/dev/null 2>&1; fi
+}
+
 # Splits the DS 3DS and Wii U bottom screen to the phone from the top level launcher only
 if [ "${BASH_SUBSHELL:-0}" = 0 ] && [ -z "${DS_BOTTOM_HOOKED:-}" ] && [ -x "$HOME/.local/bin/ds-bottom-screen" ]; then
 case "$(basename "$0")" in
     melonds.sh|azahar.sh|cemu.sh)
         export DS_BOTTOM_HOOKED=1
         "$HOME/.local/bin/ds-bottom-screen" prep
-        trap '"$HOME/.local/bin/ds-bottom-screen" restore' EXIT
+        htpc_ds_restore=1
+        trap htpc_couch_exit EXIT
         trap 'exit 143' TERM HUP INT
         ;;
 esac
+fi
+
+# Syncs saves before the game and after it from the top level launcher only
+# The sync before waits for the share at most half a minute, and the one after runs on its own so Steam is not held up
+if [ "${BASH_SUBSHELL:-0}" = 0 ] && [ -z "${SAVE_SYNC_HOOKED:-}" ] && [ -x "$HOME/.local/bin/htpc-save-sync" ] \
+    && [ -e "$HOME/.local/share/htpc-suite/save-sync-on" ]; then
+    export SAVE_SYNC_HOOKED=1
+    "$HOME/.local/bin/htpc-save-sync" before-game "$$" >/dev/null 2>&1
+    htpc_save_sync=1
+    trap htpc_couch_exit EXIT
+    trap 'exit 143' TERM HUP INT
 fi
