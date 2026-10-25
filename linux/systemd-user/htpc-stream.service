@@ -1,0 +1,12 @@
+[Unit]
+Description=Serve shared ROM folder games through a local copy while they play
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/htpc-rom-stream
+ExecStopPost=/usr/bin/fusermount -uz %h/Emulation/roms-stream
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

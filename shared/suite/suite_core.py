@@ -10,6 +10,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -179,6 +180,13 @@ COMPONENTS = [
         "steam-games", "Steam game shortcuts", "Adds every linked game to Steam with pinned titles and art", "Games",
         Spec("steam-games", params=(SGDB_KEY,)), Spec("steam-games", params=(SGDB_KEY,)),
         note="Closes Steam while it writes. Art downloads need a free SteamGridDB API key",
+    ),
+    Component(
+        "rom-stream", "Game streaming cache", "Starts a game from the shared folder at once and copies it to this machine while "
+        "it plays, so it then plays from disk and a lost network does not stop it. The copy is deleted when the game closes", "Games",
+        Spec("rom-stream", "htpc-stream.service"),
+        note="Linux only. Games link through ~/Emulation/roms-stream, and a game is only copied once it is really played, "
+             "never for an emulator's game list. Close running games before switching it off",
     ),
     Component(
         "save-sync", "Save sync", "Keeps game saves the same on every machine through a Saves folder on the shared folder", "Games",
@@ -1054,6 +1062,53 @@ class SteamGames(Kind):
             raise SuiteError(str(e))
 
 
+# The mirror service plus a switch that makes the ROM links go through it, put back on the share before it stops
+class RomStream(UserUnit):
+    @staticmethod
+    def states(components):
+        import rom_links
+
+        units = UserUnit.states(components)
+        return {c.key: units[c.key] and rom_links.STREAM_ON.exists() for c in components}
+
+    @staticmethod
+    def relink():
+        import rom_links
+
+        conf = rom_links.load(rom_links.DEFAULT_CONFIG)
+        if rom_links.share_ready(conf["share"]):
+            rom_links.apply(conf)
+
+    @classmethod
+    def enable(cls, c, params):
+        import rom_links
+        import rom_stream
+
+        if not is_enabled(BY_KEY["rom-share"]):
+            raise SuiteError("switch on the shared ROM folder first, since the games stream from it")
+        if not (shutil.which("fusermount") and os.path.exists("/dev/fuse")):
+            raise SuiteError("this machine has no FUSE, which the cache needs")
+        UserUnit.enable(c, params)
+        for _ in range(40):
+            if os.path.ismount(rom_stream.MOUNT):
+                break
+            time.sleep(0.25)
+        else:
+            UserUnit.disable(c)
+            raise SuiteError(f"the cache did not start, see {rom_stream.LOG}")
+        rom_links.STREAM_ON.parent.mkdir(parents=True, exist_ok=True)
+        rom_links.STREAM_ON.touch()
+        cls.relink()
+
+    @classmethod
+    def disable(cls, c):
+        import rom_links
+
+        rom_links.STREAM_ON.unlink(missing_ok=True)
+        cls.relink()
+        UserUnit.disable(c)
+
+
 # A switch the launch hooks and the tray app read, which needs the shared folder to sync with
 class SaveSync(Kind):
     @staticmethod
@@ -1187,6 +1242,7 @@ KINDS = {
     "rom-share-link": RomShareLink,
     "steam-games": SteamGames,
     "save-sync": SaveSync,
+    "rom-stream": RomStream,
 }
 
 

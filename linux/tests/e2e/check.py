@@ -632,7 +632,7 @@ def phase_after_reboot():
     start_display()
     proc, tray = start_app("--hidden")
     for key, want in EXPECTED.items():
-        check(tray.checked(NAMES[key]) == want, f"app shows {key} {onoff(want)} after reboot")
+        check(wait_for(lambda: tray.checked(NAMES[key]) == want), f"app shows {key} {onoff(want)} after reboot")
     phase_update(proc)
 
 
@@ -673,7 +673,7 @@ def phase_update(old_app):
         check(system_state(key) == want, f"update keeps {key} {onoff(want)}")
     tray = tray_from_log()
     for key, want in EXPECTED.items():
-        check(tray.checked(NAMES[key]) == want, f"updated app shows {key} {onoff(want)}")
+        check(wait_for(lambda: tray.checked(NAMES[key]) == want), f"updated app shows {key} {onoff(want)}")
     tray.trigger("Quit")
 
 

@@ -922,6 +922,88 @@ class SaveSync(unittest.TestCase):
         self.assertFalse(self.ss.glob_regex("0005000*/**").match("00050010/1004a100/user/common/x"))
 
 
+class RomStream(unittest.TestCase):
+    def setUp(self):
+        import rom_stream
+
+        self.rs = rom_stream
+        self.tmp = Path(tempfile.mkdtemp())
+        self.data = os.urandom(3 * rom_stream.CHUNK + 123)
+        touch(self.tmp / "share/GC ROMs/Melee.iso")
+        (self.tmp / "share/GC ROMs/Melee.iso").write_bytes(self.data)
+        self.st = rom_stream.Stream(self.tmp / "share", self.tmp / "cache", reserve=0)
+        self.log = mock.patch.object(rom_stream, "LOG", self.tmp / "log")
+        self.log.start()
+
+    def tearDown(self):
+        self.log.stop()
+
+    def wait_copied(self):
+        for _ in range(200):
+            g = self.st.games.get("GC ROMs/Melee.iso")
+            if g and g.copies and all(c.left == 0 for c in g.copies.values()):
+                return g
+            __import__("time").sleep(0.01)
+        self.fail("never copied")
+
+    def test_a_game_list_peek_copies_nothing(self):
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        self.assertEqual(self.st.read("/GC ROMs/Melee.iso", 4096, 0, fh), self.data[:4096])
+        self.st.release("/GC ROMs/Melee.iso", fh)
+        self.assertFalse(self.st.games["GC ROMs/Melee.iso"].started)
+
+    def test_playing_copies_and_then_reads_survive_the_share_going_away(self):
+        self.st.getattr("/GC ROMs/Melee.iso")
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        with mock.patch.object(self.rs, "START_BYTES", 1):
+            self.st.read("/GC ROMs/Melee.iso", 4096, 0, fh)
+        self.wait_copied()
+        os.rename(self.tmp / "share", self.tmp / "gone")
+        self.assertEqual(self.st.getattr("/GC ROMs/Melee.iso")["st_size"], len(self.data))
+        self.assertEqual(self.st.read("/GC ROMs/Melee.iso", 5000, len(self.data) - 5000, fh), self.data[-5000:])
+
+    def test_the_copy_is_deleted_once_the_game_closed_a_while(self):
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        with mock.patch.object(self.rs, "START_BYTES", 1):
+            self.st.read("/GC ROMs/Melee.iso", 4096, 0, fh)
+        game = self.wait_copied()
+        self.st.release("/GC ROMs/Melee.iso", fh)
+        self.st.tidy(now=game.last_close + 1)
+        self.assertTrue(game.dir.exists())
+        self.st.tidy(now=game.last_close + self.rs.IDLE_SECONDS + 1)
+        self.assertFalse(game.dir.exists())
+        self.assertEqual(self.st.games, {})
+
+    def test_no_copy_without_room_for_it(self):
+        st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=1 << 60)
+        fh = st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        with mock.patch.object(self.rs, "START_BYTES", 1):
+            self.assertEqual(st.read("/GC ROMs/Melee.iso", 10, 0, fh), self.data[:10])
+        __import__("time").sleep(0.2)
+        self.assertEqual(st.games["GC ROMs/Melee.iso"].copies, {})
+
+    def test_nothing_is_writable(self):
+        with self.assertRaises(OSError):
+            self.st.open("/GC ROMs/Melee.iso", os.O_RDWR)
+        self.assertEqual(self.st.getattr("/GC ROMs/Melee.iso")["st_mode"] & 0o222, 0)
+
+
+class RomLinksThroughTheCache(unittest.TestCase):
+    def test_links_move_to_the_mirror_and_back(self):
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "share/GBA ROMs/Zelda.gba")
+        conf = {"share": str(tmp / "share"), "roms": str(tmp / "roms"), "skip": [], "renames": {},
+                "rule": [{"folder": "GBA ROMs", "system": "gba", "match": ["*.gba"]}]}
+        link = tmp / "roms/gba/Zelda.gba"
+        with mock.patch.object(rom_links, "STREAM", str(tmp / "stream")):
+            rom_links.apply(dict(conf, via=conf["share"]))
+            self.assertEqual(os.readlink(link), str(tmp / "share/GBA ROMs/Zelda.gba"))
+            rom_links.apply(dict(conf, via=str(tmp / "stream")))
+            self.assertEqual(os.readlink(link), str(tmp / "stream/GBA ROMs/Zelda.gba"))
+            rom_links.apply(dict(conf, via=conf["share"]))
+            self.assertEqual(os.readlink(link), str(tmp / "share/GBA ROMs/Zelda.gba"))
+
+
 def read_state(path):
     import json
 

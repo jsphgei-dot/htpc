@@ -8,9 +8,12 @@ import sys
 import tomllib
 from pathlib import PurePosixPath
 
-from suite_common import CONFIG, expand, toml_string
+from suite_common import CONFIG, SHARE, expand, toml_string
 
 DEFAULT_CONFIG = CONFIG / "rom-links.toml"
+# With the game streaming cache on, links go through its mirror of the share instead of straight to the share
+STREAM_ON = SHARE / "rom-stream-on"
+STREAM = "~/Emulation/roms-stream"
 TAGS = re.compile(r"\s*\[[^\]]*\]")
 
 
@@ -19,6 +22,7 @@ def load(path):
         conf = tomllib.load(f)
     conf["share"] = expand(conf.get("share", "~/Emulation/roms-share"))
     conf["roms"] = expand(conf.get("roms", "~/Emulation/roms"))
+    conf["via"] = expand(STREAM) if sys.platform != "win32" and STREAM_ON.exists() else conf["share"]
     conf.setdefault("rule", [])
     conf.setdefault("skip", [])
     conf.setdefault("renames", {})
@@ -152,7 +156,7 @@ def plan(conf):
             inner = rel[len(rule["folder"]) + 1:]
             name = conf["renames"].get(rel) or default_name(rule, inner, is_dir)
             link = os.path.join(conf["roms"], *rule["system"].split("/"), name)
-            target = os.path.join(conf["share"], *rel.split("/"))
+            target = os.path.join(conf.get("via", conf["share"]), *rel.split("/"))
             if links.get(link, target) != target:
                 print(f"  {rel} skipped since another game already uses the name {name}", file=sys.stderr)
                 continue
@@ -160,9 +164,10 @@ def plan(conf):
     return links
 
 
-# Maps every symlink under the roms folder that points into the share to its target
+# Maps every symlink under the roms folder that points into the share or its streaming mirror to its target
 def existing(conf):
-    found, prefix = {}, conf["share"] + os.sep
+    mirror = [] if sys.platform == "win32" else [expand(STREAM)]
+    found, prefixes = {}, tuple({p + os.sep for p in [conf["share"], conf.get("via", conf["share"]), *mirror]})
     stack = [conf["roms"]]
     while stack:
         try:
@@ -172,7 +177,7 @@ def existing(conf):
         for entry in entries:
             if entry.is_symlink():
                 target = os.readlink(entry.path)
-                if target.startswith(prefix):
+                if target.startswith(prefixes):
                     found[entry.path] = target
             elif entry.is_dir():
                 stack.append(entry.path)
@@ -206,7 +211,9 @@ def apply(conf, dry_run=False):
 # Prints a skip list and renames that rebuild exactly the share links already in the roms folder
 def capture(conf):
     def by_target(links):
-        return {os.path.relpath(t, conf["share"]).replace(os.sep, "/"): os.path.basename(l) for l, t in links.items()}
+        def rel(t):
+            return os.path.relpath(t, conf["share"] if t.startswith(conf["share"] + os.sep) else expand(STREAM))
+        return {rel(t).replace(os.sep, "/"): os.path.basename(l) for l, t in links.items()}
 
     have = by_target(existing(conf))
     planned = by_target(plan(dict(conf, skip=[], renames={})))
