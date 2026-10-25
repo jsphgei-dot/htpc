@@ -21,7 +21,7 @@ done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/htpc" "$work/youtube-tv-kiosk"
-tar -C "$repo" --exclude=__pycache__ --exclude=tests -cf - linux shared | tar -C "$work/htpc" -xf -
+tar -C "$repo" --exclude=__pycache__ --exclude=tests --exclude=node_modules --exclude="*.map" -cf - linux shared | tar -C "$work/htpc" -xf -
 git -C "$repo" describe --always --dirty > "$work/htpc/VERSION" 2>/dev/null || echo unknown > "$work/htpc/VERSION"
 
 # The kiosk comes from its checkout so unreleased fixes ship, and uBlock Origin from its release zip
