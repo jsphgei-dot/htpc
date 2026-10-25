@@ -533,9 +533,10 @@ def drive_window():
     win = suite_gui.Window(tray_available=False)
     win.show()
 
+    # The window reads part states on a thread, so a click before that lands would flip the wrong way
     def settle():
         end = time.time() + 30
-        while win.busy and time.time() < end:
+        while (win.busy or win.probing) and time.time() < end:
             app.processEvents()
             time.sleep(0.05)
         app.processEvents()
@@ -546,6 +547,7 @@ def drive_window():
         check(system_state(key) == want, f"window checkbox turns {key} {onoff(want)}")
         check(win.rows[key].box.isChecked() == want, f"checkbox shows {key} {onoff(want)}")
 
+    settle()
     click("steam-autostart", False)
     check(Path(f"{STEAM_AUTOSTART}{BAK}").read_text() == MY_STEAM, "switching off keeps the existing Steam entry as a backup")
     click("steam-autostart", True)

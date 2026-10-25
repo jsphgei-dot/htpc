@@ -18,7 +18,7 @@ SYSTEM_UNITS=(usb-wake.service)
 SWITCHABLE_UNITS=(usb-wake.service)
 UDEV_RULES=(99-controller-wakeup.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer)
-SUITE_PY=(htpc_suite.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py)
+SUITE_PY=(htpc_suite.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py)
 declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py)
 BACKUP=.htpc-suite.bak
 KIOSK_REPO=jsphgei-dot/youtube-tv-kiosk
