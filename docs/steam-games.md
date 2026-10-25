@@ -21,6 +21,8 @@ Switching it off removes the shortcuts it added, takes its games back out of the
 
 `~/.config/htpc-suite/steam-games.toml`, placed from [`shared/suite/steam-games.toml`](../shared/suite/steam-games.toml) on first install. It was captured from the laptop's SRM shortcuts: 142 games and 32 app shortcuts. Generated on the laptop, all 173 that apply there match its existing shortcuts byte for byte. On 2026-10-23 the app shortcuts were trimmed to the three in use: the YouTube TV kiosk, Switchfin, and Minecraft through Prism Launcher (added then, since SRM never had it). The 30 dropped were 28 emulator shortcuts that had never been started, the broken ES-DE shortcut and Kodi. Four more (WALL-E, Luigi's Mansion on GameCube, Spirit Tracks on Wii U and ATV on PS2) were added on 2026-10-23 by [New games](#new-games): their links existed but SRM had never made shortcuts for them.
 
+The suite writes to this file itself (art pins and [new games](#new-games)), so an updated manifest from the repo is merged into yours rather than skipped: entries and keys that changed in your copy keep your version, everything else takes the repo's, and entries only your copy has stay. The version last installed is kept in the suite's `config-base` folder to compare against.
+
 ```toml
 [systems.gc]
 category = "Nintendo GameCube"

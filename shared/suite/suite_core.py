@@ -122,6 +122,14 @@ SETTINGS_FILES = (
     (None, "Applications/Cemu.AppImage", 0o755),
 )
 
+# Per user values that keep Game Bar and game capture from taking the Xbox button and Win+G
+GAME_BAR_VALUES = (
+    (r"Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0),
+    (r"Software\Microsoft\GameBar", "ShowStartupPanel", 0),
+    (r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0),
+    (r"System\GameConfigStore", "GameDVR_Enabled", 0),
+)
+
 COMPONENTS = [
     Component(
         "switchfin", "Switchfin", "Jellyfin client built for controllers", "Programs",
@@ -209,6 +217,11 @@ COMPONENTS = [
     Component(
         "steam-autostart", "Steam Big Picture at login", "Starts Steam straight into Big Picture", "System",
         Spec("user-files", files=(("steam.desktop", ".config/autostart/steam.desktop", 0o644),)), Spec("run-key", "Steam"),
+    ),
+    Component(
+        "game-bar-off", "Xbox Game Bar off", "Leaves the controller's Xbox button to Steam instead of opening Game Bar", "System",
+        None, Spec("registry", files=GAME_BAR_VALUES),
+        note="Also stops the \"find an app to open ms-gamingoverlay\" prompt once Game Bar is uninstalled",
     ),
     Component(
         "youtube-tv-kiosk", "YouTube TV kiosk", "Lets the Steam shortcut start youtube.com/tv in kiosk mode Brave", "System",
@@ -1008,6 +1021,53 @@ class SteamGames(Kind):
             raise SuiteError(str(e))
 
 
+# Sets HKCU DWORD values and keeps what each was, so switching off puts back the old value or removes one that wasn't there
+class Registry(Kind):
+    @staticmethod
+    def read(path, name):
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+                return winreg.QueryValueEx(k, name)[0]
+        except OSError:
+            return None
+
+    @classmethod
+    def state(cls, c):
+        return all(cls.read(path, name) == value for path, name, value in c.spec.files)
+
+    @classmethod
+    def enable(cls, c, params):
+        import winreg
+
+        ledger = read_json(LEDGER)
+        before = ledger.setdefault("registry", {}).setdefault(c.key, {})
+        for path, name, value in c.spec.files:
+            before.setdefault(f"{path}\t{name}", cls.read(path, name))
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, value)
+        write_json(LEDGER, ledger)
+
+    @classmethod
+    def disable(cls, c):
+        import winreg
+
+        ledger = read_json(LEDGER)
+        before = ledger.get("registry", {}).pop(c.key, {})
+        for path, name, value in c.spec.files:
+            old = before.get(f"{path}\t{name}")
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as k:
+                    if old is None:
+                        winreg.DeleteValue(k, name)
+                    else:
+                        winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, old)
+            except OSError:
+                pass
+        write_json(LEDGER, ledger)
+
+
 # The PS2 BIOS has to come from your own console, so a dump kept on the shared ROM folder is used where there is one
 def ps2_bios():
     folder = ROM_SHARE_LINK / "PS2 ROMs/ps2 bios"
@@ -1050,6 +1110,7 @@ class EmulatorSettings(Kind):
 
 
 KINDS = {
+    "registry": Registry,
     "emulator-settings": EmulatorSettings,
     "user-files": UserFiles,
     "emudeck-hook": EmuDeckHook,
@@ -1075,19 +1136,98 @@ def _digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+BASES = SHARE / "config-base"
+# Configs the suite itself also writes to, which are merged with a new version instead of being kept as they are
+MERGED = ("steam-games.toml",)
+
+
 # Places each editable config once and on later updates only replaces copies nobody has changed since
+# A merged config that was changed takes the new version's changes to entries it left alone
 def place_configs():
     ledger = read_json(LEDGER)
     placed = ledger.setdefault("configs", {})
     for src in sorted((FILES / "config").glob("*")):
         dest = CONFIG / src.name
+        base = BASES / src.name
         untouched = dest.exists() and placed.get(str(dest)) == _digest(dest)
         if not dest.exists() or (untouched and _digest(src) != placed[str(dest)]):
             if dest.exists():
                 dest.unlink()
             _copy(src, dest, 0o644)
             placed[str(dest)] = _digest(dest)
+        elif src.name in MERGED and base.exists() and _digest(base) != _digest(src):
+            merged = merge_toml(base.read_text(encoding="utf-8"), dest.read_text(encoding="utf-8"), src.read_text(encoding="utf-8"))
+            dest.write_text(merged, encoding="utf-8")
+            print(f"Merged the new {src.name} into yours")
+        if src.name in MERGED:
+            BASES.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, base)
     write_json(LEDGER, ledger)
+
+
+# Splits TOML into blocks keyed by their table header, with array entries told apart by appid (or title, or position)
+def toml_blocks(text):
+    raw = [[]]
+    for line in text.splitlines():
+        if line.startswith("["):
+            raw.append([])
+        raw[-1].append(line)
+    blocks, seen = {}, {}
+    for lines in raw:
+        head = lines[0].strip() if lines and lines[0].startswith("[") else ""
+        key = head
+        if head.startswith("[["):
+            found = _keys(lines)
+            ident = found.get("appid") or found.get("title")
+            key = f"{head}\t{ident.split('=', 1)[1].strip()}" if ident else head
+            seen[key] = seen.get(key, 0) + 1
+            if seen[key] > 1:
+                key = f"{key}\t{seen[key]}"
+        if lines or key:
+            blocks[key] = lines
+    return blocks
+
+
+def _keys(lines):
+    return {m.group(1): line for line in lines if (m := re.match(r"([A-Za-z0-9_.-]+)\s*=", line))}
+
+
+# Three way merge: keys changed in yours win, everything else follows the new version
+def merge_block(base, mine, new):
+    b, m, n = _keys(base), _keys(mine), _keys(new)
+    out, done = [], set()
+    for line in new:
+        k = re.match(r"([A-Za-z0-9_.-]+)\s*=", line)
+        k = k.group(1) if k else None
+        if k is None:
+            out.append(line)
+        elif m.get(k) != b.get(k):
+            if k in m:
+                out.append(m[k])
+            done.add(k)
+        else:
+            out.append(line)
+            done.add(k)
+    extra = [m[k] for k in m if k not in done and m.get(k) != b.get(k)]
+    while out and not out[-1].strip():
+        out.pop()
+    return out + extra + [""]
+
+
+def merge_toml(base, mine, new):
+    b, m, n = toml_blocks(base), toml_blocks(mine), toml_blocks(new)
+    out = []
+    for key, lines in n.items():
+        if key not in m:
+            if key not in b:
+                out.append(lines)
+            continue
+        out.append(m[key] if m[key] == lines else merge_block(b.get(key, []), m[key], lines))
+    for key, lines in m.items():
+        if key not in n and (key not in b or lines != b[key]):
+            out.append(lines)
+    text = "\n".join(line for block in out for line in block)
+    return re.sub(r"\n{3,}", "\n\n", text).rstrip("\n") + "\n"
 
 
 def outdated(components=None):

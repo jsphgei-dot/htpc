@@ -524,6 +524,53 @@ class WindowsComponents(unittest.TestCase):
         self.assertFalse(core.valid_share("fileserver", "../x"))
 
 
+class ManifestMerge(unittest.TestCase):
+    def test_new_version_merges_with_suite_edits(self):
+        import suite_core
+        base = ('roms = "~/Emulation/roms"\n\n[systems.gc]\ncategory = "GameCube"\n\n'
+                '[[app]]\ntitle = "kiosk.sh"\nappid = 1\nwindows = { exe = "k.exe" }\n\n'
+                '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n')
+        mine = ('roms = "D:/roms"\n\n[systems.gc]\ncategory = "GameCube"\n\n'
+                '[[app]]\ntitle = "kiosk.sh"\nappid = 1\nwindows = { exe = "k.exe" }\nsgdb = 9\n\n'
+                '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n\n'
+                '[[game]]\ntitle = "Found on the share"\nsystem = "gc"\nappid = 3\n')
+        new = ('roms = "~/Emulation/roms"\n\n[systems.gc]\ncategory = "GameCube"\nfolder = "gc"\n\n'
+               '[[app]]\ntitle = "kiosk"\nappid = 1\nwindows = { exe = "k.exe", options = "-A" }\n\n'
+               '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n\n'
+               '[[game]]\ntitle = "New in the repo"\nsystem = "gc"\nappid = 4\n')
+        merged = suite_core.merge_toml(base, mine, new)
+        self.assertIn('roms = "D:/roms"', merged)
+        self.assertIn('[systems.gc]\ncategory = "GameCube"\nfolder = "gc"', merged)
+        self.assertIn('[[app]]\ntitle = "kiosk"\nappid = 1\nwindows = { exe = "k.exe", options = "-A" }\nsgdb = 9\n', merged)
+        self.assertEqual(merged.count("appid = 1"), 1)
+        self.assertIn('title = "New in the repo"', merged)
+        self.assertIn('title = "Found on the share"', merged)
+        self.assertEqual(suite_core.merge_toml(base, base, new), new)
+
+
+@unittest.skipUnless(sys.platform == "win32", "uses the Windows registry")
+class GameBarOff(unittest.TestCase):
+    def test_values_are_set_and_put_back(self):
+        import winreg
+        import suite_core
+        path = r"Software\htpc-suite-test"
+        values = ((path, "Kept", 0), (path, "New", 0))
+        c = suite_core.Component("t", "T", "", "System", None, suite_core.Spec("registry", files=values))
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, "Kept", 0, winreg.REG_DWORD, 1)
+        ledger = Path(tempfile.mkdtemp()) / "ledger.json"
+        try:
+            with mock.patch.object(suite_core, "LEDGER", ledger):
+                self.assertFalse(suite_core.Registry.state(c))
+                suite_core.Registry.enable(c, {})
+                self.assertTrue(suite_core.Registry.state(c))
+                suite_core.Registry.disable(c)
+                self.assertEqual(suite_core.Registry.read(path, "Kept"), 1)
+                self.assertIsNone(suite_core.Registry.read(path, "New"))
+        finally:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+
+
 class EmulatorSettings(unittest.TestCase):
     def setUp(self):
         import emulator_settings
