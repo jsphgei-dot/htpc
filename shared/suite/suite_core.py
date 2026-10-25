@@ -521,6 +521,24 @@ class Package(Kind):
         return {c.key: c.spec.target in installed for c in components}
 
 
+# Updates are listed per installation, so each app is updated in the one it is installed in
+def flatpak_updates():
+    if not shutil.which("flatpak"):
+        return {}
+    found = {}
+    for scope in ("--user", "--system"):
+        for app in run(["flatpak", "remote-ls", scope, "--updates", "--app", "--columns=application"]).stdout.split():
+            found.setdefault(app, scope)
+    return found
+
+
+def update_flatpaks(apps, updates=None):
+    updates = flatpak_updates() if updates is None else updates
+    for app in apps:
+        if app in updates:
+            check(["flatpak", "update", updates[app], "-y", "--noninteractive", app], f"updating {app}")
+
+
 class Flatpak(Package):
     @staticmethod
     def enable(c, params):
@@ -529,6 +547,15 @@ class Flatpak(Package):
         check(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", s.target], f"installing {c.name}")
         if s.overrides:
             check(["flatpak", "override", "--user", *s.overrides, s.target], f"setting {c.name} folder access")
+
+    @staticmethod
+    def outdated(components):
+        updates = flatpak_updates()
+        return {c.key for c in components if c.spec.target in updates}
+
+    @staticmethod
+    def update(c):
+        update_flatpaks([c.spec.target])
 
     @staticmethod
     def disable(c):
@@ -1230,7 +1257,7 @@ def merge_toml(base, mine, new):
     return re.sub(r"\n{3,}", "\n\n", text).rstrip("\n") + "\n"
 
 
-def outdated(components=None):
+def kinds_outdated(components=None):
     groups = {}
     for c in components or AVAILABLE:
         groups.setdefault(c.spec.kind, []).append(c)
@@ -1238,6 +1265,32 @@ def outdated(components=None):
     for kind, members in groups.items():
         out |= KINDS[kind].outdated(members)
     return out
+
+
+# A switched on part also counts as behind when a program it needs, like Brave for the kiosk, has an update
+def needs_outdated(components=None):
+    with_needs = [c for c in components or AVAILABLE if c.needs]
+    if not with_needs:
+        return set()
+    newer = upgradable_winget() if WINDOWS else set(flatpak_updates())
+    wanted = [c for c in with_needs if newer & set(c.needs)]
+    states = all_states(wanted) if wanted else {}
+    return {c.key for c in wanted if states[c.key]}
+
+
+def update_needs(c):
+    if not WINDOWS:
+        update_flatpaks(c.needs)
+        return
+    newer = upgradable_winget()
+    for app in c.needs:
+        if app in newer:
+            check(["winget", "upgrade", "--id", app, "-e", "--silent", "--accept-package-agreements",
+                   "--accept-source-agreements", "--disable-interactivity"], f"updating {app}")
+
+
+def outdated(components=None):
+    return kinds_outdated(components) | needs_outdated(components)
 
 
 # Rewrites the suite's Steam shortcuts whose launch lines no longer match where the programs are now
@@ -1287,32 +1340,105 @@ def suite_behind():
     return int(git(src["repo"], "rev-list", "--count", f"{src['commit']}..@{{u}}").stdout.strip() or 0)
 
 
-# Pulls the checkout and reruns the installer, which restarts the tray app on the new code
+# The installers note where the kiosk files came from, a git checkout and its commit or a release tag
+KIOSK_SOURCE = SHARE / "kiosk-source.json"
+KIOSK_REPO = "jsphgei-dot/youtube-tv-kiosk"
+
+
+def kiosk_source():
+    try:
+        return json.loads(KIOSK_SOURCE.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+
+
+def latest_kiosk_release():
+    gh = which("gh")
+    if gh:
+        out = run([gh, "release", "view", "--repo", KIOSK_REPO, "--json", "tagName", "--jq", ".tagName"])
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    req = urllib.request.Request(f"https://api.github.com/repos/{KIOSK_REPO}/releases/latest", headers={"User-Agent": "htpc-suite"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)["tag_name"]
+    except (OSError, ValueError, KeyError):
+        raise SuiteError("could not reach the YouTube TV kiosk releases (log in with gh auth login)")
+
+
+# Says what is newer than the kiosk files the suite installed, or nothing when they are current or their source is unknown
+def kiosk_behind():
+    src = kiosk_source()
+    if src.get("repo") and src.get("commit"):
+        git(src["repo"], "fetch", "--quiet")
+        count = int(git(src["repo"], "rev-list", "--count", f"{src['commit']}..@{{u}}").stdout.strip() or 0)
+        return f"{count} new change{'s' if count != 1 else ''}" if count else ""
+    if src.get("release"):
+        latest = latest_kiosk_release()
+        return latest if latest != src["release"] else ""
+    return ""
+
+
+# The installer writes how a tray started update went here, and the tray app shows it once
+UPDATE_LOG = SHARE / "suite-update.log"
+UPDATE_RESULT = SHARE / "suite-update.result"
+
+
+def take_update_result():
+    try:
+        text = UPDATE_RESULT.read_text(encoding="utf-8-sig").strip()
+    except OSError:
+        return None
+    UPDATE_RESULT.unlink(missing_ok=True)
+    return text
+
+
+# Pulls the checkouts that are behind and reruns the installer, which restarts the tray app on the new code
 def update_suite():
     src = source()
     behind = suite_behind()
-    if not behind:
-        print("HTPC Suite is up to date")
-        return
-    git(src["repo"], "pull", "--ff-only", "--quiet")
-    if not WINDOWS:
-        print(f"Pulled {behind} new changes, so run linux/install.sh in {src['repo']} to install them")
-        return
-    log = open(SHARE / "suite-update.log", "w")
-    subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File",
-                      str(Path(src["repo"]) / "windows/install.ps1"), "-NoUpdate"],
-                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                     creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP)
-    print(f"Installing {behind} new change{'s' if behind != 1 else ''} to HTPC Suite, which restarts in a moment")
+    kiosk = ""
+    try:
+        kiosk = kiosk_behind()
+    except SuiteError as e:
+        print(f"Could not check the YouTube TV kiosk: {e}")
+    if not behind and not kiosk:
+        print("HTPC Suite and the YouTube TV kiosk are up to date")
+        return False
+    if behind:
+        git(src["repo"], "pull", "--ff-only", "--quiet")
+    kiosk_repo = kiosk_source().get("repo")
+    if kiosk and kiosk_repo:
+        git(kiosk_repo, "pull", "--ff-only", "--quiet")
+    UPDATE_RESULT.unlink(missing_ok=True)
+    log = open(UPDATE_LOG, "w")
+    if WINDOWS:
+        subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File",
+                          str(Path(src["repo"]) / "windows/install.ps1"), "-NoUpdate", "-FromTray"],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                         creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP)
+    else:
+        # Its own session keeps the installer going when it stops the tray app that started it
+        subprocess.Popen(["bash", str(Path(src["repo"]) / "linux/install.sh"), "--from-tray"],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    what = ([f"{behind} new HTPC Suite change{'s' if behind != 1 else ''}"] if behind else []) + \
+        ([f"the YouTube TV kiosk ({kiosk})"] if kiosk else [])
+    print(f"Installing {' and '.join(what)}, and HTPC Suite restarts in a moment")
+    return True
 
 
 # Updates every switched on part that is behind, or only the given keys, then keeps Steam pointed at them
 def update(keys=None):
     problems = []
-    for key in sorted(outdated([BY_KEY[k] for k in keys if k in BY_KEY] if keys else None)):
+    components = [BY_KEY[k] for k in keys if k in BY_KEY] if keys else None
+    kinds, needs = kinds_outdated(components), needs_outdated(components)
+    for key in sorted(kinds | needs):
         c = BY_KEY[key]
         try:
-            KINDS[c.spec.kind].update(c)
+            if key in needs:
+                update_needs(c)
+            if key in kinds:
+                KINDS[c.spec.kind].update(c)
             print(f"{c.name} updated")
         except (SuiteError, OSError) as e:
             problems.append(f"{c.name}: {e}")

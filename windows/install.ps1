@@ -1,6 +1,7 @@
 # Installs updates or removes the htpc suite and its tray app for the current Windows user
 # Nothing is switched on unless a flag asks for it since every part is opt in
 # Parts that are already on but out of date are updated unless -NoUpdate is passed
+# -FromTray is the tray app's Update now, which tells the tray how it went and never leaves it stopped
 [CmdletBinding()]
 param(
     [switch]$List,
@@ -11,6 +12,7 @@ param(
     [string]$SgdbKey = '',
     [string]$KioskZip = '',
     [switch]$NoUpdate,
+    [switch]$FromTray,
     [switch]$Uninstall
 )
 
@@ -170,6 +172,7 @@ function Save-Kiosk {
         Copy-Item -LiteralPath $KioskZip -Destination $zip
     } elseif (Get-Command gh -ErrorAction SilentlyContinue) {
         Invoke-Probe gh 'release', 'download', '--repo', $KioskRepo, '--pattern', $KioskAsset, '--output', $zip | Out-Null
+        $tag = Invoke-Probe gh 'release', 'view', '--repo', $KioskRepo, '--json', 'tagName', '--jq', '.tagName'
     }
     if (-not (Test-Path -LiteralPath $zip)) {
         try { Invoke-WebRequest "https://github.com/$KioskRepo/releases/latest/download/$KioskAsset" -OutFile $zip -UseBasicParsing } catch { }
@@ -184,6 +187,10 @@ function Save-Kiosk {
     $exe = Get-ChildItem -LiteralPath $unpacked -Recurse -Filter 'youtube-tv-kiosk.exe' | Select-Object -First 1
     if ($exe) { Copy-Fresh $exe.DirectoryName (Join-Path $Files 'youtube-tv-kiosk\youtube-tv-kiosk') }
     else { Write-Warning 'The kiosk release has no youtube-tv-kiosk.exe' }
+    # The tray app checks this tag for kiosk updates, and a zip of unknown version is never checked
+    $record = Join-Path $Share 'kiosk-source.json'
+    if ($exe -and $tag) { [ordered]@{ release = "$tag".Trim() } | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding UTF8 }
+    elseif ($exe) { Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $zip, $unpacked -Recurse -Force -ErrorAction SilentlyContinue
 }
 
@@ -338,6 +345,22 @@ if ($Uninstall) {
 } elseif ($List) {
     if (-not (Test-Path -LiteralPath $Py)) { throw 'The suite is not installed yet so run this without -List first' }
     & $Py $App --list
+} elseif ($FromTray) {
+    # Install-Suite can also leave through exit, which skips catch but still runs finally
+    $outcome = "HTPC Suite could not update, see $(Join-Path $Share 'suite-update.log')"
+    try {
+        Install-Suite
+        $outcome = 'HTPC Suite updated'
+    } catch {
+        $outcome = "HTPC Suite could not update: $_"
+        throw
+    } finally {
+        Set-Content -LiteralPath (Join-Path $Share 'suite-update.result') -Value $outcome -Encoding UTF8
+        $running = Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*htpc_suite.py*' }
+        if (-not $running -and (Test-Path -LiteralPath $PyW)) {
+            Start-Process -FilePath $PyW -ArgumentList "`"$App`" --hidden" -WorkingDirectory $Share
+        }
+    }
 } else {
     Install-Suite
 }

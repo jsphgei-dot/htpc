@@ -4,8 +4,8 @@ import os
 import sys
 import threading
 
-from PySide6.QtCore import QObject, QProcess, QTimer, Signal
-from PySide6.QtGui import QAction, QFont, QIcon
+from PySide6.QtCore import QObject, QPoint, QProcess, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap, QPolygon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu,
@@ -18,6 +18,9 @@ from htpc_suite import APP_NAME, INSTANCE_KEY
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "htpc_suite.py")
 STEAM_GAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steam_games.py")
 PENDING_CHECK_MS = 60000
+# The first update check waits for the network after login, then one runs every few hours
+FIRST_UPDATE_CHECK_MS = 2 * 60 * 1000
+UPDATE_CHECK_MS = 6 * 60 * 60 * 1000
 # pythonw has no console, so the work the window starts never opens a window of its own
 _PYTHONW = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
 PYTHON = _PYTHONW if core.WINDOWS and os.path.exists(_PYTHONW) else sys.executable
@@ -34,6 +37,24 @@ def app_icon():
         for png in sorted(ICONS.glob("controller-*.png")):
             icon.addFile(str(png))
     return QApplication.style().standardIcon(QStyle.SP_ComputerIcon) if icon.isNull() else icon
+
+# The tray shows this instead of the controller while updates wait, drawn as an arrow in a circle without an icon theme
+def update_icon():
+    icon = QIcon.fromTheme("system-software-update")
+    if not icon.isNull():
+        return icon
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor("#2e7d32"))
+    painter.drawEllipse(2, 2, 60, 60)
+    painter.setBrush(QColor("white"))
+    painter.drawRect(26, 13, 12, 21)
+    painter.drawPolygon(QPolygon([QPoint(15, 31), QPoint(49, 31), QPoint(32, 51)]))
+    painter.end()
+    return QIcon(pixmap)
 
 def add_captions(layout, c, indent=0):
     for text, style in ((c.description, ""), (c.note, "; font-style: italic")):
@@ -125,6 +146,9 @@ class Window(QWidget):
         self.add_games.hide()
         self.pending_seen = 0
         self.behind = set()
+        self.suite_behind = 0
+        self.kiosk_behind = ""
+        self.notified = set()
         self.update_all = QPushButton()
         self.update_all.setObjectName("update-all")
         self.update_all.setToolTip("Steam may close for a moment if its game shortcuts need pointing at the updated programs")
@@ -174,6 +198,11 @@ class Window(QWidget):
 
         self.tray_actions = {}
         self.menu = QMenu()
+        self.update_now = QAction("Update now", self.menu)
+        self.update_now.setObjectName("update-now")
+        self.update_now.triggered.connect(self.update_everything)
+        self.update_now.setVisible(False)
+        self.menu.addAction(self.update_now)
         self.menu.addAction("Show", lambda: self.show_window())
         self.menu.addAction("Check for updates", lambda: self.check_updates())
         self.menu.addSeparator()
@@ -196,9 +225,19 @@ class Window(QWidget):
         self.pending_timer.timeout.connect(self.check_pending)
         self.pending_timer.start(PENDING_CHECK_MS)
         self.check_pending()
+        self.update_timer = QTimer(self)
+        self.update_timer.timeout.connect(lambda: self.refresh(check_suite=True))
+        self.update_timer.start(UPDATE_CHECK_MS)
+        QTimer.singleShot(FIRST_UPDATE_CHECK_MS, lambda: self.refresh(check_suite=True))
 
     # Shows the button for games the ROM link timer found while Steam was open
+    # and how an update the tray started went, since the installer restarts the tray before it finishes
     def check_pending(self):
+        result = core.take_update_result()
+        if result:
+            self.status.setText(result)
+            if self.tray.isVisible():
+                self.tray.showMessage(APP_NAME, result)
         if "add-new-games" in self.busy:
             return
         import steam_games
@@ -249,6 +288,10 @@ class Window(QWidget):
                         result["suite"] = core.suite_behind()
                     except core.SuiteError as e:
                         result["suite_error"] = str(e)
+                    try:
+                        result["kiosk"] = core.kiosk_behind()
+                    except core.SuiteError as e:
+                        result["kiosk_error"] = str(e)
             except Exception as e:  # anything that breaks a probe is shown rather than ending the thread silently
                 result["error"] = str(e)
             self.probe.finished.emit(result)
@@ -271,28 +314,85 @@ class Window(QWidget):
                     self.show_state(c, self.states[c.key])
             names = [core.BY_KEY[k].name for k in sorted(self.behind)]
             self.update_all.setText(f"Update {len(names)} part{'s' if len(names) != 1 else ''}: {', '.join(names)}")
-            self.update_all.setEnabled("update" not in self.busy)
+            self.update_all.setEnabled(not self.updating())
             self.update_all.setVisible(bool(names))
             if self.status.text() == "Checking what is on...":
                 self.status.setText("")
             if result["check_suite"]:
-                self.show_check(names, result.get("suite", 0), result.get("suite_error"))
+                self.suite_behind, self.kiosk_behind = result.get("suite", 0), result.get("kiosk", "")
+                self.show_check(names, result.get("suite_error"), result.get("kiosk_error"))
+            self.show_updates()
         again, self.probe_again = self.probe_again, None
         if again is not None:
             self.refresh(again)
 
-    def show_check(self, names, suite, suite_error):
-        self.update_suite.setText(f"Update HTPC Suite ({suite} new change{'s' if suite != 1 else ''})")
-        self.update_suite.setEnabled("suite" not in self.busy)
+    def suite_updates(self):
+        suite, kiosk = self.suite_behind, self.kiosk_behind
+        return ([f"HTPC Suite ({suite} new change{'s' if suite != 1 else ''})"] if suite else []) + \
+            ([f"YouTube TV kiosk ({kiosk})"] if kiosk else [])
+
+    def show_check(self, names, suite_error, kiosk_error):
+        suite = self.suite_updates()
+        self.update_suite.setText(f"Update {' and '.join(suite)}")
+        self.update_suite.setEnabled(not self.updating())
         self.update_suite.setVisible(bool(suite))
-        found = ([f"HTPC Suite ({suite} new change{'s' if suite != 1 else ''})"] if suite else []) + names
+        found = suite + names
         text = f"Updates found: {', '.join(found)}" if found else "Everything is up to date"
         if suite_error:
             text += f". Could not check HTPC Suite itself: {suite_error}"
+        if kiosk_error:
+            text += f". Could not check the YouTube TV kiosk: {kiosk_error}"
         self.status.setText(text)
 
+    # Swaps the tray icon while anything has an update and sends one notification for each new one
+    def show_updates(self):
+        found = self.suite_updates() + [core.BY_KEY[k].name for k in sorted(self.behind)]
+        keys = ({"suite"} if self.suite_behind else set()) | ({"kiosk"} if self.kiosk_behind else set()) | self.behind
+        self.update_now.setText(f"Update now: {', '.join(found)}" if len(found) < 4 else f"Update now ({len(found)} updates)")
+        self.update_now.setVisible(bool(found))
+        self.update_now.setEnabled(not self.updating())
+        self.tray.setIcon(update_icon() if found else app_icon())
+        self.tray.setToolTip(f"{APP_NAME}: updates for {', '.join(found)}" if found else APP_NAME)
+        if keys - self.notified and self.tray.isVisible():
+            self.tray.showMessage(APP_NAME, f"Updates ready for {', '.join(found)}. Right click the tray icon and pick Update now.")
+        self.notified = keys
+
+    def updating(self):
+        return any(k in self.busy for k in ("update-all", "update", "suite"))
+
+    # The one click update from the tray menu, which runs without opening the window
+    def update_everything(self):
+        if self.updating():
+            return
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+        self.busy["update-all"] = proc
+        self.update_now.setEnabled(False)
+        self.update_all.setEnabled(False)
+        self.update_suite.setEnabled(False)
+        self.tray.setToolTip(f"{APP_NAME}: updating...")
+        self.status.setText("Updating everything...")
+        proc.finished.connect(lambda code, _status: self.updated_everything(proc, code))
+        proc.errorOccurred.connect(lambda _err: self.updated_everything(proc, -1))
+        proc.start(PYTHON, [CLI, "--update-all"])
+
+    def updated_everything(self, proc, code):
+        if self.busy.get("update-all") is not proc:
+            return
+        del self.busy["update-all"]
+        lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
+        text = "\n".join(lines) if code == 0 else (lines[-1] if lines else f"Could not update: {proc.errorString()}")
+        self.status.setText(text)
+        if self.tray.isVisible():
+            self.tray.showMessage(APP_NAME, text or "Everything is up to date",
+                                  QSystemTrayIcon.Information if code == 0 else QSystemTrayIcon.Warning)
+        self.update_all.setEnabled(True)
+        self.update_suite.setEnabled(True)
+        proc.deleteLater()
+        self.refresh(check_suite=True)
+
     def run_suite_update(self):
-        if "suite" in self.busy:
+        if self.updating():
             return
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.MergedChannels)
@@ -314,7 +414,7 @@ class Window(QWidget):
 
     # Runs the update for the given parts and the Steam shortcut check that follows it
     def update_parts(self, keys):
-        if "update" in self.busy or not keys:
+        if self.updating() or not keys:
             return
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.MergedChannels)

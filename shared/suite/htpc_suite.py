@@ -46,6 +46,12 @@ def cli_check():
               else "HTPC Suite is up to date")
     except core.SuiteError as e:
         print(f"Could not check HTPC Suite itself: {e}")
+    try:
+        kiosk = core.kiosk_behind()
+        print(f"The YouTube TV kiosk has an update ({kiosk}), run htpc-suite --update-suite" if kiosk
+              else "The YouTube TV kiosk is up to date")
+    except core.SuiteError as e:
+        print(f"Could not check the YouTube TV kiosk: {e}")
     return 0
 
 
@@ -59,6 +65,19 @@ def cli_update(keys):
     for p in problems:
         print(f"Could not update {p}", file=sys.stderr)
     return 1 if problems or unknown else 0
+
+
+# What the tray's one click update runs: the parts first, then the suite and kiosk, whose installer restarts the tray
+def cli_update_all():
+    problems = core.update()
+    for p in problems:
+        print(f"Could not update {p}", file=sys.stderr)
+    try:
+        core.update_suite()
+    except (core.SuiteError, OSError) as e:
+        print(f"Could not update HTPC Suite: {e}", file=sys.stderr)
+        problems.append(str(e))
+    return 1 if problems else 0
 
 
 def cli_switch(keys, enable, params_stdin):
@@ -97,7 +116,9 @@ def main():
     parser.add_argument("--update", type=keys_arg, nargs="?", const=[], metavar="KEYS",
                         help="update the parts that are on and out of date, or only the given ones, and keep Steam pointed at them")
     parser.add_argument("--check", action="store_true", help="list parts with updates and whether HTPC Suite itself is behind")
-    parser.add_argument("--update-suite", action="store_true", help="pull the newest HTPC Suite into its checkout and install it")
+    parser.add_argument("--update-suite", action="store_true",
+                        help="pull the newest HTPC Suite and YouTube TV kiosk into their checkouts and install them")
+    parser.add_argument("--update-all", action="store_true", help="update the parts, then HTPC Suite and the YouTube TV kiosk")
     parser.add_argument("--params-stdin", action="store_true", help="read details like the share login as JSON on stdin")
     parser.add_argument("--refresh-files", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key on stdin and save it")
@@ -124,6 +145,8 @@ def main():
         return cli_update(args.update)
     if args.check:
         return cli_check()
+    if args.update_all:
+        return cli_update_all()
     if args.update_suite:
         try:
             core.update_suite()

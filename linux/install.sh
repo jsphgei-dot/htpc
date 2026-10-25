@@ -48,6 +48,8 @@ Usage: $0 [options]
   --kargs           also add the kernel arguments from linux/README.md
   --uninstall       remove the suite and put back everything it changed,
                     including programs it installed
+  --from-tray       update with no terminal, as the tray app's Update now
+                    does; asks for a password only if system files changed
 EOF
 }
 
@@ -141,6 +143,7 @@ fetch_kiosk_release() {
     elif command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
         say "Downloading the latest YouTube TV kiosk release with gh"
         gh release download --repo "$KIOSK_REPO" --pattern "$(basename "$KIOSK_URL")" --output "$zip" >/dev/null 2>&1 || true
+        kiosk_tag=$(gh release view --repo "$KIOSK_REPO" --json tagName --jq .tagName 2>/dev/null || true)
     else
         say "Downloading the latest YouTube TV kiosk release"
         curl -fsSL "$KIOSK_URL" -o "$zip" 2>/dev/null || true
@@ -159,13 +162,16 @@ stage_kiosk() {
     rm -rf "$dest.new"
     mkdir -p "$dest.new"
     local scripts js
+    local record=""
     if [ -f "$src/linux/youtube-tv-kiosk.sh" ]; then
         say "Using the YouTube TV kiosk from $(cd "$src" && pwd)"
         scripts=$src/linux js=$src/shared/inject.js
+        record=$(source_record "$src")
     elif [ -n "$kiosk_dir" ]; then
         die "no YouTube TV kiosk checkout at $kiosk_dir"
     elif fetch_kiosk_release; then
         scripts=$release js=$release/inject.js
+        if [ -n "$kiosk_tag" ]; then record=$(printf '{"release": "%s"}' "$kiosk_tag"); fi
     else
         warn "keeping the YouTube TV kiosk files from the last install, if any"
         rm -rf "$dest.new"
@@ -189,6 +195,16 @@ stage_kiosk() {
     fi
     rm -rf "$dest"
     mv "$dest.new" "$dest"
+    # The tray app checks this source for kiosk updates, and a zip of unknown version is never checked
+    if [ -n "$record" ]; then echo "$record" > "$SHARE/kiosk-source.json"; else rm -f "$SHARE/kiosk-source.json"; fi
+}
+
+# Prints the git checkout holding DIR and its commit as JSON, or nothing when DIR is not in one
+source_record() {
+    local top commit
+    top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
+    commit=$(git -C "$top" rev-parse HEAD 2>/dev/null) || return 0
+    python3 -c 'import json, sys; print(json.dumps({"repo": sys.argv[1], "commit": sys.argv[2]}))' "$top" "$commit"
 }
 
 stage_all() {
@@ -241,6 +257,43 @@ keys = {"server": "SHARE_SERVER", "share": "SHARE_NAME", "username": "SHARE_USER
 print(json.dumps({k: os.environ[v] for k, v in keys.items()}))' | suite --enable rom-share --params-stdin
 }
 
+# Root owned files, run with sudo from a terminal or as root through pkexec for a tray update
+install_system_files() {
+    sudo install -D -m 0755 "$here/suite/htpc-suite-helper" "$HELPER"
+    for rule in "${UDEV_RULES[@]}"; do
+        sudo install -D -m 0644 "$here/udev/$rule" "$SYS_SHARE/udev/$rule"
+    done
+    sed 's/^User=.*/User=@USER@/' "$here/etc/plasmalogin.conf" | sudo install -D -m 0644 /dev/stdin "$SYS_SHARE/plasmalogin.conf"
+    for u in "${SYSTEM_UNITS[@]}"; do
+        put "$here/systemd-system/$u" "/etc/systemd/system/$u" 0644 sudo
+    done
+    sed "s/@USER@/$USER/" "$here/suite/49-htpc-suite.rules" | sudo install -D -m 0644 /dev/stdin "$POLKIT_RULE"
+    sudo systemctl daemon-reload
+    sudo systemctl try-restart "${SWITCHABLE_UNITS[@]}"
+}
+
+# Changes whenever a file install_system_files writes would change
+system_digest() {
+    {
+        cat "$here/suite/htpc-suite-helper" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules"
+        for u in "${SYSTEM_UNITS[@]}"; do render "$here/systemd-system/$u"; done
+        echo "$USER"
+    } | sha256sum
+}
+
+# A tray started update has no terminal, so it reports to the tray app through a file and never leaves the tray stopped
+finish_from_tray() {
+    local code=$?
+    if [ "$code" = 0 ]; then
+        echo "HTPC Suite updated" > "$SHARE/suite-update.result"
+    else
+        echo "HTPC Suite could not update, see $SHARE/suite-update.log" > "$SHARE/suite-update.result"
+    fi
+    if ! pgrep -u "$USER" -f 'htpc_suite[.]py' >/dev/null && [ -x "$BIN/htpc-suite" ]; then
+        setsid -f "$BIN/htpc-suite" --hidden >/dev/null 2>&1
+    fi
+}
+
 install_suite() {
     local first=0 old new python
     [ -e "$SHARE/.installed" ] || first=1
@@ -251,7 +304,7 @@ install_suite() {
     else
         say "Updating the htpc suite (${old:-unknown} to $new)"
     fi
-    sudo -v
+    if [ "$from_tray" = 0 ]; then sudo -v; fi
     mkdir -p "$SHARE"
 
     say "Checking dependencies"
@@ -277,25 +330,29 @@ install_suite() {
     render "$here/suite/htpc-suite.desktop" | install -D -m 0644 /dev/stdin "$HOME/.local/share/applications/htpc-suite.desktop"
     render "$here/suite/htpc-suite.desktop" | sed "s#^Exec=.*#& --hidden#" | install -D -m 0644 /dev/stdin "$AUTOSTART/htpc-suite.desktop"
 
-    say "Installing system files (sudo)"
-    sudo install -D -m 0755 "$here/suite/htpc-suite-helper" "$HELPER"
-    for rule in "${UDEV_RULES[@]}"; do
-        sudo install -D -m 0644 "$here/udev/$rule" "$SYS_SHARE/udev/$rule"
-    done
-    sed 's/^User=.*/User=@USER@/' "$here/etc/plasmalogin.conf" | sudo install -D -m 0644 /dev/stdin "$SYS_SHARE/plasmalogin.conf"
-    for u in "${SYSTEM_UNITS[@]}"; do
-        put "$here/systemd-system/$u" "/etc/systemd/system/$u" 0644 sudo
-    done
-    sed "s/@USER@/$USER/" "$here/suite/49-htpc-suite.rules" | sudo install -D -m 0644 /dev/stdin "$POLKIT_RULE"
-    sudo systemctl daemon-reload
+    if [ "$from_tray" = 0 ]; then
+        say "Installing system files (sudo)"
+        install_system_files
+        system_digest > "$SHARE/system.sha256"
+    elif system_digest | cmp -s - "$SHARE/system.sha256"; then
+        say "System files are unchanged"
+    else
+        say "Installing changed system files (asks for your password)"
+        pkexec env HOME="$HOME" USER="$USER" bash "$here/install.sh" --system-files
+        system_digest > "$SHARE/system.sha256"
+    fi
     systemctl --user daemon-reload
 
     say "Refreshing the parts that are switched on"
     "$BIN/htpc-suite" --refresh-files
-    sudo "$HELPER" refresh
+    # The polkit rule lets the helper run without a password, so a tray update stays silent here
+    if [ "$from_tray" = 1 ]; then pkexec "$HELPER" refresh; else sudo "$HELPER" refresh; fi
     systemctl --user try-restart l3r3-quit.service
-    sudo systemctl try-restart "${SWITCHABLE_UNITS[@]}"
     echo "$new" > "$SHARE/.installed"
+    # The tray app checks this checkout for suite updates
+    local record
+    record=$(source_record "$here")
+    if [ -n "$record" ]; then echo "$record" > "$SHARE/source.json"; fi
 
     if [ -n "$sgdb_key" ]; then
         printf '%s\n' "$sgdb_key" | "$BIN/htpc-suite" --save-sgdb-key
@@ -389,6 +446,9 @@ rom_share=""
 sgdb_key=""
 kiosk_dir=""
 kiosk_zip=""
+kiosk_tag=""
+from_tray=0
+first=0
 add() { if [ -n "$1" ]; then echo "$1,$2"; else echo "$2"; fi; }
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -404,12 +464,20 @@ while [ $# -gt 0 ]; do
         --sgdb-key) [ $# -ge 2 ] || die "--sgdb-key needs a key"; sgdb_key=$2; shift ;;
         --kiosk) [ $# -ge 2 ] || die "--kiosk needs a folder"; kiosk_dir=$2; shift ;;
         --kiosk-zip) [ $# -ge 2 ] || die "--kiosk-zip needs a file"; kiosk_zip=$(realpath "$2"); shift ;;
+        --from-tray) from_tray=1 ;;
+        --system-files) mode=system ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
     shift
 done
+if [ "$mode" = system ]; then
+    [ "$(id -u)" -eq 0 ] || die "--system-files is run as root by a tray update"
+    install_system_files
+    exit 0
+fi
 [ "$(id -u)" -ne 0 ] || die "run this as your normal user, not root"
+if [ "$from_tray" = 1 ]; then trap finish_from_tray EXIT; fi
 
 case "$mode" in
     install) install_suite ;;

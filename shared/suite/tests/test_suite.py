@@ -691,5 +691,107 @@ class EmulatorSettings(unittest.TestCase):
         self.assertEqual(play.emulators("C:\\x\\other.exe"), ([], [], None))
 
 
+class Updates(unittest.TestCase):
+    def setUp(self):
+        with mock.patch.object(sys, "platform", "linux"):
+            import suite_common
+            import suite_core
+
+            importlib.reload(suite_common)
+            self.core = importlib.reload(suite_core)
+
+    def tearDown(self):
+        import suite_common
+        import suite_core
+
+        importlib.reload(suite_common)
+        importlib.reload(suite_core)
+
+    def remote_ls(self, user="", system=""):
+        return lambda cmd, **kw: mock.Mock(returncode=0, stdout=user if "--user" in cmd else system)
+
+    def test_flatpak_updates_remember_their_installation(self):
+        core = self.core
+        with mock.patch.object(core.shutil, "which", return_value="flatpak"), \
+                mock.patch.object(core, "run", side_effect=self.remote_ls("com.brave.Browser\n", "net.pcsx2.PCSX2\n")):
+            self.assertEqual(core.flatpak_updates(), {"com.brave.Browser": "--user", "net.pcsx2.PCSX2": "--system"})
+            self.assertEqual(core.Flatpak.outdated([core.BY_KEY["pcsx2"], core.BY_KEY["cemu"]]), {"pcsx2"})
+
+    def test_kiosk_is_behind_when_brave_has_an_update(self):
+        core = self.core
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        with mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}), \
+                mock.patch.object(core, "all_states", return_value={kiosk.key: True}):
+            self.assertEqual(core.needs_outdated([kiosk]), {kiosk.key})
+        with mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}), \
+                mock.patch.object(core, "all_states", return_value={kiosk.key: False}):
+            self.assertEqual(core.needs_outdated([kiosk]), set())
+
+    def test_update_takes_needed_flatpaks_from_their_installation(self):
+        core = self.core
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        with mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--system"}), \
+                mock.patch.object(core, "all_states", return_value={kiosk.key: True}), \
+                mock.patch.object(core, "kinds_outdated", return_value=set()), \
+                mock.patch.object(core, "repoint_steam", return_value=[]), mock.patch.object(core, "check") as check:
+            self.assertEqual(core.update([kiosk.key]), [])
+        check.assert_called_once_with(["flatpak", "update", "--system", "-y", "--noninteractive", "com.brave.Browser"],
+                                      "updating com.brave.Browser")
+
+    def test_kiosk_checkout_counts_commits_it_is_behind(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "kiosk-source.json").write_text('{"repo": "/k", "commit": "abc"}')
+
+        def git(repo, *args):
+            return mock.Mock(stdout="2\n" if args[0] == "rev-list" else "")
+
+        with mock.patch.object(core, "KIOSK_SOURCE", tmp / "kiosk-source.json"), mock.patch.object(core, "git", side_effect=git):
+            self.assertEqual(core.kiosk_behind(), "2 new changes")
+
+    def test_kiosk_release_compares_tags(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "kiosk-source.json").write_text('{"release": "v1.4"}', encoding="utf-8-sig")
+        with mock.patch.object(core, "KIOSK_SOURCE", tmp / "kiosk-source.json"):
+            with mock.patch.object(core, "latest_kiosk_release", return_value="v1.5"):
+                self.assertEqual(core.kiosk_behind(), "v1.5")
+            with mock.patch.object(core, "latest_kiosk_release", return_value="v1.4"):
+                self.assertEqual(core.kiosk_behind(), "")
+        with mock.patch.object(core, "KIOSK_SOURCE", tmp / "missing.json"):
+            self.assertEqual(core.kiosk_behind(), "")
+
+    def test_update_result_is_shown_once(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(core, "UPDATE_RESULT", tmp / "suite-update.result"):
+            self.assertIsNone(core.take_update_result())
+            (tmp / "suite-update.result").write_text("HTPC Suite updated\n")
+            self.assertEqual(core.take_update_result(), "HTPC Suite updated")
+            self.assertIsNone(core.take_update_result())
+
+    def test_nothing_new_starts_no_installer(self):
+        core = self.core
+        with mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}), \
+                mock.patch.object(core, "suite_behind", return_value=0), mock.patch.object(core, "kiosk_behind", return_value=""), \
+                mock.patch.object(core.subprocess, "Popen") as popen:
+            self.assertFalse(core.update_suite())
+        popen.assert_not_called()
+
+    def test_kiosk_update_pulls_its_checkout_and_reinstalls_quietly(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "kiosk-source.json").write_text('{"repo": "/k", "commit": "abc"}')
+        with mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}), \
+                mock.patch.object(core, "suite_behind", return_value=0), mock.patch.object(core, "kiosk_behind", return_value="1 new change"), \
+                mock.patch.object(core, "KIOSK_SOURCE", tmp / "kiosk-source.json"), mock.patch.object(core, "UPDATE_LOG", tmp / "log"), \
+                mock.patch.object(core, "UPDATE_RESULT", tmp / "result"), \
+                mock.patch.object(core, "git") as git, mock.patch.object(core.subprocess, "Popen") as popen:
+            self.assertTrue(core.update_suite())
+        git.assert_called_once_with("/k", "pull", "--ff-only", "--quiet")
+        self.assertEqual(popen.call_args.args[0], ["bash", "/h/linux/install.sh", "--from-tray"])
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
+
+
 if __name__ == "__main__":
     unittest.main()
