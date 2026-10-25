@@ -253,6 +253,11 @@ COMPONENTS = [
         needs=("Brave.Brave", "AntiMicroX.antimicrox") if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
     ),
     Component(
+        "decky-panel", "Panel in Steam", "Save sync, the game cache and updates in Big Picture's quick access menu", "System",
+        Spec("decky-panel", "homebrew/plugins/htpc-suite"),
+        note="Linux only. Needs Decky Loader, which restarts for a moment when the panel is switched on or updated",
+    ),
+    Component(
         "autologin", "Autologin", "Logs straight into Plasma at boot", "System", Spec("autologin", "/etc/plasmalogin.conf"),
     ),
     Component(
@@ -1109,6 +1114,24 @@ class RomStream(UserUnit):
         UserUnit.disable(c)
 
 
+# The root helper copies the panel into Decky Loader's root owned plugin folder
+class DeckyPanel(Elevated):
+    released = True
+
+    @staticmethod
+    def state(c):
+        try:
+            return '"HTPC Suite"' in (HOME / c.spec.target / "plugin.json").read_text()
+        except OSError:
+            return False
+
+    @staticmethod
+    def enable(c, params):
+        if not (HOME / "homebrew/plugins").is_dir():
+            raise SuiteError("Decky Loader is not installed, so get it from decky.xyz first")
+        Elevated.enable(c, params)
+
+
 # A switch the launch hooks and the tray app read, which needs the shared folder to sync with
 class SaveSync(Kind):
     @staticmethod
@@ -1243,6 +1266,7 @@ KINDS = {
     "steam-games": SteamGames,
     "save-sync": SaveSync,
     "rom-stream": RomStream,
+    "decky-panel": DeckyPanel,
 }
 
 

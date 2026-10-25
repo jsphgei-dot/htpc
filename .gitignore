@@ -8,3 +8,8 @@ __pycache__/
 
 # Single file installer built by linux/build-installer.sh
 dist/
+
+# Build tools and source maps of the Decky panel, whose built dist/index.js is kept
+linux/decky/htpc-suite/node_modules/
+!linux/decky/htpc-suite/dist/
+linux/decky/htpc-suite/dist/*.map

@@ -20,6 +20,8 @@ MOUNT = HOME / "Emulation/roms-stream"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "htpc-stream"
 ON = SHARE / "rom-stream-on"
 LOG = SHARE / "rom-stream.log"
+# How far each game in play has copied, for the HTPC Suite panel in Steam
+STATUS = SHARE / "rom-stream-status.json"
 CHUNK = 4 << 20
 # A game counts as played once this much of it was read or it stayed open this long
 START_BYTES = 16 << 20
@@ -281,6 +283,23 @@ class Stream:
             os.close(src)
         return not game.cancel.is_set()
 
+    def status(self):
+        games = []
+        for g in list(self.games.values()):
+            copies = list(g.copies.values())
+            if not g.started:
+                continue
+            total = sum(c.chunks for c in copies) or 1
+            games.append({"game": g.rel.split("/")[-1], "system": g.rel.split("/")[0], "open": g.opens > 0,
+                          "percent": round(100 * sum(c.chunks - c.left for c in copies) / total) if copies else 0,
+                          "copying": bool(copies)})
+        return {"games": games, "time": time.time()}
+
+    def write_status(self):
+        from suite_common import write_json
+
+        write_json(STATUS, self.status())
+
     # A game nobody has open for a while is forgotten and its copy deleted
     def tidy(self, now=None):
         now = now or time.time()
@@ -320,9 +339,10 @@ def mount(stream, where=MOUNT):
 
 def tidy_loop(stream):
     while True:
-        time.sleep(10)
+        time.sleep(2)
         try:
             stream.tidy()
+            stream.write_status()
         except Exception as e:  # noqa: BLE001
             log(f"tidy failed: {e!r}")
 

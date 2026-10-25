@@ -389,6 +389,27 @@ def fake_share():
         write(FAKE_SHARE / rel, rel)
 
 
+# The container's Decky Loader plugin folder is root owned inside a user owned ~/homebrew, like a real install
+def check_steam_panel():
+    plugins = HOME / "homebrew/plugins"
+    panel = plugins / "htpc-suite"
+    staged = Path("/usr/local/share/htpc-suite/decky/htpc-suite/plugin.json")
+    out = installer("--enable", "decky-panel")
+    check(out.returncode == 0 and (panel / "dist/index.js").exists() and (panel / "main.py").exists(), "Steam panel placed in Decky's plugin folder")
+    check("_root" not in (panel / "plugin.json").read_text(), "Steam panel never asks Decky to run it as root")
+    check(run("stat", "-c", "%U", str(panel / "main.py")).stdout.strip() == "root", "Steam panel files are root owned like Decky's own")
+    out = installer("--disable", "decky-panel")
+    check(out.returncode == 0 and not panel.exists(), "Steam panel removed when switched off")
+    run("sudo", "mv", str(plugins), f"{plugins}.real")
+    plugins.symlink_to("/usr/local/share")
+    out = installer("--enable", "decky-panel")
+    check(out.returncode != 0 and staged.exists(), "helper refuses a plugin folder swapped for a link instead of copying through it")
+    plugins.unlink()
+    run("sudo", "mv", f"{plugins}.real", str(plugins))
+    out = installer("--enable", "decky-panel")
+    check(out.returncode == 0 and panel.exists(), "Steam panel back on")
+
+
 def phase_cli():
     start_api()
     out = run("bash", str(SRC / "install.sh"), "--list")
@@ -411,6 +432,8 @@ def phase_cli():
     check("ds-phone-vnc.service" in run("systemctl", "--user", "list-unit-files", "ds-phone-vnc.service").stdout, "phone share unit known to systemd")
     key = CONFIG / "steamgriddb.key"
     check(key.read_text().strip() == "testkey" and oct(key.stat().st_mode & 0o777) == "0o600", "SteamGridDB key saved readable only by this user")
+
+    check_steam_panel()
 
     out = installer("--disable", "emulator-settings")
     check(out.returncode == 0 and CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage", "switching emulator settings off puts the old files back")
@@ -685,6 +708,7 @@ def phase_uninstall():
     check(not (HOME / ".local/bin/htpc-rom-links").exists() and not (HOME / ".local/bin/htpc-steam-games").exists(), "suite commands removed")
     check(not (HOME / ".config/autostart/htpc-suite.desktop").exists(), "tray autostart removed")
     check(not Path("/usr/local/libexec/htpc-suite-helper").exists(), "helper removed")
+    check(not (HOME / "homebrew/plugins/htpc-suite").exists() and (HOME / "homebrew/plugins").is_dir(), "Steam panel removed and Decky's folder kept")
     check(run("sudo", "test", "-e", "/etc/polkit-1/rules.d/49-htpc-suite.rules").returncode != 0, "polkit rule removed")
     check(not Path("/etc/systemd/system/usb-wake.service").exists(), "system units removed")
     check(not Path("/etc/udev/rules.d/99-controller-wakeup.rules").exists(), "udev rules removed")

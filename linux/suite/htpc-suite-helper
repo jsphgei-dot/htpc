@@ -82,6 +82,49 @@ file() {
     if [ "$1" = enable ]; then place "$2"; else unplace "$2"; fi
 }
 
+# The Steam panel goes into Decky Loader's root owned plugin folder from the root owned staged copy only, never from
+# the user's files, and never as a plugin Decky would run as root
+DECKY_SRC=$SHARE/decky/htpc-suite
+
+decky_dest() {
+    local user home plugins
+    user=$(login_user)
+    home=$(getent passwd "$user" | cut -d: -f6)
+    plugins=$home/homebrew/plugins
+    if [ -L "$home/homebrew" ] || [ -L "$plugins" ] || [ ! -d "$plugins" ] || [ "$(stat -c %U "$plugins")" != root ] \
+        || [ "$(realpath "$plugins")" != "$(realpath "$home")/homebrew/plugins" ]; then
+        echo "Decky Loader's plugin folder is missing or not where it should be" >&2
+        exit 1
+    fi
+    echo "$plugins/htpc-suite"
+}
+
+place_decky() {
+    local dest
+    dest=$(decky_dest)
+    if [ ! -f "$DECKY_SRC/plugin.json" ] || grep -q '_root' "$DECKY_SRC/plugin.json"; then
+        echo "the staged Steam panel is missing or asks for root" >&2
+        exit 1
+    fi
+    rm -rf "$dest.new"
+    cp -r "$DECKY_SRC" "$dest.new"
+    chmod -R a+rX,go-w "$dest.new"
+    rm -rf "$dest"
+    mv "$dest.new" "$dest"
+    own "$dest"
+    systemctl try-restart plugin_loader.service || true
+}
+
+unplace_decky() {
+    local dest
+    dest=$(decky_dest)
+    if owned "$dest"; then
+        rm -rf "$dest"
+        disown_path "$dest"
+        systemctl try-restart plugin_loader.service || true
+    fi
+}
+
 rom_share_paths() {
     local user home
     user=$(login_user)
@@ -190,6 +233,7 @@ case "${1:-}" in
             controller-wake) file "$1" /etc/udev/rules.d/99-controller-wakeup.rules; reload_udev usb ;;
             autologin) file "$1" "$LOGIN" ;;
             rom-share) if [ "$1" = enable ]; then enable_rom_share; else disable_rom_share; fi ;;
+            decky-panel) if [ "$1" = enable ]; then place_decky; else unplace_decky; fi ;;
             *) echo "unknown component: ${2:-}" >&2; exit 2 ;;
         esac
         ;;
@@ -204,6 +248,11 @@ case "${1:-}" in
             fi
         done < <(managed)
         [ "$changed" = 0 ] || reload_udev usb
+        # A Decky Loader that was removed since leaves nothing to refresh
+        if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null && dest=$(decky_dest 2>/dev/null) \
+            && ! diff -rq "$DECKY_SRC" "$dest" >/dev/null 2>&1; then
+            place_decky
+        fi
         ;;
     purge)
         while read -r dest; do
@@ -212,6 +261,7 @@ case "${1:-}" in
                 mv "$dest$BACKUP" "$dest"
             fi
         done < <(managed)
+        if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null; then (unplace_decky) || true; fi
         rm -f "$OWNED"
         purge_rom_share
         reload_udev

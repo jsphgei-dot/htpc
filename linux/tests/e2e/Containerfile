@@ -9,6 +9,7 @@ RUN useradd -m tester \
     && mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/tester \
     && printf '# distro default\n[General]\n' > /etc/plasmalogin.conf \
     && echo '//oldserver/ROMs /home/tester/Emulation/roms-share cifs credentials=/etc/old-cred,noauto,nofail,x-systemd.automount 0 0' >> /etc/fstab
+RUN mkdir -p /home/tester/homebrew/plugins && chown tester:tester /home/tester/homebrew
 RUN mkdir -p /etc/systemd/system/user@.service.d \
     && printf '[Service]\nEnvironment=XDG_RUNTIME_DIR=/run/user/%%i\n' > /etc/systemd/system/user@.service.d/e2e.conf \
     && systemctl mask systemd-oomd.service systemd-oomd.socket

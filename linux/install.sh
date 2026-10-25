@@ -24,6 +24,8 @@ BACKUP=.htpc-suite.bak
 KIOSK_REPO=jsphgei-dot/youtube-tv-kiosk
 KIOSK_URL=https://github.com/$KIOSK_REPO/releases/latest/download/youtube-tv-kiosk-linux.zip
 VNC_BOX=vnc-box
+# The built Steam panel for Decky Loader, staged root owned so the helper never copies user files into Decky
+DECKY_FILES=(plugin.json package.json main.py dist/index.js)
 
 usage() {
     cat <<EOF
@@ -268,6 +270,10 @@ install_system_files() {
         put "$here/systemd-system/$u" "/etc/systemd/system/$u" 0644 sudo
     done
     sed "s/@USER@/$USER/" "$here/suite/49-htpc-suite.rules" | sudo install -D -m 0644 /dev/stdin "$POLKIT_RULE"
+    sudo rm -rf "$SYS_SHARE/decky"
+    for f in "${DECKY_FILES[@]}"; do
+        sudo install -D -m 0644 "$here/decky/htpc-suite/$f" "$SYS_SHARE/decky/htpc-suite/$f"
+    done
     sudo systemctl daemon-reload
     sudo systemctl try-restart "${SWITCHABLE_UNITS[@]}"
 }
@@ -275,7 +281,8 @@ install_system_files() {
 # Changes whenever a file install_system_files writes would change
 system_digest() {
     {
-        cat "$here/suite/htpc-suite-helper" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules"
+        cat "$here/suite/htpc-suite-helper" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
+            "${DECKY_FILES[@]/#/$here/decky/htpc-suite/}"
         for u in "${SYSTEM_UNITS[@]}"; do render "$here/systemd-system/$u"; done
         echo "$USER"
     } | sha256sum

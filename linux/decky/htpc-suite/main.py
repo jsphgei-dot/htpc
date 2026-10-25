@@ -1,0 +1,111 @@
+# Backend of the HTPC Suite panel in Steam, run by Decky Loader as the user and never as root
+# It only calls the suite's own commands and reads the status files they write
+import asyncio
+import json
+import os
+import time
+
+import decky
+
+HOME = decky.DECKY_USER_HOME
+SHARE = os.path.join(HOME, ".local/share/htpc-suite")
+BIN = os.path.join(HOME, ".local/bin")
+SAVE_SYNC = os.path.join(BIN, "htpc-save-sync")
+SUITE = os.path.join(BIN, "htpc-suite")
+# The cache service rewrites its status every two seconds, so an older file means it is not running
+STREAM_FRESH = 15
+POLL = 30
+
+
+# The suite's commands want the desktop session, since an update restarts the tray app
+def session_env():
+    run = f"/run/user/{os.getuid()}"
+    env = dict(os.environ, HOME=HOME, PATH=f"{BIN}:/usr/local/bin:/usr/bin:/bin", XDG_RUNTIME_DIR=run,
+               DBUS_SESSION_BUS_ADDRESS=f"unix:path={run}/bus", DISPLAY=os.environ.get("DISPLAY", ":0"))
+    if os.path.exists(os.path.join(run, "wayland-0")):
+        env["WAYLAND_DISPLAY"] = "wayland-0"
+    return env
+
+
+async def run(*args, timeout=600):
+    proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+                                                env=session_env())
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        return -1, "took too long"
+    return proc.returncode, out.decode(errors="replace").strip()
+
+
+def read_json(name):
+    try:
+        with open(os.path.join(SHARE, name), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def last_json(text):
+    for line in reversed(text.splitlines()):
+        try:
+            return json.loads(line)
+        except ValueError:
+            continue
+    return None
+
+
+class Plugin:
+    async def status(self):
+        if not os.path.exists(SAVE_SYNC):
+            return {"installed": False, "saves": None, "stream": None, "updates": None}
+        code, out = await run(SAVE_SYNC, "status", timeout=30)
+        saves = json.loads(out) if code == 0 and out.startswith("{") else None
+        stream = read_json("rom-stream-status.json")
+        if stream and time.time() - stream.get("time", 0) > STREAM_FRESH:
+            stream = None
+        return {"installed": True, "saves": saves, "stream": stream, "updates": read_json("updates.json")}
+
+    async def sync_now(self):
+        code, out = await run(SAVE_SYNC, "sync", timeout=300)
+        return last_json(out) or {"errors": [out or f"exit {code}"]}
+
+    async def resolve(self, key, keep):
+        if keep not in ("here", "shared"):
+            return False
+        code, _ = await run(SAVE_SYNC, "resolve", key, keep, timeout=60)
+        return code == 0
+
+    async def resolve_all(self, keep):
+        if keep not in ("here", "shared"):
+            return False
+        code, _ = await run(SAVE_SYNC, "resolve-all", keep, timeout=120)
+        return code == 0
+
+    async def update_now(self):
+        code, out = await run(SUITE, "--update-all", timeout=3600)
+        return out or ("Everything is up to date" if code == 0 else f"Update failed (exit {code})")
+
+    # Toasts for save conflicts and updates the panel has not mentioned yet
+    async def watch(self):
+        seen_conflicts, seen_updates = set(), set()
+        while True:
+            try:
+                s = await self.status()
+                conflicts = set((s["saves"] or {}).get("conflicts", {}))
+                if conflicts - seen_conflicts:
+                    await decky.emit("conflicts", sorted(conflicts - seen_conflicts))
+                seen_conflicts = conflicts
+                found = set((s["updates"] or {}).get("found", []))
+                if found - seen_updates:
+                    await decky.emit("updates", sorted(found))
+                seen_updates = found
+            except Exception as e:  # noqa: BLE001
+                decky.logger.warning(f"status check failed: {e!r}")
+            await asyncio.sleep(POLL)
+
+    async def _main(self):
+        self.task = asyncio.get_event_loop().create_task(self.watch())
+
+    async def _unload(self):
+        self.task.cancel()

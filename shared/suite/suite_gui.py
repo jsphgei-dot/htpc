@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 from PySide6.QtCore import QObject, QPoint, QProcess, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap, QPolygon
@@ -406,6 +407,8 @@ class Window(QWidget):
         self.update_now.setText(f"Update now: {', '.join(found)}" if len(found) < 4 else f"Update now ({len(found)} updates)")
         self.update_now.setVisible(bool(found))
         self.update_now.setEnabled(not self.updating())
+        # The HTPC Suite panel in Steam shows the same list
+        core.write_json(core.SHARE / "updates.json", {"found": found, "time": time.time()})
         self.tray.setIcon(update_icon() if found else app_icon())
         self.tray.setToolTip(f"{APP_NAME}: updates for {', '.join(found)}" if found else APP_NAME)
         if keys - self.notified and self.tray.isVisible():
