@@ -5,7 +5,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QObject, QPoint, QProcess, Qt, QTimer, Signal
+from PySide6.QtCore import QLockFile, QObject, QPoint, QProcess, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap, QPolygon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
@@ -665,6 +665,19 @@ def ask_params(parent, c):
     return {f: e.text() for f, e in edits.items()}
 
 
+# Asks the running copy to show its window, giving it a few seconds in case it is still starting
+def show_running():
+    for _ in range(20):
+        socket = QLocalSocket()
+        socket.connectToServer(INSTANCE_KEY)
+        if socket.waitForConnected(250):
+            socket.write(b"show")
+            socket.waitForBytesWritten(500)
+            socket.disconnectFromServer()
+            return
+        time.sleep(0.25)
+
+
 def run(hidden):
     if core.WINDOWS:
         import ctypes
@@ -674,12 +687,14 @@ def run(hidden):
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName("htpc-suite")
     app.setQuitOnLastWindowClosed(False)
-    socket = QLocalSocket()
-    socket.connectToServer(INSTANCE_KEY)
-    if socket.waitForConnected(500):
-        socket.write(b"show")
-        socket.waitForBytesWritten(500)
-        socket.disconnectFromServer()
+    # Only the copy holding the lock runs, and a lock whose process died is taken over, so two launches at once
+    # or one during another's start up never leave two tray apps
+    core.SHARE.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(core.SHARE / "tray.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(0):
+        if not hidden:
+            show_running()
         return 0
     QLocalServer.removeServer(INSTANCE_KEY)
     server = QLocalServer()
