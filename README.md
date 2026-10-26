@@ -2,7 +2,7 @@
 
 The software stack that turns a portable laptop into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Minecraft or emulated games without touching a keyboard or mouse.
 
-It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows.md) of the stack.
+It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE) and Linux Mint 22 (Cinnamon), and there's a [Windows version](docs/windows.md) of the stack.
 
 **Installing it:** download `htpc-suite-setup.run` (built with `linux/build-installer.sh`), make it executable and open it. It installs the HTPC Suite tray app and opens its window, where each part is one tick box; parts that need details (like the shared ROM folder's login) ask for them in a small form. Everything starts off, so nothing changes until you tick it. From a checkout, `linux/install.sh` does the same.
 
@@ -11,11 +11,12 @@ It runs on **Bazzite Linux** today, and there's a [Windows version](docs/windows
 ## Requirements
 
 **Linux**
-* Bazzite (or another Fedora Atomic image) with KDE Plasma 6 on Wayland, plus Steam and Flatpak with Flathub
+* Bazzite (the main target), plain Fedora with KDE Plasma, or Linux Mint 22 with Cinnamon, plus Steam and Flatpak with Flathub
 * Python 3.11 or newer. PySide6 is used if it's there, otherwise the installer puts it in its own environment
-* `sudo` for the one time system setup
+* `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
 * A git clone of this repo, so the tray app can tell when the suite has an update (the single file installer can't)
-* Only for the parts that use them: `python3-evdev` (L3 + R3 quit), EmuDeck (its launchers, which save sync and the couch fixes hook into), Decky Loader (Panel in Steam), FUSE (game streaming cache, already on Bazzite), distrobox and `xdotool` (phone bottom screen), `gh` logged in (YouTube TV kiosk release, since that repo is private)
+* Autologin works with Plasma's login screen, SDDM and LightDM. L3 + R3 quit closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
+* Only for the parts that use them: EmuDeck (its launchers, which save sync and the couch fixes hook into), Decky Loader (Panel in Steam), distrobox (phone bottom screen), `gh` logged in (YouTube TV kiosk release, since that repo is private)
 
 **Windows**
 * Windows 10 or 11 with winget and Windows PowerShell 5.1

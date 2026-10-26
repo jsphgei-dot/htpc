@@ -349,7 +349,10 @@ def tidy_loop(stream):
 
 def main():
     # A crash can leave a dead mount and old copies behind
-    subprocess.run(["fusermount", "-uz", str(MOUNT)], capture_output=True)
+    for tool in ("fusermount3", "fusermount"):
+        if shutil.which(tool):
+            subprocess.run([tool, "-uz", str(MOUNT)], capture_output=True)
+            break
     shutil.rmtree(CACHE, ignore_errors=True)
     MOUNT.mkdir(parents=True, exist_ok=True)
     stream = Stream()

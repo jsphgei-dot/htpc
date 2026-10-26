@@ -29,6 +29,18 @@ SNI_LOG = Path("/tmp/sni-items")
 TITLE = "^HTPC Suite$"
 BAK = ".htpc-suite.bak"
 STEAM_AUTOSTART = HOME / ".config/autostart/steam.desktop"
+# Plasma's login screen has one config the suite backs up, while LightDM (Mint) and SDDM get a drop in of the suite's
+# own next to the distribution's config, which stays untouched
+PLASMA_LOGIN = Path("/etc/plasmalogin.conf")
+if PLASMA_LOGIN.exists():
+    DROPIN = DISTRO_LOGIN = USER_KEY = None
+elif Path("/etc/lightdm").is_dir():
+    DROPIN = Path("/etc/lightdm/lightdm.conf.d/90-htpc-suite-autologin.conf")
+    DISTRO_LOGIN, USER_KEY = Path("/etc/lightdm/lightdm.conf.d/70-linuxmint.conf"), "autologin-user"
+else:
+    DROPIN = Path("/etc/sddm.conf.d/zz-htpc-suite-autologin.conf")
+    DISTRO_LOGIN, USER_KEY = Path("/etc/sddm.conf.d/kde_settings.conf"), "User"
+DROP_IN_LOGIN = DROPIN is not None
 MY_STEAM = "[Desktop Entry]\nName=My own Steam entry\n"
 KIOSK = HOME / ".local/bin/youtube-tv-kiosk.sh"
 DEV_KIOSK = HOME / "dev/youtube-tv-kiosk.sh"
@@ -149,8 +161,9 @@ def system_state(key):
     if key == "youtube-tv-kiosk":
         return os.path.lexists(KIOSK)
     if key == "autologin":
-        p = Path("/etc/plasmalogin.conf")
-        return p.exists() and f"User={USER}" in p.read_text()
+        if DROP_IN_LOGIN:
+            return DROPIN.exists() and f"{USER_KEY}={USER}" in DROPIN.read_text()
+        return PLASMA_LOGIN.exists() and f"User={USER}" in PLASMA_LOGIN.read_text()
     if key == "usb-wake":
         return unit_state("usb-wake.service") == "enabled"
     if key == "controller-wake":
@@ -361,8 +374,8 @@ def phase_install():
     check(KIOSK.is_symlink() and DEV_KIOSK.read_text() == "# dev checkout\n", "existing kiosk symlink left alone")
     check(CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.exists(), "existing emulator settings and AppImages left alone")
     check(KWINRULES.read_text() == MY_KWIN, "existing KWin rules untouched")
-    check(Path("/etc/plasmalogin.conf").read_text().startswith("# distro default"), "login config untouched")
-    check(not Path(f"/etc/plasmalogin.conf{BAK}").exists(), "no login config backup until autologin is switched on")
+    check(login_config_untouched(), "login config untouched")
+    check(not Path(f"{PLASMA_LOGIN}{BAK}").exists(), "no login config backup until autologin is switched on")
 
     run("sudo", "systemctl", "stop", "polkit")
     out = run("sudo", "timeout", "3", "/usr/lib/polkit-1/polkitd")
@@ -408,6 +421,19 @@ def check_steam_panel():
     run("sudo", "mv", f"{plugins}.real", str(plugins))
     out = installer("--enable", "decky-panel")
     check(out.returncode == 0 and panel.exists(), "Steam panel back on")
+
+
+# The distribution's own login config is never changed: Plasma's is backed up and put back, LightDM's never touched
+def login_config_untouched():
+    if DROP_IN_LOGIN:
+        return DISTRO_LOGIN.read_text().startswith("# distro default") and not DROPIN.exists()
+    return PLASMA_LOGIN.read_text().startswith("# distro default")
+
+
+def login_config_kept_aside():
+    if DROP_IN_LOGIN:
+        return DISTRO_LOGIN.read_text().startswith("# distro default") and DROPIN.exists()
+    return Path(f"{PLASMA_LOGIN}{BAK}").read_text().startswith("# distro default")
 
 
 def phase_cli():
@@ -530,7 +556,7 @@ def phase_gui():
         check(wait_for(lambda: system_state(key), 30), f"tray menu turns {key} on")
         check(wait_for(lambda: tray.checked(NAMES[key])), f"tray menu shows {key} on")
         check(wait_for(lambda: tray.ready(NAMES[key]), 30), f"tray menu finishes turning {key} on")
-    check(Path(f"/etc/plasmalogin.conf{BAK}").read_text().startswith("# distro default"), "switching autologin on backs up the login config")
+    check(login_config_kept_aside(), "switching autologin on keeps the distribution's login config")
     check(wait_for(lambda: unit_active("l3r3-quit.service", user=True)), "l3r3-quit started")
     for key in ("usb-wake",):
         tray.trigger(NAMES[key])
@@ -599,7 +625,7 @@ def drive_window():
         click(key, False)
         click(key, True)
     click("autologin", False)
-    check(Path("/etc/plasmalogin.conf").read_text().startswith("# distro default"), "turning autologin off restores the original login config")
+    check(login_config_untouched(), "turning autologin off restores the original login config")
     click("autologin", True)
 
     asked = []
@@ -712,8 +738,8 @@ def phase_uninstall():
     check(run("sudo", "test", "-e", "/etc/polkit-1/rules.d/49-htpc-suite.rules").returncode != 0, "polkit rule removed")
     check(not Path("/etc/systemd/system/usb-wake.service").exists(), "system units removed")
     check(not Path("/etc/udev/rules.d/99-controller-wakeup.rules").exists(), "udev rules removed")
-    check(Path("/etc/plasmalogin.conf").read_text().startswith("# distro default"), "original login config restored")
-    check(not Path(f"/etc/plasmalogin.conf{BAK}").exists(), "login config backup cleaned up")
+    check(login_config_untouched(), "original login config restored")
+    check(not Path(f"{PLASMA_LOGIN}{BAK}").exists(), "login config backup cleaned up")
     check(unit_state("l3r3-quit.service", user=True) not in ("enabled", "static"), "l3r3-quit unit gone")
     check(unit_state("rom-links.timer", user=True) not in ("enabled", "static", "disabled"), "ROM link timer gone")
     check(STEAM_AUTOSTART.read_text() == MY_STEAM, "existing Steam entry restored")

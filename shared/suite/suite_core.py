@@ -221,7 +221,7 @@ COMPONENTS = [
             ("ds-phone-vnc.service", ".config/systemd/user/ds-phone-vnc.service", 0o644),
             ("enabled", ".config/ds-bottom-screen/enabled", 0o644),
         ), reload=USER_RELOAD),
-        note="Needs the vnc-box distrobox and a VNC password from install.sh --vnc-box. Without the laptop panel beside the TV it uses a virtual screen from krfb",
+        note="KDE Plasma only. Needs the vnc-box distrobox and a VNC password from install.sh --vnc-box. Without the laptop panel beside the TV it uses a virtual screen from krfb",
     ),
     Component(
         "l3r3-quit", "L3 + R3 quit", "Pressing both sticks closes the focused window", "System",
@@ -258,7 +258,8 @@ COMPONENTS = [
         note="Linux only. Needs Decky Loader, which restarts for a moment when the panel is switched on or updated",
     ),
     Component(
-        "autologin", "Autologin", "Logs straight into Plasma at boot", "System", Spec("autologin", "/etc/plasmalogin.conf"),
+        "autologin", "Autologin", "Logs straight into the desktop at boot", "System", Spec("autologin", "/etc/plasmalogin.conf"),
+        note="Works with Plasma's login screen, SDDM and LightDM",
     ),
     Component(
         "usb-wake", "USB wake", "Lets USB devices wake this machine from sleep", "System",
@@ -753,19 +754,34 @@ class SystemFile(Elevated):
         return Path(c.spec.target).exists()
 
 
+# The login screen this machine starts and where autologin goes for it, the same way the root helper finds it
+def login_config():
+    dm = Path(os.path.realpath("/etc/systemd/system/display-manager.service")).name.removesuffix(".service")
+    if dm not in ("plasmalogin", "sddm", "lightdm"):
+        dm = ("plasmalogin" if Path("/etc/plasmalogin.conf").exists() else "lightdm" if Path("/etc/lightdm").is_dir()
+              else "sddm" if Path("/etc/sddm.conf.d").is_dir() or Path("/etc/sddm.conf").exists() else None)
+    return {"plasmalogin": ("/etc/plasmalogin.conf", "[Autologin]", "User"),
+            "sddm": ("/etc/sddm.conf.d/zz-htpc-suite-autologin.conf", "[Autologin]", "User"),
+            "lightdm": ("/etc/lightdm/lightdm.conf.d/90-htpc-suite-autologin.conf", "[Seat:*]", "autologin-user")}.get(dm)
+
+
 class Autologin(SystemFile):
     @staticmethod
     def state(c):
+        config = login_config()
+        if not config:
+            return False
+        path, want_section, key = config
         try:
-            lines = Path(c.spec.target).read_text().splitlines()
+            lines = Path(path).read_text().splitlines()
         except OSError:
             return False
         section = None
         for line in (l.strip() for l in lines):
             if line.startswith("["):
                 section = line
-            elif section == "[Autologin]" and line.startswith("User="):
-                return line.split("=", 1)[1] == getpass.getuser()
+            elif section == want_section and line.startswith(f"{key}="):
+                return line.split("=", 1)[1].strip() == getpass.getuser()
         return False
 
 
@@ -1091,7 +1107,7 @@ class RomStream(UserUnit):
 
         if not is_enabled(BY_KEY["rom-share"]):
             raise SuiteError("switch on the shared ROM folder first, since the games stream from it")
-        if not (shutil.which("fusermount") and os.path.exists("/dev/fuse")):
+        if not ((shutil.which("fusermount") or shutil.which("fusermount3")) and os.path.exists("/dev/fuse")):
             raise SuiteError("this machine has no FUSE, which the cache needs")
         UserUnit.enable(c, params)
         for _ in range(40):

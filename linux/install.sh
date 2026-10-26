@@ -99,6 +99,52 @@ restore() {
 
 created() { ! kept "$1" && ! sudo test -e "$1$BACKUP"; }
 
+# Installs what Bazzite already has from the distribution's packages on plain Fedora (dnf) and Linux Mint (apt)
+install_packages() {
+    local want=()
+    command -v mount.cifs >/dev/null || want+=(cifs-utils)
+    python3 -c 'import evdev' 2>/dev/null || want+=(python3-evdev)
+    command -v xdotool >/dev/null || want+=(xdotool)
+    command -v fusermount3 >/dev/null || command -v fusermount >/dev/null || want+=(fuse3)
+    if command -v rpm-ostree >/dev/null; then
+        if ((${#want[@]})); then warn "missing ${want[*]}, which an image based system needs layered or in the image"; fi
+        return 0
+    elif command -v apt-get >/dev/null; then
+        # A pip installed PySide6 needs its own Python environment and the X libraries of Qt's xcb plugin
+        python3 -c 'import ensurepip' 2>/dev/null || want+=(python3-venv)
+        local lib
+        for lib in libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0; do
+            dpkg -s "$lib" >/dev/null 2>&1 || want+=("$lib")
+        done
+        if ((${#want[@]})); then
+            say "Installing ${want[*]} with apt"
+            sudo apt-get update >&2
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${want[@]}" >&2
+        fi
+    elif command -v dnf >/dev/null; then
+        if ((${#want[@]})); then
+            say "Installing ${want[*]} with dnf"
+            sudo dnf install -y "${want[@]}" >&2
+        fi
+    elif ((${#want[@]})); then
+        warn "missing ${want[*]}, so install them with your package manager"
+    fi
+}
+
+# Bazzite starts Steam through its own wrapper, and elsewhere it is the steam command or the Steam flatpak
+steam_command() {
+    if command -v bazzite-steam >/dev/null; then
+        echo /usr/bin/bazzite-steam
+    elif command -v steam >/dev/null; then
+        command -v steam
+    elif flatpak info com.valvesoftware.Steam >/dev/null 2>&1; then
+        echo "flatpak run com.valvesoftware.Steam"
+    else
+        echo steam
+    fi
+}
+
 pick_python() {
     if [ -x "$SHARE/venv/bin/python3" ]; then
         "$SHARE/venv/bin/python3" -c 'import PySide6' 2>/dev/null || "$SHARE/venv/bin/pip" install --quiet PySide6 >&2
@@ -211,6 +257,7 @@ source_record() {
 
 stage_all() {
     stage steam-autostart "$here/steam-autostart.desktop" steam.desktop
+    sed -i "s#/usr/bin/bazzite-steam#$(steam_command)#" "$FILES/steam-autostart/steam.desktop"
     stage window-rules "$here/kwin/htpc-window-rules.kwinrules"
     for f in "$here"/emulators/*; do stage emulator-settings "$f"; done
     stage emudeck-couch "$here/emudeck/htpc-couch.sh"
@@ -266,6 +313,7 @@ install_system_files() {
         sudo install -D -m 0644 "$here/udev/$rule" "$SYS_SHARE/udev/$rule"
     done
     sed 's/^User=.*/User=@USER@/' "$here/etc/plasmalogin.conf" | sudo install -D -m 0644 /dev/stdin "$SYS_SHARE/plasmalogin.conf"
+    for f in sddm-autologin.conf lightdm-autologin.conf; do sudo install -D -m 0644 "$here/etc/$f" "$SYS_SHARE/$f"; done
     for u in "${SYSTEM_UNITS[@]}"; do
         put "$here/systemd-system/$u" "/etc/systemd/system/$u" 0644 sudo
     done
@@ -282,6 +330,7 @@ install_system_files() {
 system_digest() {
     {
         cat "$here/suite/htpc-suite-helper" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
+            "$here/etc/sddm-autologin.conf" "$here/etc/lightdm-autologin.conf" \
             "${DECKY_FILES[@]/#/$here/decky/htpc-suite/}"
         for u in "${SYSTEM_UNITS[@]}"; do render "$here/systemd-system/$u"; done
         echo "$USER"
@@ -317,6 +366,7 @@ install_suite() {
     say "Checking dependencies"
     command -v python3 >/dev/null || die "python3 is missing"
     python3 -c 'import tomllib' 2>/dev/null || die "python3 is older than 3.11"
+    if [ "$from_tray" = 0 ]; then install_packages; fi
     python3 -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 quit will not run"
     python=$(pick_python)
 
@@ -385,8 +435,18 @@ install_suite() {
         if command -v rpm-ostree >/dev/null; then
             rpm-ostree kargs --append-if-missing=bluetooth.disable_ertm=1 --append-if-missing=pcie_pme=nomsi
             command -v ujust >/dev/null && ujust manage-pcie-power
-        else
+        elif command -v grubby >/dev/null; then
             sudo grubby --update-kernel=ALL --args="bluetooth.disable_ertm=1 pcie_pme=nomsi pcie_port_pm=off"
+        elif command -v update-grub >/dev/null && [ -f /etc/default/grub ]; then
+            # Debian and Mint keep the kernel arguments in /etc/default/grub, so each one missing is added there
+            local arg
+            for arg in bluetooth.disable_ertm=1 pcie_pme=nomsi pcie_port_pm=off; do
+                grep -q "^GRUB_CMDLINE_LINUX_DEFAULT=.*$arg" /etc/default/grub ||
+                    sudo sed -i "s/^GRUB_CMDLINE_LINUX_DEFAULT=\"\(.*\)\"/GRUB_CMDLINE_LINUX_DEFAULT=\"\1 $arg\"/" /etc/default/grub
+            done
+            sudo update-grub
+        else
+            warn "no rpm-ostree, grubby or update-grub here, so add the kernel arguments by hand"
         fi
         warn "kernel arguments take effect after a reboot"
     fi

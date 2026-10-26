@@ -10,7 +10,12 @@ name=htpc-suite-e2e
 
 release=$(mktemp -d)
 trap 'podman rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$release"' EXIT
-podman build -q -t "$image" -f "$here/Containerfile" "$here" >/dev/null
+# DISTRO=mint runs the same checks on Linux Mint 22 instead of plain Fedora
+distro=${DISTRO:-fedora}
+containerfile=$here/Containerfile
+[ "$distro" = fedora ] || containerfile=$here/Containerfile.$distro
+image=$image-$distro
+podman build -q -t "$image" -f "$containerfile" "$here" >/dev/null
 podman rm -f "$name" >/dev/null 2>&1 || true
 kiosk=${KIOSK_REPO:-$repo/../youtube-tv-kiosk}
 [ -f "$kiosk/linux/youtube-tv-kiosk.sh" ] || { echo "needs the youtube-tv-kiosk checkout at $kiosk" >&2; exit 1; }
@@ -54,13 +59,20 @@ wait_boot() {
     exit 1
 }
 
+# Where the distribution has no PySide6 package the suite runs from its own environment, so the checks do too
+check() {
+    local py=python3
+    if as_tester test -x /home/tester/.local/share/htpc-suite/venv/bin/python3; then py=/home/tester/.local/share/htpc-suite/venv/bin/python3; fi
+    as_tester "$py" /src/linux/tests/e2e/check.py "$@"
+}
+
 wait_boot
 as_tester python3 /src/linux/tests/e2e/check.py install
-as_tester python3 /src/linux/tests/e2e/check.py cli
-as_tester python3 /src/linux/tests/e2e/check.py gui
+check cli
+check gui
 echo "rebooting the container"
 podman restart -t 5 "$name" >/dev/null
 wait_boot
-as_tester python3 /src/linux/tests/e2e/check.py after-reboot
-as_tester python3 /src/linux/tests/e2e/check.py uninstall
+check after-reboot
+check uninstall
 echo "e2e passed"
