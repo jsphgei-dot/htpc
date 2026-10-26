@@ -204,6 +204,17 @@ rom_share_paths() {
     SHARE_GID=$(id -g "$user")
     WHERE=$(realpath -m "$home/Emulation/roms-share")
     UNIT=/etc/systemd/system/$(systemd-escape --path "$WHERE")
+    EMULATION=$home/Emulation
+}
+
+# Makes the Emulation folder exist and belong to the login user unless it is a link
+own_emulation_folder() {
+    [ -L "$EMULATION" ] && return 0
+    if [ ! -d "$EMULATION" ]; then
+        install -d -o "$SHARE_UID" -g "$SHARE_GID" -m 0755 "$EMULATION"
+    elif [ "$(stat -c %u "$EMULATION")" = 0 ]; then
+        chown "$SHARE_UID:$SHARE_GID" "$EMULATION"
+    fi
 }
 
 # Comments out or brings back fstab lines that mount the shared folder
@@ -242,6 +253,7 @@ enable_rom_share() {
         exit 2
     fi
     rom_share_paths
+    own_emulation_folder
     if [ ! -d "$WHERE" ]; then
         install -d -o "$SHARE_UID" -g "$SHARE_GID" -m 0775 "$WHERE"
     fi
@@ -327,6 +339,7 @@ case "${1:-}" in
             fi
         done < <(managed)
         [ "$changed" = 0 ] || reload_udev usb
+        (rom_share_paths && [ -d "$EMULATION" ] && own_emulation_folder) || true
         # A Decky Loader that was removed since leaves nothing to refresh
         if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null && dest=$(decky_dest 2>/dev/null) \
             && ! diff -rq "$DECKY_SRC" "$dest" >/dev/null 2>&1; then
