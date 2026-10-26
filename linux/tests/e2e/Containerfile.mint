@@ -16,6 +16,7 @@ RUN mkdir -p /home/tester/homebrew/plugins && chown tester:tester /home/tester/h
 RUN mkdir -p /etc/systemd/system/user@.service.d \
     && printf '[Service]\nEnvironment=XDG_RUNTIME_DIR=/run/user/%%i\n' > /etc/systemd/system/user@.service.d/e2e.conf
 COPY flatpak-stub /usr/local/bin/flatpak
+COPY distrobox-stub /usr/local/bin/distrobox
 COPY pkexec-stub /usr/local/bin/pkexec
 COPY steam-stub /usr/local/bin/steam
 CMD ["/sbin/init"]

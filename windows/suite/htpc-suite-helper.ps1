@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('enable', 'disable')][string]$Action,
-    [Parameter(Mandatory)][ValidateSet('l3r3-quit', 'controller-wake')][string]$Component
+    [Parameter(Mandatory)][ValidateSet('l3r3-quit', 'controller-wake', 'developer-mode')][string]$Component
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,5 +16,10 @@ switch ($Component) {
     'controller-wake' {
         $script = Join-Path $files 'controller-wake\enable-controller-wake.ps1'
         if ($Action -eq 'enable') { & $script } else { & $script -Disable }
+    }
+    'developer-mode' {
+        $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+        if (-not (Test-Path $key)) { New-Item $key | Out-Null }
+        Set-ItemProperty $key AllowDevelopmentWithoutDevLicense ([int]($Action -eq 'enable')) -Type DWord
     }
 }

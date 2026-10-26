@@ -43,7 +43,7 @@ If remote input from the phone stops working, check `journalctl --user -b | grep
 
 ## Phone as the DS, 3DS and GamePad bottom screen
 
-DS, 3DS and Wii U games need a second, touchable screen, and the phone becomes that screen. Switch on **Phone bottom screen** and **EmuDeck couch fixes** in the suite, then run `linux/install.sh --vnc-box` once to create the `vnc-box` distrobox (x11vnc and adb) and pick the VNC password.
+DS, 3DS and Wii U games need a second, touchable screen, and the phone becomes that screen. Switch on **Phone bottom screen** and **EmuDeck couch fixes** in the suite, and the first time it creates the `vnc-box` distrobox (x11vnc and adb) and asks for the VNC password (`linux/install.sh --vnc-box` does the same from a terminal).
 
 When an EmuDeck launcher starts melonDS, Azahar or Cemu:
 

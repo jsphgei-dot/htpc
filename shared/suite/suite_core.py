@@ -15,8 +15,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS, download, installed_flatpaks, read_json, which,
-                          write_json)
+from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS, download, fetch_json, installed_flatpaks, read_json,
+                          which, write_json)
 
 FILES = SHARE / "files"
 OWNED = SHARE / "owned"
@@ -31,6 +31,8 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ROM_SHARE_LINK = HOME / "Emulation/roms-share"
 CONTROLLERS = r"controller|xbox|gamepad|xinput|game pad"
 USER_RELOAD = ("systemctl", "--user", "daemon-reload")
+VNC_BOX = "vnc-box"
+VNC_PASS = HOME / ".config/ds-bottom-screen/x11vnc.pass"
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,8 @@ SHARE_PARAMS = (
 )
 SGDB_KEY = Param("sgdb_key", "SteamGridDB API key (optional, from steamgriddb.com/profile/preferences/api)",
                  secret=True, required=False, unless_exists=CONFIG / "steamgriddb.key")
+VNC_PASSWORD = Param("vnc_password", "Password the phone VNC app will use", secret=True, required=False,
+                     unless_exists=VNC_PASS)
 
 
 # Settings style files are placed once, judged by ownership and put back straight away when switched off
@@ -132,6 +136,22 @@ GAME_BAR_VALUES = (
 )
 
 COMPONENTS = [
+    Component(
+        "steam", "Steam", "Big Picture is where the suite runs from the couch", "Programs",
+        Spec("steam"), winget("Valve.Steam"),
+        note="" if WINDOWS else "Comes with Bazzite. Plain Fedora gets it from RPM Fusion and Linux Mint from its own packages",
+    ),
+    Component(
+        "decky-loader", "Decky Loader", "Plugin loader for Big Picture that Panel in Steam runs in", "Programs",
+        Spec("decky-loader", "homebrew/services/PluginLoader"),
+        note="Linux only. Installed and removed with Decky Loader's own scripts",
+    ),
+    Component(
+        "emudeck", "EmuDeck", "Emulator launchers and folders that the Linux game parts build on", "Programs",
+        Spec("emudeck", "https://api.github.com/repos/EmuDeck/emudeck-electron/releases/latest",
+             dest="Applications/EmuDeck.AppImage"),
+        note="Linux only. Opens EmuDeck's own setup to click through, then switch on Emulator settings for the tuned configs",
+    ),
     Component(
         "switchfin", "Switchfin", "Jellyfin client built for controllers", "Programs",
         Spec("flatpak", "fun.dragonfly.switchfin"), winget("dragonflylee.switchfin"),
@@ -213,15 +233,15 @@ COMPONENTS = [
     ),
     Component(
         "phone-screen", "Phone bottom screen", "Shows the DS, 3DS and GamePad bottom screen on a phone over VNC", "Games",
-        Spec("user-files", files=(
+        Spec("phone-screen", files=(
             ("ds-bottom-screen", ".local/bin/ds-bottom-screen", 0o755),
             ("ds-phone-vnc", ".local/bin/ds-phone-vnc", 0o755),
             ("ds-phone-tap-relay", ".local/bin/ds-phone-tap-relay", 0o755),
             ("ds-phone-adb", ".local/bin/ds-phone-adb", 0o755),
             ("ds-phone-vnc.service", ".config/systemd/user/ds-phone-vnc.service", 0o644),
             ("enabled", ".config/ds-bottom-screen/enabled", 0o644),
-        ), reload=USER_RELOAD),
-        note="KDE Plasma only. Needs the vnc-box distrobox and a VNC password from install.sh --vnc-box. Without the laptop panel beside the TV it uses a virtual screen from krfb",
+        ), reload=USER_RELOAD, params=(VNC_PASSWORD,)),
+        note="KDE Plasma only. Makes the vnc-box distrobox and asks for the VNC password the first time. Without the laptop panel beside the TV it uses a virtual screen from krfb",
     ),
     Component(
         "l3r3-quit", "L3 + R3 quit", "Pressing both sticks closes the focused window", "System",
@@ -260,6 +280,10 @@ COMPONENTS = [
     Component(
         "autologin", "Autologin", "Logs straight into the desktop at boot", "System", Spec("autologin", "/etc/plasmalogin.conf"),
         note="Works with Plasma's login screen, SDDM and LightDM",
+    ),
+    Component(
+        "developer-mode", "Developer Mode", "Lets the suite make the shared ROM folder link and ROM library links", "System",
+        None, Spec("developer-mode", r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"),
     ),
     Component(
         "usb-wake", "USB wake", "Lets USB devices wake this machine from sleep", "System",
@@ -372,6 +396,7 @@ def set_state(c, enable, params=None, before=None):
     remember(c, before)
     kind = KINDS[c.spec.kind]
     if enable:
+        install_needs(c)
         kind.enable(c, params or {})
     else:
         kind.disable(c)
@@ -381,6 +406,11 @@ def set_state(c, enable, params=None, before=None):
 
 def missing_needs(c):
     return sorted(set(c.needs) - installed_packages()) if c.needs else []
+
+
+def install_needs(c):
+    for app in missing_needs(c):
+        (Winget if WINDOWS else Flatpak).install(app, app)
 
 
 def _owned():
@@ -475,7 +505,7 @@ class UserFiles(Kind):
 
 
 def file_components():
-    return [c for c in SCRIPTS if c.spec.files and c.spec.kind in ("user-files", "emudeck-hook")]
+    return [c for c in SCRIPTS if c.spec.files and issubclass(KINDS[c.spec.kind], (UserFiles, EmuDeckHook))]
 
 
 def refresh_user_files():
@@ -561,10 +591,14 @@ def update_flatpaks(apps, updates=None):
 
 class Flatpak(Package):
     @staticmethod
-    def enable(c, params):
-        s = c.spec
+    def install(app, name):
         check(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB], "adding Flathub")
-        check(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", s.target], f"installing {c.name}")
+        check(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", app], f"installing {name}")
+
+    @classmethod
+    def enable(cls, c, params):
+        s = c.spec
+        cls.install(s.target, c.name)
         if s.overrides:
             check(["flatpak", "override", "--user", *s.overrides, s.target], f"setting {c.name} folder access")
 
@@ -587,9 +621,13 @@ class Flatpak(Package):
 
 class Winget(Package):
     @staticmethod
-    def enable(c, params):
-        check(["winget", "install", "--id", c.spec.target, "-e", "--silent", "--accept-package-agreements",
-               "--accept-source-agreements", "--disable-interactivity"], f"installing {c.name}")
+    def install(app, name):
+        check(["winget", "install", "--id", app, "-e", "--silent", "--accept-package-agreements",
+               "--accept-source-agreements", "--disable-interactivity"], f"installing {name}")
+
+    @classmethod
+    def enable(cls, c, params):
+        cls.install(c.spec.target, c.name)
 
     @staticmethod
     def disable(c):
@@ -628,10 +666,8 @@ class Release(Kind):
 
     @staticmethod
     def latest(c, timeout=30):
-        req = urllib.request.Request(c.spec.target, headers={"User-Agent": "htpc-suite"})
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                info = json.load(r)
+            info = fetch_json(c.spec.target, timeout)
         except (OSError, ValueError) as e:
             raise SuiteError(f"could not reach the {c.name} releases ({e})")
         url = next((a["url"] for a in info.get("artifacts", []) if a.get("system") == c.spec.asset), None)
@@ -1144,8 +1180,67 @@ class DeckyPanel(Elevated):
     @staticmethod
     def enable(c, params):
         if not (HOME / "homebrew/plugins").is_dir():
-            raise SuiteError("Decky Loader is not installed, so get it from decky.xyz first")
+            raise SuiteError("Decky Loader is not installed, so install it under Programs first")
         Elevated.enable(c, params)
+
+
+class DeckyLoader(Elevated):
+    @staticmethod
+    def state(c):
+        return (HOME / c.spec.target).exists()
+
+
+# A system package on Linux and also counted when Bazzite or the Steam flatpak brought it
+class Steam(Elevated):
+    @staticmethod
+    def state(c):
+        return bool(shutil.which("steam") or shutil.which("bazzite-steam")) or "com.valvesoftware.Steam" in installed_flatpaks()
+
+
+# Only fetches and opens EmuDeck's own setup since it installs and removes itself
+class EmuDeck(Kind):
+    @staticmethod
+    def state(c):
+        return (HOME / ".config/EmuDeck/settings.sh").exists()
+
+    @staticmethod
+    def enable(c, params):
+        app = dest_path(c.spec.dest)
+        if not app.exists():
+            try:
+                url = next(a["browser_download_url"] for a in fetch_json(c.spec.target).get("assets", [])
+                           if a["name"].endswith(".AppImage") and "arm64" not in a["name"])
+                download(url, app, 0o755)
+            except (OSError, ValueError, KeyError, StopIteration) as e:
+                raise SuiteError(f"could not download EmuDeck ({e})")
+        run([str(app)])
+
+    @staticmethod
+    def disable(c):
+        raise SuiteError("EmuDeck removes itself, so open it and pick Uninstall")
+
+
+class DeveloperMode(Elevated):
+    @staticmethod
+    def state(c):
+        return Registry.read(c.spec.target, "AllowDevelopmentWithoutDevLicense", "HKEY_LOCAL_MACHINE") == 1
+
+
+# The phone's VNC server runs in its own distrobox that is made the first time
+class PhoneScreen(UserFiles):
+    @classmethod
+    def enable(cls, c, params):
+        if not shutil.which("distrobox"):
+            raise SuiteError("the phone bottom screen needs distrobox")
+        if VNC_BOX not in run(["distrobox", "list"]).stdout.split():
+            check(["distrobox", "create", "--yes", "--name", VNC_BOX, "--image", "registry.fedoraproject.org/fedora:44",
+                   "--additional-packages", "x11vnc android-tools"], f"making the {VNC_BOX} distrobox")
+            (SHARE / "vnc-box-created").touch()
+        if params.get("vnc_password"):
+            VNC_PASS.parent.mkdir(parents=True, exist_ok=True)
+            check(["distrobox", "enter", VNC_BOX, "--", "x11vnc", "-storepasswd", params["vnc_password"], str(VNC_PASS)],
+                  "saving the VNC password")
+        super().enable(c, params)
 
 
 # A switch the launch hooks and the tray app read, which needs the shared folder to sync with
@@ -1175,11 +1270,11 @@ class SaveSync(Kind):
 # Sets HKCU DWORD values and keeps what each was, so switching off puts back the old value or removes one that wasn't there
 class Registry(Kind):
     @staticmethod
-    def read(path, name):
+    def read(path, name, hive="HKEY_CURRENT_USER"):
         import winreg
 
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+            with winreg.OpenKey(getattr(winreg, hive), path) as k:
                 return winreg.QueryValueEx(k, name)[0]
         except OSError:
             return None
@@ -1283,6 +1378,11 @@ KINDS = {
     "save-sync": SaveSync,
     "rom-stream": RomStream,
     "decky-panel": DeckyPanel,
+    "decky-loader": DeckyLoader,
+    "steam": Steam,
+    "emudeck": EmuDeck,
+    "developer-mode": DeveloperMode,
+    "phone-screen": PhoneScreen,
 }
 
 
@@ -1485,10 +1585,8 @@ def latest_kiosk_release():
         out = run([gh, "release", "view", "--repo", KIOSK_REPO, "--json", "tagName", "--jq", ".tagName"])
         if out.returncode == 0 and out.stdout.strip():
             return out.stdout.strip()
-    req = urllib.request.Request(f"https://api.github.com/repos/{KIOSK_REPO}/releases/latest", headers={"User-Agent": "htpc-suite"})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return json.load(r)["tag_name"]
+        return fetch_json(f"https://api.github.com/repos/{KIOSK_REPO}/releases/latest", 10)["tag_name"]
     except (OSError, ValueError, KeyError):
         raise SuiteError("could not reach the YouTube TV kiosk releases (log in with gh auth login)")
 

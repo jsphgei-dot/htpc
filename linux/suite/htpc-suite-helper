@@ -159,6 +159,43 @@ unplace_decky() {
     fi
 }
 
+# Decky Loader's own install and uninstall scripts run as root for the login user the way its docs run them with sudo
+decky_loader() {
+    local script name=install_release.sh
+    [ "$1" = enable ] || name=uninstall.sh
+    script=$(mktemp)
+    curl -fsSL "https://github.com/SteamDeckHomebrew/decky-installer/releases/latest/download/$name" -o "$script"
+    SUDO_USER=$(login_user) bash "$script"
+    rm -f "$script"
+}
+
+# Steam comes from RPM Fusion on Fedora and from the distribution on Linux Mint, and an image based system has it built in
+steam_package() {
+    if command -v rpm-ostree >/dev/null; then
+        echo "this system is image based, so Steam has to come with the image" >&2
+        exit 1
+    elif command -v dnf >/dev/null; then
+        if [ "$1" = enable ]; then
+            rpm -q rpmfusion-nonfree-release >/dev/null 2>&1 || dnf install -y \
+                "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
+            dnf install -y steam
+        else
+            dnf remove -y steam
+        fi
+    elif command -v apt-get >/dev/null; then
+        if [ "$1" = enable ]; then
+            dpkg --add-architecture i386
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y steam-installer
+        else
+            apt-get remove -y steam-installer
+        fi
+    else
+        echo "no dnf or apt to install Steam with" >&2
+        exit 1
+    fi
+}
+
 rom_share_paths() {
     local user home
     user=$(login_user)
@@ -274,6 +311,8 @@ case "${1:-}" in
                 ;;
             rom-share) if [ "$1" = enable ]; then enable_rom_share; else disable_rom_share; fi ;;
             decky-panel) if [ "$1" = enable ]; then place_decky; else unplace_decky; fi ;;
+            decky-loader) decky_loader "$1" ;;
+            steam) steam_package "$1" ;;
             *) echo "unknown component: ${2:-}" >&2; exit 2 ;;
         esac
         ;;

@@ -12,7 +12,7 @@ linux/install.sh --disable phone-screen   # uninstall or switch off parts
 linux/install.sh --all                    # every part at once
 linux/install.sh --rom-share //SERVER/ROMs    # the shared ROM folder, asks for its login
 linux/install.sh --sgdb-key KEY           # SteamGridDB key for the Steam game art
-linux/install.sh --vnc-box                # the distrobox and VNC password for the phone bottom screen
+linux/install.sh --vnc-box                # switches on the phone bottom screen with its distrobox and VNC password
 linux/install.sh --kiosk DIR              # take the YouTube TV kiosk from this checkout
 linux/install.sh --kiosk-zip FILE         # or from a downloaded youtube-tv-kiosk-linux.zip release
 linux/install.sh --kargs                  # also add the kernel arguments listed at the bottom

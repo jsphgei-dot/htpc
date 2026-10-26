@@ -41,8 +41,8 @@ Usage: $0 [options]
                     switch on the shared ROM folder for this share and ask
                     for its login
   --sgdb-key KEY    save a SteamGridDB API key for the Steam game art
-  --vnc-box         set up the vnc-box distrobox and VNC password the phone
-                    bottom screen needs
+  --vnc-box         same as --enable phone-screen, which sets up the vnc-box
+                    distrobox and VNC password it needs
   --kiosk DIR       take the YouTube TV kiosk from this checkout instead of
                     ../youtube-tv-kiosk or the latest GitHub release
   --kiosk-zip FILE  use a downloaded youtube-tv-kiosk-linux.zip release
@@ -105,6 +105,7 @@ install_packages() {
     command -v mount.cifs >/dev/null || want+=(cifs-utils)
     python3 -c 'import evdev' 2>/dev/null || want+=(python3-evdev)
     command -v xdotool >/dev/null || want+=(xdotool)
+    command -v jq >/dev/null || want+=(jq)
     command -v fusermount3 >/dev/null || command -v fusermount >/dev/null || want+=(fuse3)
     if command -v rpm-ostree >/dev/null; then
         if ((${#want[@]})); then warn "missing ${want[*]}, which an image based system needs layered or in the image"; fi
@@ -273,23 +274,6 @@ stage_all() {
 # Runs the suite command line with sudo for the system parts
 suite() { HTPC_SUITE_SUDO=1 "$BIN/htpc-suite" "$@"; }
 
-setup_vnc_box() {
-    command -v distrobox >/dev/null || die "--vnc-box needs distrobox"
-    if ! distrobox list 2>/dev/null | grep -qw "$VNC_BOX"; then
-        say "Creating the $VNC_BOX distrobox with x11vnc and adb"
-        distrobox create --yes --name "$VNC_BOX" --image registry.fedoraproject.org/fedora:44 \
-            --additional-packages "x11vnc android-tools"
-        touch "$SHARE/vnc-box-created"
-    fi
-    local pass=$HOME/.config/ds-bottom-screen/x11vnc.pass
-    if [ ! -s "$pass" ]; then
-        mkdir -p "$(dirname "$pass")"
-        say "Pick the password the phone VNC app will use"
-        distrobox enter "$VNC_BOX" -- x11vnc -storepasswd "$pass"
-    fi
-    command -v xdotool >/dev/null || warn "xdotool is missing so the phone bottom screen cannot find the emulator window"
-}
-
 # Asks for the login of the share named by --rom-share and switches it on
 switch_on_rom_share() {
     local spec=${rom_share#//} server share username password
@@ -415,7 +399,6 @@ install_suite() {
         printf '%s\n' "$sgdb_key" | "$BIN/htpc-suite" --save-sgdb-key
         say "Saved the SteamGridDB API key"
     fi
-    if [ "$vnc_box" = 1 ]; then setup_vnc_box; fi
     local failed=0
     if [ -n "$rom_share" ]; then switch_on_rom_share || failed=1; fi
     if [ "$all" = 1 ]; then
@@ -506,7 +489,6 @@ uninstall_suite() {
 mode=install
 kargs=0
 all=0
-vnc_box=0
 enable=""
 disable=""
 rom_share=""
@@ -523,7 +505,7 @@ while [ $# -gt 0 ]; do
         --list) mode=list ;;
         --kargs) kargs=1 ;;
         --all) all=1 ;;
-        --vnc-box) vnc_box=1 ;;
+        --vnc-box) enable=$(add "$enable" phone-screen) ;;
         --switchfin) enable=$(add "$enable" switchfin) ;;
         --enable) [ $# -ge 2 ] || die "--enable needs part names"; enable=$(add "$enable" "$2"); shift ;;
         --disable) [ $# -ge 2 ] || die "--disable needs part names"; disable=$(add "$disable" "$2"); shift ;;

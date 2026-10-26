@@ -40,6 +40,12 @@ def write_json(path, data):
 
 
 # Downloads to a partial file first so a failed download never leaves a broken file in place
+def fetch_json(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": "htpc-suite"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
 def download(url, dest, mode=None, timeout=300):
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Fake distrobox that records boxes in a file so the e2e run pulls no image
+state=$HOME/.distrobox-stub
+echo "$*" >> "$HOME/.distrobox-calls"
+case "$1" in
+    list) cat "$state" 2>/dev/null ;;
+    create) while [ $# -gt 0 ]; do [ "$1" = --name ] && echo "$2" >> "$state"; shift; done ;;
+    enter) exit 0 ;;
+    *) exit 1 ;;
+esac

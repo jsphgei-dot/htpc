@@ -11,17 +11,17 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 ## Requirements
 
 **Linux**
-* Bazzite (the main target), plain Fedora with KDE Plasma, or Linux Mint 22 with Cinnamon, plus Steam and Flatpak with Flathub
+* Bazzite (the main target), plain Fedora with KDE Plasma, or Linux Mint 22 with Cinnamon, plus Flatpak with Flathub. Steam comes with Bazzite, and the suite's Programs list installs it on Fedora (from RPM Fusion) and Mint
 * Python 3.11 or newer. PySide6 is used if it's there, otherwise the installer puts it in its own environment
-* `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
+* `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
 * A git clone of this repo, so the tray app can tell when the suite has an update (the single file installer can't)
 * Autologin works with Plasma's login screen, SDDM and LightDM. L3 + R3 quit closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
-* Only for the parts that use them: EmuDeck (its launchers, which save sync and the couch fixes hook into), Decky Loader (Panel in Steam), distrobox (phone bottom screen), `gh` logged in (YouTube TV kiosk release, since that repo is private)
+* Only for the parts that use them: EmuDeck (its launchers, which save sync, the couch fixes, the phone bottom screen and the Steam game shortcuts build on) and Decky Loader (Panel in Steam), both under Programs in the suite, distrobox (phone bottom screen, which makes its own `vnc-box`), and `gh` logged in (YouTube TV kiosk release, since that repo is private). Switching on the YouTube TV kiosk installs Brave and AntiMicroX
 
 **Windows**
 * Windows 10 or 11 with winget and Windows PowerShell 5.1
 * Python 3.11 or newer, which the installer gets with winget if it's missing
-* Developer Mode, for the shared ROM folder and ROM library links
+* Developer Mode, for the shared ROM folder and ROM library links. The suite can switch it on under System
 * git, for suite update notifications
 
 **Shared ROM folder and save sync**

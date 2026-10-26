@@ -392,7 +392,9 @@ class WindowsComponents(unittest.TestCase):
         self.assertTrue(core.WINDOWS)
         keys = set(core.BY_KEY)
         self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
-        self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "phone-screen", "window-rules"} & keys)
+        self.assertTrue({"steam", "developer-mode"} <= keys)
+        self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "phone-screen", "window-rules", "decky-loader", "emudeck"} & keys)
+        self.assertNotIn("developer-mode", self.load_as("linux").BY_KEY)
         self.assertEqual(core.BY_KEY["dolphin"].spec.kind, "release")
         self.assertEqual(core.BY_KEY["retroarch"].spec.kind, "winget")
         kiosk = core.dest_path(core.BY_KEY["youtube-tv-kiosk"].spec.files[0][1])
@@ -726,6 +728,16 @@ class Updates(unittest.TestCase):
         with mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}), \
                 mock.patch.object(core, "all_states", return_value={kiosk.key: False}):
             self.assertEqual(core.needs_outdated([kiosk]), set())
+
+    def test_switching_the_kiosk_on_installs_what_it_needs(self):
+        core = self.core
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        with mock.patch.object(core, "is_enabled", side_effect=[False, True]), mock.patch.object(core, "remember"), \
+                mock.patch.object(core.UserFiles, "enable"), \
+                mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}), \
+                mock.patch.object(core.Flatpak, "install") as install:
+            core.set_state(kiosk, True)
+        install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox")
 
     def test_update_takes_needed_flatpaks_from_their_installation(self):
         core = self.core

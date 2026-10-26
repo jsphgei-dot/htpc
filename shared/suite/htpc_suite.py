@@ -94,9 +94,6 @@ def cli_switch(keys, enable, params_stdin):
             core.set_state(c, enable, params if params is not None else (prompt_params(c) if enable else {}), states[key])
             word = ("installed" if enable else "uninstalled") if c.program else ("on" if enable else "off")
             print(f"{c.name} {word}")
-            missing = core.missing_needs(c) if enable else []
-            if missing:
-                print(f"  {c.name} still needs {' and '.join(missing)}")
         except (core.SuiteError, OSError) as e:
             print(f"Could not change {c.name}: {e}", file=sys.stderr)
             failed = True

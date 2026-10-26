@@ -454,6 +454,7 @@ def phase_cli():
     check(not CEMU_APPIMAGE.exists() and Path(f"{CEMU_APPIMAGE}{BAK}").exists(), "EmuDeck AppImage moved aside so the flatpak runs")
     check(HOOK in EMUDECK.read_text() and "emudeck=1" in EMUDECK.read_text(), "EmuDeck settings hooked without losing what was there")
     check((HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "couch fixes placed next to EmuDeck settings")
+    check("create --yes --name vnc-box" in (HOME / ".distrobox-calls").read_text(), "phone bottom screen makes the vnc-box distrobox")
     check(os.access(HOME / ".local/bin/ds-phone-tap-relay", os.X_OK), "phone bottom screen scripts placed")
     check("ds-phone-vnc.service" in run("systemctl", "--user", "list-unit-files", "ds-phone-vnc.service").stdout, "phone share unit known to systemd")
     key = CONFIG / "steamgriddb.key"
@@ -611,7 +612,8 @@ def drive_window():
     check((UBLOCK / "manifest.json").exists(), "uBlock Origin placed for Brave")
     check((HOME / "youtube-tv.gamecontroller.amgp").exists(), "kiosk controller profile placed")
     check(DEV_KIOSK.read_text() == "# dev checkout\n", "the symlinked dev checkout was never written through")
-    check("still needs" in win.status.text(), "window warns that the kiosk flatpaks are missing")
+    check(flatpak_installed("com.brave.Browser") and flatpak_installed("io.github.antimicrox.antimicrox"),
+          "switching the kiosk on installs Brave and AntiMicroX")
 
     click("window-rules", True)
     check(kwin_rules()[:5] == ["melonds-bottom-screen", "azahar-bottom-screen", "melonds-fullscreen", "cemu-gamepad-screen", "cemu-tv"]
