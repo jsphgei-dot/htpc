@@ -524,7 +524,8 @@ def apply(manifest, art=True):
                     entry["tags"] = entry.get("tags") or {"0": w["category"]}
             grid = Grid(account / "config/grid")
             if art:
-                for appid, w in want.items():
+                for n, (appid, w) in enumerate(want.items(), 1):
+                    print(f"Art {n} of {len(want)}: {w['fields']['appname']}")
                     try:
                         place_art(account, grid, appid, w, record, key)
                     except OSError as e:
@@ -747,9 +748,9 @@ def fix(manifest, title, game):
 # Looks up a SteamGridDB game for each wanted entry without one and records the picks in the manifest
 def resolve(manifest, key, want):
     picks = {}
-    for appid, w in want.items():
-        if w["sgdb"]:
-            continue
+    missing = {appid: w for appid, w in want.items() if not w["sgdb"]}
+    for n, (appid, w) in enumerate(missing.items(), 1):
+        print(f"Looking up {n} of {len(missing)} on SteamGridDB: {w['fields']['appname']}")
         hits = sgdb_search(clean_title(w["fields"]["appname"]), key)
         if hits:
             picks[appid] = hits[0]["id"]

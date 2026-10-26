@@ -323,16 +323,31 @@ class Window(QWidget):
         proc.setProcessChannelMode(QProcess.MergedChannels)
         self.busy["add-new-games"] = proc
         self.add_games.setEnabled(False)
-        self.show_status("Adding the new games to Steam...")
+        self.follow(proc, "Adding the new games to Steam...")
         proc.finished.connect(lambda code, _status: self.games_added(proc, code))
         proc.errorOccurred.connect(lambda _err: self.games_added(proc, -1))
-        proc.start(PYTHON, [STEAM_GAMES, "apply"])
+        proc.start(PYTHON, ["-u", STEAM_GAMES, "apply"])
+
+    # Shows the output of a running command under its heading in the status as lines arrive
+    def follow(self, proc, heading):
+        proc.output = b""
+
+        def read():
+            proc.output += bytes(proc.readAll())
+            self.show_status(heading + "\n" + proc.output.decode(errors="replace").strip())
+
+        self.show_status(heading)
+        proc.readyReadStandardOutput.connect(read)
+
+    @staticmethod
+    def all_output(proc):
+        return (proc.output + bytes(proc.readAll())).decode(errors="replace").strip()
 
     def games_added(self, proc, code):
         if self.busy.get("add-new-games") is not proc:
             return
         del self.busy["add-new-games"]
-        lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
+        lines = [l for l in self.all_output(proc).splitlines() if l.strip()]
         self.show_status("New games added to Steam" if code == 0 else f"Could not add the new games: {lines[-1] if lines else proc.errorString()}")
         proc.deleteLater()
         self.check_pending()
@@ -527,11 +542,11 @@ class Window(QWidget):
         self.busy[c.key] = proc
         self.show_state(c, enable)
         verbs = ("Installing", "Uninstalling") if c.program else ("Enabling", "Disabling")
-        self.show_status(f"{verbs[0] if enable else verbs[1]} {c.name}...")
+        self.follow(proc, f"{verbs[0] if enable else verbs[1]} {c.name}...")
         proc.finished.connect(lambda code, _status: self.done(c, enable, proc, code))
         proc.errorOccurred.connect(lambda _err: self.done(c, enable, proc, -1))
         flag = "--enable" if enable else "--disable"
-        proc.start(PYTHON, [CLI, flag, c.key, "--params-stdin"])
+        proc.start(PYTHON, ["-u", CLI, flag, c.key, "--params-stdin"])
         proc.write(json.dumps(params).encode())
         proc.closeWriteChannel()
 
@@ -539,7 +554,7 @@ class Window(QWidget):
         if self.busy.get(c.key) is not proc:
             return
         del self.busy[c.key]
-        output = bytes(proc.readAll()).decode(errors="replace").strip()
+        output = self.all_output(proc)
         # The command checks the new state itself and fails when it did not stick, so its exit code is enough here
         if code == 0:
             self.show_status(output or c.name)
