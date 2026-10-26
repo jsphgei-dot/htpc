@@ -113,13 +113,15 @@ def load_manifest(path=MANIFEST):
 # Builds the shortcuts this machine can run as appid to shortcut fields plus the art pins
 def wanted(m):
     values = template_values(m)
-    flatpaks = installed_flatpaks() if any(a.get(PLATFORM, {}).get("flatpak") for a in m["app"]) else set()
+    specs = [x.get(PLATFORM, {}) for x in [*m["app"], *m["systems"].values()]]
+    flatpaks = installed_flatpaks() if any(s.get("flatpak") for s in specs) else set()
+    runnable = lambda spec: spec and spec.get("flatpak", "") in flatpaks | {""}
     out = {}
     for g in m["game"]:
         system = m["systems"].get(g["system"], {})
         spec = system.get(PLATFORM)
         rom = os.path.join(m["roms"], *system.get("folder", g["system"]).split("/"), g["rom"])
-        if not spec or not os.path.lexists(rom):
+        if not runnable(spec) or not os.path.lexists(rom):
             continue
         entry = shortcut(g, spec, dict(values, rom=rom), system.get("category", ""))
         if entry:
@@ -130,7 +132,7 @@ def wanted(m):
             out[g["appid"]] = entry
     for a in m["app"]:
         spec = a.get(PLATFORM)
-        if not spec or (spec.get("flatpak") and spec["flatpak"] not in flatpaks):
+        if not runnable(spec):
             continue
         entry = shortcut(a, spec, values, a.get("category", ""))
         if entry:

@@ -21,7 +21,7 @@ Everything here is added to Steam as a non Steam game, so it shows up in Big Pic
 
 ## Emulators
 
-The six emulators with games on the shared folder are installed by the suite as Flatpaks, each with the folder access it needs. EmuDeck still provides the launchers in `~/Emulation/tools/launchers` that the Steam shortcuts call.
+The six emulators with games on the shared folder are installed by the suite as Flatpaks, each with the folder access it needs. The Steam shortcuts start them through `~/.local/bin/htpc-emu` rather than EmuDeck's launchers, which install an emulator's AppImage and reset its config whenever the AppImage is missing.
 
 | Systems | Emulator | Flatpak | Notes |
 |---|---|---|---|

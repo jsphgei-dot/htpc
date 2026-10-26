@@ -360,6 +360,7 @@ install_suite() {
 
     say "Installing L3 + R3 quit and the ROM link timer (off until switched on)"
     put "$here/bin/l3r3-quit.py" "$BIN/l3r3-quit.py" 0755
+    put "$here/bin/htpc-emu" "$BIN/htpc-emu" 0755
     for u in "${USER_UNIT_FILES[@]}"; do
         put "$here/systemd-user/$u" "$USER_UNITS/$u" 0644
     done
@@ -472,6 +473,7 @@ uninstall_suite() {
     say "Removing files and putting back what they replaced"
     if [ -x "$HELPER" ]; then sudo "$HELPER" purge; fi
     restore "$BIN/l3r3-quit.py"
+    restore "$BIN/htpc-emu"
     for u in "${USER_UNIT_FILES[@]}"; do restore "$USER_UNITS/$u"; done
     for u in "${SYSTEM_UNITS[@]}"; do restore "/etc/systemd/system/$u" sudo; done
     if [ -e "$SHARE/vnc-box-created" ] && command -v distrobox >/dev/null; then

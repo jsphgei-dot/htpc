@@ -2,52 +2,51 @@
 # The keys are explained in docs/steam-games.md
 
 roms = "~/Emulation/roms"
-launchers = "~/Emulation/tools/launchers"
 
 [systems.n3ds]
 category = "Nintendo 3DS - Azahar (Standalone)"
-linux = { exe = '"{launchers}/azahar.sh"  "{rom}"' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'org.azahar_emu.Azahar "{rom}"', flatpak = "org.azahar_emu.Azahar" }
 windows = { exe = '"{exe:azahar.exe}"', options = '"{rom}"' }
 
 [systems.nds]
 category = "Nintendo DS - melonDS (Standalone)"
-linux = { exe = '"{launchers}/melonds.sh"', options = '"{rom}" -f' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'net.kuribo64.melonDS "{rom}" -f', flatpak = "net.kuribo64.melonDS" }
 windows = { exe = '"{exe:melonDS.exe}"', options = '"{rom}" -f' }
 
 [systems.gba]
 category = "Nintendo Game Boy Advance"
-linux = { exe = '"{launchers}/retroarch.sh" -L /mgba_libretro.so "{rom}"' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'org.libretro.RetroArch -L "{home}/.var/app/org.libretro.RetroArch/config/retroarch/cores/mgba_libretro.so" "{rom}"', flatpak = "org.libretro.RetroArch" }
 windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/mgba_libretro.dll "{rom}"' }
 
 [systems.nes]
 category = "Nintendo NES"
-linux = { exe = '"{launchers}/retroarch.sh" -L /mesen_libretro.so "{rom}"' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'org.libretro.RetroArch -L "{home}/.var/app/org.libretro.RetroArch/config/retroarch/cores/mesen_libretro.so" "{rom}"', flatpak = "org.libretro.RetroArch" }
 windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/mesen_libretro.dll "{rom}"' }
 
 [systems.snes]
 category = "Nintendo SNES (Super Nintendo)"
-linux = { exe = '"{launchers}/retroarch.sh" -L /snes9x_libretro.so "{rom}"' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'org.libretro.RetroArch -L "{home}/.var/app/org.libretro.RetroArch/config/retroarch/cores/snes9x_libretro.so" "{rom}"', flatpak = "org.libretro.RetroArch" }
 windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/snes9x_libretro.dll "{rom}"' }
 
 [systems.n64]
 category = "Nintendo 64"
-linux = { exe = '"{launchers}/retroarch.sh" -L /mupen64plus_next_libretro.so "{rom}"' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'org.libretro.RetroArch -L "{home}/.var/app/org.libretro.RetroArch/config/retroarch/cores/mupen64plus_next_libretro.so" "{rom}"', flatpak = "org.libretro.RetroArch" }
 windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/mupen64plus_next_libretro.dll "{rom}"' }
 
 [systems.gc]
 category = "Nintendo GameCube"
-linux = { exe = '"{launchers}/dolphin-emu.sh"', options = 'vblank_mode=0 %command% -b -e "{rom}"' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = '--env=vblank_mode=0 org.DolphinEmu.dolphin-emu -b -e "{rom}"', flatpak = "org.DolphinEmu.dolphin-emu" }
 windows = { exe = '"{exe:Dolphin.exe}"', options = '-b -e "{rom}"' }
 
 [systems.wiiu]
 category = "Nintendo Wii U - Cemu Native"
 folder = "wiiu/roms"
-linux = { exe = '"{launchers}/cemu.sh"', options = 'vblank_mode=0 %command% -f -g "{rom}/title.tmd"' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = '--env=vblank_mode=0 info.cemu.Cemu -f -g "{rom}/title.tmd"', flatpak = "info.cemu.Cemu" }
 windows = { exe = '"{exe:Cemu.exe}"', options = '-f -g "{rom}/title.tmd"' }
 
 [systems.ps2]
 category = "Sony PlayStation 2"
-linux = { exe = '"{launchers}/pcsx2-qt.sh"', options = '-batch -fullscreen -nogui "{rom}"' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'net.pcsx2.PCSX2 -batch -fullscreen -nogui "{rom}"', flatpak = "net.pcsx2.PCSX2" }
 windows = { exe = '"{exe:pcsx2-qt.exe}"', options = '-batch -fullscreen -nogui "{rom}"' }
 
 [[app]]

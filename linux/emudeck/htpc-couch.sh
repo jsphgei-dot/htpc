@@ -17,8 +17,8 @@ htpc_couch_exit() {
 
 # Splits the DS 3DS and Wii U bottom screen to the phone from the top level launcher only
 if [ "${BASH_SUBSHELL:-0}" = 0 ] && [ -z "${DS_BOTTOM_HOOKED:-}" ] && [ -x "$HOME/.local/bin/ds-bottom-screen" ]; then
-case "$(basename "$0")" in
-    melonds.sh|azahar.sh|cemu.sh)
+case "$(basename "$0") $*" in
+    melonds.sh*|azahar.sh*|cemu.sh*|*net.kuribo64.melonDS*|*org.azahar_emu.Azahar*|*info.cemu.Cemu*)
         export DS_BOTTOM_HOOKED=1
         "$HOME/.local/bin/ds-bottom-screen" prep
         htpc_ds_restore=1

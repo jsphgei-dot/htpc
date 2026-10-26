@@ -60,6 +60,7 @@ Every change in the window runs the same `htpc-suite --enable` or `--disable` co
 |---|---|---|
 | `kwin/htpc-window-rules.kwinrules` | merged into `~/.config/kwinrulesrc` | Emulator window placement: games fullscreen on the TV, bottom screens on the laptop panel. The **Emulator window rules** part |
 | `bin/l3r3-quit.py` | `~/.local/bin/` | Closes the focused window on L3 + R3. See [Input](../docs/input.md) |
+| `bin/htpc-emu` | `~/.local/bin/` | Starts an emulator flatpak for a Steam game shortcut, with the EmuDeck couch fixes when they are on. See [Steam game shortcuts](../docs/steam-games.md) |
 | `systemd-user/l3r3-quit.service` | `~/.config/systemd/user/` | Runs it for the graphical session |
 | `systemd-user/rom-links.*` | `~/.config/systemd/user/` | Runs `htpc-rom-links` 2 minutes after login and every 15 minutes. See [Shared ROM folder](../docs/shared-roms.md) |
 | `emulators/*` | Each emulator's config folder (Flatpak or `~/.config`) | Tuned settings for Dolphin, melonDS, PCSX2, Azahar and Cemu. See [Apps](../docs/apps.md#emulators) |

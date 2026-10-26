@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Starts an emulator flatpak for a Steam shortcut with the EmuDeck couch fixes when they are on
+couch="$HOME/.config/EmuDeck/htpc-couch.sh"
+[ -f "$couch" ] && . "$couch"
+flatpak run "$@"

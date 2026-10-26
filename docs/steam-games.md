@@ -26,7 +26,7 @@ The suite writes to this file itself (art pins and [new games](#new-games)), so 
 ```toml
 [systems.gc]
 category = "Nintendo GameCube"
-linux = { exe = '"{launchers}/dolphin-emu.sh"', options = 'vblank_mode=0 %command% -b -e "{rom}"' }
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = '--env=vblank_mode=0 org.DolphinEmu.dolphin-emu -b -e "{rom}"', flatpak = "org.DolphinEmu.dolphin-emu" }
 windows = { exe = '"{exe:Dolphin.exe}"', options = '-b -e "{rom}"' }
 
 [[game]]
@@ -40,7 +40,7 @@ art = { hero = 37661, icon = 5414, logo = 89320, long = 9545, tall = 355936 }
 
 | Key | Meaning |
 |---|---|
-| `[systems.X]` | How to launch one system on each platform. `{rom}` is the linked game, `{launchers}` the EmuDeck launchers folder, `{exe:name.exe}` a Windows program found on the PATH or under Program Files |
+| `[systems.X]` | How to launch one system on each platform. `{rom}` is the linked game, `{home}` the home folder, `{exe:name.exe}` a Windows program found on the PATH or under Program Files. On Linux games start their emulator flatpak through `htpc-emu`, and `flatpak = "id"` skips the system's games when that flatpak isn't installed |
 | `folder` | The roms subfolder when it isn't the system name (`wiiu/roms`) |
 | `category` | The old style Steam category tag. Current Steam ignores it, so collections come from the system instead (above) |
 | `[[game]]` | A game: its Steam `title`, `system`, `rom` file name inside the system folder, and `appid` |

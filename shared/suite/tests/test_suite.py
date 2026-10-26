@@ -237,6 +237,18 @@ class SteamGames(unittest.TestCase):
         match = steam_games.template_regex(template, values).match(filled)
         self.assertEqual(match.group("rom"), "/r/gc/A (USA).iso")
 
+    def test_missing_emulator_flatpak_skips_its_games(self):
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "gc/A.iso")
+        touch(tmp / "nds/B.nds")
+        spec = lambda app: {steam_games.PLATFORM: {"exe": "flatpak", "options": f'run {app} "{{rom}}"', "flatpak": app}}
+        m = {"roms": str(tmp), "launchers": "", "app": [],
+             "systems": {"gc": spec("org.DolphinEmu.dolphin-emu"), "nds": spec("net.kuribo64.melonDS")},
+             "game": [{"title": "A", "system": "gc", "rom": "A.iso", "appid": 1},
+                      {"title": "B", "system": "nds", "rom": "B.nds", "appid": 2}]}
+        with mock.patch.object(steam_games, "installed_flatpaks", return_value={"net.kuribo64.melonDS"}):
+            self.assertEqual(list(steam_games.wanted(m)), [2])
+
     def test_missing_windows_program_skips_the_shortcut(self):
         with mock.patch.object(steam_games, "find_exe", return_value=None):
             self.assertIsNone(steam_games.fill('"{exe:Dolphin.exe}"', {}))
