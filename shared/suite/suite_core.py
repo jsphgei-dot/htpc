@@ -150,7 +150,9 @@ COMPONENTS = [
         "emudeck", "EmuDeck", "Emulator launchers and folders that the Linux game parts build on", "Programs",
         Spec("emudeck", "https://api.github.com/repos/EmuDeck/emudeck-electron/releases/latest",
              dest="Applications/EmuDeck.AppImage"),
-        note="Linux only. Opens EmuDeck's own setup to click through, then switch on Emulator settings for the tuned configs",
+        note="Linux only. Opens EmuDeck's own setup to click through. Pick Internal storage and the Highest integration, "
+             "but close Steam ROM Manager without saving, since Steam game shortcuts adds the games. "
+             "Then switch on Emulator settings for the tuned configs",
     ),
     Component(
         "switchfin", "Switchfin", "Jellyfin client built for controllers", "Programs",
@@ -267,8 +269,9 @@ COMPONENTS = [
             ("sponsorblock-background.js", ".local/bin/sponsorblock-background.js", 0o644),
             ("youtube-tv.gamecontroller.amgp", "youtube-tv.gamecontroller.amgp", 0o644),
             ("ublock-origin", ".var/app/com.brave.Browser/data/ublock-origin", 0o755),
+            ("youtube-tv-kiosk.desktop", ".local/share/applications/youtube-tv-kiosk.desktop", 0o644),
         )),
-        Spec("user-files", files=(("youtube-tv-kiosk", "{localappdata}/Programs/youtube-tv-kiosk", 0o755),)),
+        Spec("kiosk", files=(("youtube-tv-kiosk", "{localappdata}/Programs/youtube-tv-kiosk", 0o755),)),
         note="Needs Brave and AntiMicroX" + (", with Steam Input Forced Off for the shortcut" if WINDOWS else " from Flathub"),
         needs=("Brave.Brave", "AntiMicroX.antimicrox") if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
     ),
@@ -513,12 +516,25 @@ def refresh_user_files():
     for c in file_components():
         if c.spec.settings:
             continue
+        on = UserFiles.state(c)
         for src, dest, mode in _files(c):
-            if src is not None and (str(dest) in owned or _same(src, dest)):
+            # A file a newer suite added to a part that is already on gets placed too
+            if src is not None and (str(dest) in owned or _same(src, dest) or on and not os.path.lexists(dest)):
                 _remove(dest)
                 _copy(src, dest, mode)
                 owned.add(str(dest))
     _save_owned(owned)
+
+
+# Adds the menu entries and Start menu shortcuts that programs which are on are missing, so a suite update repairs them
+def place_launchers():
+    for c in AVAILABLE:
+        kind = KINDS[c.spec.kind]
+        if hasattr(kind, "launcher") and not kind.launcher(c).exists() and kind.state(c):
+            try:
+                kind.add_launcher(c)
+            except (SuiteError, OSError) as e:
+                print(f"Could not add {c.name} to the menu: {e}", file=sys.stderr)
 
 
 def release_user_files():
@@ -644,6 +660,16 @@ class Winget(Package):
                "--accept-source-agreements", "--disable-interactivity"], f"updating {c.name}")
 
 
+def start_menu(name):
+    return Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs" / f"{name}.lnk"
+
+
+def add_to_start_menu(name, target, args=""):
+    lnk, exe, args = (str(v).replace("'", "''") for v in (start_menu(name), target, args))
+    check(["powershell", "-NoProfile", "-Command", f"$l = (New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}'); "
+           f"$l.TargetPath = '{exe}'; $l.Arguments = '{args}'; $l.Save()"], f"adding {name} to the Start menu")
+
+
 # A program unpacked from its project's own latest release into one folder that keeps its path across updates
 # The folder notes which release it holds, and the program keeps its settings outside it
 class Release(Kind):
@@ -703,9 +729,19 @@ class Release(Kind):
         (folder / cls.VERSION).write_text(version + "\n")
         shutil.rmtree(old, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
+        cls.add_launcher(c)
+
+    @staticmethod
+    def launcher(c):
+        return start_menu(c.name)
+
+    @classmethod
+    def add_launcher(cls, c):
+        add_to_start_menu(c.name, cls.folder(c) / f"{c.name}.exe")
 
     @classmethod
     def disable(cls, c):
+        start_menu(c.name).unlink(missing_ok=True)
         try:
             shutil.rmtree(cls.folder(c))
         except FileNotFoundError:
@@ -1213,7 +1249,30 @@ class EmuDeck(Kind):
                 download(url, app, 0o755)
             except (OSError, ValueError, KeyError, StopIteration) as e:
                 raise SuiteError(f"could not download EmuDeck ({e})")
+        if not EmuDeck.launcher(c).exists():
+            EmuDeck.add_launcher(c)
         run([str(app)])
+
+    @staticmethod
+    def launcher(c):
+        return HOME / ".local/share/applications/EmuDeck.desktop"
+
+    @staticmethod
+    def add_launcher(c):
+        app = dest_path(c.spec.dest)
+        if not app.exists():
+            return
+        work = SHARE / "downloads" / c.key
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        run([str(app), "--appimage-extract", "usr/share/icons/*"], cwd=work)
+        icons = work / "squashfs-root/usr/share/icons"
+        if icons.is_dir():
+            shutil.copytree(icons, HOME / ".local/share/icons", dirs_exist_ok=True)
+        shutil.rmtree(work, ignore_errors=True)
+        entry = EmuDeck.launcher(c)
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text(f"[Desktop Entry]\nType=Application\nName=EmuDeck\nExec=\"{app}\"\nIcon=emudeck\nCategories=Game;\n")
 
     @staticmethod
     def disable(c):
@@ -1224,6 +1283,31 @@ class DeveloperMode(Elevated):
     @staticmethod
     def state(c):
         return Registry.read(c.spec.target, "AllowDevelopmentWithoutDevLicense", "HKEY_LOCAL_MACHINE") == 1
+
+
+# The Windows kiosk also gets a Start menu shortcut that hands it AntiMicroX the way its Steam shortcut does
+class Kiosk(UserFiles):
+    @classmethod
+    def enable(cls, c, params):
+        super().enable(c, params)
+        cls.add_launcher(c)
+
+    @staticmethod
+    def launcher(c):
+        return start_menu(c.name)
+
+    @staticmethod
+    def add_launcher(c):
+        import steam_games
+
+        antimicrox = steam_games.find_exe("antimicrox.exe")
+        add_to_start_menu(c.name, dest_path(c.spec.files[0][1]) / "youtube-tv-kiosk.exe",
+                          f'-AntiMicroX "{antimicrox}"' if antimicrox else "")
+
+    @classmethod
+    def disable(cls, c):
+        start_menu(c.name).unlink(missing_ok=True)
+        super().disable(c)
 
 
 # The phone's VNC server runs in its own distrobox that is made the first time
@@ -1383,6 +1467,7 @@ KINDS = {
     "emudeck": EmuDeck,
     "developer-mode": DeveloperMode,
     "phone-screen": PhoneScreen,
+    "kiosk": Kiosk,
 }
 
 

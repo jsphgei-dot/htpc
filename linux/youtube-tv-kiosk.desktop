@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=YouTube TV kiosk
+Comment=YouTube's TV page in kiosk mode Brave
+Exec=/home/user/.local/bin/youtube-tv-kiosk.sh
+Icon=video-television
+Categories=AudioVideo;Video;

@@ -126,6 +126,7 @@ def main():
     if args.refresh_files:
         core.refresh_user_files()
         core.place_configs()
+        core.place_launchers()
         return 0
     if args.save_sgdb_key:
         core.save_secret(core.SGDB_KEY.unless_exists, sys.stdin.read())

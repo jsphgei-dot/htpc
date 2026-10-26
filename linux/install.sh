@@ -227,6 +227,7 @@ stage_kiosk() {
         return
     fi
     cp "$scripts/youtube-tv-kiosk.sh" "$scripts/youtube-tv.gamecontroller.amgp" "$js" "$dest.new/"
+    render "$here/youtube-tv-kiosk.desktop" > "$dest.new/youtube-tv-kiosk.desktop"
     # SponsorBlock lookups run in the extension since the 2026-10-23 kiosk fix; older releases have no such files
     local f
     for f in sponsorblock-bridge.js sponsorblock-background.js; do

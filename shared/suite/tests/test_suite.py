@@ -428,6 +428,15 @@ class WindowsComponents(unittest.TestCase):
             touch(tmp / "Programs/Dolphin-x64" / core.Release.VERSION, "2609a\n")
             self.assertEqual(core.Release.outdated([c]), set())
 
+    def test_release_programs_leave_the_start_menu_when_removed(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        c = core.BY_KEY["dolphin"]
+        with mock.patch.dict(os.environ, {"APPDATA": str(tmp)}), mock.patch.object(core, "LOCALAPPDATA", tmp):
+            touch(core.start_menu(c.name))
+            core.Release.disable(c)
+            self.assertFalse(core.start_menu(c.name).exists())
+
     def test_unreachable_releases_are_not_updates(self):
         core = self.load_as("win32")
         tmp = Path(tempfile.mkdtemp())
@@ -738,6 +747,37 @@ class Updates(unittest.TestCase):
                 mock.patch.object(core.Flatpak, "install") as install:
             core.set_state(kiosk, True)
         install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox")
+
+    def test_refresh_places_new_files_of_a_part_that_is_on(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        for name, _, _ in kiosk.spec.files[:1] + kiosk.spec.files[-1:]:
+            touch(tmp / "files" / kiosk.key / name)
+        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
+                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "AVAILABLE", [kiosk]), \
+                mock.patch.object(core, "SCRIPTS", [kiosk]):
+            entry = core.dest_path(kiosk.spec.files[-1][1])
+            core.refresh_user_files()
+            self.assertFalse(entry.exists())
+            touch(core.dest_path(kiosk.spec.files[0][1]))
+            core.refresh_user_files()
+            self.assertTrue(entry.exists())
+
+    def test_refresh_adds_missing_menu_entries_of_programs_that_are_on(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        emudeck = core.BY_KEY["emudeck"]
+        with mock.patch.object(core, "HOME", tmp), mock.patch.object(core, "AVAILABLE", [emudeck]), \
+                mock.patch.object(core.EmuDeck, "add_launcher") as add:
+            core.place_launchers()
+            add.assert_not_called()
+            touch(tmp / ".config/EmuDeck/settings.sh")
+            core.place_launchers()
+            add.assert_called_once_with(emudeck)
+            touch(core.EmuDeck.launcher(emudeck))
+            core.place_launchers()
+            add.assert_called_once()
 
     def test_update_takes_needed_flatpaks_from_their_installation(self):
         core = self.core
