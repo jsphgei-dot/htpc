@@ -1,4 +1,5 @@
 # Tray icon and window for the htpc suite that run the htpc-suite command for every change
+import functools
 import json
 import os
 import sys
@@ -35,6 +36,7 @@ APP_ID = "HTPC.Suite"
 ICONS = core.SHARE / "icons"
 
 
+@functools.cache
 def app_icon():
     icon = QIcon.fromTheme("input-gaming")
     if icon.isNull():
@@ -44,6 +46,7 @@ def app_icon():
     return QApplication.style().standardIcon(QStyle.SP_ComputerIcon) if icon.isNull() else icon
 
 # The tray shows this instead of the controller while updates wait, drawn as an arrow in a circle without an icon theme
+@functools.cache
 def update_icon():
     icon = QIcon.fromTheme("system-software-update")
     if not icon.isNull():
@@ -256,7 +259,7 @@ class Window(QWidget):
         if result:
             self.status.setText(result)
             if self.tray.isVisible():
-                self.tray.showMessage(APP_NAME, result)
+                self.tray.showMessage(APP_NAME, result, app_icon())
         if "add-new-games" in self.busy:
             return
         import steam_games
@@ -267,7 +270,7 @@ class Window(QWidget):
             self.add_games.setEnabled(True)
             if len(games) > self.pending_seen and self.tray.isVisible():
                 self.tray.showMessage(APP_NAME, f"New on the shared folder: {', '.join(games[:3])}"
-                                      + (" and more" if len(games) > 3 else "") + ". Open HTPC Suite to add them to Steam.")
+                                      + (" and more" if len(games) > 3 else "") + ". Open HTPC Suite to add them to Steam.", app_icon())
         self.pending_seen = len(games)
         self.check_conflicts()
 
@@ -412,7 +415,7 @@ class Window(QWidget):
         self.tray.setIcon(update_icon() if found else app_icon())
         self.tray.setToolTip(f"{APP_NAME}: updates for {', '.join(found)}" if found else APP_NAME)
         if keys - self.notified and self.tray.isVisible():
-            self.tray.showMessage(APP_NAME, f"Updates ready for {', '.join(found)}. Right click the tray icon and pick Update now.")
+            self.tray.showMessage(APP_NAME, f"Updates ready for {', '.join(found)}. Right click the tray icon and pick Update now.", app_icon())
         self.notified = keys
 
     def updating(self):
@@ -443,7 +446,7 @@ class Window(QWidget):
         self.status.setText(text)
         if self.tray.isVisible():
             self.tray.showMessage(APP_NAME, text or "Everything is up to date",
-                                  QSystemTrayIcon.Information if code == 0 else QSystemTrayIcon.Warning)
+                                  app_icon() if code == 0 else QSystemTrayIcon.Warning)
         self.update_all.setEnabled(True)
         self.update_suite.setEnabled(True)
         proc.deleteLater()
@@ -566,7 +569,7 @@ class Window(QWidget):
         if not self.told_tray:
             self.told_tray = True
             self.tray.showMessage(APP_NAME, "Still running in the tray. On Windows it can sit under Show hidden icons. "
-                                  "Use Quit to close it.")
+                                  "Use Quit to close it.", app_icon())
 
     def quit(self):
         self.quitting = True
