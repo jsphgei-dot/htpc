@@ -34,6 +34,7 @@ PYTHON = _PYTHONW if core.WINDOWS and os.path.exists(_PYTHONW) else sys.executab
 APP_ID = "HTPC.Suite"
 # The Windows installer saves the game controller icon of the Start menu shortcut here in a few sizes
 ICONS = core.SHARE / "icons"
+STATUS_LINES = 4
 
 
 @functools.cache
@@ -237,7 +238,7 @@ class Window(QWidget):
         self.tray.activated.connect(self.tray_activated)
         if tray_available:
             self.tray.show()
-        self.status.setText("Checking what is on...")
+        self.show_status("Checking what is on...")
         self.refresh()
         self.pending_timer = QTimer(self)
         self.pending_timer.timeout.connect(self.check_pending)
@@ -252,12 +253,18 @@ class Window(QWidget):
         self.update_timer.start(UPDATE_CHECK_MS)
         QTimer.singleShot(FIRST_UPDATE_CHECK_MS, lambda: self.refresh(check_suite=True))
 
+    # Keeps the status to its last few lines with the whole text in its tooltip when cut
+    def show_status(self, text):
+        lines = text.splitlines()
+        self.status.setText("\n".join(lines[-STATUS_LINES:]))
+        self.status.setToolTip(text if len(lines) > STATUS_LINES else "")
+
     # Shows the button for games the ROM link timer found while Steam was open
     # and how an update the tray started went, since the installer restarts the tray before it finishes
     def check_pending(self):
         result = core.take_update_result()
         if result:
-            self.status.setText(result)
+            self.show_status(result)
             if self.tray.isVisible():
                 self.tray.showMessage(APP_NAME, result, app_icon())
         if "add-new-games" in self.busy:
@@ -316,7 +323,7 @@ class Window(QWidget):
         proc.setProcessChannelMode(QProcess.MergedChannels)
         self.busy["add-new-games"] = proc
         self.add_games.setEnabled(False)
-        self.status.setText("Adding the new games to Steam...")
+        self.show_status("Adding the new games to Steam...")
         proc.finished.connect(lambda code, _status: self.games_added(proc, code))
         proc.errorOccurred.connect(lambda _err: self.games_added(proc, -1))
         proc.start(PYTHON, [STEAM_GAMES, "apply"])
@@ -326,7 +333,7 @@ class Window(QWidget):
             return
         del self.busy["add-new-games"]
         lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
-        self.status.setText("New games added to Steam" if code == 0 else f"Could not add the new games: {lines[-1] if lines else proc.errorString()}")
+        self.show_status("New games added to Steam" if code == 0 else f"Could not add the new games: {lines[-1] if lines else proc.errorString()}")
         proc.deleteLater()
         self.check_pending()
 
@@ -359,13 +366,13 @@ class Window(QWidget):
 
     def check_updates(self):
         self.show_window(refresh=False)
-        self.status.setText("Checking for updates...")
+        self.show_status("Checking for updates...")
         self.refresh(check_suite=True)
 
     def probed(self, result):
         self.probing = False
         if "error" in result:
-            self.status.setText(f"Could not check the parts: {result['error']}")
+            self.show_status(f"Could not check the parts: {result['error']}")
         else:
             self.states, self.behind = result["states"], result["behind"]
             for c in core.AVAILABLE:
@@ -376,7 +383,7 @@ class Window(QWidget):
             self.update_all.setEnabled(not self.updating())
             self.update_all.setVisible(bool(names))
             if self.status.text() == "Checking what is on...":
-                self.status.setText("")
+                self.show_status("")
             if result["check_suite"]:
                 self.suite_behind, self.kiosk_behind = result.get("suite", 0), result.get("kiosk", "")
                 self.show_check(names, result.get("suite_error"), result.get("kiosk_error"))
@@ -401,7 +408,7 @@ class Window(QWidget):
             text += f". Could not check HTPC Suite itself: {suite_error}"
         if kiosk_error:
             text += f". Could not check the YouTube TV kiosk: {kiosk_error}"
-        self.status.setText(text)
+        self.show_status(text)
 
     # Swaps the tray icon while anything has an update and sends one notification for each new one
     def show_updates(self):
@@ -432,7 +439,7 @@ class Window(QWidget):
         self.update_all.setEnabled(False)
         self.update_suite.setEnabled(False)
         self.tray.setToolTip(f"{APP_NAME}: updating...")
-        self.status.setText("Updating everything...")
+        self.show_status("Updating everything...")
         proc.finished.connect(lambda code, _status: self.updated_everything(proc, code))
         proc.errorOccurred.connect(lambda _err: self.updated_everything(proc, -1))
         proc.start(PYTHON, [CLI, "--update-all"])
@@ -443,7 +450,7 @@ class Window(QWidget):
         del self.busy["update-all"]
         lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
         text = "\n".join(lines) if code == 0 else (lines[-1] if lines else f"Could not update: {proc.errorString()}")
-        self.status.setText(text)
+        self.show_status(text)
         if self.tray.isVisible():
             self.tray.showMessage(APP_NAME, text or "Everything is up to date",
                                   app_icon() if code == 0 else QSystemTrayIcon.Warning)
@@ -459,7 +466,7 @@ class Window(QWidget):
         proc.setProcessChannelMode(QProcess.MergedChannels)
         self.busy["suite"] = proc
         self.update_suite.setEnabled(False)
-        self.status.setText("Updating HTPC Suite...")
+        self.show_status("Updating HTPC Suite...")
         proc.finished.connect(lambda code, _status: self.suite_updated(proc, code))
         proc.errorOccurred.connect(lambda _err: self.suite_updated(proc, -1))
         proc.start(PYTHON, [CLI, "--update-suite"])
@@ -469,7 +476,7 @@ class Window(QWidget):
             return
         del self.busy["suite"]
         lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
-        self.status.setText(lines[-1] if lines else ("HTPC Suite updated" if code == 0 else f"Could not update HTPC Suite: {proc.errorString()}"))
+        self.show_status(lines[-1] if lines else ("HTPC Suite updated" if code == 0 else f"Could not update HTPC Suite: {proc.errorString()}"))
         self.update_suite.setEnabled(True)
         proc.deleteLater()
 
@@ -481,7 +488,7 @@ class Window(QWidget):
         proc.setProcessChannelMode(QProcess.MergedChannels)
         self.busy["update"] = proc
         self.update_all.setEnabled(False)
-        self.status.setText(f"Updating {', '.join(core.BY_KEY[k].name for k in keys)}...")
+        self.show_status(f"Updating {', '.join(core.BY_KEY[k].name for k in keys)}...")
         proc.finished.connect(lambda code, _status: self.updated(proc, code))
         proc.errorOccurred.connect(lambda _err: self.updated(proc, -1))
         proc.start(PYTHON, [CLI, "--update", ",".join(keys)])
@@ -491,7 +498,7 @@ class Window(QWidget):
             return
         del self.busy["update"]
         lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
-        self.status.setText("\n".join(lines) if code == 0 else (lines[-1] if lines else f"Could not update: {proc.errorString()}"))
+        self.show_status("\n".join(lines) if code == 0 else (lines[-1] if lines else f"Could not update: {proc.errorString()}"))
         proc.deleteLater()
         self.refresh()
 
@@ -520,7 +527,7 @@ class Window(QWidget):
         self.busy[c.key] = proc
         self.show_state(c, enable)
         verbs = ("Installing", "Uninstalling") if c.program else ("Enabling", "Disabling")
-        self.status.setText(f"{verbs[0] if enable else verbs[1]} {c.name}...")
+        self.show_status(f"{verbs[0] if enable else verbs[1]} {c.name}...")
         proc.finished.connect(lambda code, _status: self.done(c, enable, proc, code))
         proc.errorOccurred.connect(lambda _err: self.done(c, enable, proc, -1))
         flag = "--enable" if enable else "--disable"
@@ -535,12 +542,12 @@ class Window(QWidget):
         output = bytes(proc.readAll()).decode(errors="replace").strip()
         # The command checks the new state itself and fails when it did not stick, so its exit code is enough here
         if code == 0:
-            self.status.setText(output or c.name)
+            self.show_status(output or c.name)
             self.states[c.key] = enable
         else:
             lines = [l for l in output.splitlines() if l.strip()]
             reason = lines[-1] if lines else proc.errorString() or f"exit {code}"
-            self.status.setText(reason if reason.startswith("Could not") else f"Could not change {c.name}: {reason}")
+            self.show_status(reason if reason.startswith("Could not") else f"Could not change {c.name}: {reason}")
         self.show_state(c, self.states.get(c.key, False))
         proc.deleteLater()
         self.refresh()
