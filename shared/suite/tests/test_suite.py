@@ -1146,6 +1146,14 @@ class SaveSync(unittest.TestCase):
             self.assertEqual(self.ss.background(), {})
             run.assert_called_once()
 
+    def test_the_kde_file_manager_is_not_taken_for_the_dolphin_emulator(self):
+        proc = self.tmp / "proc"
+        touch(proc / "100/comm", "dolphin\n")
+        with mock.patch.object(self.ss, "WINDOWS", False), mock.patch.object(self.ss, "Path", lambda _: proc):
+            self.assertFalse(self.ss.emulator_running())
+            touch(proc / "200/comm", "dolphin-emu\n")
+            self.assertTrue(self.ss.emulator_running())
+
     def test_each_steam_account_has_its_own_saves(self):
         self.save("laptop", "Kart.sav", "redacted")
         self.on("laptop", self.ss.sync)

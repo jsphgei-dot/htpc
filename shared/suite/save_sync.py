@@ -31,7 +31,7 @@ BACKUP_DAYS = 30
 # A launcher that died without saying so stops holding back the background sync after this long
 PLAYING_HOURS = 12
 # Program names as the system lists them, like pcsx2-qt and dolphin-emu on Linux or Dolphin.exe on Windows
-EMULATORS = ("dolphin", "pcsx2", "melonds", "azahar", "cemu", "retroarch")
+EMULATORS = ("dolphin.exe" if WINDOWS else "dolphin-emu", "pcsx2", "melonds", "azahar", "cemu", "retroarch")
 
 
 def log(text):
