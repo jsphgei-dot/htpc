@@ -291,7 +291,7 @@ COMPONENTS = [
         needs=("Brave.Brave", "AntiMicroX.antimicrox") if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
     ),
     Component(
-        "decky-panel", "Panel in Steam", "Save sync, the game cache and updates in Big Picture's quick access menu", "System",
+        "decky-panel", "Panel in Steam", "Save sync, the game cache, the phone bottom screen and updates in Big Picture's quick access menu", "System",
         Spec("decky-panel", "homebrew/plugins/htpc-suite"),
         note="Linux only. Needs Decky Loader, which restarts for a moment when the panel is switched on or updated",
     ),

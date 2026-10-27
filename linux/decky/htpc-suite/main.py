@@ -12,6 +12,8 @@ SHARE = os.path.join(HOME, ".local/share/htpc-suite")
 BIN = os.path.join(HOME, ".local/bin")
 SAVE_SYNC = os.path.join(BIN, "htpc-save-sync")
 SUITE = os.path.join(BIN, "htpc-suite")
+BOTTOM = os.path.join(BIN, "ds-bottom-screen")
+CLEAR = os.path.join(SHARE, "rom-stream-clear")
 # The cache service rewrites its status every two seconds, so an older file means it is not running
 STREAM_FRESH = 15
 POLL = 30
@@ -20,7 +22,8 @@ POLL = 30
 # The suite's commands want the desktop session, since an update restarts the tray app
 def session_env():
     run = f"/run/user/{os.getuid()}"
-    env = dict(os.environ, HOME=HOME, PATH=f"{BIN}:/usr/local/bin:/usr/bin:/bin", XDG_RUNTIME_DIR=run,
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "LD_LIBRARY_PATH")}
+    env.update(HOME=HOME, PATH=f"{BIN}:/usr/local/bin:/usr/bin:/bin", XDG_RUNTIME_DIR=run,
                DBUS_SESSION_BUS_ADDRESS=f"unix:path={run}/bus", DISPLAY=os.environ.get("DISPLAY", ":0"))
     if os.path.exists(os.path.join(run, "wayland-0")):
         env["WAYLAND_DISPLAY"] = "wayland-0"
@@ -58,13 +61,32 @@ def last_json(text):
 class Plugin:
     async def status(self):
         if not os.path.exists(SAVE_SYNC):
-            return {"installed": False, "saves": None, "stream": None, "updates": None}
+            return {"installed": False, "saves": None, "stream": None, "updates": None, "phone": None}
         code, out = await run(SAVE_SYNC, "status", timeout=30)
         saves = json.loads(out) if code == 0 and out.startswith("{") else None
         stream = read_json("rom-stream-status.json")
         if stream and time.time() - stream.get("time", 0) > STREAM_FRESH:
             stream = None
-        return {"installed": True, "saves": saves, "stream": stream, "updates": read_json("updates.json")}
+        return {"installed": True, "saves": saves, "stream": stream, "updates": read_json("updates.json"),
+                "phone": await self.phone()}
+
+    async def phone(self):
+        if not os.path.exists(BOTTOM):
+            return None
+        if not os.path.exists(os.path.join(HOME, ".config/ds-bottom-screen/enabled")):
+            return {"on": False, "sharing": False, "virtual": False}
+        _, out = await run("systemctl", "--user", "is-active", "ds-phone-vnc", "ds-virtual-screen", timeout=10)
+        sharing, virtual = (out.splitlines() + ["", ""])[:2]
+        return {"on": True, "sharing": sharing == "active", "virtual": virtual == "active"}
+
+    async def set_phone(self, on):
+        code, _ = await run(BOTTOM, "on" if on else "off", timeout=10)
+        return code == 0
+
+    # The cache service deletes every kept copy when it sees this file
+    async def clear_cache(self):
+        open(CLEAR, "a").close()
+        return True
 
     async def sync_now(self):
         code, out = await run(SAVE_SYNC, "sync", timeout=300)

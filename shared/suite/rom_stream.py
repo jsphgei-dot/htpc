@@ -395,8 +395,8 @@ class Stream:
         return not game.cancel.is_set()
 
     def status(self):
-        games = []
-        for g in list(self.games.values()):
+        games, all_games = [], list(self.games.values())
+        for g in all_games:
             copies = list(g.copies.values())
             if not g.started or g.kept:
                 continue
@@ -404,7 +404,9 @@ class Stream:
             games.append({"game": g.rel.split("/")[-1], "system": g.rel.split("/")[0], "open": g.opens > 0,
                           "percent": round(100 * sum(c.chunks - c.left for c in copies) / total) if copies else 0,
                           "copying": bool(copies)})
-        return {"games": games, "time": time.time()}
+        kept = [{"game": g.rel.split("/")[-1], "system": g.rel.split("/")[0], "size": sum(c.size for c in list(g.copies.values())),
+                 "last": g.last_close} for g in sorted((g for g in all_games if g.kept), key=lambda g: -g.last_close)]
+        return {"games": games, "kept": kept, "limit": self.limit_bytes(), "time": time.time()}
 
     def write_status(self):
         write_json(STATUS, self.status())

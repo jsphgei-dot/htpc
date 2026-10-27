@@ -1407,6 +1407,9 @@ class RomStream(unittest.TestCase):
         with mock.patch.object(self.rs, "START_BYTES", 1):
             self.st.read("/GC ROMs/Pikmin.iso", 10, 0, fh)
         pikmin = self.wait_copied(rel="GC ROMs/Pikmin.iso")
+        status = self.st.status()
+        self.assertEqual([(k["game"], k["size"]) for k in status["kept"]], [("Melee.iso", len(self.data))])
+        self.assertEqual([g["game"] for g in status["games"]], ["Pikmin.iso"])
         with mock.patch.object(self.rs, "CLEAR", self.tmp / "clear"):
             (self.tmp / "clear").touch()
             self.st.tidy()

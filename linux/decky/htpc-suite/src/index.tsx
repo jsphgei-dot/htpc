@@ -1,6 +1,6 @@
-// HTPC Suite panel in Steam's quick access menu: save sync for the logged in Steam account, the game streaming cache
+// HTPC Suite panel in Steam's quick access menu: save sync for the logged in Steam account, the game streaming cache, the phone bottom screen
 // and suite updates, all driven by the suite's own commands through the backend in main.py
-import { ButtonItem, Field, PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
+import { ButtonItem, ConfirmModal, Field, PanelSection, PanelSectionRow, showModal, staticClasses, ToggleField } from "@decky/ui";
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { useEffect, useState } from "react";
 import { FaGamepad } from "react-icons/fa";
@@ -14,12 +14,16 @@ type Saves = {
   conflicts: Record<string, Conflict>;
 };
 type Game = { game: string; system: string; percent: number; copying: boolean; open: boolean };
+type Kept = { game: string; system: string; size: number; last: number };
+type Phone = { on: boolean; sharing: boolean; virtual: boolean };
 type Status = {
   installed: boolean;
   saves: Saves | null;
-  stream: { games: Game[] } | null;
+  stream: { games: Game[]; kept: Kept[]; limit: number } | null;
   updates: { found: string[] } | null;
+  phone: Phone | null;
 };
+type Run = (what: string, fn: () => Promise<void>) => void;
 type Report = { pushed?: string[]; pulled?: string[]; conflicts?: string[]; errors?: string[]; offline?: boolean };
 
 const getStatus = callable<[], Status>("status");
@@ -27,6 +31,8 @@ const syncNow = callable<[], Report>("sync_now");
 const resolve = callable<[key: string, keep: string], boolean>("resolve");
 const resolveAll = callable<[keep: string], boolean>("resolve_all");
 const updateNow = callable<[], string>("update_now");
+const clearCache = callable<[], boolean>("clear_cache");
+const setPhone = callable<[on: boolean], boolean>("set_phone");
 
 // melonds/Pokemon Black 2.sav reads as Pokemon Black 2.sav (melonds)
 function saveName(key: string) {
@@ -46,6 +52,10 @@ function ago(seconds: number | null) {
   return when(seconds);
 }
 
+function gb(bytes: number) {
+  return `${(bytes / 2 ** 30).toFixed(1)} GB`;
+}
+
 function summary(r: Report) {
   if (r.offline) return "The shared folder is out of reach, so it will try again later";
   if (r.errors && r.errors.length) return r.errors[r.errors.length - 1];
@@ -56,7 +66,7 @@ function summary(r: Report) {
   return parts.length ? `Saves: ${parts.join(", ")}` : "Saves are up to date";
 }
 
-function SavesSection({ saves, busy, run }: { saves: Saves | null; busy: string; run: (what: string, fn: () => Promise<void>) => void }) {
+function SavesSection({ saves, busy, run }: { saves: Saves | null; busy: string; run: Run }) {
   if (!saves || !saves.on) {
     return (
       <PanelSection title="Saves">
@@ -117,8 +127,10 @@ function SavesSection({ saves, busy, run }: { saves: Saves | null; busy: string;
   );
 }
 
-function CacheSection({ stream }: { stream: Status["stream"] }) {
+function CacheSection({ stream, busy, run }: { stream: Status["stream"]; busy: string; run: Run }) {
   if (!stream) return null;
+  const kept = stream.kept || [];
+  const used = kept.reduce((sum, k) => sum + k.size, 0);
   return (
     <PanelSection title="Game cache">
       {stream.games.length === 0 && (
@@ -132,11 +144,45 @@ function CacheSection({ stream }: { stream: Status["stream"] }) {
             g.percent >= 100 ? "Plays from this machine" : `Copying, ${g.percent}% done`} />
         </PanelSectionRow>
       ))}
+      {kept.length > 0 && (
+        <PanelSectionRow>
+          <Field label="Kept on this machine" description={`${gb(used)} of ${gb(stream.limit)}, the oldest go first when a new game needs room`} />
+        </PanelSectionRow>
+      )}
+      {kept.map((k) => (
+        <PanelSectionRow key={`kept/${k.system}/${k.game}`}>
+          <Field label={k.game} description={`${gb(k.size)}. Last played: ${ago(k.last)}`} />
+        </PanelSectionRow>
+      ))}
+      {kept.length > 0 && (
+        <PanelSectionRow>
+          <ButtonItem layout="below" disabled={!!busy} onClick={() => showModal(
+            <ConfirmModal strTitle="Clear the game cache" strDescription="Delete every kept copy? Games that are open stay."
+              strOKButtonText="Clear" onOK={() => run("clear", async () => { await clearCache(); })} />,
+          )}>
+            Clear cache
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
     </PanelSection>
   );
 }
 
-function UpdatesSection({ updates, busy, run }: { updates: Status["updates"]; busy: string; run: (what: string, fn: () => Promise<void>) => void }) {
+function PhoneSection({ phone, busy, run }: { phone: Phone | null; busy: string; run: Run }) {
+  if (!phone) return null;
+  const where = phone.virtual ? "on a virtual screen" : "on the laptop panel";
+  return (
+    <PanelSection title="Phone bottom screen">
+      <PanelSectionRow>
+        <ToggleField label="Use the phone" checked={phone.on} disabled={!!busy}
+          description={!phone.on ? "Games use their normal layouts" : phone.sharing ? `Sharing the bottom screen ${where}` : "Starts with the next DS, 3DS or Wii U game"}
+          onChange={(on) => run("phone", async () => { await setPhone(on); })} />
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
+function UpdatesSection({ updates, busy, run }: { updates: Status["updates"]; busy: string; run: Run }) {
   const found = (updates && updates.found) || [];
   return (
     <PanelSection title="Updates">
@@ -198,7 +244,8 @@ function Content() {
   return (
     <>
       <SavesSection saves={status.saves} busy={busy} run={run} />
-      <CacheSection stream={status.stream} />
+      <CacheSection stream={status.stream} busy={busy} run={run} />
+      <PhoneSection phone={status.phone} busy={busy} run={run} />
       <UpdatesSection updates={status.updates} busy={busy} run={run} />
     </>
   );
