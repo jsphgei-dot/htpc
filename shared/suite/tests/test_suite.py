@@ -1296,6 +1296,17 @@ class RomStream(unittest.TestCase):
         self.st.release("/GC ROMs/Melee.iso", fh)
         self.assertFalse(self.st.games["GC ROMs/Melee.iso"].started)
 
+    def test_the_copy_holds_off_while_the_game_waits_on_the_network(self):
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        game = self.st.games["GC ROMs/Melee.iso"]
+        with game.reading():
+            self.st.start(game)
+            self.assertFalse(game.idle.wait(0.2))
+            self.assertFalse(any(any(c.have) for c in game.copies.values()))
+        self.assertTrue(game.idle.is_set())
+        self.wait_copied()
+        self.st.release("/GC ROMs/Melee.iso", fh)
+
     def test_playing_copies_and_then_reads_survive_the_share_going_away(self):
         self.st.getattr("/GC ROMs/Melee.iso")
         fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)

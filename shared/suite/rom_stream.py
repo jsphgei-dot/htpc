@@ -3,6 +3,7 @@
 # in the background while it plays, then serves it from disk and deletes the copy once the game has been closed a while
 # A game is only copied once it is really played, since emulators open every game briefly to fill their game lists
 # A read the copy does not have yet waits for a lost network to come back instead of failing, so a drop pauses the game
+import contextlib
 import errno
 import os
 import shutil
@@ -22,7 +23,9 @@ ON = SHARE / "rom-stream-on"
 LOG = SHARE / "rom-stream.log"
 # How far each game in play has copied, for the HTPC Suite panel in Steam
 STATUS = SHARE / "rom-stream-status.json"
-CHUNK = 4 << 20
+CHUNK = 1 << 20
+# The copy holds off this long at most while the game waits on the network so it never starves
+YIELD_SECONDS = 2
 # A game counts as played once this much of it was read or it stayed open this long
 START_BYTES = 16 << 20
 START_SECONDS = 15
@@ -84,8 +87,26 @@ class Game:
         self.last_close = time.time()
         self.copies = {}
         self.started = False
+        self.waiting = 0
+        self.idle = threading.Event()
+        self.idle.set()
+        self.waiting_lock = threading.Lock()
         self.cancel = threading.Event()
         self.dir = CACHE / str(time.time_ns())
+
+    # The copy holds off while any read of this game waits on the network
+    @contextlib.contextmanager
+    def reading(self):
+        with self.waiting_lock:
+            self.waiting += 1
+            self.idle.clear()
+        try:
+            yield
+        finally:
+            with self.waiting_lock:
+                self.waiting -= 1
+                if not self.waiting:
+                    self.idle.set()
 
 
 class Stream:
@@ -172,7 +193,8 @@ class Stream:
             return os.pread(c.fd, size, offset)
         if c:
             c.hint = offset // CHUNK
-        return self.net_read(fh, rel, size, offset, c)
+        with game.reading():
+            return self.net_read(fh, rel, size, offset, c)
 
     # The share is retried until it answers, and the copy answers instead as soon as the downloader gets there
     def net_read(self, fh, rel, size, offset, c):
@@ -261,6 +283,7 @@ class Stream:
             i = next((j % c.chunks for j in range(c.hint, c.hint + c.chunks) if not c.have[j % c.chunks]), None)
             if i is None:
                 break
+            game.idle.wait(YIELD_SECONDS)
             try:
                 if src is None:
                     src = os.open(self.source / c.rel, os.O_RDONLY)
