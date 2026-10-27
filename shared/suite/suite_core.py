@@ -533,7 +533,9 @@ def refresh_user_files():
     for c in file_components():
         if c.spec.settings:
             continue
-        on = UserFiles.state(c)
+        # A part set up by hand with links, like a kiosk run from its own checkout, is left as it is
+        linked = any(os.path.islink(dest_path(rel)) and str(dest_path(rel)) not in owned for _, rel, _ in c.spec.files)
+        on = UserFiles.state(c) and not linked
         for src, dest, mode in _files(c):
             # A file a newer suite added to a part that is already on gets placed too
             if src is not None and (str(dest) in owned or _same(src, dest) or on and not os.path.lexists(dest)):
@@ -632,7 +634,15 @@ def missing_overrides(spec):
         if name.startswith("no"):
             name, value = name[2:], "!" + value
         wanted[flag] = (OVERRIDE_KEYS[name], value)
-    return [flag for flag, setting in wanted.items() if setting not in have]
+    return [flag for flag, setting in wanted.items() if setting not in have and not covered(setting, have)]
+
+
+# Full host or home access a program already has also reaches the folders under home
+def covered(setting, have):
+    key, value = setting
+    if key != "filesystems" or value.startswith("!"):
+        return False
+    return ("filesystems", "host") in have or (("filesystems", "home") in have and value.startswith(("~/", "xdg-")))
 
 
 def apply_overrides(c):

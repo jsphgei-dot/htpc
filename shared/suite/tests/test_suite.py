@@ -210,6 +210,12 @@ class FlatpakOverrides(unittest.TestCase):
         shown = "[Context]\nsockets=!wayland;x11;\nfilesystems=!xdg-config/PCSX2;~/Emulation;\n"
         self.assertEqual(self.missing(shown), [])
 
+    def test_host_or_home_access_covers_folders_under_home(self):
+        settings = "[Context]\nsockets=!wayland;x11;\nfilesystems=!xdg-config/PCSX2;{};\n"
+        self.assertEqual(self.missing(settings.format("host")), [])
+        self.assertEqual(self.missing(settings.format("home")), [])
+        self.assertEqual(self.missing(settings.format("host:ro")), ["--filesystem=~/Emulation"])
+
     @unittest.skipIf(sys.platform == "win32", "distribution packages are Linux only")
     def test_switching_on_installs_missing_tools(self):
         import suite_core
@@ -824,6 +830,24 @@ class Updates(unittest.TestCase):
             touch(core.dest_path(kiosk.spec.files[0][1]))
             core.refresh_user_files()
             self.assertTrue(entry.exists())
+
+    @unittest.skipIf(sys.platform == "win32", "making links needs Developer Mode on Windows")
+    def test_refresh_leaves_a_part_run_from_its_own_checkout_alone(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        for name, _, _ in kiosk.spec.files[:1] + kiosk.spec.files[-1:]:
+            touch(tmp / "files" / kiosk.key / name)
+        touch(tmp / "checkout/youtube-tv-kiosk.sh")
+        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
+                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "AVAILABLE", [kiosk]), \
+                mock.patch.object(core, "SCRIPTS", [kiosk]):
+            script = core.dest_path(kiosk.spec.files[0][1])
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.symlink_to(tmp / "checkout/youtube-tv-kiosk.sh")
+            core.refresh_user_files()
+            self.assertFalse(core.dest_path(kiosk.spec.files[-1][1]).exists())
+            self.assertTrue(script.is_symlink())
 
     def test_refresh_adds_missing_menu_entries_of_programs_that_are_on(self):
         core = self.core
