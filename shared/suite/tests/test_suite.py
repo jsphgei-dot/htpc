@@ -1275,17 +1275,17 @@ class RomStream(unittest.TestCase):
         self.data = os.urandom(3 * rom_stream.CHUNK + 123)
         touch(self.tmp / "share/GC ROMs/Melee.iso")
         (self.tmp / "share/GC ROMs/Melee.iso").write_bytes(self.data)
-        self.st = rom_stream.Stream(self.tmp / "share", self.tmp / "cache", reserve=0)
+        self.st = rom_stream.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
         self.log = mock.patch.object(rom_stream, "LOG", self.tmp / "log")
         self.log.start()
 
     def tearDown(self):
         self.log.stop()
 
-    def wait_copied(self):
+    def wait_copied(self, st=None, rel="GC ROMs/Melee.iso"):
         for _ in range(200):
-            g = self.st.games.get("GC ROMs/Melee.iso")
-            if g and g.copies and all(c.left == 0 for c in g.copies.values()):
+            g = (st or self.st).games.get(rel)
+            if g and g.done:
                 return g
             __import__("time").sleep(0.01)
         self.fail("never copied")
@@ -1317,11 +1317,18 @@ class RomStream(unittest.TestCase):
         self.assertEqual(self.st.getattr("/GC ROMs/Melee.iso")["st_size"], len(self.data))
         self.assertEqual(self.st.read("/GC ROMs/Melee.iso", 5000, len(self.data) - 5000, fh), self.data[-5000:])
 
-    def test_the_copy_is_deleted_once_the_game_closed_a_while(self):
-        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+    def play(self, st, rel):
+        fh = st.open("/" + rel, os.O_RDONLY)
         with mock.patch.object(self.rs, "START_BYTES", 1):
-            self.st.read("/GC ROMs/Melee.iso", 4096, 0, fh)
-        game = self.wait_copied()
+            st.read("/" + rel, 4096, 0, fh)
+        game = self.wait_copied(st, rel)
+        st.release("/" + rel, fh)
+        return game
+
+    def test_an_unfinished_copy_is_deleted_once_the_game_closed_a_while(self):
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        game = self.st.games["GC ROMs/Melee.iso"]
+        game.dir.mkdir(parents=True)
         self.st.release("/GC ROMs/Melee.iso", fh)
         self.st.tidy(now=game.last_close + 1)
         self.assertTrue(game.dir.exists())
@@ -1329,8 +1336,84 @@ class RomStream(unittest.TestCase):
         self.assertFalse(game.dir.exists())
         self.assertEqual(self.st.games, {})
 
+    def test_a_finished_copy_stays_until_a_newer_game_needs_the_room(self):
+        (self.tmp / "share/GC ROMs/Pikmin.iso").write_bytes(self.data)
+        st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=2 * len(self.data) - 1)
+        melee = self.play(st, "GC ROMs/Melee.iso")
+        st.tidy(now=melee.last_close + self.rs.IDLE_SECONDS + 1)
+        self.assertTrue(melee.dir.exists())
+        pikmin = self.play(st, "GC ROMs/Pikmin.iso")
+        self.assertFalse(melee.dir.exists())
+        self.assertEqual(list(st.games), ["GC ROMs/Pikmin.iso"])
+        self.assertTrue(pikmin.dir.exists())
+
+    def test_kept_copies_come_back_after_a_restart_unless_the_game_changed(self):
+        self.play(self.st, "GC ROMs/Melee.iso")
+        again = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
+        again.restore()
+        self.assertTrue(again.copied("GC ROMs/Melee.iso"))
+        os.utime(self.tmp / "share/GC ROMs/Melee.iso", ns=(0, 0))
+        changed = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
+        changed.restore()
+        self.assertEqual(changed.games, {})
+        self.assertEqual(list((self.tmp / "cache").iterdir()), [])
+
+    def test_a_kept_game_plays_after_a_restart_with_the_share_gone(self):
+        import stat
+
+        self.play(self.st, "GC ROMs/Melee.iso")
+        os.rename(self.tmp / "share", self.tmp / "gone")
+        st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
+        st.restore()
+        self.assertIn("GC ROMs", st.readdir("/", None))
+        self.assertIn("Melee.iso", st.readdir("/GC ROMs", None))
+        self.assertTrue(stat.S_ISDIR(st.getattr("/")["st_mode"]))
+        self.assertTrue(stat.S_ISDIR(st.getattr("/GC ROMs")["st_mode"]))
+        self.assertEqual(st.getattr("/GC ROMs/Melee.iso")["st_size"], len(self.data))
+        st.statfs("/")
+        fh = st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        self.assertEqual(st.read("/GC ROMs/Melee.iso", len(self.data), 0, fh), self.data)
+        st.release("/GC ROMs/Melee.iso", fh)
+        with self.assertRaises(OSError):
+            st.getattr("/GC ROMs/Pikmin.iso")
+
+    def test_an_incomplete_copy_is_dropped_at_restart(self):
+        unfinished = self.tmp / "cache/1/GC ROMs"
+        unfinished.mkdir(parents=True)
+        (unfinished / "Melee.iso").write_bytes(self.data[:10])
+        melee = self.play(self.st, "GC ROMs/Melee.iso")
+        with open(melee.dir / "GC ROMs/Melee.iso", "r+b") as f:
+            f.truncate(10)
+        st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
+        st.restore()
+        self.assertEqual(st.games, {})
+        self.assertEqual(list((self.tmp / "cache").iterdir()), [])
+
+    def test_clearing_deletes_kept_copies_but_not_open_ones(self):
+        (self.tmp / "share/GC ROMs/Pikmin.iso").write_bytes(self.data)
+        melee = self.play(self.st, "GC ROMs/Melee.iso")
+        fh = self.st.open("/GC ROMs/Pikmin.iso", os.O_RDONLY)
+        with mock.patch.object(self.rs, "START_BYTES", 1):
+            self.st.read("/GC ROMs/Pikmin.iso", 10, 0, fh)
+        pikmin = self.wait_copied(rel="GC ROMs/Pikmin.iso")
+        with mock.patch.object(self.rs, "CLEAR", self.tmp / "clear"):
+            (self.tmp / "clear").touch()
+            self.st.tidy()
+            self.assertFalse((self.tmp / "clear").exists())
+        self.assertFalse(melee.dir.exists())
+        self.assertTrue(pikmin.dir.exists())
+        self.st.release("/GC ROMs/Pikmin.iso", fh)
+
     def test_no_copy_without_room_for_it(self):
         st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=1 << 60)
+        fh = st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        with mock.patch.object(self.rs, "START_BYTES", 1):
+            self.assertEqual(st.read("/GC ROMs/Melee.iso", 10, 0, fh), self.data[:10])
+        __import__("time").sleep(0.2)
+        self.assertEqual(st.games["GC ROMs/Melee.iso"].copies, {})
+
+    def test_no_copy_past_the_cache_limit(self):
+        st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=len(self.data) - 1)
         fh = st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
         with mock.patch.object(self.rs, "START_BYTES", 1):
             self.assertEqual(st.read("/GC ROMs/Melee.iso", 10, 0, fh), self.data[:10])

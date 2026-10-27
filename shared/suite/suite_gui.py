@@ -11,9 +11,10 @@ from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap, QPol
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
-    QMessageBox, QPushButton, QScrollArea, QStyle, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QScrollArea, QSpinBox, QStyle, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget,
 )
 
+import rom_stream
 import save_sync
 import suite_core as core
 from htpc_suite import APP_NAME, INSTANCE_KEY
@@ -85,25 +86,44 @@ class ScriptRow(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 4)
         layout.setSpacing(0)
-        self.password = None
+        # Settings beside the checkbox that show while the part is on
+        self.extras = []
         if core.VNC_PASSWORD in c.spec.params:
-            self.password = QPushButton("Change password")
-            self.password.setObjectName(f"{c.key}-password")
-            self.password.clicked.connect(self.change_password)
-            top = QHBoxLayout()
-            top.addWidget(self.box)
-            top.addWidget(self.password)
-            top.addStretch()
-            layout.addLayout(top)
-        else:
-            layout.addWidget(self.box)
+            password = QPushButton("Change password")
+            password.setObjectName(f"{c.key}-password")
+            password.clicked.connect(self.change_password)
+            self.extras.append(password)
+        if c.key == "rom-stream":
+            limit = QSpinBox()
+            limit.setObjectName(f"{c.key}-limit")
+            limit.setRange(1, 1000)
+            limit.setPrefix("Cache limit ")
+            limit.setSuffix(" GB")
+            limit.setAccessibleName("Cache limit in GB")
+            limit.setValue(rom_stream.limit_gb())
+            limit.valueChanged.connect(rom_stream.set_limit_gb)
+            self.extras.append(limit)
+            clear = QPushButton("Clear cache")
+            clear.setObjectName(f"{c.key}-clear")
+            clear.clicked.connect(self.clear_cache)
+            self.extras.append(clear)
+        top = QHBoxLayout()
+        top.addWidget(self.box)
+        for w in self.extras:
+            top.addWidget(w)
+        top.addStretch()
+        layout.addLayout(top)
         add_captions(layout, c, indent=26)
 
     def show_state(self, enabled, busy, behind=False):
         self.box.setChecked(enabled)
         self.box.setEnabled(not busy)
-        if self.password:
-            self.password.setVisible(enabled and not busy)
+        for w in self.extras:
+            w.setVisible(enabled and not busy)
+
+    def clear_cache(self):
+        if QMessageBox.question(self, APP_NAME, "Delete every kept game copy? A game that is open keeps its copy.") == QMessageBox.Yes:
+            rom_stream.CLEAR.touch()
 
     def change_password(self):
         text, ok = QInputDialog.getText(self, APP_NAME, core.VNC_PASSWORD.prompt, QLineEdit.Password)

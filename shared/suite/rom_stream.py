@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Read only mirror of the shared ROM folder that starts a game straight from the network, copies the whole game to disk
-# in the background while it plays, then serves it from disk and deletes the copy once the game has been closed a while
+# in the background while it plays, then serves it from disk and keeps it until newer games need the room
 # A game is only copied once it is really played, since emulators open every game briefly to fill their game lists
 # A read the copy does not have yet waits for a lost network to come back instead of failing, so a drop pauses the game
 import contextlib
@@ -14,12 +14,14 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from suite_common import HOME, SHARE  # noqa: E402
+from suite_common import CONFIG, HOME, SHARE, read_json, write_json  # noqa: E402
 
 SOURCE = HOME / "Emulation/roms-share"
 MOUNT = HOME / "Emulation/roms-stream"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "htpc-stream"
 ON = SHARE / "rom-stream-on"
+# HTPC Suite asks for every kept copy to be deleted by making this file
+CLEAR = SHARE / "rom-stream-clear"
 LOG = SHARE / "rom-stream.log"
 # How far each game in play has copied, for the HTPC Suite panel in Steam
 STATUS = SHARE / "rom-stream-status.json"
@@ -29,12 +31,28 @@ YIELD_SECONDS = 2
 # A game counts as played once this much of it was read or it stayed open this long
 START_BYTES = 16 << 20
 START_SECONDS = 15
-# The copy is deleted this long after the game's last file closed, which covers an emulator reopening it
+# An unfinished copy is deleted this long after the game's last file closed, which covers an emulator reopening it
 IDLE_SECONDS = 120
 # Never copy a game that would leave less free space than this
 RESERVE = 10 << 30
+# Copies of all games together stay under this many GB, set from HTPC Suite
+# Finished copies are kept and the least recently played go first when a new game needs the room
+SETTINGS = CONFIG / "rom-stream.json"
+# Each finished copy notes its files and when they changed on the share, so a reboot keeps it and a changed game drops it
+MANIFEST = "game.json"
+DEFAULT_LIMIT_GB = 5
 # How long a read the copy cannot answer keeps waiting for the network before the game gets an error
 NET_WAIT = 600
+# After the share failed a lookup, folders that kept games can answer skip it this long so offline lookups stay quick
+DOWN_SECONDS = 30
+
+
+def limit_gb():
+    return read_json(SETTINGS).get("limit_gb", DEFAULT_LIMIT_GB)
+
+
+def set_limit_gb(gb):
+    write_json(SETTINGS, {**read_json(SETTINGS), "limit_gb": gb})
 
 
 def log(text):
@@ -66,6 +84,17 @@ class Copy:
         os.ftruncate(self.fd, size)
         self.hint = 0
 
+    # A finished copy left from before a restart
+    @classmethod
+    def reopen(cls, rel, size, path):
+        c = cls.__new__(cls)
+        c.rel, c.size, c.path = rel, size, path
+        c.chunks = (size + CHUNK - 1) // CHUNK
+        c.have = bytearray(b"\1" * c.chunks)
+        c.left = c.hint = 0
+        c.fd = os.open(path, os.O_RDONLY)
+        return c
+
     def has(self, offset, size):
         if self.left == 0:
             return True
@@ -80,19 +109,25 @@ class Copy:
 
 
 class Game:
-    def __init__(self, rel):
+    def __init__(self, rel, folder):
         self.rel = rel
         self.opens = 0
         self.read = 0
         self.last_close = time.time()
         self.copies = {}
         self.started = False
+        self.done = False
         self.waiting = 0
         self.idle = threading.Event()
         self.idle.set()
         self.waiting_lock = threading.Lock()
         self.cancel = threading.Event()
-        self.dir = CACHE / str(time.time_ns())
+        self.dir = folder
+
+    # A finished copy of a game nobody has open, which goes when newer games need the room
+    @property
+    def kept(self):
+        return self.done and self.opens <= 0
 
     # The copy holds off while any read of this game waits on the network
     @contextlib.contextmanager
@@ -110,48 +145,91 @@ class Game:
 
 
 class Stream:
-    def __init__(self, source=SOURCE, cache=CACHE, reserve=RESERVE):
-        self.source, self.cache, self.reserve = Path(source), Path(cache), reserve
+    def __init__(self, source=SOURCE, cache=CACHE, reserve=RESERVE, limit=None):
+        self.source, self.cache, self.reserve, self.limit = Path(source), Path(cache), reserve, limit
         self.lock = threading.Lock()
         self.games = {}
         self.attrs = {}
         self.listings = {}
         self.handles = {}
         self.next_fh = 1
+        self.down_until = 0
 
     def src(self, path):
         return self.source / path.lstrip("/")
 
     # Lookups ----------------------------------------------------------------------------------------------------------
 
+    # A finished game answers from its copy alone, so it plays the same with the share gone
+    def local(self, rel):
+        game = self.games.get(game_of(rel))
+        return game.dir / rel if game and game.done else None
+
+    # The folders and games one level under `rel` that finished copies provide, like 3DS ROMs under the top
+    def kept_under(self, rel):
+        prefix = rel + "/" if rel else ""
+        return {g.rel[len(prefix):].split("/")[0] for g in list(self.games.values()) if g.done and g.rel.startswith(prefix)}
+
+    @staticmethod
+    def attrs_of(st):
+        attrs = {k: getattr(st, k) for k in ("st_size", "st_mtime", "st_atime", "st_ctime", "st_nlink", "st_uid", "st_gid")}
+        # Read only, since nothing on the share is ever changed from here
+        attrs["st_mode"] = st.st_mode & ~0o222
+        return attrs
+
+    def down(self):
+        return time.time() < self.down_until
+
+    # A folder that only kept games answer for while the share is away
+    def offline_folder(self, path):
+        return self.attrs.get(path) or self.attrs_of(os.stat(self.cache))
+
     # What was seen once is remembered, so a game whose network dropped can still look up its own files
     def getattr(self, path, fh=None):
+        rel = path.lstrip("/")
+        local = self.local(rel)
+        if local:
+            return self.attrs_of(os.stat(local))
+        if self.down() and (not rel or self.kept_under(rel)):
+            return self.offline_folder(path)
         try:
             st = os.stat(self.src(path))
         except OSError as e:
             # A share that went away can also answer that nothing is there, which only counts for games not in play
-            game = self.games.get(game_of(path.lstrip("/")))
+            game = self.games.get(game_of(rel))
             if path in self.attrs and (e.errno != errno.ENOENT or (game and (game.opens > 0 or game.copies))):
                 return self.attrs[path]
+            if not rel or self.kept_under(rel):
+                self.down_until = time.time() + DOWN_SECONDS
+                return self.offline_folder(path)
             raise
-        attrs = {k: getattr(st, k) for k in ("st_size", "st_mtime", "st_atime", "st_ctime", "st_nlink", "st_uid", "st_gid")}
-        # Read only, since nothing on the share is ever changed from here
-        attrs["st_mode"] = st.st_mode & ~0o222
-        self.attrs[path] = attrs
-        return attrs
+        self.attrs[path] = self.attrs_of(st)
+        return self.attrs[path]
 
     def readdir(self, path, fh):
-        try:
-            names = os.listdir(self.src(path))
-            self.listings[path] = names
-        except OSError:
-            if path not in self.listings:
-                raise
-            names = self.listings[path]
-        return [".", ".."] + names
+        rel = path.lstrip("/")
+        local = self.local(rel)
+        if local:
+            return [".", ".."] + os.listdir(local)
+        kept = self.kept_under(rel)
+        names = None
+        if not (kept and self.down()):
+            try:
+                names = self.listings[path] = os.listdir(self.src(path))
+            except OSError:
+                if path not in self.listings and not kept:
+                    raise
+                if kept:
+                    self.down_until = time.time() + DOWN_SECONDS
+        if names is None:
+            names = self.listings.get(path, [])
+        return [".", ".."] + sorted(set(names) | kept)
 
     def statfs(self, path):
-        st = os.statvfs(self.source)
+        try:
+            st = os.statvfs(self.source)
+        except OSError:
+            st = os.statvfs(self.cache)
         return {k: getattr(st, k) for k in ("f_bsize", "f_frsize", "f_blocks", "f_bfree", "f_bavail", "f_files", "f_ffree",
                                             "f_favail", "f_flag", "f_namemax")}
 
@@ -161,16 +239,13 @@ class Stream:
         if flags & (os.O_WRONLY | os.O_RDWR):
             raise OSError(errno.EROFS, "read only")
         rel = path.lstrip("/")
-        try:
+        fd = None
+        if not self.copied(rel):
             fd = os.open(self.src(path), os.O_RDONLY)
-        except OSError:
-            if not self.copied(rel):
-                raise
-            fd = None
         with self.lock:
             game = self.games.get(game_of(rel))
             if game is None:
-                game = self.games[game_of(rel)] = Game(game_of(rel))
+                game = self.games[game_of(rel)] = Game(game_of(rel), self.cache / str(time.time_ns()))
             game.opens += 1
             fh = self.next_fh
             self.next_fh += 1
@@ -231,8 +306,12 @@ class Stream:
                 pass
         with self.lock:
             game.opens -= 1
-            if game.opens <= 0:
+            closed = game.opens <= 0
+            if closed:
                 game.last_close = time.time()
+        if closed and game.done:
+            with contextlib.suppress(OSError):
+                os.utime(game.dir / MANIFEST)
         return 0
 
     # Copying ----------------------------------------------------------------------------------------------------------
@@ -240,12 +319,14 @@ class Stream:
     def files_of(self, game):
         top = self.source / game.rel
         if top.is_file():
-            return [(game.rel, top.stat().st_size)]
+            st = top.stat()
+            return [(game.rel, st.st_size, st.st_mtime_ns)]
         found = []
         for dirpath, _, names in os.walk(top):
             for name in names:
                 p = Path(dirpath) / name
-                found.append((p.relative_to(self.source).as_posix(), p.stat().st_size))
+                st = p.stat()
+                found.append((p.relative_to(self.source).as_posix(), st.st_size, st.st_mtime_ns))
         return found
 
     def start(self, game):
@@ -261,7 +342,10 @@ class Stream:
         except OSError as e:
             log(f"could not list {game.rel}, it plays from the network: {e}")
             return
-        total = sum(size for _, size in files)
+        total = sum(f[1] for f in files)
+        if not self.trim(total, game):
+            log(f"{game.rel} ({total >> 20} MB) does not fit the {self.limit_bytes() >> 30} GB cache limit, it plays from the network")
+            return
         self.cache.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(self.cache).free - total < self.reserve:
             log(f"not enough free space to copy {game.rel} ({total >> 20} MB), it plays from the network")
@@ -270,11 +354,15 @@ class Stream:
         began = time.time()
         # Files the game has open come first, then the rest of the game
         open_now = {h[0] for h in list(self.handles.values()) if h[2] is game}
-        for rel, size in sorted(files, key=lambda f: (f[0] not in open_now, f[0])):
+        for rel, size, _ in sorted(files, key=lambda f: (f[0] not in open_now, f[0])):
             c = Copy(rel, size, game.dir / rel)
             game.copies[rel] = c
             if not self.fill(game, c):
                 return
+        for c in game.copies.values():
+            os.fsync(c.fd)
+        write_json(game.dir / MANIFEST, {"game": game.rel, "files": files})
+        game.done = True
         log(f"copied {game.rel} in {time.time() - began:.0f} s, it now plays from disk")
 
     def fill(self, game, c):
@@ -310,7 +398,7 @@ class Stream:
         games = []
         for g in list(self.games.values()):
             copies = list(g.copies.values())
-            if not g.started:
+            if not g.started or g.kept:
                 continue
             total = sum(c.chunks for c in copies) or 1
             games.append({"game": g.rel.split("/")[-1], "system": g.rel.split("/")[0], "open": g.opens > 0,
@@ -319,24 +407,89 @@ class Stream:
         return {"games": games, "time": time.time()}
 
     def write_status(self):
-        from suite_common import write_json
-
         write_json(STATUS, self.status())
 
-    # A game nobody has open for a while is forgotten and its copy deleted
+    def limit_bytes(self):
+        return self.limit if self.limit is not None else limit_gb() << 30
+
+    # Deletes the least recently played finished copies until another `need` bytes fit under the limit
+    def trim(self, need=0, keep=None):
+        limit = self.limit_bytes()
+        gone = []
+        with self.lock:
+            used = sum(c.size for g in self.games.values() if g is not keep for c in g.copies.values())
+            for g in sorted((g for g in self.games.values() if g.kept), key=lambda g: g.last_close):
+                if used + need <= limit:
+                    break
+                del self.games[g.rel]
+                used -= sum(c.size for c in g.copies.values())
+                gone.append(g)
+        for g in gone:
+            self.forget(g, f"deleted the kept copy of {g.rel}")
+        return used + need <= limit
+
+    @staticmethod
+    def forget(g, why):
+        g.cancel.set()
+        for c in g.copies.values():
+            c.close()
+        shutil.rmtree(g.dir, ignore_errors=True)
+        if g.copies:
+            log(why)
+
+    # A game nobody has open for a while is forgotten unless its copy finished, then the limit is kept
     def tidy(self, now=None):
         now = now or time.time()
         with self.lock:
-            done = [g for g in self.games.values() if g.opens <= 0 and now - g.last_close > IDLE_SECONDS]
-            for g in done:
+            idle = [g for g in self.games.values() if not g.done and g.opens <= 0 and now - g.last_close > IDLE_SECONDS]
+            for g in idle:
                 del self.games[g.rel]
-        for g in done:
-            g.cancel.set()
-            for c in g.copies.values():
-                c.close()
-            shutil.rmtree(g.dir, ignore_errors=True)
-            if g.copies:
-                log(f"deleted the copy of {g.rel}")
+        for g in idle:
+            self.forget(g, f"deleted the unfinished copy of {g.rel}")
+        if CLEAR.exists():
+            CLEAR.unlink(missing_ok=True)
+            with self.lock:
+                kept = [g for g in self.games.values() if g.kept]
+                for g in kept:
+                    del self.games[g.rel]
+            for g in kept:
+                self.forget(g, f"deleted the kept copy of {g.rel}")
+            log("cleared the cache of every game not open")
+        self.trim()
+
+    # A file that cannot be reached on the share counts as unchanged so kept games survive the share being away
+    def unchanged(self, f, size, mtime):
+        try:
+            st = (self.source / f).stat()
+        except OSError:
+            return True
+        return (st.st_size, st.st_mtime_ns) == (size, mtime)
+
+    # Takes back the finished copies a restart left, dropping any whose game changed on the share since
+    def restore(self):
+        if not self.cache.is_dir():
+            return
+        for d in self.cache.iterdir():
+            m = read_json(d / MANIFEST)
+            try:
+                rel, files = m["game"], m["files"]
+                if not all(self.unchanged(*f) for f in files):
+                    raise ValueError(f"{rel} changed on the share")
+                if any((d / f).stat().st_size != size for f, size, _ in files):
+                    raise ValueError(f"the copy of {rel} is incomplete")
+                game = Game(rel, d)
+                game.copies = {f: Copy.reopen(f, size, d / f) for f, size, _ in files}
+                game.last_close = (d / MANIFEST).stat().st_mtime
+            except (KeyError, TypeError, ValueError, OSError):
+                shutil.rmtree(d, ignore_errors=True)
+                continue
+            game.started = game.done = True
+            with self.lock:
+                taken = self.games.setdefault(rel, game) is not game
+            if taken:
+                self.forget(game, f"deleted the kept copy of {rel} since it was opened before the restart check")
+            else:
+                log(f"kept the copy of {rel}")
 
 
 def mount(stream, where=MOUNT):
@@ -361,6 +514,7 @@ def mount(stream, where=MOUNT):
 
 
 def tidy_loop(stream):
+    stream.restore()
     while True:
         time.sleep(2)
         try:
@@ -371,13 +525,17 @@ def tidy_loop(stream):
 
 
 def main():
-    # A crash can leave a dead mount and old copies behind
+    # A crash can leave a dead mount behind
     for tool in ("fusermount3", "fusermount"):
         if shutil.which(tool):
             subprocess.run([tool, "-uz", str(MOUNT)], capture_output=True)
             break
-    shutil.rmtree(CACHE, ignore_errors=True)
     MOUNT.mkdir(parents=True, exist_ok=True)
+    import resource
+
+    # Kept games with many files each hold a descriptor per file
+    _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
     stream = Stream()
     threading.Thread(target=tidy_loop, args=(stream,), daemon=True).start()
     log(f"serving {SOURCE} at {MOUNT}")

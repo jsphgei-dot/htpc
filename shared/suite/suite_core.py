@@ -209,7 +209,7 @@ COMPONENTS = [
     ),
     Component(
         "rom-stream", "Game streaming cache", "Starts a game from the shared folder at once and copies it to this machine while "
-        "it plays, so it then plays from disk and a lost network does not stop it. The copy is deleted when the game closes", "Games",
+        "it plays, so it then plays from disk and a lost network does not stop it. Recent games stay copied up to the cache limit", "Games",
         Spec("rom-stream", "htpc-stream.service"),
         note="Linux only. Games link through ~/Emulation/roms-stream, and a game is only copied once it is really played, "
              "never for an emulator's game list. Close running games before switching it off",
