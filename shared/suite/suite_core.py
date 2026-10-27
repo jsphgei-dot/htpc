@@ -1873,11 +1873,14 @@ def git(repo, *args):
     return check([exe, "-C", repo, *args], f"git {args[0]}", env=dict(os.environ, **GIT_QUIET))
 
 
-# Counts the commits on the checkout's upstream branch that the installed suite does not have yet
-def suite_behind():
-    src = source()
+# Counts the commits in a checkout or on its upstream branch that the installed copy does not have yet
+def commits_behind(src):
     git(src["repo"], "fetch", "--quiet")
-    return int(git(src["repo"], "rev-list", "--count", f"{src['commit']}..@{{u}}").stdout.strip() or 0)
+    return int(git(src["repo"], "rev-list", "--count", "HEAD", "@{u}", f"^{src['commit']}").stdout.strip() or 0)
+
+
+def suite_behind():
+    return commits_behind(source())
 
 
 # The installers note where the kiosk files came from, a git checkout and its commit or a release tag
@@ -1908,8 +1911,7 @@ def latest_kiosk_release():
 def kiosk_behind():
     src = kiosk_source()
     if src.get("repo") and src.get("commit"):
-        git(src["repo"], "fetch", "--quiet")
-        count = int(git(src["repo"], "rev-list", "--count", f"{src['commit']}..@{{u}}").stdout.strip() or 0)
+        count = commits_behind(src)
         return f"{count} new change{'s' if count != 1 else ''}" if count else ""
     if src.get("release"):
         latest = latest_kiosk_release()

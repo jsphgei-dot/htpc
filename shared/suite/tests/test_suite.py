@@ -671,7 +671,7 @@ class WindowsComponents(unittest.TestCase):
 
         with mock.patch.object(core, "SOURCE", tmp / "source.json"), mock.patch.object(core, "git", side_effect=git):
             self.assertEqual(core.suite_behind(), 3)
-        self.assertEqual(calls, [("fetch", "--quiet"), ("rev-list", "--count", "abc..@{u}")])
+        self.assertEqual(calls, [("fetch", "--quiet"), ("rev-list", "--count", "HEAD", "@{u}", "^abc")])
 
     def test_suite_without_a_recorded_checkout_says_so(self):
         core = self.load_as("win32")
