@@ -341,6 +341,7 @@ class Window(QWidget):
                 self.tray.showMessage(APP_NAME, f"New on the shared folder: {', '.join(games[:3])}"
                                       + (" and more" if len(games) > 3 else "") + ". Open HTPC Suite to add them to Steam.", app_icon())
         self.pending_seen = len(games)
+        self.add_games.setVisible(bool(games))
         self.check_conflicts()
 
     # The background sync skips itself while a game runs, so this only ever starts it
@@ -414,7 +415,6 @@ class Window(QWidget):
         if SaveConflicts(self).exec() == QDialog.Accepted:
             self.check_conflicts()
             self.sync_saves()
-        self.add_games.setVisible(bool(games))
 
     def add_new_games(self):
         proc = QProcess(self)
