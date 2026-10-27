@@ -28,7 +28,7 @@ The six emulators with games on the shared folder are installed by the suite as 
 | NES, SNES, N64, Game Boy Advance | RetroArch (Mesen, Snes9x, Mupen64Plus Next, mGBA) | `org.libretro.RetroArch` | |
 | GameCube, Wii | Dolphin | `org.DolphinEmu.dolphin-emu` | Pads mapped by hand to "Steam Virtual Gamepad", so EmuDeck's automap stays off |
 | DS | melonDS | `net.kuribo64.melonDS` | Bottom screen can go to the phone. See [Input](input.md#phone-as-the-ds-3ds-and-gamepad-bottom-screen) |
-| 3DS | Azahar | `org.azahar_emu.Azahar` | Shares `~/.config/azahar-emu` and `~/.local/share/azahar-emu` with the old AppImage, so installed titles and saves carry over |
+| 3DS | Azahar | `org.azahar_emu.Azahar` | Shares `~/.config/azahar-emu` and `~/.local/share/azahar-emu` with the old AppImage, so installed titles and saves carry over. With `gh` logged in, each suite install swaps in the latest patched build from the private [azahar-htpc](https://github.com/jsphgei-dot/azahar-htpc) repo (bottom screen in its own window while the TV keeps its layout, no crash on exit) |
 | PS2 | PCSX2 | `net.pcsx2.PCSX2` | Keeps its own config inside the Flatpak (`--nofilesystem=xdg-config/PCSX2`), away from EmuDeck's defaults |
 | Wii U | Cemu | `info.cemu.Cemu` | Shares `~/.config/Cemu` with the old AppImage |
 

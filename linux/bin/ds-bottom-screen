@@ -44,6 +44,20 @@ PY
 }
 # Azahar: layout_option 4 = separate windows; restore whatever was saved before
 set_azahar() { sed -i -E "s/^layout_option=.*/layout_option=$1/; s/^layout_option\\\\default=.*/layout_option\\\\default=false/" "$azahar"; }
+# The patched Azahar the suite installs keeps the TV layout and shows only the bottom screen in a second window
+# Its secondary_display_layout 2 is the bottom screen only and 0 turns the second window off
+patched_azahar=~/.local/share/htpc-suite/azahar-release
+set_azahar_bottom() {
+    grep -q '^secondary_display_layout=' "$azahar" || sed -i '/^\[Layout\]$/a secondary_display_layout=0' "$azahar"
+    sed -i -E "s/^secondary_display_layout=.*/secondary_display_layout=$1\\nsecondary_display_layout\\\\default=false/; /^secondary_display_layout\\\\default=/d" "$azahar"
+}
+azahar_split() {
+    if [ -s "$patched_azahar" ]; then set_azahar_bottom 2; else set_azahar 4; fi
+}
+azahar_restore() {
+    [ -f "$state" ] && { set_azahar "$(cat "$state")"; rm -f "$state"; }
+    if grep -q '^secondary_display_layout=[^0]' "$azahar"; then set_azahar_bottom 0; fi
+}
 
 # Cemu: open_pad opens the Wii U GamePad screen in its own window
 set_cemu() { sed -i "s#<open_pad>[a-z]*</open_pad>#<open_pad>$1</open_pad>#" ~/.config/Cemu/settings.xml; }
@@ -89,12 +103,12 @@ virtual_off() { systemctl --user stop ds-virtual-screen.service 2>/dev/null; }
 split_layouts() {
     [ -f "$state" ] || grep -oP '^layout_option=\K.*' "$azahar" > "$state"
     set_melon 4 0 true 5
-    set_azahar 4
+    azahar_split
     set_cemu true
 }
 normal_layouts() {
     set_melon 3 3 false 5
-    [ -f "$state" ] && { set_azahar "$(cat "$state")"; rm -f "$state"; }
+    azahar_restore
     set_cemu false
 }
 

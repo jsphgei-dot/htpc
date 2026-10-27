@@ -24,6 +24,9 @@ BACKUP=.htpc-suite.bak
 KIOSK_REPO=jsphgei-dot/youtube-tv-kiosk
 KIOSK_URL=https://github.com/$KIOSK_REPO/releases/latest/download/youtube-tv-kiosk-linux.zip
 VNC_BOX=vnc-box
+# Flathub Azahar with the suite patches, built and released from its own private repo
+AZAHAR_REPO=jsphgei-dot/azahar-htpc
+AZAHAR_APP=org.azahar_emu.Azahar
 # The built Steam panel for Decky Loader, staged root owned so the helper never copies user files into Decky
 DECKY_FILES=(plugin.json package.json main.py dist/index.js)
 
@@ -181,6 +184,8 @@ stage() {
 
 release_dir=""
 release=""
+gh_ready() { command -v gh >/dev/null && gh auth status >/dev/null 2>&1; }
+
 # Finds the kiosk release from --kiosk-zip or gh for the private repo or a public download
 fetch_kiosk_release() {
     [ -n "$release" ] && return 0
@@ -189,7 +194,7 @@ fetch_kiosk_release() {
     local zip=$release_dir/kiosk.zip
     if [ -n "$kiosk_zip" ]; then
         cp "$kiosk_zip" "$zip"
-    elif command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+    elif gh_ready; then
         say "Downloading the latest YouTube TV kiosk release with gh"
         gh release download --repo "$KIOSK_REPO" --pattern "$(basename "$KIOSK_URL")" --output "$zip" >/dev/null 2>&1 || true
         kiosk_tag=$(gh release view --repo "$KIOSK_REPO" --json tagName --jq .tagName 2>/dev/null || true)
@@ -203,6 +208,27 @@ fetch_kiosk_release() {
     fi
     warn "could not get the YouTube TV kiosk release (log in with gh auth login or pass --kiosk-zip FILE)"
     return 1
+}
+
+# Puts the latest patched Azahar release in place of Flathub Azahar once the Azahar part has installed it
+install_azahar_release() {
+    flatpak info "$AZAHAR_APP" >/dev/null 2>&1 || return 0
+    gh_ready || { warn "Azahar stays the Flathub build (log in with gh auth login for the patched release)"; return 0; }
+    local tag dir
+    tag=$(gh release view --repo "$AZAHAR_REPO" --json tagName --jq .tagName 2>/dev/null) || tag=""
+    if [ -n "$tag" ] && [ "$tag" = "$(cat "$SHARE/azahar-release" 2>/dev/null)" ]; then
+        say "Patched Azahar $tag is up to date"
+        return 0
+    fi
+    dir=$(mktemp -d)
+    if [ -n "$tag" ] && say "Installing patched Azahar $tag" &&
+        gh release download "$tag" --repo "$AZAHAR_REPO" --pattern azahar-htpc.flatpak --dir "$dir" >/dev/null 2>&1 &&
+        flatpak install --user -y --noninteractive --reinstall --bundle "$dir/azahar-htpc.flatpak" >/dev/null; then
+        echo "$tag" > "$SHARE/azahar-release"
+    else
+        warn "could not get the patched Azahar release, keeping the current Azahar"
+    fi
+    rm -rf "$dir"
 }
 
 stage_kiosk() {
@@ -391,6 +417,7 @@ install_suite() {
     "$BIN/htpc-suite" --refresh-files
     # The polkit rule lets the helper run without a password, so a tray update stays silent here
     if [ "$from_tray" = 1 ]; then pkexec "$HELPER" refresh; else sudo "$HELPER" refresh; fi
+    install_azahar_release
     systemctl --user try-restart l3r3-quit.service
     echo "$new" > "$SHARE/.installed"
     # The tray app checks this checkout for suite updates
