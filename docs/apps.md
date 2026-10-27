@@ -21,7 +21,7 @@ Everything here is added to Steam as a non Steam game, so it shows up in Big Pic
 
 ## Emulators
 
-The six emulators with games on the shared folder are installed by the suite as Flatpaks, each with the folder access it needs. The Steam shortcuts start them through `~/.local/bin/htpc-emu` rather than EmuDeck's launchers, which install an emulator's AppImage and reset its config whenever the AppImage is missing.
+The six emulators with games on the shared folder are installed by the suite as Flatpaks, each with the folder access it needs. The Steam shortcuts start them through `~/.local/bin/htpc-emu` rather than EmuDeck's launchers, which install an emulator's AppImage and reset its config whenever the AppImage is missing. Steam has to be the native package. Flatpak Steam cannot see the emulators outside its sandbox, so it keeps its Big Picture controller layout and the emulators get no input. The suite marks flatpak Steam as behind, and its **Update** installs native Steam, moves the Steam folder (games, login, shortcuts and controller layouts) over and removes the flatpak.
 
 | Systems | Emulator | Flatpak | Notes |
 |---|---|---|---|

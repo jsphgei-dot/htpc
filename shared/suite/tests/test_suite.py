@@ -243,17 +243,44 @@ class FlatpakOverrides(unittest.TestCase):
                 suite_core.fetch_motion_server()
             self.assertFalse((tmp / "evdevhook2.AppImage").exists())
 
-    def test_flatpak_steam_without_host_launch_is_behind(self):
+    def test_flatpak_steam_is_behind_until_native_steam_replaces_it(self):
         import suite_core
 
         steam = suite_core.BY_KEY["steam"]
-        shown = "[Context]\nfilesystems=~/.local/bin/htpc-emu:ro;\n\n[Session Bus Policy]\norg.freedesktop.Flatpak=talk\n"
-        with mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}), \
-                mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")):
-            self.assertEqual(suite_core.Steam.outdated([steam]), {"steam"})
-        with mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}), \
-                mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout=shown)):
+        with mock.patch.object(suite_core.shutil, "which", return_value=None):
+            with mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}):
+                self.assertEqual(suite_core.Steam.outdated([steam]), {"steam"})
+            with mock.patch.object(suite_core, "installed_flatpaks", return_value=set()):
+                self.assertEqual(suite_core.Steam.outdated([steam]), set())
+        with mock.patch.object(suite_core.shutil, "which", return_value="/usr/bin/rpm-ostree"), \
+                mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}):
             self.assertEqual(suite_core.Steam.outdated([steam]), set())
+
+    def test_replacing_flatpak_steam_moves_its_folder_and_fixes_the_autostart(self):
+        import suite_core
+
+        tmp = Path(tempfile.mkdtemp())
+        flatpak_root = tmp / ".var/app/com.valvesoftware.Steam/.local/share/Steam"
+        touch(flatpak_root / "userdata/1/config/localconfig.vdf", "x")
+        old_icon = tmp / ".var/app/com.valvesoftware.Steam/data/Steam/userdata/1/config/grid/7_icon.png"
+        (flatpak_root / "userdata/1/config/shortcuts.vdf").write_bytes(b"\x01icon\x00" + str(old_icon).encode() + b"\x00\x08")
+        touch(tmp / "files/steam-autostart/steam.desktop", "Exec=flatpak run com.valvesoftware.Steam steam://open/bigpicture\n")
+        closed = mock.MagicMock()
+        with mock.patch.object(suite_core, "HOME", tmp), mock.patch.object(suite_core, "FILES", tmp / "files"), \
+                mock.patch.object(suite_core, "FLATPAK_STEAM_ROOT", flatpak_root), \
+                mock.patch.object(suite_core, "FLATPAK_STEAM_APP", tmp / ".var/app/com.valvesoftware.Steam"), \
+                mock.patch.object(suite_core, "elevate") as elevate, \
+                mock.patch.object(suite_core, "installed_flatpaks", return_value=set()), \
+                mock.patch.object(suite_core.shutil, "which", return_value="/usr/bin/steam"), \
+                mock.patch.dict(sys.modules, {"steam_games": mock.Mock(SteamClosed=closed)}):
+            suite_core.Steam.update(suite_core.BY_KEY["steam"])
+        elevate.assert_called_once_with(["enable", "steam"])
+        closed.return_value.__enter__.assert_called_once()
+        self.assertTrue((tmp / ".local/share/Steam/userdata/1/config/localconfig.vdf").exists())
+        self.assertFalse(flatpak_root.exists())
+        self.assertEqual((tmp / ".local/share/Steam/userdata/1/config/shortcuts.vdf").read_bytes(),
+                         b"\x01icon\x00" + str(tmp / ".local/share/Steam/userdata/1/config/grid/7_icon.png").encode() + b"\x00\x08")
+        self.assertEqual((tmp / "files/steam-autostart/steam.desktop").read_text(), "Exec=/usr/bin/steam steam://open/bigpicture\n")
 
     @unittest.skipIf(sys.platform == "win32", "distribution packages are Linux only")
     def test_switching_on_installs_missing_tools(self):

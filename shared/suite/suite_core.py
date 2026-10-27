@@ -143,7 +143,8 @@ COMPONENTS = [
         "steam", "Steam", "Big Picture is where the suite runs from the couch", "Programs",
         Spec("steam"), winget("Valve.Steam"),
         note="" if WINDOWS else "Comes with Bazzite. Plain Fedora gets it from RPM Fusion and Linux Mint from its own packages. "
-             "Updating flatpak Steam lets it start games on the host",
+             "Flatpak Steam cannot see emulators outside its sandbox so controller layouts never reach them. "
+             "Update swaps it for native Steam and moves your games and login over",
         tools=(("/usr/lib/udev/rules.d/60-steam-input.rules", "steam-devices"),),
     ),
     Component(
@@ -1298,28 +1299,56 @@ class DeckyLoader(Elevated):
         return (HOME / c.spec.target).exists()
 
 
-# Flatpak Steam reads htpc-emu and asks Flatpak to start it on the host where the emulator flatpaks are
-STEAM_FLATPAK = Spec("flatpak", "com.valvesoftware.Steam", overrides=("--talk-name=org.freedesktop.Flatpak", "--filesystem=~/.local/bin/htpc-emu:ro"))
+STEAM_FLATPAK = "com.valvesoftware.Steam"
+FLATPAK_STEAM_APP = HOME / ".var/app/com.valvesoftware.Steam"
+FLATPAK_STEAM_ROOT = FLATPAK_STEAM_APP / ".local/share/Steam"
+
+
+# Shortcut icons are saved as full paths into the flatpak folder
+def repoint_shortcuts(native):
+    for f in native.glob("userdata/*/config/shortcuts.vdf"):
+        data = new = f.read_bytes()
+        for old in (FLATPAK_STEAM_ROOT, FLATPAK_STEAM_APP / "data/Steam"):
+            new = new.replace(f"{old}/".encode(), f"{native}/".encode())
+        if new != data:
+            tmp = f.with_suffix(".tmp")
+            tmp.write_bytes(new)
+            tmp.replace(f)
 
 
 # A system package on Linux and also counted when Bazzite or the Steam flatpak brought it
 class Steam(Elevated):
     @staticmethod
     def state(c):
-        return bool(shutil.which("steam") or shutil.which("bazzite-steam")) or STEAM_FLATPAK.target in installed_flatpaks()
+        return bool(shutil.which("steam") or shutil.which("bazzite-steam")) or STEAM_FLATPAK in installed_flatpaks()
 
     @staticmethod
     def outdated(components):
-        if STEAM_FLATPAK.target not in installed_flatpaks() or not missing_overrides(STEAM_FLATPAK):
+        if shutil.which("rpm-ostree") or STEAM_FLATPAK not in installed_flatpaks():
             return set()
         return {c.key for c in components}
 
+    # Uninstalling the flatpak keeps its data so the Steam folder can move over
     @staticmethod
     def update(c):
         import steam_games
 
+        native = HOME / ".local/share/Steam"
         with steam_games.SteamClosed():
-            apply_overrides(STEAM_FLATPAK, c.name)
+            elevate(["enable", c.key])
+            if STEAM_FLATPAK in installed_flatpaks():
+                check(["flatpak", "uninstall", "-y", STEAM_FLATPAK], "removing flatpak Steam")
+            if FLATPAK_STEAM_ROOT.is_dir() and not (native / "userdata").is_dir():
+                try:
+                    native.parent.mkdir(parents=True, exist_ok=True)
+                    FLATPAK_STEAM_ROOT.rename(native)
+                except OSError as e:
+                    raise SuiteError(f"Native Steam is in but move {FLATPAK_STEAM_ROOT} to {native} by hand ({e.strerror})") from e
+            repoint_shortcuts(native)
+            exe = shutil.which("steam") or "steam"
+            for desktop in (FILES / "steam-autostart/steam.desktop", HOME / ".config/autostart/steam.desktop"):
+                if desktop.exists():
+                    desktop.write_text(desktop.read_text().replace(f"flatpak run {STEAM_FLATPAK}", exe))
 
 
 # Only fetches and opens EmuDeck's own setup since it installs and removes itself
