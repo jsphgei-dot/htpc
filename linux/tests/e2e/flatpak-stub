@@ -6,7 +6,19 @@ for arg in "$@"; do app=$arg; done
 case "$1" in
     info) grep -qxF "$app" "$state" 2>/dev/null ;;
     list) cat "$state" 2>/dev/null ;;
-    remote-add|override) exit 0 ;;
+    remote-add) exit 0 ;;
+    # Keeps each program's override flags and shows them back in flatpak's own key=value form
+    override)
+        mkdir -p "$HOME/.flatpak-overrides"
+        case " $* " in
+            *" --show "*)
+                echo "[Context]"
+                awk -F= '{ sub(/^--/, "", $1); neg = sub(/^no/, "", $1); v[$1] = v[$1] (neg ? "!" : "") $2 ";" }
+                    END { split("filesystem=filesystems socket=sockets share=shared device=devices", m, " ")
+                          for (i in m) { split(m[i], kv, "="); if (kv[1] in v) print kv[2] "=" v[kv[1]] } }' \
+                    "$HOME/.flatpak-overrides/$app" 2>/dev/null ;;
+            *) for arg in "$@"; do case "$arg" in --*=*) echo "$arg" >> "$HOME/.flatpak-overrides/$app" ;; esac; done ;;
+        esac ;;
     install) echo "$app" >> "$state" ;;
     uninstall) grep -qxF "$app" "$state" || exit 1; grep -vxF "$app" "$state" > "$state.new"; mv "$state.new" "$state" ;;
     *) exit 1 ;;

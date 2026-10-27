@@ -329,7 +329,7 @@ def phase_install():
     write(DEV_KIOSK, "# dev checkout\n")
     KIOSK.parent.mkdir(parents=True, exist_ok=True)
     KIOSK.symlink_to(DEV_KIOSK)
-    write(FLATPAKS, "org.libretro.RetroArch\n")
+    write(FLATPAKS, "org.libretro.RetroArch\norg.azahar_emu.Azahar\n")
     write(CEMU, MY_CEMU)
     write(CEMU_APPIMAGE, "appimage", 0o755)
     write(EMUDECK, "emudeck=1\n")
@@ -513,7 +513,8 @@ def phase_cli():
     check("-shutdown" in calls and "-silent -bigpicture" in calls, "Steam closed for the write and started again in Big Picture")
     found = shortcuts()
     check(found[MY_GAME]["appname"] == "My Game", "a shortcut the suite does not manage is kept")
-    check(found[WIPEOUT]["exe"] == f'"{LAUNCHERS}/azahar.sh"  "{ROMS}/n3ds/Wipeout 3.cci"', "an existing shortcut is brought in line with the manifest")
+    check(found[WIPEOUT]["exe"] == f'"{HOME}/.local/bin/htpc-emu"'
+          and found[WIPEOUT]["LaunchOptions"] == f'org.azahar_emu.Azahar "{ROMS}/n3ds/Wipeout 3.cci"', "an existing shortcut is brought in line with the manifest")
     check(found[SMASH]["appname"] == "Super Smash Bros. for Nintendo 3DS", "a linked game gets its pinned title")
     check(found[SMASH]["tags"] == {"0": "Nintendo 3DS - Azahar (Standalone)"}, "new shortcut sorted into its system")
     check(not any("Mario Kart 64" in s["exe"] for s in found.values()), "no shortcut for a game that is not linked")
