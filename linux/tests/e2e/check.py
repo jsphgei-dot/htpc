@@ -690,7 +690,7 @@ def drive_window():
     win.rows["usb-wake"].box.click()
     settle()
     check(not system_state("usb-wake") and not win.rows["usb-wake"].box.isChecked(), "failed elevation leaves usb-wake off")
-    check("Could not change" in win.status.text(), "failed elevation is reported in the window")
+    check("Couldn't change" in win.status.text(), "failed elevation is reported in the window")
     DENY.unlink()
     win.quitting = True
     win.close()

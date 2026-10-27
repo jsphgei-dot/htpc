@@ -142,7 +142,8 @@ class ScriptRow(QWidget):
                 self.where.setText(core.vnc_where())
 
     def clear_cache(self):
-        if QMessageBox.question(self, APP_NAME, "Delete every kept game copy? A game that is open keeps its copy.") == QMessageBox.Yes:
+        if confirm(self, "Clear the game cache?", "This deletes every game copy kept on this PC. Games that are open keep "
+                   "their copies.", "Clear cache"):
             rom_stream.CLEAR.touch()
 
     def change_password(self):
@@ -162,7 +163,7 @@ class ProgramRow(QWidget):
         self.trash.setObjectName(f"{c.key}-uninstall")
         self.trash.setIcon(QIcon.fromTheme("user-trash", QApplication.style().standardIcon(QStyle.SP_TrashIcon)))
         self.trash.setToolTip(f"Uninstall {c.name}")
-        self.trash.clicked.connect(self.confirm_uninstall)
+        self.trash.clicked.connect(lambda: on_toggle(c, False))
         text = QVBoxLayout()
         text.setSpacing(0)
         text.addWidget(QLabel(c.name))
@@ -173,13 +174,9 @@ class ProgramRow(QWidget):
         layout.addWidget(self.button)
         layout.addWidget(self.trash)
 
-    def confirm_uninstall(self):
-        if QMessageBox.question(self, APP_NAME, f"Uninstall {self.c.name}? Its settings are kept.") == QMessageBox.Yes:
-            self.on_toggle(self.c, False)
-
     def show_state(self, installed, busy, behind=False):
         if busy:
-            self.button.setText("Installing..." if installed else "Removing...")
+            self.button.setText("Installing..." if installed else "Uninstalling...")
         else:
             self.button.setText(("Update" if behind else "Installed") if installed else "Install")
         self.button.setEnabled((behind or not installed) and not busy)
@@ -212,7 +209,7 @@ class Window(QWidget):
         self.status.setWordWrap(True)
         self.add_games = QPushButton()
         self.add_games.setObjectName("add-new-games")
-        self.add_games.setToolTip("Steam closes for a moment while the shortcuts are written, then opens in Big Picture again")
+        self.add_games.setToolTip("Steam closes for a moment while the shortcuts are added, then reopens in Big Picture")
         self.add_games.clicked.connect(self.add_new_games)
         self.add_games.hide()
         self.save_conflicts = QPushButton()
@@ -227,12 +224,12 @@ class Window(QWidget):
         self.notified = set()
         self.update_all = QPushButton()
         self.update_all.setObjectName("update-all")
-        self.update_all.setToolTip("Steam may close for a moment if its game shortcuts need pointing at the updated programs")
+        self.update_all.setToolTip("Steam might close for a moment if its game shortcuts need to point to the updated programs")
         self.update_all.clicked.connect(lambda: self.update_parts(sorted(self.behind)))
         self.update_all.hide()
         self.update_suite = QPushButton()
         self.update_suite.setObjectName("update-suite")
-        self.update_suite.setToolTip("Pulls the newest HTPC Suite into its git checkout and reinstalls it, then the tray app restarts")
+        self.update_suite.setToolTip("Gets the newest HTPC Suite into its git checkout and reinstalls it, then restarts the tray app")
         self.update_suite.clicked.connect(self.run_suite_update)
         self.update_suite.hide()
         refresh = QPushButton("Refresh")
@@ -300,7 +297,7 @@ class Window(QWidget):
         self.tray.activated.connect(self.tray_activated)
         if tray_available:
             self.tray.show()
-        self.show_status("Checking what is on...")
+        self.show_status("Checking what's on...")
         self.refresh()
         self.pending_timer = QTimer(self)
         self.pending_timer.timeout.connect(self.check_pending)
@@ -338,7 +335,7 @@ class Window(QWidget):
             self.add_games.setText(f"Add {len(games)} new game{'s' if len(games) != 1 else ''} to Steam")
             self.add_games.setEnabled(True)
             if len(games) > self.pending_seen and self.tray.isVisible():
-                self.tray.showMessage(APP_NAME, f"New on the shared folder: {', '.join(games[:3])}"
+                self.tray.showMessage(APP_NAME, f"New games in the shared folder: {', '.join(games[:3])}"
                                       + (" and more" if len(games) > 3 else "") + ". Open HTPC Suite to add them to Steam.", app_icon())
         self.pending_seen = len(games)
         self.add_games.setVisible(bool(games))
@@ -407,8 +404,8 @@ class Window(QWidget):
         new = set(conflicts) - self.conflicts_seen
         if new and self.tray.isVisible():
             names = ", ".join(sorted(save_name(k) for k in new))
-            self.tray.showMessage(APP_NAME, f"Two machines changed the same save: {names}. Both copies are kept until you "
-                                            "pick one in HTPC Suite.", QSystemTrayIcon.Warning)
+            self.tray.showMessage(APP_NAME, f"Two PCs changed the same save: {names}. Both copies are kept until you "
+                                            "choose one in HTPC Suite.", QSystemTrayIcon.Warning)
         self.conflicts_seen = set(conflicts)
 
     def choose_saves(self):
@@ -446,7 +443,8 @@ class Window(QWidget):
             return
         del self.busy["add-new-games"]
         lines = [l for l in self.all_output(proc).splitlines() if l.strip()]
-        self.show_status("New games added to Steam" if code == 0 else f"Could not add the new games: {lines[-1] if lines else proc.errorString()}")
+        self.show_status("New games added to Steam" if code == 0
+                         else f"Couldn't add the new games to Steam: {lines[-1] if lines else proc.errorString()}")
         proc.deleteLater()
         self.check_pending()
 
@@ -485,7 +483,7 @@ class Window(QWidget):
     def probed(self, result):
         self.probing = False
         if "error" in result:
-            self.show_status(f"Could not check the parts: {result['error']}")
+            self.show_status(f"Couldn't check which parts are on: {result['error']}")
         else:
             self.states, self.behind = result["states"], result["behind"]
             for c in core.AVAILABLE:
@@ -495,7 +493,7 @@ class Window(QWidget):
             self.update_all.setText(f"Update {len(names)} part{'s' if len(names) != 1 else ''}: {', '.join(names)}")
             self.update_all.setEnabled(not self.updating())
             self.update_all.setVisible(bool(names))
-            if self.status.text() == "Checking what is on...":
+            if self.status.text() == "Checking what's on...":
                 self.show_status("")
             if result["check_suite"]:
                 self.suite_behind, self.kiosk_behind = result.get("suite", 0), result.get("kiosk", "")
@@ -516,11 +514,11 @@ class Window(QWidget):
         self.update_suite.setEnabled(not self.updating())
         self.update_suite.setVisible(bool(suite))
         found = suite + names
-        text = f"Updates found: {', '.join(found)}" if found else "Everything is up to date"
+        text = f"Updates available: {', '.join(found)}" if found else "Everything is up to date"
         if suite_error:
-            text += f". Could not check HTPC Suite itself: {suite_error}"
+            text += f". Couldn't check for HTPC Suite updates: {suite_error}"
         if kiosk_error:
-            text += f". Could not check the YouTube TV kiosk: {kiosk_error}"
+            text += f". Couldn't check for YouTube TV kiosk updates: {kiosk_error}"
         self.show_status(text)
 
     # Swaps the tray icon while anything has an update and sends one notification for each new one
@@ -533,9 +531,10 @@ class Window(QWidget):
         # The HTPC Suite panel in Steam shows the same list
         core.write_json(core.SHARE / "updates.json", {"found": found, "time": time.time()})
         self.tray.setIcon(update_icon() if found else app_icon())
-        self.tray.setToolTip(f"{APP_NAME}: updates for {', '.join(found)}" if found else APP_NAME)
+        self.tray.setToolTip(f"{APP_NAME}: updates available for {', '.join(found)}" if found else APP_NAME)
         if keys - self.notified and self.tray.isVisible():
-            self.tray.showMessage(APP_NAME, f"Updates ready for {', '.join(found)}. Right click the tray icon and pick Update now.", app_icon())
+            self.tray.showMessage(APP_NAME, f"Updates are ready for {', '.join(found)}. To install them, right-click the tray icon "
+                                  "and select Update now.", app_icon())
         self.notified = keys
 
     def updating(self):
@@ -543,7 +542,7 @@ class Window(QWidget):
 
     # The one click update from the tray menu, which runs without opening the window
     def update_everything(self):
-        if self.updating():
+        if self.updating() or not confirm_updates(self, sorted(self.behind)):
             return
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.MergedChannels)
@@ -555,14 +554,14 @@ class Window(QWidget):
         self.show_status("Updating everything...")
         proc.finished.connect(lambda code, _status: self.updated_everything(proc, code))
         proc.errorOccurred.connect(lambda _err: self.updated_everything(proc, -1))
-        proc.start(PYTHON, [CLI, "--update-all"])
+        proc.start(PYTHON, [CLI, "--update-all", "--confirmed"])
 
     def updated_everything(self, proc, code):
         if self.busy.get("update-all") is not proc:
             return
         del self.busy["update-all"]
         lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
-        text = "\n".join(lines) if code == 0 else (lines[-1] if lines else f"Could not update: {proc.errorString()}")
+        text = "\n".join(lines) if code == 0 else (lines[-1] if lines else f"Couldn't update: {proc.errorString()}")
         self.show_status(text)
         if self.tray.isVisible():
             self.tray.showMessage(APP_NAME, text or "Everything is up to date",
@@ -589,13 +588,13 @@ class Window(QWidget):
             return
         del self.busy["suite"]
         lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
-        self.show_status(lines[-1] if lines else ("HTPC Suite updated" if code == 0 else f"Could not update HTPC Suite: {proc.errorString()}"))
+        self.show_status(lines[-1] if lines else ("HTPC Suite updated" if code == 0 else f"Couldn't update HTPC Suite: {proc.errorString()}"))
         self.update_suite.setEnabled(True)
         proc.deleteLater()
 
     # Runs the update for the given parts and the Steam shortcut check that follows it
     def update_parts(self, keys):
-        if self.updating() or not keys:
+        if self.updating() or not keys or not confirm_updates(self, keys):
             return
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.MergedChannels)
@@ -604,14 +603,14 @@ class Window(QWidget):
         self.show_status(f"Updating {', '.join(core.BY_KEY[k].name for k in keys)}...")
         proc.finished.connect(lambda code, _status: self.updated(proc, code))
         proc.errorOccurred.connect(lambda _err: self.updated(proc, -1))
-        proc.start(PYTHON, [CLI, "--update", ",".join(keys)])
+        proc.start(PYTHON, [CLI, "--update", ",".join(keys), "--confirmed"])
 
     def updated(self, proc, code):
         if self.busy.get("update") is not proc:
             return
         del self.busy["update"]
         lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
-        self.show_status("\n".join(lines) if code == 0 else (lines[-1] if lines else f"Could not update: {proc.errorString()}"))
+        self.show_status("\n".join(lines) if code == 0 else (lines[-1] if lines else f"Couldn't update: {proc.errorString()}"))
         proc.deleteLater()
         self.refresh()
 
@@ -629,6 +628,12 @@ class Window(QWidget):
         if enable and c.program and c.key in self.behind:
             self.update_parts([c.key])
             return
+        change = core.existing_change(c, "enable" if enable else "disable")
+        verb = "Uninstall" if not enable and c.program else "Turn on" if enable else "Turn off"
+        if (change or verb == "Uninstall") and not confirm(self, f"{verb} {c.name}?",
+                                                           change or "Your settings for it are kept.", verb):
+            self.show_state(c, self.states.get(c.key, False))
+            return
         if params is None and enable and c.params:
             params = ask_params(self, c)
             if params is None:
@@ -638,12 +643,12 @@ class Window(QWidget):
         proc.setProcessChannelMode(QProcess.MergedChannels)
         self.busy[c.key] = proc
         self.show_state(c, enable)
-        verbs = ("Installing", "Uninstalling") if c.program else ("Enabling", "Disabling")
+        verbs = ("Installing", "Uninstalling") if c.program else ("Turning on", "Turning off")
         self.follow(proc, f"{verbs[0] if enable else verbs[1]} {c.name}...")
         proc.finished.connect(lambda code, _status: self.done(c, enable, proc, code))
         proc.errorOccurred.connect(lambda _err: self.done(c, enable, proc, -1))
         flag = "--enable" if enable else "--disable"
-        proc.start(PYTHON, ["-u", CLI, flag, c.key, "--params-stdin"])
+        proc.start(PYTHON, ["-u", CLI, flag, c.key, "--params-stdin", "--confirmed"])
         proc.write(json.dumps(params or {}).encode())
         proc.closeWriteChannel()
 
@@ -658,8 +663,8 @@ class Window(QWidget):
             self.states[c.key] = enable
         else:
             lines = [l for l in output.splitlines() if l.strip()]
-            reason = lines[-1] if lines else proc.errorString() or f"exit {code}"
-            self.show_status(reason if reason.startswith("Could not") else f"Could not change {c.name}: {reason}")
+            reason = lines[-1] if lines else proc.errorString() or f"exit code {code}"
+            self.show_status(reason if reason.startswith("Couldn't") else f"Couldn't change {c.name}: {reason}")
         self.show_state(c, self.states.get(c.key, False))
         proc.deleteLater()
         self.refresh()
@@ -687,8 +692,8 @@ class Window(QWidget):
         self.hide()
         if not self.told_tray:
             self.told_tray = True
-            self.tray.showMessage(APP_NAME, "Still running in the tray. On Windows it can sit under Show hidden icons. "
-                                  "Use Quit to close it.", app_icon())
+            self.tray.showMessage(APP_NAME, "HTPC Suite is still running in the system tray. On Windows, it might be under "
+                                  "Show hidden icons. To close it, select Quit.", app_icon())
 
     def quit(self):
         self.quitting = True
@@ -728,9 +733,9 @@ class SaveConflicts(QDialog):
         self.resize(560, 360)
         layout = QVBoxLayout(self)
         who = save_sync.status()["account_name"]
-        intro = QLabel((f"Saves of the Steam account {who}. " if who else "") +
-                       "This machine and another one both changed these saves since they last synced. The copy you do not "
-                       "keep is saved in the suite's save-backups folder for 30 days.")
+        intro = QLabel((f"Saves for the Steam account {who}. " if who else "") +
+                       "This PC and another PC both changed these saves since they last synced. The copy you don't "
+                       "keep stays in the HTPC Suite save-backups folder for 30 days.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         body = QWidget()
@@ -743,7 +748,7 @@ class SaveConflicts(QDialog):
         scroll.setWidget(body)
         layout.addWidget(scroll, 1)
         buttons = QHBoxLayout()
-        for label, keep in (("Keep all from this machine", "here"), ("Use all shared copies", "shared")):
+        for label, keep in (("Keep all from this PC", "here"), ("Use all shared copies", "shared")):
             b = QPushButton(label)
             b.clicked.connect(lambda _=False, keep=keep: self.pick(list(save_sync.status()["conflicts"]), keep))
             buttons.addWidget(b)
@@ -757,9 +762,9 @@ class SaveConflicts(QDialog):
         row = QWidget()
         line = QHBoxLayout(row)
         line.setContentsMargins(0, 4, 0, 4)
-        text = QLabel(f"<b>{save_name(key)}</b><br>This machine: {when(c['here_time'])}<br>Shared: {when(c['shared_time'])}")
+        text = QLabel(f"<b>{save_name(key)}</b><br>This PC: {when(c['here_time'])}<br>Shared: {when(c['shared_time'])}")
         line.addWidget(text, 1)
-        for label, keep in (("Keep this machine's", "here"), ("Use shared", "shared")):
+        for label, keep in (("Keep this PC's", "here"), ("Use shared copy", "shared")):
             b = QPushButton(label)
             b.setObjectName(f"{keep}:{key}")
             b.clicked.connect(lambda _=False, keep=keep: self.pick([key], keep, row))
@@ -771,12 +776,28 @@ class SaveConflicts(QDialog):
             for key in keys:
                 save_sync.resolve(key, keep)
         except OSError as e:
-            QMessageBox.warning(self, APP_NAME, f"Could not change that save: {e}")
+            QMessageBox.warning(self, APP_NAME, f"Couldn't change that save: {e}")
             return
         if row is not None:
             row.hide()
         if not save_sync.status()["conflicts"]:
             self.accept()
+
+
+# Asks before a change with a button named for the action and Cancel as the default
+def confirm(parent, title, text, verb):
+    box = QMessageBox(QMessageBox.Warning, APP_NAME, title, parent=parent)
+    box.setInformativeText(text)
+    go = box.addButton(verb, QMessageBox.AcceptRole)
+    box.setDefaultButton(box.addButton(QMessageBox.Cancel))
+    box.exec()
+    return box.clickedButton() is go
+
+
+# Updates that change programs or files from before HTPC Suite are listed and confirmed together
+def confirm_updates(parent, keys):
+    changes = [text for text in (core.existing_change(core.BY_KEY[k], "update") for k in keys) if text]
+    return not changes or confirm(parent, "Update programs that were already installed?", "\n\n".join(changes), "Update")
 
 
 def ask_params(parent, c):
@@ -792,6 +813,7 @@ def ask_params(parent, c):
         form.addRow(p.prompt, edit)
         edits[p.name] = edit
     buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    buttons.button(QDialogButtonBox.Ok).setText("Turn on")
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)

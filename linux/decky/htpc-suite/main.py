@@ -37,7 +37,7 @@ async def run(*args, timeout=600):
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except asyncio.TimeoutError:
         proc.kill()
-        return -1, "took too long"
+        return -1, "The command took too long and was stopped. Try again."
     return proc.returncode, out.decode(errors="replace").strip()
 
 
@@ -90,7 +90,7 @@ class Plugin:
 
     async def sync_now(self):
         code, out = await run(SAVE_SYNC, "sync", timeout=300)
-        return last_json(out) or {"errors": [out or f"exit {code}"]}
+        return last_json(out) or {"errors": [out or f"Couldn't sync saves (exit code {code}). Try again."]}
 
     async def resolve(self, key, keep):
         if keep not in ("here", "shared"):
@@ -106,7 +106,8 @@ class Plugin:
 
     async def update_now(self):
         code, out = await run(SUITE, "--update-all", timeout=3600)
-        return out or ("Everything is up to date" if code == 0 else f"Update failed (exit {code})")
+        return out or ("Everything is up to date" if code == 0
+                        else f"Couldn't update (exit code {code}). Try again from HTPC Suite on the desktop.")
 
     # Toasts for save conflicts and updates the panel has not mentioned yet
     async def watch(self):

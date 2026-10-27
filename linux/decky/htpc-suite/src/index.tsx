@@ -57,12 +57,12 @@ function gb(bytes: number) {
 }
 
 function summary(r: Report) {
-  if (r.offline) return "The shared folder is out of reach, so it will try again later";
+  if (r.offline) return "Can't reach the shared folder. Saves sync when it's back.";
   if (r.errors && r.errors.length) return r.errors[r.errors.length - 1];
   const parts = [];
-  if (r.pulled && r.pulled.length) parts.push(`${r.pulled.length} brought in`);
+  if (r.pulled && r.pulled.length) parts.push(`${r.pulled.length} received`);
   if (r.pushed && r.pushed.length) parts.push(`${r.pushed.length} sent`);
-  if (r.conflicts && r.conflicts.length) parts.push(`${r.conflicts.length} to choose`);
+  if (r.conflicts && r.conflicts.length) parts.push(`${r.conflicts.length} to resolve`);
   return parts.length ? `Saves: ${parts.join(", ")}` : "Saves are up to date";
 }
 
@@ -71,7 +71,7 @@ function SavesSection({ saves, busy, run }: { saves: Saves | null; busy: string;
     return (
       <PanelSection title="Saves">
         <PanelSectionRow>
-          <Field label="Save sync is off" description="Switch it on in HTPC Suite on the desktop" />
+          <Field label="Save sync is off" description="Turn it on in HTPC Suite on the desktop" />
         </PanelSectionRow>
       </PanelSection>
     );
@@ -95,11 +95,11 @@ function SavesSection({ saves, busy, run }: { saves: Saves | null; busy: string;
       {conflicts.map(([key, c]) => (
         <div key={key}>
           <PanelSectionRow>
-            <Field label={saveName(key)} description={`This machine: ${when(c.here_time)}. Shared: ${when(c.shared_time)}`} />
+            <Field label={saveName(key)} description={`This PC: ${when(c.here_time)}. Shared: ${when(c.shared_time)}`} />
           </PanelSectionRow>
           <PanelSectionRow>
             <ButtonItem layout="below" disabled={!!busy} onClick={() => run(key, async () => { await resolve(key, "here"); })}>
-              Keep this machine's
+              Keep this PC's
             </ButtonItem>
           </PanelSectionRow>
           <PanelSectionRow>
@@ -113,7 +113,7 @@ function SavesSection({ saves, busy, run }: { saves: Saves | null; busy: string;
         <>
           <PanelSectionRow>
             <ButtonItem layout="below" disabled={!!busy} onClick={() => run("all", async () => { await resolveAll("here"); })}>
-              Keep all from this machine
+              Keep all from this PC
             </ButtonItem>
           </PanelSectionRow>
           <PanelSectionRow>
@@ -135,18 +135,19 @@ function CacheSection({ stream, busy, run }: { stream: Status["stream"]; busy: s
     <PanelSection title="Game cache">
       {stream.games.length === 0 && (
         <PanelSectionRow>
-          <Field label="No game in play" description="A game copies to this machine once you play it" />
+          <Field label="No game running" description="A game is copied to this PC when you play it" />
         </PanelSectionRow>
       )}
       {stream.games.map((g) => (
         <PanelSectionRow key={`${g.system}/${g.game}`}>
-          <Field label={g.game} description={!g.copying ? "Plays from the network (not enough room to copy)" :
-            g.percent >= 100 ? "Plays from this machine" : `Copying, ${g.percent}% done`} />
+          <Field label={g.game} description={!g.copying ? "Playing from the network (not enough space to copy it)" :
+            g.percent >= 100 ? "Playing from this PC" : `Copying, ${g.percent}% done`} />
         </PanelSectionRow>
       ))}
       {kept.length > 0 && (
         <PanelSectionRow>
-          <Field label="Kept on this machine" description={`${gb(used)} of ${gb(stream.limit)}, the oldest go first when a new game needs room`} />
+          <Field label="Kept on this PC"
+            description={`${gb(used)} of ${gb(stream.limit)} used. The oldest games go first when a new game needs space.`} />
         </PanelSectionRow>
       )}
       {kept.map((k) => (
@@ -157,8 +158,9 @@ function CacheSection({ stream, busy, run }: { stream: Status["stream"]; busy: s
       {kept.length > 0 && (
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={!!busy} onClick={() => showModal(
-            <ConfirmModal strTitle="Clear the game cache" strDescription="Delete every kept copy? Games that are open stay."
-              strOKButtonText="Clear" onOK={() => run("clear", async () => { await clearCache(); })} />,
+            <ConfirmModal strTitle="Clear the game cache?"
+              strDescription="This deletes every game copy kept on this PC. Games that are open keep their copies."
+              strOKButtonText="Clear cache" onOK={() => run("clear", async () => { await clearCache(); })} />,
           )}>
             Clear cache
           </ButtonItem>
@@ -227,7 +229,7 @@ function Content() {
     return (
       <PanelSection>
         <PanelSectionRow>
-          <Field label="Loading" />
+          <Field label="Loading..." />
         </PanelSectionRow>
       </PanelSection>
     );
@@ -236,7 +238,7 @@ function Content() {
     return (
       <PanelSection>
         <PanelSectionRow>
-          <Field label="HTPC Suite is not installed" description="Run linux/install.sh from the htpc repo" />
+          <Field label="HTPC Suite isn't installed" description="Run linux/install.sh from the htpc repo" />
         </PanelSectionRow>
       </PanelSection>
     );
@@ -255,11 +257,14 @@ export default definePlugin(() => {
   const onConflicts = addEventListener<[keys: string[]]>("conflicts", (keys) => {
     toaster.toast({
       title: "Save conflict",
-      body: `Two machines changed ${keys.map(saveName).join(", ")}. Pick one in the HTPC Suite panel.`,
+      body: `Two PCs changed ${keys.map(saveName).join(", ")}. Choose which to keep in the HTPC Suite panel.`,
     });
   });
   const onUpdates = addEventListener<[found: string[]]>("updates", (found) => {
-    toaster.toast({ title: "HTPC Suite updates", body: `${found.join(", ")}. Update from the HTPC Suite panel.` });
+    toaster.toast({
+      title: "HTPC Suite updates",
+      body: `Updates are ready for ${found.join(", ")}. Install them from the HTPC Suite panel.`,
+    });
   });
   return {
     name: "HTPC Suite",

@@ -18,7 +18,7 @@ def prompt_params(c):
     if not sys.stdin.isatty():
         required = [p.name for p in params if p.required]
         if required:
-            raise core.SuiteError(f"{c.name} needs {', '.join(required)} so pass --params-stdin with JSON")
+            raise core.SuiteError(f"{c.name} needs {', '.join(required)}, so pass them as JSON with --params-stdin")
         return {}
     print(f"{c.name} needs a few details")
     return {p.name: (getpass.getpass if p.secret else input)(f"  {p.prompt}: ") for p in params}
@@ -37,65 +37,79 @@ def cli_list():
 def cli_check():
     behind = sorted(core.outdated())
     for key in behind:
-        print(f"{core.BY_KEY[key].name} has an update, run htpc-suite --update")
+        print(f"{core.BY_KEY[key].name} has an update. To install it, run htpc-suite --update")
     if not behind:
-        print("Every part that is on is up to date")
+        print("Every part that's on is up to date")
     try:
         count = core.suite_behind()
-        print(f"HTPC Suite is {count} change{'s' if count != 1 else ''} behind, run htpc-suite --update-suite" if count
+        print(f"HTPC Suite is {count} change{'s' if count != 1 else ''} behind. To update it, run htpc-suite --update-suite" if count
               else "HTPC Suite is up to date")
     except core.SuiteError as e:
-        print(f"Could not check HTPC Suite itself: {e}")
+        print(f"Couldn't check for HTPC Suite updates: {e}")
     try:
         kiosk = core.kiosk_behind()
-        print(f"The YouTube TV kiosk has an update ({kiosk}), run htpc-suite --update-suite" if kiosk
+        print(f"The YouTube TV kiosk has an update ({kiosk}). To install it, run htpc-suite --update-suite" if kiosk
               else "The YouTube TV kiosk is up to date")
     except core.SuiteError as e:
-        print(f"Could not check the YouTube TV kiosk: {e}")
+        print(f"Couldn't check for YouTube TV kiosk updates: {e}")
     return 0
 
 
-def cli_update(keys):
+def cli_update(keys, confirmed):
     unknown = [k for k in keys if k not in core.BY_KEY]
     for key in unknown:
-        print(f"unknown component {key} for this platform, see --list", file=sys.stderr)
+        print(f"{key} isn't a part on this platform. To see the parts, run htpc-suite --list", file=sys.stderr)
     if keys and len(unknown) == len(keys):
         return 1
-    problems = core.update(keys)
+    problems = core.update(keys, confirmed)
     for p in problems:
-        print(f"Could not update {p}", file=sys.stderr)
+        print(f"Couldn't update {p}", file=sys.stderr)
     return 1 if problems or unknown else 0
 
 
 # What the tray's one click update runs: the parts first, then the suite and kiosk, whose installer restarts the tray
-def cli_update_all():
-    problems = core.update()
+def cli_update_all(confirmed):
+    problems = core.update(confirmed=confirmed)
     for p in problems:
-        print(f"Could not update {p}", file=sys.stderr)
+        print(f"Couldn't update {p}", file=sys.stderr)
     try:
         core.update_suite()
     except (core.SuiteError, OSError) as e:
-        print(f"Could not update HTPC Suite: {e}", file=sys.stderr)
+        print(f"Couldn't update HTPC Suite: {e}", file=sys.stderr)
         problems.append(str(e))
     return 1 if problems else 0
 
 
-def cli_switch(keys, enable, params_stdin):
+# A change to something that was there before HTPC Suite needs --confirmed or a yes at the terminal
+def allowed(c, action, confirmed):
+    change = core.existing_change(c, action)
+    if not change or confirmed:
+        return True
+    print(change)
+    if sys.stdin.isatty():
+        return input("Continue? [y/N] ").strip().lower() in ("y", "yes")
+    print(f"Skipped {c.name}. Run it again with --confirmed to allow this change.")
+    return False
+
+
+def cli_switch(keys, enable, params_stdin, confirmed):
     params = json.load(sys.stdin) if params_stdin else None
     failed = False
     states = core.all_states()
     for key in keys:
         c = core.BY_KEY.get(key)
         if not c:
-            print(f"unknown component {key} for this platform, see --list", file=sys.stderr)
+            print(f"{key} isn't a part on this platform. To see the parts, run htpc-suite --list", file=sys.stderr)
             failed = True
+            continue
+        if states[key] != enable and not allowed(c, "enable" if enable else "disable", confirmed):
             continue
         try:
             core.set_state(c, enable, params if params is not None else (prompt_params(c) if enable else {}), states[key])
-            word = ("installed" if enable else "uninstalled") if c.program else ("on" if enable else "off")
+            word = ("is installed" if enable else "is uninstalled") if c.program else ("is on" if enable else "is off")
             print(f"{c.name} {word}")
         except (core.SuiteError, OSError) as e:
-            print(f"Could not change {c.name}: {e}", file=sys.stderr)
+            print(f"Couldn't change {c.name}: {e}", file=sys.stderr)
             failed = True
     return 1 if failed else 0
 
@@ -105,22 +119,24 @@ def keys_arg(value):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Install programs and switch htpc suite parts on or off")
-    parser.add_argument("--list", action="store_true", help="show every part and whether it is on")
-    parser.add_argument("--enable", type=keys_arg, metavar="KEYS", help="comma separated parts to install or switch on")
-    parser.add_argument("--disable", type=keys_arg, metavar="KEYS", help="comma separated parts to uninstall or switch off")
-    parser.add_argument("--all", action="store_true", help="install and switch on every part for this platform")
+    parser = argparse.ArgumentParser(description="Install programs and turn HTPC Suite parts on or off")
+    parser.add_argument("--list", action="store_true", help="show every part and whether it's on")
+    parser.add_argument("--enable", type=keys_arg, metavar="KEYS", help="install or turn on these parts (comma-separated)")
+    parser.add_argument("--disable", type=keys_arg, metavar="KEYS", help="uninstall or turn off these parts (comma-separated)")
+    parser.add_argument("--all", action="store_true", help="install and turn on every part for this platform")
     parser.add_argument("--update", type=keys_arg, nargs="?", const=[], metavar="KEYS",
                         help="update the parts that are on and out of date, or only the given ones, and keep Steam pointed at them")
-    parser.add_argument("--check", action="store_true", help="list parts with updates and whether HTPC Suite itself is behind")
+    parser.add_argument("--check", action="store_true", help="list parts with updates and check whether HTPC Suite itself has updates")
     parser.add_argument("--update-suite", action="store_true",
                         help="pull the newest HTPC Suite and YouTube TV kiosk into their checkouts and install them")
     parser.add_argument("--update-all", action="store_true", help="update the parts, then HTPC Suite and the YouTube TV kiosk")
-    parser.add_argument("--params-stdin", action="store_true", help="read details like the share login as JSON on stdin")
+    parser.add_argument("--confirmed", action="store_true",
+                        help="allow changes to programs and files that were on this PC before HTPC Suite")
+    parser.add_argument("--params-stdin", action="store_true", help="read details like the share sign-in as JSON from stdin")
     parser.add_argument("--refresh-files", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key on stdin and save it")
-    parser.add_argument("--reset", action="store_true", help="put back everything the suite changed")
-    parser.add_argument("--hidden", action="store_true", help="start in the tray")
+    parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key from stdin and save it")
+    parser.add_argument("--reset", action="store_true", help="undo everything HTPC Suite changed")
+    parser.add_argument("--hidden", action="store_true", help="start in the system tray")
     args = parser.parse_args()
 
     if args.refresh_files:
@@ -134,27 +150,27 @@ def main():
     if args.reset:
         problems = core.reset()
         for p in problems:
-            print(f"Could not put back {p}", file=sys.stderr)
+            print(f"Couldn't undo the change to {p}", file=sys.stderr)
         return 1 if problems else 0
     if args.list:
         cli_list()
         return 0
     if args.update is not None:
-        return cli_update(args.update)
+        return cli_update(args.update, args.confirmed)
     if args.check:
         return cli_check()
     if args.update_all:
-        return cli_update_all()
+        return cli_update_all(args.confirmed)
     if args.update_suite:
         try:
             core.update_suite()
         except (core.SuiteError, OSError) as e:
-            print(f"Could not update HTPC Suite: {e}", file=sys.stderr)
+            print(f"Couldn't update HTPC Suite: {e}", file=sys.stderr)
             return 1
         return 0
     enable = [c.key for c in core.AVAILABLE] if args.all else args.enable
     if enable or args.disable:
-        codes = [cli_switch(keys, on, args.params_stdin) for keys, on in ((enable, True), (args.disable, False)) if keys]
+        codes = [cli_switch(keys, on, args.params_stdin, args.confirmed) for keys, on in ((enable, True), (args.disable, False)) if keys]
         return max(codes)
     import suite_gui
 

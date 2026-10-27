@@ -256,6 +256,32 @@ class FlatpakOverrides(unittest.TestCase):
                 mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}):
             self.assertEqual(suite_core.Steam.outdated([steam]), set())
 
+    def test_changes_to_programs_from_before_the_suite_are_described(self):
+        import suite_core
+
+        tmp = Path(tempfile.mkdtemp())
+        pcsx2, steam = suite_core.BY_KEY["pcsx2"], suite_core.BY_KEY["steam"]
+        with mock.patch.object(suite_core, "LEDGER", tmp / "ledger.json"):
+            self.assertIn("installed before HTPC Suite", suite_core.existing_change(pcsx2, "disable"))
+            suite_core.remember(pcsx2, False)
+            self.assertIsNone(suite_core.existing_change(pcsx2, "disable"))
+            with mock.patch.object(suite_core.Steam, "outdated", return_value={"steam"}):
+                self.assertIn("Flatpak", suite_core.existing_change(steam, "update"))
+
+    def test_unconfirmed_updates_skip_programs_from_before_the_suite(self):
+        import suite_core
+
+        steam = suite_core.BY_KEY["steam"]
+        with mock.patch.object(suite_core, "kinds_outdated", return_value={"steam"}), \
+                mock.patch.object(suite_core, "needs_outdated", return_value=set()), \
+                mock.patch.object(suite_core, "existing_change", return_value="changes Steam"), \
+                mock.patch.object(suite_core, "repoint_steam", return_value=[]), \
+                mock.patch.object(suite_core.Steam, "update") as update:
+            suite_core.update()
+            update.assert_not_called()
+            suite_core.update(confirmed=True)
+            update.assert_called_once_with(steam)
+
     def test_replacing_flatpak_steam_moves_its_folder_and_fixes_the_autostart(self):
         import suite_core
 

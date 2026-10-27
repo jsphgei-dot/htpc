@@ -115,34 +115,34 @@ function gb(bytes) {
 }
 function summary(r) {
     if (r.offline)
-        return "The shared folder is out of reach, so it will try again later";
+        return "Can't reach the shared folder. Saves sync when it's back.";
     if (r.errors && r.errors.length)
         return r.errors[r.errors.length - 1];
     const parts = [];
     if (r.pulled && r.pulled.length)
-        parts.push(`${r.pulled.length} brought in`);
+        parts.push(`${r.pulled.length} received`);
     if (r.pushed && r.pushed.length)
         parts.push(`${r.pushed.length} sent`);
     if (r.conflicts && r.conflicts.length)
-        parts.push(`${r.conflicts.length} to choose`);
+        parts.push(`${r.conflicts.length} to resolve`);
     return parts.length ? `Saves: ${parts.join(", ")}` : "Saves are up to date";
 }
 function SavesSection({ saves, busy, run }) {
     if (!saves || !saves.on) {
-        return (SP_JSX.jsx(DFL.PanelSection, { title: "Saves", children: SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Save sync is off", description: "Switch it on in HTPC Suite on the desktop" }) }) }));
+        return (SP_JSX.jsx(DFL.PanelSection, { title: "Saves", children: SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Save sync is off", description: "Turn it on in HTPC Suite on the desktop" }) }) }));
     }
     const conflicts = Object.entries(saves.conflicts || {});
     return (SP_JSX.jsxs(DFL.PanelSection, { title: "Saves", children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Steam account", description: saves.account_name || "Not known yet" }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Last sync", description: saves.pending ? `${ago(saves.last_sync)}, waiting for the shared folder` : ago(saves.last_sync) }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => run("sync", async () => {
                         toaster.toast({ title: "HTPC Suite", body: summary(await syncNow()) });
-                    }), children: busy === "sync" ? "Syncing..." : "Sync now" }) }), conflicts.map(([key, c]) => (SP_JSX.jsxs("div", { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: saveName(key), description: `This machine: ${when(c.here_time)}. Shared: ${when(c.shared_time)}` }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => run(key, async () => { await resolve(key, "here"); }), children: "Keep this machine's" }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => run(key, async () => { await resolve(key, "shared"); }), children: "Use the shared copy" }) })] }, key))), conflicts.length > 1 && (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => run("all", async () => { await resolveAll("here"); }), children: "Keep all from this machine" }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => run("all", async () => { await resolveAll("shared"); }), children: "Use all shared copies" }) })] }))] }));
+                    }), children: busy === "sync" ? "Syncing..." : "Sync now" }) }), conflicts.map(([key, c]) => (SP_JSX.jsxs("div", { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: saveName(key), description: `This PC: ${when(c.here_time)}. Shared: ${when(c.shared_time)}` }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => run(key, async () => { await resolve(key, "here"); }), children: "Keep this PC's" }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => run(key, async () => { await resolve(key, "shared"); }), children: "Use the shared copy" }) })] }, key))), conflicts.length > 1 && (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => run("all", async () => { await resolveAll("here"); }), children: "Keep all from this PC" }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => run("all", async () => { await resolveAll("shared"); }), children: "Use all shared copies" }) })] }))] }));
 }
 function CacheSection({ stream, busy, run }) {
     if (!stream)
         return null;
     const kept = stream.kept || [];
     const used = kept.reduce((sum, k) => sum + k.size, 0);
-    return (SP_JSX.jsxs(DFL.PanelSection, { title: "Game cache", children: [stream.games.length === 0 && (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "No game in play", description: "A game copies to this machine once you play it" }) })), stream.games.map((g) => (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: g.game, description: !g.copying ? "Plays from the network (not enough room to copy)" :
-                        g.percent >= 100 ? "Plays from this machine" : `Copying, ${g.percent}% done` }) }, `${g.system}/${g.game}`))), kept.length > 0 && (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Kept on this machine", description: `${gb(used)} of ${gb(stream.limit)}, the oldest go first when a new game needs room` }) })), kept.map((k) => (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: k.game, description: `${gb(k.size)}. Last played: ${ago(k.last)}` }) }, `kept/${k.system}/${k.game}`))), kept.length > 0 && (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => DFL.showModal(SP_JSX.jsx(DFL.ConfirmModal, { strTitle: "Clear the game cache", strDescription: "Delete every kept copy? Games that are open stay.", strOKButtonText: "Clear", onOK: () => run("clear", async () => { await clearCache(); }) })), children: "Clear cache" }) }))] }));
+    return (SP_JSX.jsxs(DFL.PanelSection, { title: "Game cache", children: [stream.games.length === 0 && (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "No game running", description: "A game is copied to this PC when you play it" }) })), stream.games.map((g) => (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: g.game, description: !g.copying ? "Playing from the network (not enough space to copy it)" :
+                        g.percent >= 100 ? "Playing from this PC" : `Copying, ${g.percent}% done` }) }, `${g.system}/${g.game}`))), kept.length > 0 && (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Kept on this PC", description: `${gb(used)} of ${gb(stream.limit)} used. The oldest games go first when a new game needs space.` }) })), kept.map((k) => (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: k.game, description: `${gb(k.size)}. Last played: ${ago(k.last)}` }) }, `kept/${k.system}/${k.game}`))), kept.length > 0 && (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ButtonItem, { layout: "below", disabled: !!busy, onClick: () => DFL.showModal(SP_JSX.jsx(DFL.ConfirmModal, { strTitle: "Clear the game cache?", strDescription: "This deletes every game copy kept on this PC. Games that are open keep their copies.", strOKButtonText: "Clear cache", onOK: () => run("clear", async () => { await clearCache(); }) })), children: "Clear cache" }) }))] }));
 }
 function PhoneSection({ phone, busy, run }) {
     if (!phone)
@@ -176,10 +176,10 @@ function Content() {
         }
     };
     if (!status) {
-        return (SP_JSX.jsx(DFL.PanelSection, { children: SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Loading" }) }) }));
+        return (SP_JSX.jsx(DFL.PanelSection, { children: SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Loading..." }) }) }));
     }
     if (!status.installed) {
-        return (SP_JSX.jsx(DFL.PanelSection, { children: SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "HTPC Suite is not installed", description: "Run linux/install.sh from the htpc repo" }) }) }));
+        return (SP_JSX.jsx(DFL.PanelSection, { children: SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "HTPC Suite isn't installed", description: "Run linux/install.sh from the htpc repo" }) }) }));
     }
     return (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(SavesSection, { saves: status.saves, busy: busy, run: run }), SP_JSX.jsx(CacheSection, { stream: status.stream, busy: busy, run: run }), SP_JSX.jsx(PhoneSection, { phone: status.phone, busy: busy, run: run }), SP_JSX.jsx(UpdatesSection, { updates: status.updates, busy: busy, run: run })] }));
 }
@@ -187,11 +187,14 @@ var index = definePlugin(() => {
     const onConflicts = addEventListener("conflicts", (keys) => {
         toaster.toast({
             title: "Save conflict",
-            body: `Two machines changed ${keys.map(saveName).join(", ")}. Pick one in the HTPC Suite panel.`,
+            body: `Two PCs changed ${keys.map(saveName).join(", ")}. Choose which to keep in the HTPC Suite panel.`,
         });
     });
     const onUpdates = addEventListener("updates", (found) => {
-        toaster.toast({ title: "HTPC Suite updates", body: `${found.join(", ")}. Update from the HTPC Suite panel.` });
+        toaster.toast({
+            title: "HTPC Suite updates",
+            body: `Updates are ready for ${found.join(", ")}. Install them from the HTPC Suite panel.`,
+        });
     });
     return {
         name: "HTPC Suite",
