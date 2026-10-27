@@ -75,6 +75,19 @@ def add_captions(layout, c, indent=0):
             label.setContentsMargins(indent, 0, 0, 0)
             layout.addWidget(label)
 
+# A spin box the scroll wheel only changes once it has been clicked so scrolling the window passes over it
+class WheelSafeSpinBox(QSpinBox):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    def wheelEvent(self, event):
+        if self.hasFocus():
+            super().wheelEvent(event)
+        else:
+            event.ignore()
+
+
 class ScriptRow(QWidget):
     def __init__(self, c, on_toggle):
         super().__init__()
@@ -101,13 +114,16 @@ class ScriptRow(QWidget):
             self.sync_now.setToolTip("Syncs every save on this machine with the shared folder now, then asks about any conflicts")
             self.extras.append(self.sync_now)
         if c.key == "rom-stream":
-            limit = QSpinBox()
+            limit = WheelSafeSpinBox()
             limit.setObjectName(f"{c.key}-limit")
             limit.setRange(1, 1000)
             limit.setPrefix("Cache limit ")
             limit.setSuffix(" GB")
             limit.setAccessibleName("Cache limit in GB")
             limit.setValue(rom_stream.limit_gb())
+            limit.setKeyboardTracking(False)
+            limit.setToolTip("Saved as soon as you change it. The game cache uses the new limit within a few seconds "
+                             "and removes the games you played longest ago until the rest fit.")
             limit.valueChanged.connect(rom_stream.set_limit_gb)
             self.extras.append(limit)
             clear = QPushButton("Clear cache")
