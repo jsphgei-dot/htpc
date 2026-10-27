@@ -93,6 +93,13 @@ class ScriptRow(QWidget):
             password.setObjectName(f"{c.key}-password")
             password.clicked.connect(self.change_password)
             self.extras.append(password)
+        # The window connects this, since the sync runs in the background and can open the save chooser
+        self.sync_now = None
+        if c.key == "save-sync":
+            self.sync_now = QPushButton("Sync all saves")
+            self.sync_now.setObjectName(f"{c.key}-now")
+            self.sync_now.setToolTip("Syncs every save on this machine with the shared folder now, then asks about any conflicts")
+            self.extras.append(self.sync_now)
         if c.key == "rom-stream":
             limit = QSpinBox()
             limit.setObjectName(f"{c.key}-limit")
@@ -199,6 +206,8 @@ class Window(QWidget):
         self.setWindowIcon(app_icon())
         self.resize(520, 760)
         self.rows = {c.key: (ProgramRow if c.program else ScriptRow)(c, self.toggle) for c in core.AVAILABLE}
+        if getattr(self.rows.get("save-sync"), "sync_now", None):
+            self.rows["save-sync"].sync_now.clicked.connect(self.sync_saves_now)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.add_games = QPushButton()
@@ -349,6 +358,42 @@ class Window(QWidget):
             del self.busy["saves"]
             proc.deleteLater()
         self.check_conflicts()
+
+    # Syncs every save now even when the timer would wait, but never while a game has its saves open
+    def sync_saves_now(self):
+        button = self.rows["save-sync"].sync_now
+        if save_sync.playing() or save_sync.emulator_running():
+            QMessageBox.information(self, APP_NAME, "Close the game first, since its saves are open while it runs.")
+            return
+        if "saves-now" in self.busy:
+            return
+        # A background sync that is already running holds the lock, and this one waits for it to finish
+        proc = QProcess(self)
+        self.busy["saves-now"] = proc
+        button.setEnabled(False)
+        button.setText("Syncing saves")
+        self.show_status("Syncing every save with the shared folder")
+        proc.finished.connect(lambda *_: self.saves_synced_now(proc))
+        proc.errorOccurred.connect(lambda *_: self.saves_synced_now(proc))
+        proc.start(PYTHON, [SAVE_SYNC, "sync"])
+
+    def saves_synced_now(self, proc):
+        if self.busy.get("saves-now") is not proc:
+            return
+        del self.busy["saves-now"]
+        button = self.rows["save-sync"].sync_now
+        button.setEnabled(True)
+        button.setText("Sync all saves")
+        out = bytes(proc.readAllStandardOutput()).decode(errors="replace").strip().splitlines()
+        proc.deleteLater()
+        try:
+            report = json.loads(out[-1]) if out else None
+        except ValueError:
+            report = None
+        self.show_status(sync_summary(report))
+        self.check_conflicts()
+        if save_sync.status()["conflicts"]:
+            self.choose_saves()
 
     def check_conflicts(self):
         conflicts = save_sync.status()["conflicts"]
@@ -649,6 +694,19 @@ class Window(QWidget):
         self.quitting = True
         self.tray.hide()
         QApplication.quit()
+
+
+# One line about how a sync went, from the report save_sync.py prints
+def sync_summary(report):
+    if not report:
+        return "Save sync is busy or could not run, so try again in a minute"
+    if report.get("offline"):
+        return "The shared folder is out of reach, so saves will sync once it is back"
+    if report.get("errors"):
+        return f"Save sync: {report['errors'][-1]}"
+    parts = [f"{len(report[k])} {word}" for k, word in (("pulled", "brought in"), ("pushed", "sent"),
+                                                         ("conflicts", "to choose")) if report.get(k)]
+    return f"Saves: {', '.join(parts)}" if parts else "Saves are up to date"
 
 
 def save_name(key):

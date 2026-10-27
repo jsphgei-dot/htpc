@@ -645,6 +645,25 @@ def drive_window():
     where = win.rows["phone-screen"].where
     check(system_state("phone-screen") and where.isVisibleTo(win) and ":5902" in where.text(), "phone bottom screen row shows where the phone connects")
 
+    # Sync all saves runs a full sync, says how it went and opens the chooser when saves conflict
+    import save_sync
+    fake = HOME / "fake-save-sync.py"
+    write(fake, 'print(\'{"pulled": ["melonds/a.sav"], "pushed": [], "conflicts": ["melonds/b.sav"], "errors": [], "offline": false}\')\n')
+    conflict = {"melonds/b.sav": {"here_time": 1, "shared_time": 2}}
+    chosen = []
+    saved = (suite_gui.SAVE_SYNC, save_sync.playing, save_sync.emulator_running, save_sync.status)
+    suite_gui.SAVE_SYNC = str(fake)
+    save_sync.playing = lambda: False
+    save_sync.emulator_running = lambda *a: False
+    save_sync.status = lambda: {"on": True, "account": "1", "account_name": "", "pending": False, "last_sync": None, "conflicts": conflict}
+    win.choose_saves = lambda: chosen.append(True)
+    win.rows["save-sync"].sync_now.click()
+    settle()
+    check("1 brought in" in win.status.text() and chosen and win.rows["save-sync"].sync_now.isEnabled(),
+          "Sync all saves reports the sync and opens the save chooser for conflicts")
+    suite_gui.SAVE_SYNC, save_sync.playing, save_sync.emulator_running, save_sync.status = saved
+    del win.choose_saves
+
     row = win.rows["switchfin"]
     check(row.button.text() == "Install" and row.button.isEnabled() and not row.trash.isVisibleTo(win), "Switchfin offers an install button")
     row.button.click()
