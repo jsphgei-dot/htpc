@@ -55,7 +55,7 @@ SHARE_PARAMS = (
 )
 SGDB_KEY = Param("sgdb_key", "SteamGridDB API key (optional, from steamgriddb.com/profile/preferences/api)",
                  secret=True, required=False, unless_exists=CONFIG / "steamgriddb.key")
-VNC_PASSWORD = Param("vnc_password", "Password the phone VNC app will use", secret=True, required=False,
+VNC_PASSWORD = Param("vnc_password", "Password the phone VNC app will use (VNC reads only the first 8 characters)", secret=True, required=False,
                      unless_exists=VNC_PASS)
 
 
@@ -1437,6 +1437,11 @@ class Motion(UserFiles):
 
 # The phone's VNC server runs in its own distrobox that is made the first time
 class PhoneScreen(UserFiles):
+    @staticmethod
+    def state(c):
+        return (UserFiles.state(c) and VNC_PASS.exists() and shutil.which("distrobox") is not None
+                and VNC_BOX in run(["distrobox", "list"]).stdout.split())
+
     @classmethod
     def enable(cls, c, params):
         if not shutil.which("distrobox"):
@@ -1449,6 +1454,8 @@ class PhoneScreen(UserFiles):
             VNC_PASS.parent.mkdir(parents=True, exist_ok=True)
             check(["distrobox", "enter", VNC_BOX, "--", "x11vnc", "-storepasswd", params["vnc_password"], str(VNC_PASS)],
                   "saving the VNC password")
+            VNC_PASS.chmod(0o600)
+            run(["systemctl", "--user", "try-restart", "ds-phone-vnc.service"])
         super().enable(c, params)
 
 

@@ -10,7 +10,7 @@ from PySide6.QtCore import QLockFile, QObject, QPoint, QProcess, Qt, QTimer, Sig
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap, QPolygon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu,
+    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
     QMessageBox, QPushButton, QScrollArea, QStyle, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -77,18 +77,38 @@ def add_captions(layout, c, indent=0):
 class ScriptRow(QWidget):
     def __init__(self, c, on_toggle):
         super().__init__()
+        self.c = c
+        self.on_toggle = on_toggle
         self.box = QCheckBox(c.name)
         self.box.setObjectName(c.key)
         self.box.clicked.connect(lambda checked: on_toggle(c, checked))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 4)
         layout.setSpacing(0)
-        layout.addWidget(self.box)
+        self.password = None
+        if core.VNC_PASSWORD in c.spec.params:
+            self.password = QPushButton("Change password")
+            self.password.setObjectName(f"{c.key}-password")
+            self.password.clicked.connect(self.change_password)
+            top = QHBoxLayout()
+            top.addWidget(self.box)
+            top.addWidget(self.password)
+            top.addStretch()
+            layout.addLayout(top)
+        else:
+            layout.addWidget(self.box)
         add_captions(layout, c, indent=26)
 
     def show_state(self, enabled, busy, behind=False):
         self.box.setChecked(enabled)
         self.box.setEnabled(not busy)
+        if self.password:
+            self.password.setVisible(enabled and not busy)
+
+    def change_password(self):
+        text, ok = QInputDialog.getText(self, APP_NAME, core.VNC_PASSWORD.prompt, QLineEdit.Password)
+        if ok and text:
+            self.on_toggle(self.c, True, {core.VNC_PASSWORD.name: text})
 
 class ProgramRow(QWidget):
     def __init__(self, c, on_toggle):
@@ -525,14 +545,13 @@ class Window(QWidget):
             action.setChecked(enabled)
             action.setEnabled(not busy)
 
-    def toggle(self, c, enable):
+    def toggle(self, c, enable, params=None):
         if c.key in self.busy:
             return
         if enable and c.program and c.key in self.behind:
             self.update_parts([c.key])
             return
-        params = {}
-        if enable and c.params:
+        if params is None and enable and c.params:
             params = ask_params(self, c)
             if params is None:
                 self.show_state(c, self.states.get(c.key, False))
@@ -547,7 +566,7 @@ class Window(QWidget):
         proc.errorOccurred.connect(lambda _err: self.done(c, enable, proc, -1))
         flag = "--enable" if enable else "--disable"
         proc.start(PYTHON, ["-u", CLI, flag, c.key, "--params-stdin"])
-        proc.write(json.dumps(params).encode())
+        proc.write(json.dumps(params or {}).encode())
         proc.closeWriteChannel()
 
     def done(self, c, enable, proc, code):

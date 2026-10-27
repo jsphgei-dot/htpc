@@ -89,7 +89,8 @@ virtual_on() {
     for i in $(seq 20); do
         # kscreen-doctor succeeds even for an output that is not there yet, so wait until it is listed
         if timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor -o 2>/dev/null | grep -q "Virtual-$virtual"; then
-            kscreen output."Virtual-$virtual".position.1920,0
+            # Extend rather than mirror the panel so windows and XWayland can use it
+            kscreen output."Virtual-$virtual".mirror.none output."Virtual-$virtual".position.1920,0
             return 0
         fi
         sleep 0.5
