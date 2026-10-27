@@ -44,6 +44,14 @@ class RomLinks(unittest.TestCase):
     def test_rules_pick_games_and_clean_names(self):
         self.assertEqual(self.names(self.conf()), {"nds/Kart.nds", "wiiu/roms/Game A", "gba/Zelda.gba"})
 
+    def test_ps2_bios_is_copied_with_its_main_image_as_bin(self):
+        touch(self.share / "PS2 ROMs/ps2 bios/SCPH.ROM0", "main")
+        touch(self.share / "PS2 ROMs/ps2 bios/SCPH.NVM", "share")
+        touch(self.tmp / "bios/SCPH.NVM", "local")
+        rom_links.copy_ps2_bios(str(self.share), str(self.tmp / "bios"))
+        self.assertEqual((self.tmp / "bios/SCPH.bin").read_text(), "main")
+        self.assertEqual((self.tmp / "bios/SCPH.NVM").read_text(), "local")
+
     def test_renames_and_skip(self):
         conf = self.conf(renames={"NDS ROMs/Kart/KART_01.nds": "Mario Kart DS.nds"}, skip=["GBA ROMs/Zelda.gba"])
         self.assertEqual(self.names(conf), {"nds/Mario Kart DS.nds", "wiiu/roms/Game A"})
@@ -185,6 +193,46 @@ class ShareHost(unittest.TestCase):
                 mock.patch.object(suite_core.socket, "gethostbyname", return_value="192.168.1.1"), \
                 mock.patch.object(suite_core, "smb_open", return_value=False), mock.patch.object(suite_core.shutil, "which", return_value=None):
             self.assertEqual(suite_core.find_share_host("fileserver"), "fileserver")
+
+
+class FlatpakOverrides(unittest.TestCase):
+    def missing(self, shown):
+        import suite_core
+
+        spec = suite_core.flatpak("org.azahar_emu.Azahar", "--nofilesystem=xdg-config/PCSX2", *suite_core.XWAYLAND)
+        with mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout=shown)):
+            return suite_core.missing_overrides(spec)
+
+    def test_program_installed_before_the_suite_lacks_every_setting(self):
+        self.assertEqual(self.missing(""), ["--filesystem=~/Emulation", "--nofilesystem=xdg-config/PCSX2", "--nosocket=wayland", "--socket=x11"])
+
+    def test_settings_already_there_are_not_missing(self):
+        shown = "[Context]\nsockets=!wayland;x11;\nfilesystems=!xdg-config/PCSX2;~/Emulation;\n"
+        self.assertEqual(self.missing(shown), [])
+
+    @unittest.skipIf(sys.platform == "win32", "distribution packages are Linux only")
+    def test_switching_on_installs_missing_tools(self):
+        import suite_core
+
+        phone = suite_core.BY_KEY["phone-screen"]
+        with mock.patch.object(suite_core.shutil, "which", side_effect=lambda cmd, path=None: None if cmd == "distrobox" else cmd), \
+                mock.patch.object(suite_core, "elevate") as elevate:
+            suite_core.install_needs(phone)
+            self.assertEqual(suite_core.missing_tools(phone), ["distrobox"])
+        elevate.assert_called_once_with(["packages", "distrobox"])
+
+    @unittest.skipIf(sys.platform == "win32", "distribution packages are Linux only")
+    def test_part_that_is_on_without_its_tools_is_behind(self):
+        import suite_core
+
+        phone = suite_core.BY_KEY["phone-screen"]
+        with mock.patch.object(suite_core.shutil, "which", return_value=None), \
+                mock.patch.object(suite_core, "all_states", return_value={phone.key: True}):
+            self.assertEqual(suite_core.needs_outdated([phone]), {phone.key})
+
+    def test_wayland_left_on_is_missing(self):
+        shown = "[Context]\nsockets=x11;\nfilesystems=~/Emulation;!xdg-config/PCSX2;\nshared=network;\n"
+        self.assertEqual(self.missing(shown), ["--nosocket=wayland"])
 
 
 @unittest.skipIf(sys.platform == "win32", "KWin is Linux only")
@@ -736,7 +784,8 @@ class Updates(unittest.TestCase):
     def test_flatpak_updates_remember_their_installation(self):
         core = self.core
         with mock.patch.object(core.shutil, "which", return_value="flatpak"), \
-                mock.patch.object(core, "run", side_effect=self.remote_ls("com.brave.Browser\n", "net.pcsx2.PCSX2\n")):
+                mock.patch.object(core, "run", side_effect=self.remote_ls("com.brave.Browser\n", "net.pcsx2.PCSX2\n")), \
+                mock.patch.object(core, "missing_overrides", return_value=[]):
             self.assertEqual(core.flatpak_updates(), {"com.brave.Browser": "--user", "net.pcsx2.PCSX2": "--system"})
             self.assertEqual(core.Flatpak.outdated([core.BY_KEY["pcsx2"], core.BY_KEY["cemu"]]), {"pcsx2"})
 

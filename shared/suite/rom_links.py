@@ -4,6 +4,7 @@ import argparse
 import fnmatch
 import os
 import re
+import shutil
 import sys
 import tomllib
 from pathlib import PurePosixPath
@@ -15,6 +16,8 @@ DEFAULT_CONFIG = CONFIG / "rom-links.toml"
 STREAM_ON = SHARE / "rom-stream-on"
 STREAM = "~/Emulation/roms-stream"
 TAGS = re.compile(r"\s*\[[^\]]*\]")
+PS2_BIOS = "PS2 ROMs/ps2 bios"
+BIOS = "~/Emulation/bios"
 
 
 def load(path):
@@ -208,6 +211,21 @@ def apply(conf, dry_run=False):
     print(f"{len(want)} games linked with {made} new and {removed} removed")
 
 
+# Copies the PS2 BIOS dump on the share into the EmuDeck bios folder and its ROM0 main image also under the bin name PCSX2 is set to
+def copy_ps2_bios(share, dest=None):
+    src, dest = os.path.join(share, *PS2_BIOS.split("/")), dest or expand(BIOS)
+    if not os.path.isdir(src):
+        return
+    for name in sorted(os.listdir(src)):
+        stem, ext = os.path.splitext(name)
+        for out in [name] + ([stem + ".bin"] if ext.upper() == ".ROM0" else []):
+            target = os.path.join(dest, out)
+            if not os.path.exists(target):
+                os.makedirs(dest, exist_ok=True)
+                shutil.copyfile(os.path.join(src, name), target)
+                print(f"copy {target}")
+
+
 # Prints a skip list and renames that rebuild exactly the share links already in the roms folder
 def capture(conf):
     def by_target(links):
@@ -246,6 +264,8 @@ def main():
     else:
         apply(conf, args.dry_run)
         if not args.dry_run and not args.roms:
+            if sys.platform != "win32":
+                copy_ps2_bios(conf["share"])
             sync_steam()
     return 0
 

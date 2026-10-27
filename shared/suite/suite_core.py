@@ -85,6 +85,7 @@ class Component:
     windows: Spec = None
     note: str = ""
     needs: tuple = ()
+    tools: tuple = ()
 
     @property
     def spec(self):
@@ -191,6 +192,7 @@ COMPONENTS = [
         "rom-share", "Shared ROM folder", "Mounts a network share at ~/Emulation/roms-share whenever it is used", "Games",
         Spec("rom-share-mount", params=SHARE_PARAMS), Spec("rom-share-link", params=SHARE_PARAMS),
         note="Asks for the server, share name and login" + (" and needs Developer Mode for the folder link" if WINDOWS else ""),
+        tools=(("mount.cifs", "cifs-utils"),),
     ),
     Component(
         "rom-links", "ROM library links", "Links games on the shared folder into the EmuDeck roms folders every 15 minutes", "Games",
@@ -209,6 +211,7 @@ COMPONENTS = [
         Spec("rom-stream", "htpc-stream.service"),
         note="Linux only. Games link through ~/Emulation/roms-stream, and a game is only copied once it is really played, "
              "never for an emulator's game list. Close running games before switching it off",
+        tools=(("fusermount3", "fuse3"),),
     ),
     Component(
         "save-sync", "Save sync", "Keeps game saves the same on every machine through a Saves folder on the shared folder", "Games",
@@ -244,6 +247,7 @@ COMPONENTS = [
             ("enabled", ".config/ds-bottom-screen/enabled", 0o644),
         ), reload=USER_RELOAD, params=(VNC_PASSWORD,)),
         note="KDE Plasma only. Makes the vnc-box distrobox and asks for the VNC password the first time. Without the laptop panel beside the TV it uses a virtual screen from krfb",
+        tools=(("distrobox", "distrobox"), ("xdotool", "xdotool"), ("krfb-virtualmonitor", "krfb")),
     ),
     Component(
         "l3r3-quit", "L3 + R3 quit", "Pressing both sticks closes the focused window", "System",
@@ -411,9 +415,22 @@ def missing_needs(c):
     return sorted(set(c.needs) - installed_packages()) if c.needs else []
 
 
+# Distribution packages a Linux part runs, by the command each one provides
+def missing_tools(c):
+    if WINDOWS:
+        return []
+    return [pkg for cmd, pkg in c.tools if not (shutil.which(cmd) or shutil.which(cmd, path="/usr/sbin:/sbin"))]
+
+
+def install_tools(c):
+    if missing := missing_tools(c):
+        elevate(["packages", *missing])
+
+
 def install_needs(c):
     for app in missing_needs(c):
         (Winget if WINDOWS else Flatpak).install(app, app)
+    install_tools(c)
 
 
 def _owned():
@@ -598,6 +615,31 @@ def flatpak_updates():
     return found
 
 
+OVERRIDE_KEYS = {"filesystem": "filesystems", "socket": "sockets", "share": "shared", "device": "devices"}
+
+
+# The override flags whose setting is not in the user override file yet
+def missing_overrides(spec):
+    if not spec.overrides:
+        return []
+    have = set()
+    for line in run(["flatpak", "override", "--user", "--show", spec.target]).stdout.splitlines():
+        key, _, values = line.partition("=")
+        have |= {(key, v) for v in values.split(";") if v}
+    wanted = {}
+    for flag in spec.overrides:
+        name, _, value = flag.lstrip("-").partition("=")
+        if name.startswith("no"):
+            name, value = name[2:], "!" + value
+        wanted[flag] = (OVERRIDE_KEYS[name], value)
+    return [flag for flag, setting in wanted.items() if setting not in have]
+
+
+def apply_overrides(c):
+    if c.spec.overrides:
+        check(["flatpak", "override", "--user", *c.spec.overrides, c.spec.target], f"setting {c.name} folder access")
+
+
 def update_flatpaks(apps, updates=None):
     updates = flatpak_updates() if updates is None else updates
     for app in apps:
@@ -615,17 +657,18 @@ class Flatpak(Package):
     def enable(cls, c, params):
         s = c.spec
         cls.install(s.target, c.name)
-        if s.overrides:
-            check(["flatpak", "override", "--user", *s.overrides, s.target], f"setting {c.name} folder access")
+        apply_overrides(c)
 
-    @staticmethod
-    def outdated(components):
-        updates = flatpak_updates()
-        return {c.key for c in components if c.spec.target in updates}
+    # An installed program counts as behind while it has an update or is missing its access settings
+    @classmethod
+    def outdated(cls, components):
+        updates, states = flatpak_updates(), cls.states(components)
+        return {c.key for c in components if c.spec.target in updates or (states[c.key] and missing_overrides(c.spec))}
 
     @staticmethod
     def update(c):
         update_flatpaks([c.spec.target])
+        apply_overrides(c)
 
     @staticmethod
     def disable(c):
@@ -1400,7 +1443,9 @@ class Registry(Kind):
 
 # The PS2 BIOS has to come from your own console, so a dump kept on the shared ROM folder is used where there is one
 def ps2_bios():
-    folder = ROM_SHARE_LINK / "PS2 ROMs/ps2 bios"
+    import rom_links
+
+    folder = ROM_SHARE_LINK / rom_links.PS2_BIOS
     return folder if folder.is_dir() else None
 
 
@@ -1581,11 +1626,13 @@ def kinds_outdated(components=None):
 
 # A switched on part also counts as behind when a program it needs, like Brave for the kiosk, has an update
 def needs_outdated(components=None):
-    with_needs = [c for c in components or AVAILABLE if c.needs]
-    if not with_needs:
+    components = components or AVAILABLE
+    with_needs = [c for c in components if c.needs]
+    lacking = [c for c in components if missing_tools(c)]
+    if not with_needs and not lacking:
         return set()
-    newer = upgradable_winget() if WINDOWS else set(flatpak_updates())
-    wanted = [c for c in with_needs if newer & set(c.needs)]
+    newer = (upgradable_winget() if WINDOWS else set(flatpak_updates())) if with_needs else set()
+    wanted = [c for c in with_needs if newer & set(c.needs)] + lacking
     states = all_states(wanted) if wanted else {}
     return {c.key for c in wanted if states[c.key]}
 
@@ -1593,6 +1640,7 @@ def needs_outdated(components=None):
 def update_needs(c):
     if not WINDOWS:
         update_flatpaks(c.needs)
+        install_tools(c)
         return
     newer = upgradable_winget()
     for app in c.needs:

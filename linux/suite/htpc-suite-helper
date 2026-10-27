@@ -1,6 +1,6 @@
 #!/bin/bash
 # Root side of the htpc suite tray app run through pkexec
-# Takes enable or disable then a component key or refresh or purge for the installer
+# Takes enable or disable and a component key or packages and package names or refresh or purge for the installer
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -169,27 +169,42 @@ decky_loader() {
     rm -f "$script"
 }
 
+# Installs distribution packages with dnf or apt since an image based system has to bring them in its image
+install_packages() {
+    if command -v rpm-ostree >/dev/null; then
+        echo "this system is image based, so $* has to come with the image" >&2
+        exit 1
+    elif command -v dnf >/dev/null; then
+        dnf install -y "$@"
+    elif command -v apt-get >/dev/null; then
+        apt-get update
+        DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+    else
+        echo "no dnf or apt to install $* with" >&2
+        exit 1
+    fi
+}
+
 # Steam comes from RPM Fusion on Fedora and from the distribution on Linux Mint, and an image based system has it built in
 steam_package() {
-    if command -v rpm-ostree >/dev/null; then
+    if [ "$1" = enable ]; then
+        if ! command -v rpm-ostree >/dev/null && command -v dnf >/dev/null; then
+            rpm -q rpmfusion-nonfree-release >/dev/null 2>&1 || dnf install -y \
+                "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
+            install_packages steam
+        elif ! command -v rpm-ostree >/dev/null && command -v apt-get >/dev/null; then
+            dpkg --add-architecture i386
+            install_packages steam-installer
+        else
+            install_packages steam
+        fi
+    elif command -v rpm-ostree >/dev/null; then
         echo "this system is image based, so Steam has to come with the image" >&2
         exit 1
     elif command -v dnf >/dev/null; then
-        if [ "$1" = enable ]; then
-            rpm -q rpmfusion-nonfree-release >/dev/null 2>&1 || dnf install -y \
-                "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
-            dnf install -y steam
-        else
-            dnf remove -y steam
-        fi
+        dnf remove -y steam
     elif command -v apt-get >/dev/null; then
-        if [ "$1" = enable ]; then
-            dpkg --add-architecture i386
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y steam-installer
-        else
-            apt-get remove -y steam-installer
-        fi
+        apt-get remove -y steam-installer
     else
         echo "no dnf or apt to install Steam with" >&2
         exit 1
@@ -327,6 +342,17 @@ case "${1:-}" in
             steam) steam_package "$1" ;;
             *) echo "unknown component: ${2:-}" >&2; exit 2 ;;
         esac
+        ;;
+    packages)
+        shift
+        for p in "$@"; do
+            case "$p" in
+                cifs-utils|distrobox|fuse3|krfb|xdotool) ;;
+                *) echo "not a package the suite installs: $p" >&2; exit 2 ;;
+            esac
+        done
+        [ $# -gt 0 ] || exit 0
+        install_packages "$@"
         ;;
     refresh)
         changed=0

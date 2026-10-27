@@ -15,7 +15,7 @@ The games live on another PC on the tailnet and are shared over SMB. The laptop 
  Steam shortcut "Super Smash Bros. for Nintendo 3DS" with pinned art
 ```
 
-**Only put games you own on the share.** The suite ships no games, BIOS files, firmware or console keys, and doesn't download any. Dump them from your own consoles and cartridges. Emulators that need BIOS files or keys (PCSX2, melonDS for DSi, Cemu for disc images) look for them in `~/Emulation/bios` and their own data folders.
+**Only put games you own on the share.** The suite ships no games, BIOS files, firmware or console keys, and doesn't download any. Dump them from your own consoles and cartridges. Emulators that need BIOS files or keys (PCSX2, melonDS for DSi, Cemu for disc images) look for them in `~/Emulation/bios` and their own data folders. On Linux the ROM links copy a PS2 BIOS dump kept in `PS2 ROMs/ps2 bios` into `~/Emulation/bios`, with its `.ROM0` main image also saved as the `.bin` name PCSX2 is set to.
 
 ## Setting it up
 

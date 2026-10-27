@@ -4,10 +4,6 @@
 share = "~/Emulation/roms-share"
 roms = "~/Emulation/roms"
 
-skip = [
-    "NES ROMs/Heavy_Barrel.nes",
-]
-
 [[rule]]
 folder = "3DS ROMs"
 system = "n3ds"
@@ -78,6 +74,7 @@ system = "switch"
 match = ["*.nsp", "*.xci"]
 
 [renames]
+"NES ROMs/Heavy_Barrel.nes" = "Heavy Barrel (USA).nes"
 "3DS ROMs/0004000000031700_v00.trim.cci" = "Nintendogs + Cats.cci"
 "3DS ROMs/0004000000043800_v00.cci" = "Tetris Axis.cci"
 "3DS ROMs/000400000007C700_v00.trim.cci" = "Mario Tennis Open.cci"
