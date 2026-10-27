@@ -336,6 +336,8 @@ def phase_install():
     for name in ("azahar.sh", "melonds.sh"):
         write(LAUNCHERS / name, "#!/bin/sh\n", 0o755)
     write(HAND_ROM, "rom")
+    # A VNC password set earlier, since the command line cannot ask for one without a terminal
+    write(HOME / ".config/ds-bottom-screen/x11vnc.pass", "pass")
     write(KWINRULES, MY_KWIN)
     seed_steam()
 
