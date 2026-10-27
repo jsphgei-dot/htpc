@@ -140,7 +140,9 @@ COMPONENTS = [
     Component(
         "steam", "Steam", "Big Picture is where the suite runs from the couch", "Programs",
         Spec("steam"), winget("Valve.Steam"),
-        note="" if WINDOWS else "Comes with Bazzite. Plain Fedora gets it from RPM Fusion and Linux Mint from its own packages",
+        note="" if WINDOWS else "Comes with Bazzite. Plain Fedora gets it from RPM Fusion and Linux Mint from its own packages. "
+             "Updating flatpak Steam lets it start games on the host",
+        tools=(("/usr/lib/udev/rules.d/60-steam-input.rules", "steam-devices"),),
     ),
     Component(
         "decky-loader", "Decky Loader", "Plugin loader for Big Picture that Panel in Steam runs in", "Programs",
@@ -235,6 +237,13 @@ COMPONENTS = [
         "emudeck-couch", "EmuDeck couch fixes", "Keeps Steam controller layouts in emulators and runs the phone bottom screen", "Games",
         Spec("emudeck-hook", ".config/EmuDeck/settings.sh", files=(("htpc-couch.sh", ".config/EmuDeck/htpc-couch.sh", 0o644),)),
         note=EMUDECK_NOTE,
+    ),
+    Component(
+        "motion", "Motion controls", "Passes the gyro of a Switch Pro, Joy-Con, DualShock 4 or DualSense pad to Azahar and Cemu", "Games",
+        Spec("motion", "htpc-motion.service", files=(("htpc-motion.service", ".config/systemd/user/htpc-motion.service", 0o644),),
+             reload=USER_RELOAD),
+        note="Linux only. Downloads the evdevhook2 motion server and lets you read pad motion sensors. "
+             "Pads that pair as an Xbox pad have no motion, so use Bluetooth in Switch mode",
     ),
     Component(
         "phone-screen", "Phone bottom screen", "Shows the DS, 3DS and GamePad bottom screen on a phone over VNC", "Games",
@@ -415,11 +424,16 @@ def missing_needs(c):
     return sorted(set(c.needs) - installed_packages()) if c.needs else []
 
 
-# Distribution packages a Linux part runs, by the command each one provides
+# A command on the path or in sbin or a file a package places like udev rules
+def has_tool(tool):
+    return os.path.exists(tool) if os.path.isabs(tool) else bool(shutil.which(tool) or shutil.which(tool, path="/usr/sbin:/sbin"))
+
+
+# Distribution packages a Linux part needs, by the command or file each one provides
 def missing_tools(c):
     if WINDOWS:
         return []
-    return [pkg for cmd, pkg in c.tools if not (shutil.which(cmd) or shutil.which(cmd, path="/usr/sbin:/sbin"))]
+    return [pkg for tool, pkg in c.tools if not has_tool(tool)]
 
 
 def install_tools(c):
@@ -631,6 +645,9 @@ def missing_overrides(spec):
     wanted = {}
     for flag in spec.overrides:
         name, _, value = flag.lstrip("-").partition("=")
+        if name == "talk-name":
+            wanted[flag] = (value, "talk")
+            continue
         if name.startswith("no"):
             name, value = name[2:], "!" + value
         wanted[flag] = (OVERRIDE_KEYS[name], value)
@@ -645,9 +662,9 @@ def covered(setting, have):
     return ("filesystems", "host") in have or (("filesystems", "home") in have and value.startswith(("~/", "xdg-")))
 
 
-def apply_overrides(c):
-    if c.spec.overrides:
-        check(["flatpak", "override", "--user", *c.spec.overrides, c.spec.target], f"setting {c.name} folder access")
+def apply_overrides(spec, name):
+    if spec.overrides:
+        check(["flatpak", "override", "--user", *spec.overrides, spec.target], f"setting {name} folder access")
 
 
 def update_flatpaks(apps, updates=None):
@@ -667,7 +684,7 @@ class Flatpak(Package):
     def enable(cls, c, params):
         s = c.spec
         cls.install(s.target, c.name)
-        apply_overrides(c)
+        apply_overrides(c.spec, c.name)
 
     # An installed program counts as behind while it has an update or is missing its access settings
     @classmethod
@@ -678,7 +695,7 @@ class Flatpak(Package):
     @staticmethod
     def update(c):
         update_flatpaks([c.spec.target])
-        apply_overrides(c)
+        apply_overrides(c.spec, c.name)
 
     @staticmethod
     def disable(c):
@@ -1279,11 +1296,28 @@ class DeckyLoader(Elevated):
         return (HOME / c.spec.target).exists()
 
 
+# Flatpak Steam reads htpc-emu and asks Flatpak to start it on the host where the emulator flatpaks are
+STEAM_FLATPAK = Spec("flatpak", "com.valvesoftware.Steam", overrides=("--talk-name=org.freedesktop.Flatpak", "--filesystem=~/.local/bin/htpc-emu:ro"))
+
+
 # A system package on Linux and also counted when Bazzite or the Steam flatpak brought it
 class Steam(Elevated):
     @staticmethod
     def state(c):
-        return bool(shutil.which("steam") or shutil.which("bazzite-steam")) or "com.valvesoftware.Steam" in installed_flatpaks()
+        return bool(shutil.which("steam") or shutil.which("bazzite-steam")) or STEAM_FLATPAK.target in installed_flatpaks()
+
+    @staticmethod
+    def outdated(components):
+        if STEAM_FLATPAK.target not in installed_flatpaks() or not missing_overrides(STEAM_FLATPAK):
+            return set()
+        return {c.key for c in components}
+
+    @staticmethod
+    def update(c):
+        import steam_games
+
+        with steam_games.SteamClosed():
+            apply_overrides(STEAM_FLATPAK, c.name)
 
 
 # Only fetches and opens EmuDeck's own setup since it installs and removes itself
@@ -1361,6 +1395,44 @@ class Kiosk(UserFiles):
     def disable(cls, c):
         start_menu(c.name).unlink(missing_ok=True)
         super().disable(c)
+
+
+MOTION_RELEASES = "https://api.github.com/repos/v1993/evdevhook2/releases/latest"
+MOTION_SERVER = SHARE / "evdevhook2.AppImage"
+
+
+# Fetches the latest evdevhook2 AppImage and keeps it only when it matches the sha256 published with it
+def fetch_motion_server():
+    work = SHARE / "downloads" / "motion"
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        assets = {a["name"]: a["browser_download_url"] for a in fetch_json(MOTION_RELEASES).get("assets", [])}
+        app = next(n for n in assets if n.endswith("-x86_64.AppImage"))
+        download(assets[app], work / app, 0o755)
+        download(assets[app + ".sha256"], work / "sha256")
+        if (work / "sha256").read_text().split()[0] != _digest(work / app):
+            raise SuiteError("the Motion controls download did not match its checksum")
+        (work / app).replace(MOTION_SERVER)
+    except (OSError, ValueError, KeyError, StopIteration) as e:
+        raise SuiteError(f"could not download Motion controls ({e})")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+class Motion(UserFiles):
+    @classmethod
+    def enable(cls, c, params):
+        fetch_motion_server()
+        elevate(["enable", c.key])
+        super().enable(c, params)
+        UserUnit.enable(c, params)
+
+    @classmethod
+    def disable(cls, c):
+        run(["systemctl", "--user", "disable", "--now", c.spec.target])
+        super().disable(c)
+        elevate(["disable", c.key])
+        MOTION_SERVER.unlink(missing_ok=True)
 
 
 # The phone's VNC server runs in its own distrobox that is made the first time
@@ -1522,6 +1594,7 @@ KINDS = {
     "emudeck": EmuDeck,
     "developer-mode": DeveloperMode,
     "phone-screen": PhoneScreen,
+    "motion": Motion,
     "kiosk": Kiosk,
 }
 

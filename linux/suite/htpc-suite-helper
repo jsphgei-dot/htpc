@@ -7,7 +7,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 SHARE=/usr/local/share/htpc-suite
 OWNED=$SHARE/owned
 BACKUP=.htpc-suite.bak
-RULES=(99-controller-wakeup.rules)
+RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 CRED=/etc/htpc-suite/rom-share.cred
 FSTAB_MARK='#htpc-suite# '
 
@@ -329,6 +329,7 @@ case "${1:-}" in
         case "${2:-}" in
             usb-wake) systemctl "$1" --now usb-wake.service ;;
             controller-wake) file "$1" /etc/udev/rules.d/99-controller-wakeup.rules; reload_udev usb ;;
+            motion) file "$1" /etc/udev/rules.d/70-htpc-motion.rules; reload_udev input ;;
             autologin)
                 if [ -z "$LOGIN" ]; then
                     echo "autologin knows Plasma's login screen, SDDM and LightDM, and this machine uses none of them" >&2
@@ -347,12 +348,13 @@ case "${1:-}" in
         shift
         for p in "$@"; do
             case "$p" in
-                cifs-utils|distrobox|fuse3|krfb|xdotool) ;;
+                cifs-utils|distrobox|fuse3|krfb|steam-devices|xdotool) ;;
                 *) echo "not a package the suite installs: $p" >&2; exit 2 ;;
             esac
         done
         [ $# -gt 0 ] || exit 0
         install_packages "$@"
+        reload_udev hidraw input
         ;;
     refresh)
         changed=0

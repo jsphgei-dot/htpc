@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 # Starts an emulator flatpak for a Steam shortcut with the EmuDeck couch fixes when they are on
+# Inside the Steam flatpak it starts itself again on the host with the Steam game ids
+if [ -f /.flatpak-info ]; then
+    envs=()
+    for v in SteamAppId SteamGameId SteamOverlayGameId SDL_GAMECONTROLLERCONFIG; do
+        [ -n "${!v:-}" ] && envs+=("--env=$v=${!v}")
+    done
+    exec flatpak-spawn --host "${envs[@]}" "$0" "$@"
+fi
 couch="$HOME/.config/EmuDeck/htpc-couch.sh"
 [ -f "$couch" ] && . "$couch"
 flatpak run "$@"

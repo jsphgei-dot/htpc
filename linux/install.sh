@@ -16,7 +16,7 @@ USER_UNITS=$HOME/.config/systemd/user
 AUTOSTART=$HOME/.config/autostart
 SYSTEM_UNITS=(usb-wake.service)
 SWITCHABLE_UNITS=(usb-wake.service)
-UDEV_RULES=(99-controller-wakeup.rules)
+UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer htpc-stream.service)
 SUITE_PY=(htpc_suite.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py)
 declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py [htpc-save-sync]=save_sync.py [htpc-rom-stream]=rom_stream.py)
@@ -265,6 +265,7 @@ stage_all() {
     stage emudeck-couch "$here/emudeck/htpc-couch.sh"
     for f in "$here"/bin/ds-*; do stage phone-screen "$f"; done
     stage phone-screen "$here/systemd-user/ds-phone-vnc.service"
+    stage motion "$here/systemd-user/htpc-motion.service"
     : > "$FILES/phone-screen/enabled"
     stage config "$shared/suite/rom-links.toml"
     stage config "$shared/suite/steam-games.toml"

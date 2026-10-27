@@ -216,6 +216,34 @@ class FlatpakOverrides(unittest.TestCase):
         self.assertEqual(self.missing(settings.format("home")), [])
         self.assertEqual(self.missing(settings.format("host:ro")), ["--filesystem=~/Emulation"])
 
+    def test_motion_server_with_a_wrong_checksum_is_not_kept(self):
+        import suite_core
+
+        tmp = Path(tempfile.mkdtemp())
+        release = {"assets": [{"name": "evdevhook2-v1-x86_64.AppImage", "browser_download_url": "app"},
+                              {"name": "evdevhook2-v1-x86_64.AppImage.sha256", "browser_download_url": "sum"}]}
+
+        def fake_download(url, dest, mode=None):
+            touch(Path(dest), "program" if url == "app" else "0" * 64 + "  evdevhook2-v1-x86_64.AppImage\n")
+
+        with mock.patch.object(suite_core, "SHARE", tmp), mock.patch.object(suite_core, "MOTION_SERVER", tmp / "evdevhook2.AppImage"), \
+                mock.patch.object(suite_core, "fetch_json", return_value=release), mock.patch.object(suite_core, "download", side_effect=fake_download):
+            with self.assertRaises(suite_core.SuiteError):
+                suite_core.fetch_motion_server()
+            self.assertFalse((tmp / "evdevhook2.AppImage").exists())
+
+    def test_flatpak_steam_without_host_launch_is_behind(self):
+        import suite_core
+
+        steam = suite_core.BY_KEY["steam"]
+        shown = "[Context]\nfilesystems=~/.local/bin/htpc-emu:ro;\n\n[Session Bus Policy]\norg.freedesktop.Flatpak=talk\n"
+        with mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}), \
+                mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")):
+            self.assertEqual(suite_core.Steam.outdated([steam]), {"steam"})
+        with mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}), \
+                mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout=shown)):
+            self.assertEqual(suite_core.Steam.outdated([steam]), set())
+
     @unittest.skipIf(sys.platform == "win32", "distribution packages are Linux only")
     def test_switching_on_installs_missing_tools(self):
         import suite_core

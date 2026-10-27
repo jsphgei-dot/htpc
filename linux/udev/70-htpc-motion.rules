@@ -1,0 +1,2 @@
+# Lets the signed in user read the motion sensors of Nintendo and Sony pads for the htpc motion server
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_ACCELEROMETER}=="1", ATTRS{id/vendor}=="057e|054c", TAG+="uaccess"

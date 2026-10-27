@@ -1,0 +1,13 @@
+[Unit]
+Description=Serve controller motion to emulators over cemuhook UDP on port 26760
+After=graphical-session.target
+
+[Service]
+Type=simple
+Environment=APPIMAGE_EXTRACT_AND_RUN=1
+ExecStart=%h/.local/share/htpc-suite/evdevhook2.AppImage
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
