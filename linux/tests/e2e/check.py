@@ -642,6 +642,9 @@ def drive_window():
     click("rom-share", True)
     check(asked == ["rom-share"], "window asks for the share details")
 
+    where = win.rows["phone-screen"].where
+    check(system_state("phone-screen") and where.isVisibleTo(win) and ":5902" in where.text(), "phone bottom screen row shows where the phone connects")
+
     row = win.rows["switchfin"]
     check(row.button.text() == "Install" and row.button.isEnabled() and not row.trash.isVisibleTo(win), "Switchfin offers an install button")
     row.button.click()

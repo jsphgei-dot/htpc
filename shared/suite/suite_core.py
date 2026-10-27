@@ -33,6 +33,8 @@ CONTROLLERS = r"controller|xbox|gamepad|xinput|game pad"
 USER_RELOAD = ("systemctl", "--user", "daemon-reload")
 VNC_BOX = "vnc-box"
 VNC_PASS = HOME / ".config/ds-bottom-screen/x11vnc.pass"
+# The phone connects to ds-phone-tap-relay on this port, which hands it on to x11vnc
+VNC_PORT = 5902
 
 
 @dataclass(frozen=True)
@@ -1433,6 +1435,22 @@ class Motion(UserFiles):
         super().disable(c)
         elevate(["disable", c.key])
         MOTION_SERVER.unlink(missing_ok=True)
+
+
+# This machine's address on its network, from the route a UDP socket would take (connecting one sends nothing)
+def local_address():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+# Where the phone's VNC app connects, over WiFi and over USB through the adb forward
+def vnc_where():
+    address = local_address() or "this machine's address"
+    return f"Phone VNC app: {address}:{VNC_PORT} over WiFi, or 127.0.0.1:{VNC_PORT} with the phone plugged in over USB"
 
 
 # The phone's VNC server runs in its own distrobox that is made the first time

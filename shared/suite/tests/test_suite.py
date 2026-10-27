@@ -195,6 +195,17 @@ class ShareHost(unittest.TestCase):
             self.assertEqual(suite_core.find_share_host("fileserver"), "fileserver")
 
 
+class PhoneVnc(unittest.TestCase):
+    def test_says_where_the_phone_connects(self):
+        import suite_core
+
+        with mock.patch.object(suite_core, "local_address", return_value="192.168.1.20"):
+            self.assertIn("192.168.1.20:5902", suite_core.vnc_where())
+            self.assertIn("127.0.0.1:5902", suite_core.vnc_where())
+        with mock.patch.object(suite_core, "local_address", return_value=None):
+            self.assertIn("this machine's address:5902", suite_core.vnc_where())
+
+
 class FlatpakOverrides(unittest.TestCase):
     def missing(self, shown):
         import suite_core

@@ -114,12 +114,25 @@ class ScriptRow(QWidget):
         top.addStretch()
         layout.addLayout(top)
         add_captions(layout, c, indent=26)
+        # Where the phone connects, shown while the part is on and read again each time since the address can change
+        self.where = None
+        if core.VNC_PASSWORD in c.spec.params:
+            self.where = QLabel()
+            self.where.setObjectName(f"{c.key}-where")
+            self.where.setWordWrap(True)
+            self.where.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            self.where.setContentsMargins(26, 0, 0, 0)
+            layout.addWidget(self.where)
 
     def show_state(self, enabled, busy, behind=False):
         self.box.setChecked(enabled)
         self.box.setEnabled(not busy)
         for w in self.extras:
             w.setVisible(enabled and not busy)
+        if self.where:
+            self.where.setVisible(enabled)
+            if enabled:
+                self.where.setText(core.vnc_where())
 
     def clear_cache(self):
         if QMessageBox.question(self, APP_NAME, "Delete every kept game copy? A game that is open keeps its copy.") == QMessageBox.Yes:
