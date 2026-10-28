@@ -127,6 +127,7 @@ def wanted(m):
         if entry:
             entry["collection"] = COLLECTIONS.get(g["system"], CONSOLES.get(g["system"], g["system"]))
             entry["steam_input"] = "2"
+            entry["nintendo_pad"] = True
             if WINDOWS:
                 through_play(entry["fields"])
             out[g["appid"]] = entry
@@ -365,6 +366,115 @@ def place_layout(account, folder, record):
     print(f"  Steam Input layout for {folder}")
 
 
+# Steam passes a Nintendo pad's A and B by label but X and Y by position, while every emulator maps the Xbox pad by position,
+# so each game gets a Switch Pro layout that swaps both pairs and a Nintendo pad then lands on the same buttons as an Xbox pad
+NINTENDO_PAD = LAYOUTS / "nintendo-pad" / "controller_switch_pro.vdf"
+NINTENDO_TITLE = "HTPC Suite Nintendo pad by position"
+PRO_CONFIGSET = "configset_controller_switch_pro.vdf"
+
+
+# Steam names a game's layout after its title the way Steam ROM Manager does: lower case without / \ ? % * : | " < > or dots
+def configset_key(title):
+    return re.sub(r'[/\\?%*:|"<>.]', "", title.lower())
+
+
+def layout_title(path):
+    try:
+        m = re.search(r'^\t"title"\t\t"([^"]*)"', path.read_text(encoding="utf-8", errors="replace"), re.M)
+    except OSError:
+        return ""
+    return m.group(1) if m else ""
+
+
+# A layout EmuDeck or the suite set can be replaced, while one picked or edited in Steam stays
+def replaceable(entry, file):
+    if not entry:
+        return True
+    if "template" in entry:
+        return entry["template"].startswith("emudeck_")
+    title = layout_title(file)
+    return not file.exists() or title == NINTENDO_TITLE or title.startswith("EmuDeck")
+
+
+def place_nintendo_pads(account, want, record):
+    if not NINTENDO_PAD.exists():
+        return
+    configs = controller_configs(account)
+    path = configs / PRO_CONFIGSET
+    data = text_vdf.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    sets = data.setdefault("controller_config", {})
+    mine = record.setdefault("nintendo_pads", {}).setdefault(account.name, {})
+    layout = NINTENDO_PAD.read_text(encoding="utf-8")
+    placed = kept = 0
+    for w in want.values():
+        if not w.get("nintendo_pad"):
+            continue
+        key = configset_key(w["fields"]["appname"])
+        file = configs / key / "controller_switch_pro.vdf"
+        entry = sets.get(key)
+        if key not in mine:
+            if not replaceable(entry, file):
+                kept += 1
+                continue
+            saved = None
+            if file.exists() and layout_title(file) != NINTENDO_TITLE:
+                saved = f"{account.name}-{key}.vdf"
+                (BACKUP / "layouts").mkdir(parents=True, exist_ok=True)
+                shutil.copy2(file, BACKUP / "layouts" / saved)
+            mine[key] = {"entry": entry, "file": saved, "folder": not file.parent.exists()}
+        elif entry != {"autosave": "1"} and not replaceable(entry, file):
+            kept += 1
+            continue
+        url = "autosave://" + str(file).replace("\\", "/")
+        text = re.sub(r'(?m)^(\t"url"\t\t)".*"$', lambda m: f'{m.group(1)}"{url}"', layout)
+        if not file.exists() or file.read_text(encoding="utf-8", errors="replace") != text:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text, encoding="utf-8")
+        sets[key] = {"autosave": "1"}
+        placed += 1
+    if placed:
+        configs.mkdir(parents=True, exist_ok=True)
+        write_text_vdf(path, data)
+        print(f"  Nintendo pad layout on {placed} games" + (f", {kept} kept their own" if kept else ""))
+
+
+def remove_nintendo_pads(account, record):
+    configs = controller_configs(account)
+    path = configs / PRO_CONFIGSET
+    mine = record.get("nintendo_pads", {}).get(account.name, {})
+    if not mine or not path.exists():
+        return
+    data = text_vdf.loads(path.read_text(encoding="utf-8"))
+    sets = data.setdefault("controller_config", {})
+    for key, how in mine.items():
+        file = configs / key / "controller_switch_pro.vdf"
+        if layout_title(file) == NINTENDO_TITLE:
+            if how.get("file") and (BACKUP / "layouts" / how["file"]).exists():
+                shutil.copy2(BACKUP / "layouts" / how["file"], file)
+            else:
+                file.unlink(missing_ok=True)
+                if how.get("folder") and file.parent.is_dir() and not any(file.parent.iterdir()):
+                    file.parent.rmdir()
+            if how.get("entry"):
+                sets[key] = how["entry"]
+            else:
+                sets.pop(key, None)
+    write_text_vdf(path, data)
+
+
+# Games that should have the Nintendo pad layout but do not, so an update can place it
+def pads_missing(manifest=MANIFEST):
+    if not NINTENDO_PAD.exists():
+        return False
+    record = read_json(RECORD)
+    for account in accounts():
+        mine = record.get("nintendo_pads", {}).get(account.name, {})
+        for w in wanted(load_manifest(manifest)).values():
+            if w.get("nintendo_pad") and configset_key(w["fields"]["appname"]) not in mine:
+                return True
+    return False
+
+
 def remove_layouts(account, record):
     for folder in record.get("layouts", {}).get(account.name, []):
         shutil.rmtree(controller_configs(account) / folder, ignore_errors=True)
@@ -537,6 +647,7 @@ def apply(manifest, art=True):
             write_shortcuts(path, shortcuts)
             for w in want.values():
                 place_layout(account, layout_folder(w["fields"]["appname"]), record)
+            place_nintendo_pads(account, want, record)
             place_collections(account, want, record)
             place_steam_input(account, want, record)
             write_json(RECORD, record)
@@ -563,6 +674,7 @@ def remove():
             if path.exists():
                 write_shortcuts(path, shortcuts)
             remove_layouts(account, record)
+            remove_nintendo_pads(account, record)
             place_collections(account, {}, record)
             remove_steam_input(account, record)
             grid = account / "config/grid"

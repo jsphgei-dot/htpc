@@ -51,6 +51,8 @@ Usage: $0 [options]
   --kiosk-zip FILE  use a downloaded youtube-tv-kiosk-linux.zip release
   --switchfin       same as --enable switchfin
   --kargs           also add the kernel arguments from linux/README.md
+  --confirmed       allow parts to change programs and files that were on
+                    this machine before the suite, without asking
   --uninstall       remove the suite and put back everything it changed,
                     including programs it installed
   --from-tray       update with no terminal, as the tray app's Update now
@@ -295,6 +297,9 @@ stage_all() {
     : > "$FILES/phone-screen/enabled"
     stage config "$shared/suite/rom-links.toml"
     stage config "$shared/suite/steam-games.toml"
+    # Steam Input layouts the Steam game shortcuts part places, like the Nintendo pad one every game gets
+    rm -rf "$FILES/steam-layouts"
+    cp -r "$shared/steam-controller-layouts" "$FILES/steam-layouts"
     stage_kiosk
     if [ -n "$release_dir" ]; then rm -rf "$release_dir"; fi
 }
@@ -433,14 +438,14 @@ install_suite() {
     if [ -n "$rom_share" ]; then switch_on_rom_share || failed=1; fi
     if [ "$all" = 1 ]; then
         say "Switching on every part"
-        suite --all || failed=1
+        suite --all "${confirmed[@]}" || failed=1
     elif [ -n "$enable" ]; then
         say "Switching on $enable"
-        suite --enable "$enable" || failed=1
+        suite --enable "$enable" "${confirmed[@]}" || failed=1
     fi
     if [ -n "$disable" ]; then
         say "Switching off $disable"
-        suite --disable "$disable" || failed=1
+        suite --disable "$disable" "${confirmed[@]}" || failed=1
     fi
 
     if [ "$kargs" = 1 ]; then
@@ -529,12 +534,14 @@ kiosk_zip=""
 kiosk_tag=""
 from_tray=0
 first=0
+confirmed=()
 add() { if [ -n "$1" ]; then echo "$1,$2"; else echo "$2"; fi; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --uninstall) mode=uninstall ;;
         --list) mode=list ;;
         --kargs) kargs=1 ;;
+        --confirmed) confirmed=(--confirmed) ;;
         --all) all=1 ;;
         --vnc-box) enable=$(add "$enable" phone-screen) ;;
         --switchfin) enable=$(add "$enable" switchfin) ;;

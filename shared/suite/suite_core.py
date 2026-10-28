@@ -1842,8 +1842,12 @@ def repoint_steam():
 
     try:
         moved = steam_games.stale()
+        pads = not moved and steam_games.pads_missing()
         if moved:
             print(f"Updating the Steam shortcuts for the new location of {', '.join(moved)}")
+        elif pads:
+            print("Giving the games the Nintendo pad layout")
+        if moved or pads:
             steam_games.apply(str(steam_games.MANIFEST), art=False)
     except (RuntimeError, OSError, ValueError) as e:
         return [f"{c.name}: {e}"]

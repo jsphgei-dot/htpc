@@ -447,6 +447,41 @@ class SteamGames(unittest.TestCase):
             steam_games.write_shortcuts(account / "config/shortcuts.vdf", {"0": dict(old, **moved[2]["fields"])})
             self.assertEqual(steam_games.stale(), [])
 
+    def test_nintendo_pad_layout_replaces_emudeck_ones_keeps_your_own_and_comes_back_off(self):
+        tmp = Path(tempfile.mkdtemp())
+        account = tmp / "userdata/123"
+        configs = tmp / "steam/steamapps/common/Steam Controller Configs/123/config"
+        touch(tmp / "layouts/nintendo-pad/controller_switch_pro.vdf",
+              '"controller_mappings"\n{\n\t"title"\t\t"HTPC Suite Nintendo pad by position"\n\t"url"\t\t"autosave://x"\n}\n')
+        touch(configs / "kirby/controller_switch_pro.vdf", '"controller_mappings"\n{\n\t"title"\t\t"EmuDeck - Controller Hotkeys"\n}\n')
+        touch(configs / "mine/controller_switch_pro.vdf", '"controller_mappings"\n{\n\t"title"\t\t"My layout"\n}\n')
+        before = ('"controller_config"\n{\n\t"emu game"\n\t{\n\t\t"template"\t\t"emudeck_controller_switch_pro.vdf"\n\t}\n'
+                  '\t"kirby"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n\t"mine"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n')
+        touch(configs / "configset_controller_switch_pro.vdf", before)
+        game = lambda title: {"fields": {"appname": title}, "nintendo_pad": True}
+        want = {1: game("Emu Game"), 2: game("Kirby"), 3: game("Mine"), 4: game("Super Smash Bros. for 3DS"),
+                5: {"fields": {"appname": "Switchfin"}}}
+        record = {}
+        layouts = tmp / "layouts"
+        with mock.patch.object(steam_games, "LAYOUTS", layouts), \
+                mock.patch.object(steam_games, "NINTENDO_PAD", layouts / "nintendo-pad/controller_switch_pro.vdf"), \
+                mock.patch.object(steam_games, "BACKUP", tmp / "backup"), mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"):
+            steam_games.place_nintendo_pads(account, want, record)
+            sets = steam_games.text_vdf.loads((configs / "configset_controller_switch_pro.vdf").read_text())["controller_config"]
+            for key in ("emu game", "kirby", "super smash bros for 3ds"):
+                self.assertEqual(sets[key], {"autosave": "1"})
+                placed = (configs / key / "controller_switch_pro.vdf").read_text()
+                self.assertIn("HTPC Suite Nintendo pad by position", placed)
+                self.assertIn(f"autosave://{configs / key}", placed)
+            self.assertIn("My layout", (configs / "mine/controller_switch_pro.vdf").read_text())
+            self.assertFalse((configs / "switchfin").exists())
+            steam_games.place_nintendo_pads(account, want, record)
+            steam_games.remove_nintendo_pads(account, record)
+            self.assertEqual((configs / "configset_controller_switch_pro.vdf").read_text(), before)
+            self.assertIn("EmuDeck", (configs / "kirby/controller_switch_pro.vdf").read_text())
+            self.assertFalse((configs / "emu game").exists())
+            self.assertFalse((configs / "super smash bros for 3ds").exists())
+
     def test_shipped_layout_is_placed_once_and_taken_back(self):
         tmp = Path(tempfile.mkdtemp())
         account = tmp / "userdata/123"
