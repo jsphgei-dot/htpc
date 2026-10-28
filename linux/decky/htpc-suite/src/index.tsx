@@ -14,7 +14,7 @@ type Saves = {
   conflicts: Record<string, Conflict>;
 };
 type Game = { game: string; system: string; percent: number; copying: boolean; open: boolean };
-type Kept = { game: string; system: string; size: number; last: number };
+type Kept = { game: string; system: string; size: number; last: number; chosen?: boolean };
 type Phone = { on: boolean; sharing: boolean; virtual: boolean };
 type Status = {
   installed: boolean;
@@ -147,19 +147,19 @@ function CacheSection({ stream, busy, run }: { stream: Status["stream"]; busy: s
       {kept.length > 0 && (
         <PanelSectionRow>
           <Field label="Kept on this PC"
-            description={`${gb(used)} of ${gb(stream.limit)} used. The oldest games go first when a new game needs space.`} />
+            description={`${gb(used)} of ${gb(stream.limit)} used. Games you chose stay. Of the rest, the oldest go first when a new game needs space.`} />
         </PanelSectionRow>
       )}
       {kept.map((k) => (
         <PanelSectionRow key={`kept/${k.system}/${k.game}`}>
-          <Field label={k.game} description={`${gb(k.size)}. Last played: ${ago(k.last)}`} />
+          <Field label={k.game} description={`${k.chosen ? "Chosen to keep. " : ""}${gb(k.size)}. Last played: ${ago(k.last)}`} />
         </PanelSectionRow>
       ))}
       {kept.length > 0 && (
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={!!busy} onClick={() => showModal(
             <ConfirmModal strTitle="Clear the game cache?"
-              strDescription="This deletes every game copy kept on this PC. Games that are open keep their copies."
+              strDescription="This deletes every game copy kept on this PC, including games you chose to keep. Games that are open keep their copies."
               strOKButtonText="Clear cache" onOK={() => run("clear", async () => { await clearCache(); })} />,
           )}>
             Clear cache

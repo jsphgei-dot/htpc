@@ -1454,6 +1454,49 @@ class RomStream(unittest.TestCase):
         self.assertEqual(list(st.games), ["GC ROMs/Pikmin.iso"])
         self.assertTrue(pikmin.dir.exists())
 
+    def test_chosen_games_download_without_pushing_each_other_or_kept_games_out(self):
+        (self.tmp / "share/GC ROMs/Pikmin.iso").write_bytes(self.data)
+        (self.tmp / "share/GC ROMs/Mario.iso").write_bytes(self.data)
+        st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=2 * len(self.data))
+        melee = self.play(st, "GC ROMs/Melee.iso")
+        games = ["GC ROMs/Melee.iso", "GC ROMs/Pikmin.iso", "GC ROMs/Mario.iso"]
+        with mock.patch.object(self.rs.threading.Thread, "start", lambda t: t.run()):
+            st.keep_chosen(games, 0)
+        self.assertIs(st.games["GC ROMs/Melee.iso"], melee)
+        self.assertEqual(sorted(rel for rel, g in st.games.items() if g.kept), ["GC ROMs/Melee.iso", "GC ROMs/Pikmin.iso"])
+        self.assertFalse(st.games["GC ROMs/Mario.iso"].copies)
+
+    def test_a_chosen_game_keeps_copying_after_it_is_quit(self):
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        game = self.st.games["GC ROMs/Melee.iso"]
+        game.copies["GC ROMs/Melee.iso"] = mock.Mock(size=1)
+        self.st.pinned = {"GC ROMs/Melee.iso"}
+        self.st.release("/GC ROMs/Melee.iso", fh)
+        with mock.patch.object(self.st, "keep_chosen"):
+            self.st.tidy(now=game.last_close + self.rs.IDLE_SECONDS + 1)
+            self.assertIn("GC ROMs/Melee.iso", self.st.games)
+            game.copies.clear()
+            self.st.tidy(now=game.last_close + self.rs.IDLE_SECONDS + 1)
+        self.assertNotIn("GC ROMs/Melee.iso", self.st.games)
+
+    def test_steam_playtime_is_found_through_the_rom_links(self):
+        roms = self.tmp / "roms/gc"
+        roms.mkdir(parents=True)
+        for name in ("Melee.iso", "Pikmin.iso", "Mario.iso"):
+            (roms / name).symlink_to(self.rs.MOUNT / "GC ROMs" / name)
+        account = self.tmp / "userdata/1"
+        touch(account / "config/localconfig.vdf",
+              '"UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" { '
+              '"-10" { "Playtime" "5" } "-20" { "Playtime" "90" } } } } } }')
+        shortcuts = {str(i): {"appid": a, "AppName": name[:-4], "LaunchOptions": f'dolphin -e "{roms / name}"'}
+                     for i, (a, name) in enumerate(((-10, "Melee.iso"), (-20, "Pikmin.iso"), (-30, "Mario.iso")))}
+        import steam_games
+
+        with mock.patch.object(steam_games, "accounts", return_value=[account]), \
+                mock.patch.object(steam_games, "read_shortcuts", return_value=(None, shortcuts)):
+            self.assertEqual(self.rs.steam_games_played(), [("GC ROMs/Pikmin.iso", 90, "Pikmin"),
+                                                            ("GC ROMs/Melee.iso", 5, "Melee"), ("GC ROMs/Mario.iso", 0, "Mario")])
+
     def test_kept_copies_come_back_after_a_restart_unless_the_game_changed(self):
         self.play(self.st, "GC ROMs/Melee.iso")
         again = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)

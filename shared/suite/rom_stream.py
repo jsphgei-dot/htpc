@@ -36,8 +36,10 @@ IDLE_SECONDS = 120
 # Never copy a game that would leave less free space than this
 RESERVE = 10 << 30
 # Copies of all games together stay under this many GB, set from HTPC Suite
-# Finished copies are kept and the least recently played go first when a new game needs the room
+# Games chosen in HTPC Suite are always kept, and the least recently played of the rest go first when room is needed
 SETTINGS = CONFIG / "rom-stream.json"
+# The games chosen to keep, which the service empties when the cache is cleared
+CHOSEN = CONFIG / "rom-stream-keep.json"
 # Each finished copy notes its files and when they changed on the share, so a reboot keeps it and a changed game drops it
 MANIFEST = "game.json"
 DEFAULT_LIMIT_GB = 5
@@ -45,6 +47,8 @@ DEFAULT_LIMIT_GB = 5
 NET_WAIT = 600
 # After the share failed a lookup, folders that kept games can answer skip it this long so offline lookups stay quick
 DOWN_SECONDS = 30
+# A chosen game that could not be downloaded is tried again after this long
+RETRY_SECONDS = 300
 
 
 def limit_gb():
@@ -53,6 +57,53 @@ def limit_gb():
 
 def set_limit_gb(gb):
     write_json(SETTINGS, {**read_json(SETTINGS), "limit_gb": gb})
+
+
+def chosen():
+    return read_json(CHOSEN).get("games", [])
+
+
+def set_chosen(games):
+    write_json(CHOSEN, {"games": games})
+
+
+# Every share game behind a Steam shortcut as its path, minutes played on this PC and shortcut name, most played first
+def steam_games_played():
+    import shlex
+
+    import steam_games
+    import text_vdf
+    import vdf
+
+    rows = {}
+    for account in steam_games.accounts():
+        try:
+            config = text_vdf.loads((account / "config/localconfig.vdf").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            config = {}
+        apps = config.get("UserLocalConfigStore", {}).get("Software", {}).get("Valve", {}).get("Steam", {}).get("apps", {})
+        for entry in steam_games.read_shortcuts(account)[1].values():
+            game = stream_game(shlex.split(entry.get("LaunchOptions", "")))
+            if game:
+                # Steam keeps shortcut playtime under the signed appid
+                played = int(apps.get(str(vdf.signed(entry["appid"])), {}).get("Playtime", 0) or 0)
+                row = rows.setdefault(game, [game, 0, entry.get("AppName") or game.split("/")[-1]])
+                row[1] += played
+    return sorted(map(tuple, rows.values()), key=lambda r: (-r[1], r[2].lower()))
+
+
+# The share game a launch line plays, found through the ROM link that leads into the stream mount
+def stream_game(args):
+    for arg in args:
+        path = Path(arg)
+        # Checked from the top down so nothing past the link reaches into the stream mount
+        link = next((q for q in reversed((path, *path.parents)) if q.is_symlink()), None)
+        if link is None:
+            continue
+        target = Path(os.readlink(link)) / path.relative_to(link)
+        if target.is_relative_to(MOUNT):
+            return game_of(target.relative_to(MOUNT).as_posix())
+    return None
 
 
 def log(text):
@@ -69,6 +120,20 @@ def log(text):
 def game_of(rel):
     parts = rel.split("/")
     return "/".join(parts[:2])
+
+
+def files_of(source, rel):
+    top = source / rel
+    if top.is_file():
+        st = top.stat()
+        return [(rel, st.st_size, st.st_mtime_ns)]
+    found = []
+    for dirpath, _, names in os.walk(top):
+        for name in names:
+            p = Path(dirpath) / name
+            st = p.stat()
+            found.append((p.relative_to(source).as_posix(), st.st_size, st.st_mtime_ns))
+    return found
 
 
 class Copy:
@@ -154,6 +219,10 @@ class Stream:
         self.handles = {}
         self.next_fh = 1
         self.down_until = 0
+        # Games chosen in HTPC Suite, which never make room for other games
+        self.pinned = set()
+        self.fetcher = None
+        self.retry_at = 0
 
     def src(self, path):
         return self.source / path.lstrip("/")
@@ -316,19 +385,6 @@ class Stream:
 
     # Copying ----------------------------------------------------------------------------------------------------------
 
-    def files_of(self, game):
-        top = self.source / game.rel
-        if top.is_file():
-            st = top.stat()
-            return [(game.rel, st.st_size, st.st_mtime_ns)]
-        found = []
-        for dirpath, _, names in os.walk(top):
-            for name in names:
-                p = Path(dirpath) / name
-                st = p.stat()
-                found.append((p.relative_to(self.source).as_posix(), st.st_size, st.st_mtime_ns))
-        return found
-
     def start(self, game):
         with self.lock:
             if game.started:
@@ -338,7 +394,7 @@ class Stream:
 
     def download(self, game):
         try:
-            files = self.files_of(game)
+            files = files_of(self.source, game.rel)
         except OSError as e:
             log(f"could not list {game.rel}, it plays from the network: {e}")
             return
@@ -405,7 +461,7 @@ class Stream:
                           "percent": round(100 * sum(c.chunks - c.left for c in copies) / total) if copies else 0,
                           "copying": bool(copies)})
         kept = [{"game": g.rel.split("/")[-1], "system": g.rel.split("/")[0], "size": sum(c.size for c in list(g.copies.values())),
-                 "last": g.last_close} for g in sorted((g for g in all_games if g.kept), key=lambda g: -g.last_close)]
+                 "last": g.last_close, "chosen": g.rel in self.pinned} for g in sorted((g for g in all_games if g.kept), key=lambda g: -g.last_close)]
         return {"games": games, "kept": kept, "limit": self.limit_bytes(), "time": time.time()}
 
     def write_status(self):
@@ -420,7 +476,7 @@ class Stream:
         gone = []
         with self.lock:
             used = sum(c.size for g in self.games.values() if g is not keep for c in g.copies.values())
-            for g in sorted((g for g in self.games.values() if g.kept), key=lambda g: g.last_close):
+            for g in sorted((g for g in self.games.values() if g.kept and g.rel not in self.pinned), key=lambda g: g.last_close):
                 if used + need <= limit:
                     break
                 del self.games[g.rel]
@@ -443,7 +499,8 @@ class Stream:
     def tidy(self, now=None):
         now = now or time.time()
         with self.lock:
-            idle = [g for g in self.games.values() if not g.done and g.opens <= 0 and now - g.last_close > IDLE_SECONDS]
+            idle = [g for g in self.games.values() if not g.done and g.opens <= 0 and now - g.last_close > IDLE_SECONDS
+                    and not (g.copies and g.rel in self.pinned)]
             for g in idle:
                 del self.games[g.rel]
         for g in idle:
@@ -456,8 +513,35 @@ class Stream:
                     del self.games[g.rel]
             for g in kept:
                 self.forget(g, f"deleted the kept copy of {g.rel}")
+            set_chosen([])
             log("cleared the cache of every game not open")
+        self.keep_chosen(chosen(), now)
         self.trim()
+
+    # Downloads chosen games that are not on disk yet, at once when the choice changes and now and then after a failure
+    def keep_chosen(self, games, now):
+        if set(games) != self.pinned:
+            self.pinned, self.retry_at = set(games), 0
+        with self.lock:
+            missing = [g for g in games if not (g in self.games and self.games[g].started)]
+        if missing and not (self.fetcher and self.fetcher.is_alive()) and now >= self.retry_at:
+            self.retry_at = now + RETRY_SECONDS
+            self.fetcher = threading.Thread(target=self.fetch, args=(missing,), daemon=True)
+            self.fetcher.start()
+
+    # Downloads the given games in order before anyone plays them, and tidy clears any copy that did not finish
+    def fetch(self, games):
+        for rel in games:
+            with self.lock:
+                if rel not in self.pinned:
+                    continue
+                game = self.games.get(rel)
+                if game is None:
+                    game = self.games[rel] = Game(rel, self.cache / str(time.time_ns()))
+                if game.started:
+                    continue
+                game.started = True
+            self.download(game)
 
     # A file that cannot be reached on the share counts as unchanged so kept games survive the share being away
     def unchanged(self, f, size, mtime):

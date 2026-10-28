@@ -11,7 +11,8 @@ from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap, QPol
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
-    QMessageBox, QPushButton, QScrollArea, QSpinBox, QStyle, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QScrollArea, QSpinBox, QStyle, QSystemTrayIcon, QToolButton, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 import rom_stream
@@ -126,6 +127,11 @@ class ScriptRow(QWidget):
                              "and removes the games you played longest ago until the rest fit.")
             limit.valueChanged.connect(rom_stream.set_limit_gb)
             self.extras.append(limit)
+            choose = QPushButton("Choose games to keep")
+            choose.setObjectName(f"{c.key}-choose")
+            choose.setToolTip("Pick games that stay on this PC so they play without the network")
+            choose.clicked.connect(lambda: KeepGames(self).exec())
+            self.extras.append(choose)
             clear = QPushButton("Clear cache")
             clear.setObjectName(f"{c.key}-clear")
             clear.clicked.connect(self.clear_cache)
@@ -158,8 +164,8 @@ class ScriptRow(QWidget):
                 self.where.setText(core.vnc_where())
 
     def clear_cache(self):
-        if confirm(self, "Clear the game cache?", "This deletes every game copy kept on this PC. Games that are open keep "
-                   "their copies.", "Clear cache"):
+        if confirm(self, "Clear the game cache?", "This deletes every game copy kept on this PC, including games you chose "
+                   "to keep. Games that are open keep their copies.", "Clear cache"):
             rom_stream.CLEAR.touch()
 
     def change_password(self):
@@ -739,6 +745,111 @@ def when(seconds):
     import datetime
 
     return datetime.datetime.fromtimestamp(seconds).strftime("%b %d, %I:%M %p").replace(" 0", " ")
+
+
+
+def size_text(size):
+    return f"{size / (1 << 30):.1f} GB" if size >= 1 << 30 else f"{size / (1 << 20):.0f} MB"
+
+
+def playtime_text(minutes):
+    if not minutes:
+        return "Not played"
+    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+
+
+# Streamed games with checkboxes for the ones that stay on this PC, most played first
+class KeepGames(QDialog):
+    sized = Signal(str, object)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Choose games to keep")
+        self.resize(720, 520)
+        self.limit = rom_stream.limit_gb() << 30
+        layout = QVBoxLayout(self)
+        intro = QLabel(f"Checked games stay on this PC so they play without the network. They count toward the "
+                       f"{rom_stream.limit_gb()} GB cache limit, and recently played games share the rest.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        status = rom_stream.read_json(rom_stream.STATUS)
+        copying = {f"{g['system']}/{g['game']}": g["percent"] for g in status.get("games", [])}
+        kept = {f"{k['system']}/{k['game']}": k["size"] for k in status.get("kept", [])}
+        chosen = set(rom_stream.chosen())
+        self.sizes = dict(kept)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Game", "Playtime", "Size", "Status"])
+        self.tree.setRootIsDecorated(False)
+        self.items = {}
+        for rel, minutes, name in rom_stream.steam_games_played():
+            if rel in kept:
+                where = "Kept" if rel in chosen else "Recently played"
+            elif rel in copying:
+                where = f"Copying, {copying[rel]}% done"
+            else:
+                where = "Streams from the network"
+            item = QTreeWidgetItem([name, playtime_text(minutes), size_text(kept[rel]) if rel in kept else "...", where])
+            item.setCheckState(0, Qt.Checked if rel in chosen else Qt.Unchecked)
+            item.setData(0, Qt.UserRole, rel)
+            self.tree.addTopLevelItem(item)
+            self.items[rel] = item
+        self.tree.resizeColumnToContents(1)
+        self.tree.setColumnWidth(0, 360)
+        self.tree.itemChanged.connect(self.update_total)
+        layout.addWidget(self.tree, 1)
+        self.total = QLabel()
+        self.total.setObjectName("keep-total")
+        layout.addWidget(self.total)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        self.buttons.accepted.connect(self.save)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        self.sized.connect(self.show_size)
+        self.update_total()
+        self.stopped = False
+        self.finished.connect(self.stop)
+        missing = sorted((rel for rel in self.items if rel not in self.sizes), key=lambda rel: rel not in chosen)
+        threading.Thread(target=self.measure, args=(missing,), daemon=True).start()
+
+    def stop(self):
+        self.stopped = True
+
+    # Sizes come from the share, which can be slow or away, so they fill in as they arrive
+    def measure(self, rels):
+        for rel in rels:
+            if self.stopped:
+                return
+            try:
+                size = sum(f[1] for f in rom_stream.files_of(rom_stream.SOURCE, rel))
+            except OSError:
+                size = None
+            self.sized.emit(rel, size)
+
+    def show_size(self, rel, size):
+        self.sizes[rel] = size
+        self.tree.blockSignals(True)
+        self.items[rel].setText(2, "Unknown" if size is None else size_text(size))
+        self.tree.blockSignals(False)
+        self.update_total()
+
+    def checked(self):
+        return [rel for rel, item in self.items.items() if item.checkState(0) == Qt.Checked]
+
+    def update_total(self, *_):
+        picked = self.checked()
+        used = sum(self.sizes.get(rel) or 0 for rel in picked)
+        over = used > self.limit
+        text = f"{len(picked)} game{'s' if len(picked) != 1 else ''} checked, {size_text(used)} of {size_text(self.limit)}"
+        if any(rel not in self.sizes for rel in picked):
+            text += ". Some sizes are still being checked"
+        if over:
+            text += ". Uncheck some games or raise the cache limit to save"
+        self.total.setText(text)
+        self.buttons.button(QDialogButtonBox.Save).setEnabled(not over)
+
+    def save(self):
+        rom_stream.set_chosen(self.checked())
+        self.accept()
 
 
 # One row per save both machines changed, with when each copy was last written
