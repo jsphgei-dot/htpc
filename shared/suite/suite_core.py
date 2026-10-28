@@ -33,6 +33,7 @@ CONTROLLERS = r"controller|xbox|gamepad|xinput|game pad"
 USER_RELOAD = ("systemctl", "--user", "daemon-reload")
 VNC_BOX = "vnc-box"
 VNC_PASS = HOME / ".config/ds-bottom-screen/x11vnc.pass"
+FULL_PANEL = HOME / ".config/ds-bottom-screen/full-panel"
 # The phone connects to ds-phone-tap-relay on this port, which hands it on to x11vnc
 VNC_PORT = 5902
 

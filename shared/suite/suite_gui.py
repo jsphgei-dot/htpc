@@ -107,6 +107,14 @@ class ScriptRow(QWidget):
             password.setObjectName(f"{c.key}-password")
             password.clicked.connect(self.change_password)
             self.extras.append(password)
+            lower = QCheckBox("Lower laptop screen to 1024x768")
+            lower.setObjectName(f"{c.key}-lower")
+            lower.setChecked(not core.FULL_PANEL.exists())
+            lower.setToolTip("While the laptop screen shows the bottom screen, it switches to 1024x768 so the bottom screen fills "
+                             "the picture sent to the phone, with less to send over the network. "
+                             "Clear it to keep the laptop screen at full resolution.")
+            lower.toggled.connect(self.lower_panel)
+            self.extras.append(lower)
         # The window connects this, since the sync runs in the background and can open the save chooser
         self.sync_now = None
         if c.key == "save-sync":
@@ -167,6 +175,12 @@ class ScriptRow(QWidget):
         if confirm(self, "Clear the game cache?", "This deletes every game copy kept on this PC, including games you chose "
                    "to keep. Games that are open keep their copies.", "Clear cache"):
             rom_stream.CLEAR.touch()
+
+    def lower_panel(self, on):
+        if on:
+            core.FULL_PANEL.unlink(missing_ok=True)
+        else:
+            core.FULL_PANEL.touch()
 
     def change_password(self):
         text, ok = QInputDialog.getText(self, APP_NAME, core.VNC_PASSWORD.prompt, QLineEdit.Password)

@@ -6,12 +6,16 @@
 #   prep       run by the EmuDeck launchers before a game starts. If the switch is on, gives the bottom
 #              screen a screen of its own at 1920,0: the laptop panel at 1024x768 to the right of the TV,
 #              or a 1024x768 virtual screen when there is no separate screen (no TV, lid closed or no
-#              panel). Then splits the emulator so the bottom screen gets its own window there, and
+#              panel). The panel keeps its full resolution when the full-panel flag file is there.
+#              Then splits the emulator so the bottom screen gets its own window there, and
 #              starts ds-phone-vnc, which shares that window to the phone over VNC (port 5902).
 #   restore    run when the launcher exits: normal layouts back, phone share stopped, the virtual
-#              screen removed and the laptop panel turned off again (only while the TV is connected)
+#              screen removed, the laptop panel back at full resolution and turned off again
+#              (only while the TV is connected)
 set -uo pipefail
 flag=~/.config/ds-bottom-screen/enabled
+full_panel=~/.config/ds-bottom-screen/full-panel
+lowered=~/.config/ds-bottom-screen/panel-lowered
 state=~/.config/ds-bottom-screen/azahar-layout
 virtual=dsbottom
 
@@ -86,6 +90,12 @@ panel_free() {
 
 kscreen() { timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor "$@" >/dev/null 2>&1; }
 
+# Id of the laptop panel's preferred mode, the one kscreen-doctor marks with !
+panel_mode() {
+    timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' |
+        awk '/^Output:/ {p = $3 == "eDP-1"} p && match($0, /[0-9]+:[0-9x@.]+\*?!/) {split(substr($0, RSTART), a, ":"); print a[1]; exit}'
+}
+
 # KWin's virtual monitor; its own VNC server only serves Plasma, the phone still goes through x11vnc and the tap relay
 virtual_on() {
     command -v krfb-virtualmonitor >/dev/null || { echo "krfb-virtualmonitor is missing so there is no virtual bottom screen" >&2; return 1; }
@@ -127,7 +137,11 @@ prep)
         normal_layouts
     elif tv_connected && panel_free; then
         split_layouts panel
-        kscreen output.eDP-1.enable output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0
+        if [ -f "$full_panel" ]; then
+            kscreen output.eDP-1.enable output.eDP-1.position.1920,0
+        else
+            kscreen output.eDP-1.enable output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0 && touch "$lowered"
+        fi
         systemctl --user start ds-phone-vnc.service
     elif virtual_on; then
         split_layouts virtual
@@ -140,12 +154,18 @@ restore)
     systemctl --user stop ds-phone-vnc.service 2>/dev/null
     normal_layouts
     virtual_off
+    if [ -f "$lowered" ]; then
+        mode=$(panel_mode)
+        [ -n "$mode" ] && kscreen output.eDP-1.mode."$mode"
+        rm -f "$lowered"
+    fi
     tv_connected && kscreen output.eDP-1.disable
     ;;
 status)
     [ -f "$flag" ] && echo "switch: on" || echo "switch: off"
     tv_connected && echo "tv: connected" || echo "tv: not connected"
     tv_connected && panel_free && echo "bottom screen: laptop panel" || echo "bottom screen: virtual screen"
+    [ -f "$full_panel" ] && echo "laptop panel: full resolution" || echo "laptop panel: 1024x768"
     echo "virtual screen: $(systemctl --user is-active ds-virtual-screen.service)"
     echo "phone share: $(systemctl --user is-active ds-phone-vnc.service)"
     ;;
