@@ -297,9 +297,10 @@ stage_all() {
     : > "$FILES/phone-screen/enabled"
     stage config "$shared/suite/rom-links.toml"
     stage config "$shared/suite/steam-games.toml"
-    # Steam Input layouts the Steam game shortcuts part places, like the Nintendo pad one every game gets
+    # Only the Nintendo pad layout every game gets, since the other shipped layouts were made on Windows and the kiosk here gets its controls from AntiMicroX
     rm -rf "$FILES/steam-layouts"
-    cp -r "$shared/steam-controller-layouts" "$FILES/steam-layouts"
+    mkdir -p "$FILES/steam-layouts"
+    cp -r "$shared/steam-controller-layouts/nintendo-pad" "$FILES/steam-layouts/"
     stage_kiosk
     if [ -n "$release_dir" ]; then rm -rf "$release_dir"; fi
 }
