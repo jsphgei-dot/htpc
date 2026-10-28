@@ -409,19 +409,19 @@ def check_steam_panel():
     plugins = HOME / "homebrew/plugins"
     panel = plugins / "htpc-suite"
     staged = Path("/usr/local/share/htpc-suite/decky/htpc-suite/plugin.json")
-    out = installer("--enable", "decky-panel")
+    out = installer("--enable", "decky-panel", "--confirmed")
     check(out.returncode == 0 and (panel / "dist/index.js").exists() and (panel / "main.py").exists(), "Steam panel placed in Decky's plugin folder")
     check("_root" not in (panel / "plugin.json").read_text(), "Steam panel never asks Decky to run it as root")
     check(run("stat", "-c", "%U", str(panel / "main.py")).stdout.strip() == "root", "Steam panel files are root owned like Decky's own")
-    out = installer("--disable", "decky-panel")
+    out = installer("--disable", "decky-panel", "--confirmed")
     check(out.returncode == 0 and not panel.exists(), "Steam panel removed when switched off")
     run("sudo", "mv", str(plugins), f"{plugins}.real")
     plugins.symlink_to("/usr/local/share")
-    out = installer("--enable", "decky-panel")
+    out = installer("--enable", "decky-panel", "--confirmed")
     check(out.returncode != 0 and staged.exists(), "helper refuses a plugin folder swapped for a link instead of copying through it")
     plugins.unlink()
     run("sudo", "mv", f"{plugins}.real", str(plugins))
-    out = installer("--enable", "decky-panel")
+    out = installer("--enable", "decky-panel", "--confirmed")
     check(out.returncode == 0 and panel.exists(), "Steam panel back on")
 
 
@@ -444,7 +444,7 @@ def phase_cli():
     print(out.stdout)
     check(out.returncode == 0 and re.search(r"off\s+dolphin", out.stdout) and re.search(r"on\s+retroarch", out.stdout), "installer lists every part with its state")
 
-    out = installer("--enable", "dolphin,melonds,retroarch,emulator-settings,emudeck-couch,phone-screen", "--sgdb-key", "testkey")
+    out = installer("--enable", "dolphin,melonds,retroarch,emulator-settings,emudeck-couch,phone-screen", "--sgdb-key", "testkey", "--confirmed")
     check(out.returncode == 0, "installer switches on parts by name")
     check(flatpak_installed("org.DolphinEmu.dolphin-emu"), "installer installs Dolphin")
     calls = (HOME / ".flatpak-calls").read_text()
@@ -464,9 +464,9 @@ def phase_cli():
 
     check_steam_panel()
 
-    out = installer("--disable", "emulator-settings")
+    out = installer("--disable", "emulator-settings", "--confirmed")
     check(out.returncode == 0 and CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage", "switching emulator settings off puts the old files back")
-    installer("--enable", "emulator-settings")
+    installer("--enable", "emulator-settings", "--confirmed")
     check(system_state("emulator-settings"), "emulator settings back on")
 
     out = installer("--rom-share", "//fileserver/ROMs", stdin="tester\nsecret\n")
@@ -482,7 +482,7 @@ def phase_cli():
     check(unit_state(f"{share_unit()}.automount") == "enabled", "share mounts on use")
     fstab = Path("/etc/fstab").read_text()
     check(f"#htpc-suite# {FSTAB_LINE}" in fstab, "the old fstab mount is set aside")
-    out = installer("--disable", "rom-share")
+    out = installer("--disable", "rom-share", "--confirmed")
     check(out.returncode == 0 and not Path(f"{unit}.mount").exists(), "switching the shared folder off removes its units")
     check(run("sudo", "test", "-e", "/etc/htpc-suite/rom-share.cred").returncode != 0, "switching it off removes the login")
     check(not system_state("rom-share"), "shared folder shows off")
@@ -490,7 +490,7 @@ def phase_cli():
     fake_share()
     conf = CONFIG / "rom-links.toml"
     conf.write_text(conf.read_text().replace('share = "~/Emulation/roms-share"', f'share = "{FAKE_SHARE}"'))
-    out = installer("--enable", "rom-links")
+    out = installer("--enable", "rom-links", "--confirmed")
     check(out.returncode == 0 and system_state("rom-links"), "ROM link timer switched on")
     run("systemctl", "--user", "start", "rom-links.service")
     n3ds = ROMS / "n3ds/Super Smash Bros. for Nintendo 3DS.cci"
@@ -509,7 +509,7 @@ def phase_cli():
 
     subprocess.run(["setsid", "-f", "steam"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     check(wait_for(lambda: run("pgrep", "-x", "steam").returncode == 0), "fake Steam running")
-    out = installer("--enable", "steam-games")
+    out = installer("--enable", "steam-games", "--confirmed")
     check(out.returncode == 0, "Steam game shortcuts switched on")
     calls = Path("/tmp/steam-calls").read_text()
     check("-shutdown" in calls and "-silent -bigpicture" in calls, "Steam closed for the write and started again in Big Picture")
@@ -525,12 +525,12 @@ def phase_cli():
     check((GRID / f"{WIPEOUT}_hero.jpg").read_text() == "file art-51971.jpg", "pinned art downloaded")
     check((GRID / f"{SMASH}p.png").read_text() == "file art-9991.png", "matched game gets top art")
     check(found[SMASH]["icon"].endswith(f"{SMASH}_icon.png"), "shortcut icon points at its art")
-    out = installer("--disable", "steam-games")
+    out = installer("--disable", "steam-games", "--confirmed")
     found = shortcuts()
     check(out.returncode == 0 and SMASH not in found, "switching shortcuts off removes the ones it added")
     check(found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE and found[MY_GAME]["appname"] == "My Game", "switching shortcuts off restores the ones it changed")
     check(not (GRID / f"{SMASH}p.png").exists() and (GRID / f"{WIPEOUT}p.png").read_text() == "OLD", "switching shortcuts off removes its art and keeps the old art")
-    out = installer("--enable", "steam-games")
+    out = installer("--enable", "steam-games", "--confirmed")
     check(out.returncode == 0 and system_state("steam-games"), "Steam game shortcuts back on")
 
 
@@ -673,11 +673,11 @@ def drive_window():
     check(row.button.text() == "Installed" and not row.button.isEnabled(), "install button greys out once installed")
     check(row.trash.isVisibleTo(win), "trash icon appears once installed")
     check(win.rows["dolphin"].button.text() == "Installed", "programs installed from the installer show as installed")
-    QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.No)
+    suite_gui.confirm = lambda *a, **k: False
     row.trash.click()
     settle()
     check(flatpak_installed("fun.dragonfly.switchfin"), "declining the confirm keeps Switchfin")
-    QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
+    suite_gui.confirm = lambda *a, **k: True
     row.trash.click()
     settle()
     check(not flatpak_installed("fun.dragonfly.switchfin"), "trash icon uninstalls Switchfin")
