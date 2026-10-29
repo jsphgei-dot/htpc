@@ -118,6 +118,8 @@ def winget(app):
 
 
 DOLPHIN = ".var/app/org.DolphinEmu.dolphin-emu/config/dolphin-emu"
+# Core overrides that read the pad through SDL so Steam hides the real controller behind its virtual one
+RETROARCH = ".var/app/org.libretro.RetroArch/config/retroarch"
 SETTINGS_FILES = (
     ("Dolphin.ini", f"{DOLPHIN}/Dolphin.ini", 0o644),
     ("GCPadNew.ini", f"{DOLPHIN}/GCPadNew.ini", 0o644),
@@ -128,6 +130,10 @@ SETTINGS_FILES = (
     ("qt-config.ini", ".config/azahar-emu/qt-config.ini", 0o644),
     ("settings.xml", ".config/Cemu/settings.xml", 0o644),
     ("controller0.xml", ".config/Cemu/controllerProfiles/controller0.xml", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH}/config/Mesen/Mesen.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH}/config/Snes9x/Snes9x.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH}/config/Mupen64Plus-Next/Mupen64Plus-Next.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH}/config/mGBA/mGBA.cfg", 0o644),
     (None, "Applications/pcsx2-Qt.AppImage", 0o755),
     (None, "Applications/azahar.AppImage", 0o755),
     (None, "Applications/Cemu.AppImage", 0o755),
@@ -135,7 +141,8 @@ SETTINGS_FILES = (
 # The program each settings file belongs to, since a running emulator writes its settings back over a merge
 SETTINGS_EMULATOR = {"Dolphin.ini": "dolphin-emu", "GCPadNew.ini": "dolphin-emu", "Hotkeys.ini": "dolphin-emu",
                      "WiimoteNew.ini": "dolphin-emu", "melonDS.toml": "melonds", "PCSX2.ini": "pcsx2",
-                     "qt-config.ini": "azahar", "settings.xml": "cemu", "controller0.xml": "cemu"}
+                     "qt-config.ini": "azahar", "settings.xml": "cemu", "controller0.xml": "cemu",
+                     "retroarch-core.cfg": "retroarch"}
 
 # Per user values that keep Game Bar and game capture from taking the Xbox button and Win+G
 GAME_BAR_VALUES = (
