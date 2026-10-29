@@ -166,6 +166,8 @@ def wiimote(n):
 def dolphin_files():
     config = dolphin_dir() / "Config"
     main = {("Core", f"SIDevice{n}"): "6" for n in range(4)}
+    # Memory card slot A is a GCI folder (8), one save file per game, so save sync and the game lock work per game
+    main[("Core", "SlotA")] = "8"
     main.update({("Display", "Fullscreen"): "True", ("Interface", "ConfirmStop"): "False",
                  ("Analytics", "PermissionAsked"): "True", ("Analytics", "Enabled"): "False"})
     pads, motes = {}, {}
