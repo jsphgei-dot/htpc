@@ -50,14 +50,12 @@ def matches(name, patterns):
 
 
 # GameCube or Wii from a disc image header, None when the file isn't a disc image this can read
+# A header the share fails to give raises OSError, since a lost read says nothing about the game
 def disc_kind(path):
     if path.lower().endswith(".wbfs"):
         return "wii"
-    try:
-        with open(path, "rb") as f:
-            head = f.read(0x80)
-    except OSError:
-        return None
+    with open(path, "rb") as f:
+        head = f.read(0x80)
     base = 0x58 if head[:3] in (b"RVZ", b"WIA") else 0  # RVZ and WIA keep a copy of the disc header here
     if head[base + 0x18:base + 0x1C] == b"\x5d\x1c\x9e\xa3":
         return "wii"
@@ -119,7 +117,8 @@ def default_name(rule, rel, is_dir):
     return parts[-1]
 
 
-# Yields the share relative path of every game a rule finds and whether that game is a folder
+# Yields the share relative path of every game a rule finds, whether that game is a folder,
+# and whether its disc header could not be read this time, so the rule cannot tell if the game is its own
 def candidates(share, rule):
     base = os.path.join(share, *rule["folder"].split("/"))
     if not os.path.isdir(base):
@@ -135,14 +134,19 @@ def candidates(share, rule):
                 if os.path.isfile(os.path.join(root, d, marker)):
                     dirs.remove(d)
                     if matches(d, rule.get("match", ["*"])) and not matches(rel_root + d, exclude):
-                        yield f"{rule['folder']}/{rel_root}{d}", True
+                        yield f"{rule['folder']}/{rel_root}{d}", True, False
         else:
             for f in sorted(files):
                 rel = rel_root + f
                 if matches(f, rule.get("match", ["*"])) and not matches(rel, exclude):
-                    if rule.get("disc") and not disc_fits(os.path.join(root, f), rule["disc"]):
-                        continue
-                    yield f"{rule['folder']}/{rel}", False
+                    unsure = False
+                    if rule.get("disc"):
+                        try:
+                            if not disc_fits(os.path.join(root, f), rule["disc"]):
+                                continue
+                        except OSError:
+                            unsure = True
+                    yield f"{rule['folder']}/{rel}", False, unsure
         if rule.get("recursive"):
             dirs[:] = [d for d in dirs if not matches(rel_root + d, exclude)]
         else:
@@ -150,16 +154,19 @@ def candidates(share, rule):
 
 
 # Maps every link path to the share path it should point at
-def plan(conf):
+# A game whose disc header could not be read keeps only the links it already has, given as `have`
+def plan(conf, have=None):
     links, skipped = {}, set(conf["skip"])
     for rule in conf["rule"]:
-        for rel, is_dir in candidates(conf["share"], rule):
+        for rel, is_dir, unsure in candidates(conf["share"], rule):
             if rel in skipped:
                 continue
             inner = rel[len(rule["folder"]) + 1:]
             name = conf["renames"].get(rel) or default_name(rule, inner, is_dir)
             link = os.path.join(conf["roms"], *rule["system"].split("/"), name)
             target = os.path.join(conf.get("via", conf["share"]), *rel.split("/"))
+            if unsure and (have or {}).get(link) != target:
+                continue
             if links.get(link, target) != target:
                 print(f"  {rel} skipped since another game already uses the name {name}", file=sys.stderr)
                 continue
@@ -188,8 +195,8 @@ def existing(conf):
 
 
 def apply(conf, dry_run=False):
-    want = plan(conf)
     have = existing(conf)
+    want = plan(conf, have)
     made = removed = 0
     for link, target in have.items():
         if want.get(link) != target:

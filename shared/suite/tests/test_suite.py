@@ -109,6 +109,24 @@ class RomLinkGuesses(unittest.TestCase):
         self.assertEqual(names, {"gc/Melee.iso", "gc/Pikmin.rvz", "gc/Unknown.iso", "wii/Wii Sports.iso", "wii/Galaxy.rvz",
                                  "snes/Mario World.sfc"})
 
+    def test_a_disc_header_lost_to_the_network_keeps_the_game_where_it_was(self):
+        conf = {"share": str(self.share), "roms": str(self.tmp / "roms"), "skip": [], "renames": {}, "rule": []}
+        conf["rule"] = rom_links.guessed_rules(conf["share"], [])
+        real = rom_links.disc_kind
+
+        def flaky(path):
+            if path.endswith("Wii Sports.iso"):
+                raise OSError("network dropped")
+            return real(path)
+
+        link = os.path.join(conf["roms"], "wii", "Wii Sports.iso")
+        with mock.patch.object(rom_links, "disc_kind", flaky):
+            kept = rom_links.plan(conf, {link: str(self.share / "Wii ROMs/Wii Sports.iso")})
+            fresh = rom_links.plan(conf)
+        self.assertIn(link, kept)
+        self.assertNotIn(os.path.join(conf["roms"], "gc", "Wii Sports.iso"), kept)
+        self.assertFalse(any(l.endswith("Wii Sports.iso") for l in fresh))
+
     def test_folders_with_rules_are_not_guessed(self):
         rules = [{"folder": "SNES ROMs/Keep", "system": "snes"}]
         self.assertEqual({r["folder"] for r in rom_links.guessed_rules(str(self.share), rules)}, {"Wii ROMs"})
