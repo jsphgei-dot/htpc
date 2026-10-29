@@ -1577,6 +1577,18 @@ class RomStream(unittest.TestCase):
         __import__("time").sleep(0.2)
         self.assertEqual(st.games["GC ROMs/Melee.iso"].copies, {})
 
+    def test_the_status_counts_finished_copies_and_the_written_part_of_unfinished_ones(self):
+        self.assertEqual(self.st.status()["used"], 0)
+        self.play(self.st, "GC ROMs/Melee.iso")
+        self.assertEqual(self.st.status()["used"], len(self.data))
+        (self.tmp / "share/GC ROMs/Pikmin.iso").write_bytes(self.data)
+        fh = self.st.open("/GC ROMs/Pikmin.iso", os.O_RDONLY)
+        pikmin = self.st.games["GC ROMs/Pikmin.iso"]
+        pikmin.copies["GC ROMs/Pikmin.iso"] = c = self.rs.Copy("GC ROMs/Pikmin.iso", len(self.data), pikmin.dir / "x")
+        c.have[0], c.left = 1, c.left - 1
+        self.assertEqual(self.st.status()["used"], len(self.data) + self.rs.CHUNK)
+        self.st.release("/GC ROMs/Pikmin.iso", fh)
+
     def test_no_copy_past_the_cache_limit(self):
         st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=len(self.data) - 1)
         fh = st.open("/GC ROMs/Melee.iso", os.O_RDONLY)

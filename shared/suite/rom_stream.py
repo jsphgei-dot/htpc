@@ -475,7 +475,9 @@ class Stream:
                           "copying": bool(copies)})
         kept = [{"game": g.rel.split("/")[-1], "system": g.rel.split("/")[0], "size": sum(c.size for c in list(g.copies.values())),
                  "last": g.last_close, "chosen": g.rel in self.pinned} for g in sorted((g for g in all_games if g.kept), key=lambda g: -g.last_close)]
-        return {"games": games, "kept": kept, "limit": self.limit_bytes(), "time": time.time()}
+        # What the copies take on disk now, counting the part of each unfinished copy already written
+        used = sum(min(c.size, (c.chunks - c.left) * CHUNK) for g in all_games for c in list(g.copies.values()))
+        return {"games": games, "kept": kept, "used": used, "limit": self.limit_bytes(), "time": time.time()}
 
     def write_status(self):
         write_json(STATUS, self.status())

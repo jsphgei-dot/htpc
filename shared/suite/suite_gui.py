@@ -26,6 +26,9 @@ SAVE_SYNC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "save_sync.
 # Saves a game left while the share was away go up on the next background sync
 SAVE_SYNC_MS = 15 * 60 * 1000
 PENDING_CHECK_MS = 60000
+# The cache size shown beside Clear cache follows the cache service's status file, which it rewrites every two seconds
+CACHE_CHECK_MS = 2000
+CACHE_FRESH = 15
 # The first update check waits for the network after login, then one runs every few hours
 FIRST_UPDATE_CHECK_MS = 2 * 60 * 1000
 UPDATE_CHECK_MS = 6 * 60 * 60 * 1000
@@ -144,6 +147,12 @@ class ScriptRow(QWidget):
             clear.setObjectName(f"{c.key}-clear")
             clear.clicked.connect(self.clear_cache)
             self.extras.append(clear)
+            # How much the cache holds now, read from the status the cache service rewrites every two seconds
+            self.cache_used = QLabel()
+            self.cache_used.setObjectName(f"{c.key}-used")
+            self.extras.append(self.cache_used)
+            self.cache_timer = QTimer(self)
+            self.cache_timer.timeout.connect(self.show_cache_used)
         top = QHBoxLayout()
         top.addWidget(self.box)
         for w in self.extras:
@@ -166,10 +175,25 @@ class ScriptRow(QWidget):
         self.box.setEnabled(not busy)
         for w in self.extras:
             w.setVisible(enabled and not busy)
+        if self.c.key == "rom-stream":
+            if enabled and not busy:
+                self.show_cache_used()
+                self.cache_timer.start(CACHE_CHECK_MS)
+            else:
+                self.cache_timer.stop()
         if self.where:
             self.where.setVisible(enabled)
             if enabled:
                 self.where.setText(core.vnc_where())
+
+    def show_cache_used(self):
+        status = rom_stream.read_json(rom_stream.STATUS)
+        if time.time() - status.get("time", 0) > CACHE_FRESH:
+            self.cache_used.setText("Cache size unknown, since the cache service isn't running")
+        elif "used" not in status:
+            self.cache_used.setText("Cache size shows once the cache service restarts on this update")
+        else:
+            self.cache_used.setText(f"{size_text(status['used'])} of {size_text(status['limit'])} used")
 
     def clear_cache(self):
         if confirm(self, "Clear the game cache?", "This deletes every game copy kept on this PC, including games you chose "
