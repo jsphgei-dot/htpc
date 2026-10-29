@@ -141,6 +141,13 @@ class ScriptRow(QWidget):
             self.sync_now.setObjectName(f"{c.key}-now")
             self.sync_now.setToolTip(tip("Syncs every save on this machine with the shared folder now, then asks about any conflicts"))
             self.extras.append(self.sync_now)
+        self.fill_art = None
+        if c.key == "steam-games":
+            self.fill_art = QPushButton("Fill in missing art")
+            self.fill_art.setObjectName(f"{c.key}-art")
+            self.fill_art.setToolTip(tip("Downloads SteamGridDB art for games that have none. Steam closes for a moment, "
+                                         "then reopens in Big Picture"))
+            self.extras.append(self.fill_art)
         if c.key == "rom-stream":
             limit = WheelSafeSpinBox()
             limit.setObjectName(f"{c.key}-limit")
@@ -298,6 +305,7 @@ class Window(QWidget):
         self.rows = {c.key: (ProgramRow if c.program else ScriptRow)(c, self.toggle) for c in core.AVAILABLE}
         if getattr(self.rows.get("save-sync"), "sync_now", None):
             self.rows["save-sync"].sync_now.clicked.connect(self.sync_saves_now)
+        self.rows["steam-games"].fill_art.clicked.connect(self.fill_in_art)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.add_games = QPushButton()
@@ -419,7 +427,7 @@ class Window(QWidget):
             self.show_status(result)
             if self.tray.isVisible():
                 self.tray.showMessage(APP_NAME, result, app_icon())
-        if "add-new-games" in self.busy:
+        if "shortcuts" in self.busy:
             return
         import steam_games
 
@@ -507,13 +515,23 @@ class Window(QWidget):
             self.sync_saves()
 
     def add_new_games(self):
+        self.write_shortcuts("Adding the new games to Steam...", "New games added to Steam", "Couldn't add the new games to Steam")
+
+    def fill_in_art(self):
+        self.write_shortcuts("Filling in missing game art...", "Missing game art filled in", "Couldn't fill in the missing game art")
+
+    # Writes every shortcut and fetches any missing art, which closes Steam for a moment
+    def write_shortcuts(self, heading, done, failed):
+        if "shortcuts" in self.busy:
+            return
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.MergedChannels)
-        self.busy["add-new-games"] = proc
+        self.busy["shortcuts"] = proc
         self.add_games.setEnabled(False)
-        self.follow(proc, "Adding the new games to Steam...")
-        proc.finished.connect(lambda code, _status: self.games_added(proc, code))
-        proc.errorOccurred.connect(lambda _err: self.games_added(proc, -1))
+        self.rows["steam-games"].fill_art.setEnabled(False)
+        self.follow(proc, heading)
+        proc.finished.connect(lambda code, _status: self.shortcuts_written(proc, code, done, failed))
+        proc.errorOccurred.connect(lambda _err: self.shortcuts_written(proc, -1, done, failed))
         proc.start(PYTHON, ["-u", STEAM_GAMES, "apply"])
 
     # Shows the output of a running command under its heading in the status as lines arrive
@@ -531,13 +549,13 @@ class Window(QWidget):
     def all_output(proc):
         return (proc.output + bytes(proc.readAll())).decode(errors="replace").strip()
 
-    def games_added(self, proc, code):
-        if self.busy.get("add-new-games") is not proc:
+    def shortcuts_written(self, proc, code, done, failed):
+        if self.busy.get("shortcuts") is not proc:
             return
-        del self.busy["add-new-games"]
+        del self.busy["shortcuts"]
+        self.rows["steam-games"].fill_art.setEnabled(True)
         lines = [l for l in self.all_output(proc).splitlines() if l.strip()]
-        self.show_status("New games added to Steam" if code == 0
-                         else f"Couldn't add the new games to Steam: {lines[-1] if lines else proc.errorString()}")
+        self.show_status(done if code == 0 else f"{failed}: {lines[-1] if lines else proc.errorString()}")
         proc.deleteLater()
         self.check_pending()
 
