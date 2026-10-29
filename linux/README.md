@@ -18,6 +18,7 @@ linux/install.sh --kiosk-zip FILE         # or from a downloaded youtube-tv-kios
 linux/install.sh --kargs                  # also add the kernel arguments listed at the bottom
 linux/install.sh --uninstall              # put back everything the suite changed
 linux/build-installer.sh                  # build dist/htpc-suite-setup.run, the single file installer
+linux/dev-gui.sh                          # open the window from this checkout, Ctrl+C closes it and brings the tray app back
 ```
 
 `build-installer.sh` packs the suite, the YouTube TV kiosk from its checkout next to this repo (so unreleased kiosk fixes ship) and uBlock Origin from the kiosk's latest release into one self extracting file. Opened with no options it installs the suite and opens the HTPC Suite window; any `install.sh` option passes through, like `./htpc-suite-setup.run --uninstall`. Started by a double click, it opens a terminal for the password prompt.

@@ -2,6 +2,7 @@
 import functools
 import json
 import os
+import signal
 import sys
 import textwrap
 import threading
@@ -1028,6 +1029,12 @@ def run(hidden):
     server = QLocalServer()
     server.listen(INSTANCE_KEY)
     window = Window(QSystemTrayIcon.isSystemTrayAvailable())
+    if sys.stdin and sys.stdin.isatty():
+        signal.signal(signal.SIGINT, lambda *_: window.quit())
+        # Runs a Python no-op every quarter second during the Qt loop so pending Ctrl+C signals get handled
+        ticker = QTimer()
+        ticker.timeout.connect(lambda: None)
+        ticker.start(250)
 
     def on_connection():
         server.nextPendingConnection().deleteLater()
