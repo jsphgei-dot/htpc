@@ -125,6 +125,13 @@ class ScriptRow(QWidget):
                              "Clear it to keep the laptop screen at full resolution."))
             lower.toggled.connect(self.lower_panel)
             self.extras.append(lower)
+        self.sgdb = None
+        if core.SGDB_KEY in c.spec.params:
+            self.sgdb = QPushButton()
+            self.sgdb.setObjectName(f"{c.key}-sgdb")
+            self.sgdb.setToolTip(tip("Saves a SteamGridDB API key so the shortcuts get their art, including the small icons"))
+            self.sgdb.clicked.connect(self.change_sgdb_key)
+            self.extras.append(self.sgdb)
         # The window connects this, since the sync runs in the background and can open the save chooser
         self.sync_now = None
         if c.key == "save-sync":
@@ -182,6 +189,8 @@ class ScriptRow(QWidget):
         self.box.setEnabled(not busy)
         for w in self.extras:
             w.setVisible(enabled and not busy)
+        if self.sgdb:
+            self.sgdb.setText(("Change" if core.SGDB_KEY.unless_exists.exists() else "Add") + " SteamGridDB key")
         if self.c.key == "rom-stream":
             if enabled and not busy:
                 self.show_cache_used()
@@ -212,6 +221,16 @@ class ScriptRow(QWidget):
             core.FULL_PANEL.unlink(missing_ok=True)
         else:
             core.FULL_PANEL.touch()
+
+    def change_sgdb_key(self):
+        text, ok = QInputDialog.getText(self, APP_NAME, core.SGDB_KEY.prompt.replace(" (optional, ", " ("), QLineEdit.Password)
+        if not ok or not text.strip():
+            return
+        core.save_secret(core.SGDB_KEY.unless_exists, text)
+        self.sgdb.setText("Change SteamGridDB key")
+        if confirm(self, "Download the missing art now?", "Steam closes for a moment while the art is added, then reopens in "
+                   "Big Picture.", "Download art"):
+            self.on_toggle(self.c, True, {})
 
     def change_password(self):
         text, ok = QInputDialog.getText(self, APP_NAME, core.VNC_PASSWORD.prompt, QLineEdit.Password)
