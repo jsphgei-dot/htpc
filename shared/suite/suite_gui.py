@@ -110,8 +110,10 @@ class ScriptRow(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 4)
         layout.setSpacing(0)
-        # Settings beside the checkbox that show while the part is on
+        # Settings under the checkbox that show while the part is on
         self.extras = []
+        # Wrapped lines under those settings that show along with them
+        self.below = []
         if core.VNC_PASSWORD in c.spec.params:
             password = QPushButton("Change password")
             password.setObjectName(f"{c.key}-password")
@@ -164,15 +166,20 @@ class ScriptRow(QWidget):
             # How much the cache holds now, read from the status the cache service rewrites every two seconds
             self.cache_used = QLabel()
             self.cache_used.setObjectName(f"{c.key}-used")
-            self.extras.append(self.cache_used)
+            self.cache_used.setWordWrap(True)
+            self.cache_used.setContentsMargins(26, 0, 0, 0)
+            self.below.append(self.cache_used)
             self.cache_timer = QTimer(self)
             self.cache_timer.timeout.connect(self.show_cache_used)
-        top = QHBoxLayout()
-        top.addWidget(self.box)
+        layout.addWidget(self.box)
+        controls = QHBoxLayout()
+        controls.setContentsMargins(26, 0, 0, 0)
         for w in self.extras:
-            top.addWidget(w)
-        top.addStretch()
-        layout.addLayout(top)
+            controls.addWidget(w)
+        controls.addStretch()
+        layout.addLayout(controls)
+        for w in self.below:
+            layout.addWidget(w)
         add_captions(layout, c, indent=26)
         # Where the phone connects, shown while the part is on and read again each time since the address can change
         self.where = None
@@ -187,7 +194,7 @@ class ScriptRow(QWidget):
     def show_state(self, enabled, busy, behind=False):
         self.box.setChecked(enabled)
         self.box.setEnabled(not busy)
-        for w in self.extras:
+        for w in self.extras + self.below:
             w.setVisible(enabled and not busy)
         if self.sgdb:
             self.sgdb.setText(("Change" if core.SGDB_KEY.unless_exists.exists() else "Add") + " SteamGridDB key")
