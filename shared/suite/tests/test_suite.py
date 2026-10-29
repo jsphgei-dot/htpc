@@ -1,8 +1,12 @@
 # Unit tests for the shared suite code that run on Linux or Windows with python -m unittest
+import contextlib
 import importlib
+import io
+import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1092,6 +1096,26 @@ class SaveSync(unittest.TestCase):
 
     def read(self, machine, name):
         return (self.tmp / machine / "saves" / name).read_text()
+
+    def test_a_lock_frees_once_its_sync_is_gone_but_a_running_sync_keeps_it(self):
+        lock = self.tmp / "save-sync.lock"
+        with mock.patch.object(self.ss, "LOCK", lock):
+            dead = __import__("subprocess").Popen(["true"])
+            dead.wait()
+            lock.write_text(str(dead.pid))
+            os.utime(lock, (time.time() - 10, time.time() - 10))
+            self.assertTrue(self.ss.locked(0))
+            self.assertEqual(lock.read_text(), str(os.getpid()))
+            os.utime(lock, (time.time() - 3600, time.time() - 3600))
+            self.assertFalse(self.ss.locked(0))
+
+    def test_a_sync_by_hand_waits_for_the_game_to_close(self):
+        out = io.StringIO()
+        with mock.patch.object(self.ss, "emulator_running", return_value=True), \
+                mock.patch.object(self.ss, "run_locked") as run, contextlib.redirect_stdout(out):
+            self.assertEqual(self.ss.main(["sync"]), 0)
+        run.assert_not_called()
+        self.assertIn("Close the game first", json.loads(out.getvalue())["errors"][0])
 
     def test_a_save_travels_to_the_other_machine(self):
         self.save("laptop", "Kart.sav", "lap 1")

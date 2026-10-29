@@ -508,7 +508,21 @@ def sync(timeout=15):
     return report
 
 
-# Only one sync runs at a time, and a lock left by a sync that was killed goes stale after a few minutes
+# A lock whose sync is gone, like one cut off when a game started, frees at once, while a long sync keeps its lock
+# A lock with no readable owner, or one that outlived any sync, goes stale after a while in case the owner's id was reused
+LOCK_HOURS = 6
+
+
+def lock_stale():
+    try:
+        age = time.time() - LOCK.stat().st_mtime
+        pid = int(LOCK.read_text().strip() or 0)
+    except (OSError, ValueError):
+        return True
+    return not pid or not pid_alive(pid) or age > LOCK_HOURS * 3600
+
+
+# Only one sync runs at a time
 def locked(wait):
     end = time.time() + wait
     while True:
@@ -518,11 +532,13 @@ def locked(wait):
             os.close(fd)
             return True
         except FileExistsError:
+            # A lock just made may not have its owner written yet, so a lock is only judged once it is a moment old
             try:
-                if time.time() - LOCK.stat().st_mtime > 300:
-                    LOCK.unlink(missing_ok=True)
-                    continue
+                young = time.time() - LOCK.stat().st_mtime < 2
             except OSError:
+                continue
+            if not young and lock_stale():
+                LOCK.unlink(missing_ok=True)
                 continue
         if time.time() >= end:
             return False
@@ -669,7 +685,12 @@ def main(argv):
     elif cmd == "background":
         report = background()
     elif cmd == "sync":
-        report = run_locked(wait=60, timeout=30)
+        # Asked for by hand, from HTPC Suite or its panel in Steam, which a game in play would race for its own saves
+        if playing() or emulator_running():
+            report = {"pushed": [], "pulled": [], "conflicts": [], "offline": False, "account": None,
+                      "errors": ["Close the game first, since its saves are open while it runs"]}
+        else:
+            report = run_locked(wait=60, timeout=30)
     elif cmd == "status":
         print(json.dumps(status(), indent=1))
         return 0
