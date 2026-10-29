@@ -369,6 +369,7 @@ class WindowRules(unittest.TestCase):
         rc.parent.mkdir(parents=True)
         rc.write_text("[General]\ncount=2\nrules=mine,cemu-tv\n\n[mine]\nDescription=Mine\nwmclass=foo\n\n[cemu-tv]\nDescription=old\n")
         with mock.patch.object(suite_core, "FILES", tmp / "files"), mock.patch.object(suite_core, "HOME", tmp / "home"), \
+                mock.patch.object(suite_core, "SETTINGS_BASE", tmp / "base"), \
                 mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")):
             kind = suite_core.KwinRules
             self.assertFalse(kind.state(c))
@@ -386,6 +387,59 @@ class WindowRules(unittest.TestCase):
             self.assertEqual(cp["mine"]["Description"], "Mine")
             self.assertFalse(cp.has_section("cemu-tv"))
             self.assertFalse(Path(f"{rc}{suite_core.BACKUP}").exists())
+
+
+    def test_a_newer_suite_changes_only_rules_left_as_they_were(self):
+        import suite_core
+
+        tmp = Path(tempfile.mkdtemp())
+        c = suite_core.BY_KEY["window-rules"]
+        staged = tmp / "files" / c.key / c.spec.asset
+        old = "[a]\nDescription=A\nwmclass=a\n\n[b]\nDescription=B\nwmclass=b\n\n[gone]\nDescription=Gone\n"
+        touch(staged, old)
+        rc = tmp / "home/.config/kwinrulesrc"
+        touch(rc, "[General]\ncount=1\nrules=mine\n\n[mine]\nDescription=Mine\n")
+        with mock.patch.object(suite_core, "FILES", tmp / "files"), mock.patch.object(suite_core, "HOME", tmp / "home"), \
+                mock.patch.object(suite_core, "SETTINGS_BASE", tmp / "base"), \
+                mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")):
+            kind = suite_core.KwinRules
+            kind.enable(c, {})
+            cp = kind._load(rc)
+            cp["b"]["wmclass"] = "changed"
+            with open(rc, "w") as f:
+                cp.write(f, space_around_delimiters=False)
+            staged.write_text("[new]\nDescription=New\n\n[a]\nDescription=A\nwmclass=a2\n\n"
+                              "[b]\nDescription=B\nwmclass=b2\n")
+            kind.refresh(c)
+            cp = kind._load(rc)
+            self.assertEqual(kind._rules(cp), ["new", "a", "b", "mine"])
+            self.assertEqual(cp["a"]["wmclass"], "a2")
+            self.assertEqual(cp["b"]["wmclass"], "changed")
+            self.assertFalse(cp.has_section("gone"))
+            self.assertEqual(cp["General"]["count"], "4")
+            self.assertEqual((tmp / "base" / c.key / c.spec.asset).read_text(), staged.read_text())
+
+
+class SettingsMerge(unittest.TestCase):
+    def test_ini_takes_new_settings_and_keeps_changed_ones(self):
+        import settings_merge
+
+        base = "[Core]\nA = 1\nB = 1\nGone = 1\n\n[Other]\nX = 1\n"
+        new = "[Core]\nA = 2\nB = 2\nAdded = 1\n\n[Other]\nX = 1\n\n[Fresh]\nY = 1\n"
+        live = "[Core]\nA=1\nB = 5\nGone = 1\nMine = 3\n\n[Other]\nX = 1\n"
+        self.assertEqual(settings_merge.merge("Dolphin.ini", base, new, live),
+                         "[Core]\nA = 2\nB = 5\nMine = 3\nAdded = 1\n\n[Other]\nX = 1\n\n[Fresh]\nY = 1\n")
+
+    def test_xml_takes_new_leaves_and_keeps_changed_ones(self):
+        import settings_merge
+
+        base = "<c><a>1</a><b>1</b><e><k>1</k><k>2</k></e></c>"
+        new = "<c><a>2</a><b>2</b><e><k>1</k><k>3</k></e><n>1</n></c>"
+        live = "<c><a>1</a><b>5</b><e><k>1</k><k>2</k></e><m>x</m></c>"
+        merged = settings_merge.merge("settings.xml", base, new, live)
+        root = __import__("xml.etree.ElementTree", fromlist=["x"]).fromstring(merged)
+        self.assertEqual([root.findtext(t) for t in ("a", "b", "m", "n")], ["2", "5", "x", "1"])
+        self.assertEqual([k.text for k in root.find("e")], ["1", "3"])
 
 
 class Vdf(unittest.TestCase):
@@ -844,6 +898,16 @@ class EmulatorSettings(unittest.TestCase):
         changed = self.roundtrip("qt-config.ini", "qt", text, {("UI", "fullscreen"): "true"})
         self.assertIn("fullscreen\\default=false\nfullscreen=true\n", changed)
 
+    def test_settings_apply_again_after_a_suite_update(self):
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(self.es, "RECORD", tmp / "record.json"):
+            find = lambda exe: None  # noqa: E731
+            self.assertFalse(self.es.missing(find))
+            self.es.apply(find, {})
+            self.assertFalse(self.es.missing(find))
+            with mock.patch.object(self.es, "wanted_stamp", return_value="newer"):
+                self.assertTrue(self.es.missing(find))
+
     def test_retroarch_values_are_quoted(self):
         changed = self.roundtrip("retroarch.cfg", "cfg", 'video_fullscreen = "false"\nmenu_driver = "ozone"\n',
                                  {(None, "video_fullscreen"): "true", (None, "input_max_users"): "4"})
@@ -1013,6 +1077,31 @@ class Updates(unittest.TestCase):
             core.refresh_user_files()
             self.assertFalse(core.dest_path(kiosk.spec.files[-1][1]).exists())
             self.assertTrue(script.is_symlink())
+
+    def test_refresh_merges_newer_settings_into_files_that_are_on(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        part = core.BY_KEY["emulator-settings"]
+        name, rel, _ = part.spec.files[0]
+        src = tmp / "files" / part.key / name
+        touch(src, "[Core]\nA = 1\nB = 1\n")
+        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
+                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "SETTINGS_BASE", tmp / "base"), \
+                mock.patch.object(core, "AVAILABLE", [part]), mock.patch.object(core, "SCRIPTS", [part]), \
+                mock.patch("save_sync.emulator_running", return_value=False) as running:
+            core.UserFiles.enable(part, {})
+            dest = core.dest_path(rel)
+            dest.write_text("[Core]\nA = 1\nB = 7\n")
+            src.write_text("[Core]\nA = 2\nB = 2\n")
+            running.return_value = True
+            core.refresh_settings()
+            self.assertEqual(dest.read_text(), "[Core]\nA = 1\nB = 7\n")
+            running.return_value = False
+            core.refresh_settings()
+            self.assertEqual(dest.read_text(), "[Core]\nA = 2\nB = 7\n")
+            self.assertEqual((tmp / "base" / part.key / name).read_text(), src.read_text())
+            core.UserFiles.disable(part)
+            self.assertFalse((tmp / "base" / part.key).exists())
 
     def test_refresh_adds_missing_menu_entries_of_programs_that_are_on(self):
         core = self.core

@@ -20,6 +20,8 @@ from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS,
 
 FILES = SHARE / "files"
 OWNED = SHARE / "owned"
+# The settings files as the suite placed them last, which a newer suite's settings merge against
+SETTINGS_BASE = SHARE / "settings-base"
 LEDGER = SHARE / "ledger.json"
 HELPER = str(SHARE / "htpc-suite-helper.ps1") if WINDOWS else "/usr/local/libexec/htpc-suite-helper"
 BACKUP = ".htpc-suite.bak"
@@ -130,6 +132,10 @@ SETTINGS_FILES = (
     (None, "Applications/azahar.AppImage", 0o755),
     (None, "Applications/Cemu.AppImage", 0o755),
 )
+# The program each settings file belongs to, since a running emulator writes its settings back over a merge
+SETTINGS_EMULATOR = {"Dolphin.ini": "dolphin-emu", "GCPadNew.ini": "dolphin-emu", "Hotkeys.ini": "dolphin-emu",
+                     "WiimoteNew.ini": "dolphin-emu", "melonDS.toml": "melonds", "PCSX2.ini": "pcsx2",
+                     "qt-config.ini": "azahar", "settings.xml": "cemu", "controller0.xml": "cemu"}
 
 # Per user values that keep Game Bar and game capture from taking the Xbox button and Win+G
 GAME_BAR_VALUES = (
@@ -557,6 +563,8 @@ class UserFiles(Kind):
             elif not enable and c.spec.settings and os.path.lexists(backup):
                 backup.rename(dest)
         _save_owned(owned)
+        if c.spec.settings:
+            _save_base(c, enable)
         if c.spec.reload:
             run(list(c.spec.reload))
 
@@ -567,6 +575,12 @@ class UserFiles(Kind):
     @classmethod
     def disable(cls, c):
         cls.place(c, False)
+
+
+def _save_base(c, enable):
+    shutil.rmtree(SETTINGS_BASE / c.key, ignore_errors=True)
+    if enable and (FILES / c.key).is_dir():
+        shutil.copytree(FILES / c.key, SETTINGS_BASE / c.key)
 
 
 def file_components():
@@ -588,6 +602,45 @@ def refresh_user_files():
                 _copy(src, dest, mode)
                 owned.add(str(dest))
     _save_owned(owned)
+
+
+# Brings a newer suite's settings into settings files that are on, keeping whatever people changed since
+def refresh_settings():
+    import save_sync
+    import settings_merge
+
+    owned = _owned()
+    for c in file_components():
+        if not c.spec.settings:
+            continue
+        for src, dest, mode in _files(c):
+            if src is None or str(dest) not in owned:
+                continue
+            base = SETTINGS_BASE / c.key / src.name
+            if not dest.exists():
+                _copy(src, dest, mode)
+            elif not base.exists():
+                # Nothing to merge against, so only a file still as the suite placed it counts as the suite's
+                if not _same(src, dest):
+                    continue
+            elif _same(src, base):
+                continue
+            elif save_sync.emulator_running((SETTINGS_EMULATOR.get(src.name, src.name),)):
+                print(f"{src.name} gets this update's settings once its emulator is closed", file=sys.stderr)
+                continue
+            else:
+                try:
+                    merged = settings_merge.merge(src.name, base.read_text(encoding="utf-8-sig"),
+                                                  src.read_text(encoding="utf-8-sig"), dest.read_text(encoding="utf-8-sig"))
+                except (ValueError, SyntaxError) as e:
+                    print(f"Couldn't bring this update's settings into {dest}: {e}", file=sys.stderr)
+                    continue
+                dest.write_text(merged, encoding="utf-8")
+            base.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, base)
+    for c in AVAILABLE:
+        if c.spec.kind == "kwin-rules":
+            KwinRules.refresh(c)
 
 
 # Adds the menu entries and Start menu shortcuts that programs which are on are missing, so a suite update repairs them
@@ -1051,10 +1104,56 @@ class KwinRules(Kind):
     def _ours(cls, c):
         return cls._load(FILES / c.key / c.spec.asset)
 
+    @staticmethod
+    def _base(c):
+        return SETTINGS_BASE / c.key / c.spec.asset
+
+    # The rules as the suite placed them last count, since a newer suite's rules are only added by the refresh
     @classmethod
     def state(cls, c):
-        ours = [g for g in cls._ours(c).sections()]
-        return bool(ours) and set(ours) <= set(cls._rules(cls._load(HOME / c.spec.target)))
+        ours = cls._load(cls._base(c)) if cls._base(c).exists() else cls._ours(c)
+        return bool(ours.sections()) and set(ours.sections()) <= set(cls._rules(cls._load(HOME / c.spec.target)))
+
+    @classmethod
+    def _save(cls, path, cp, rules):
+        if not cp.has_section("General"):
+            cp.add_section("General")
+        cp["General"]["count"] = str(len(rules))
+        cp["General"]["rules"] = ",".join(rules)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w") as f:
+            cp.write(f, space_around_delimiters=False)
+        for cmd in (["qdbus", "org.kde.KWin", "/KWin", "reconfigure"],
+                    ["dbus-send", "--session", "--type=method_call", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"]):
+            if shutil.which(cmd[0]) and run(cmd).returncode == 0:
+                break
+
+    # A newer suite's rules replace the ones people left as they were, and rules it dropped go if unchanged
+    @classmethod
+    def refresh(cls, c):
+        staged, base, path = FILES / c.key / c.spec.asset, cls._base(c), HOME / c.spec.target
+        if not staged.exists() or not cls.state(c):
+            return
+        new, cp = cls._ours(c), cls._load(path)
+        if not base.exists():
+            if all(cp.has_section(g) and dict(cp[g]) == dict(new[g]) for g in new.sections()):
+                base.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(staged, base)
+            return
+        if _same(staged, base):
+            return
+        old, rules = cls._load(base), cls._rules(cp)
+        unchanged = {g for g in old.sections() if cp.has_section(g) and dict(cp[g]) == dict(old[g])}
+        for g in unchanged - set(new.sections()):
+            cp.remove_section(g)
+            rules = [r for r in rules if r != g]
+        added = []
+        for g in new.sections():
+            if g in unchanged or g not in old.sections() and not cp.has_section(g):
+                cp[g] = dict(new[g])
+                added += [] if g in rules else [g]
+        cls._save(path, cp, added + rules)
+        shutil.copyfile(staged, base)
 
     @classmethod
     def _write(cls, c, change):
@@ -1071,19 +1170,13 @@ class KwinRules(Kind):
             for g in ours.sections():
                 cp[g] = dict(ours[g])
             rules = ours.sections() + rules
-        if not cp.has_section("General"):
-            cp.add_section("General")
-        cp["General"]["count"] = str(len(rules))
-        cp["General"]["rules"] = ",".join(rules)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w") as f:
-            cp.write(f, space_around_delimiters=False)
-        if not change:
+        cls._save(path, cp, rules)
+        cls._base(c).unlink(missing_ok=True)
+        if change:
+            cls._base(c).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(FILES / c.key / c.spec.asset, cls._base(c))
+        else:
             Path(f"{path}{BACKUP}").unlink(missing_ok=True)  # the file is back to how it was without the backup
-        for cmd in (["qdbus", "org.kde.KWin", "/KWin", "reconfigure"],
-                    ["dbus-send", "--session", "--type=method_call", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"]):
-            if shutil.which(cmd[0]) and run(cmd).returncode == 0:
-                break
 
     @classmethod
     def enable(cls, c, params):

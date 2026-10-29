@@ -1,5 +1,6 @@
 # Couch settings for the Windows emulators: Steam Input pads as players 1 to 4, fullscreen, and no first run prompts
 # Only the keys listed here are changed, and the value each had before is kept so switching off puts it back
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -401,10 +402,16 @@ def installed(find_exe):
     return sorted(e for e in EXES if find_exe(e))
 
 
-# Emulators installed since the settings were applied still need theirs
+# Stands for the settings this suite wants, so a newer suite's settings apply on update
+def wanted_stamp():
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+
+# Emulators installed since the settings were applied still need theirs, and so does every one after a suite update
 def missing(find_exe):
     record = read_json(RECORD)
-    return record.get("on", False) and set(installed(find_exe)) - set(record.get("emulators", []))
+    return record.get("on", False) and bool(set(installed(find_exe)) - set(record.get("emulators", []))
+                                            or record.get("stamp") != wanted_stamp())
 
 
 # Emulators that aren't installed are skipped, and each one is set up the next time this runs after it is
@@ -428,6 +435,7 @@ def apply(find_exe, manifest, bios=None):
     if find_exe("Cemu.exe"):
         patch_cemu(find_exe("Cemu.exe"), record)
     record["on"] = True
+    record["stamp"] = wanted_stamp()
     write_json(RECORD, record)
 
 

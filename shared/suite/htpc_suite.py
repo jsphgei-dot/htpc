@@ -141,6 +141,7 @@ def main():
 
     if args.refresh_files:
         core.refresh_user_files()
+        core.refresh_settings()
         core.place_configs()
         core.place_launchers()
         return 0
