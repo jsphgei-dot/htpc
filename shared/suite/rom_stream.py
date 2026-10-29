@@ -23,6 +23,7 @@ CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "htpc-stream
 ON = SHARE / "rom-stream-on"
 # HTPC Suite asks for every kept copy to be deleted by making this file
 CLEAR = SHARE / "rom-stream-clear"
+RESTART = SHARE / "rom-stream-restart"
 LOG = SHARE / "rom-stream.log"
 # How far each game in play has copied, for the HTPC Suite panel in Steam
 STATUS = SHARE / "rom-stream-status.json"
@@ -660,11 +661,13 @@ def tidy_loop(stream):
             return
 
 
-# Ends the mount once the code changed and nothing would notice, and systemd starts the service again on the new code
+# Ends the mount once the code changed or a restart was asked for and nothing would notice, and systemd starts it again
 def updated(stream, stamp):
-    if code_stamp() == stamp or not stream.quiet():
+    changed = code_stamp() != stamp
+    if not (changed or RESTART.exists()) or not stream.quiet():
         return False
-    log("restarting on the updated HTPC Suite")
+    RESTART.unlink(missing_ok=True)
+    log("restarting on the updated HTPC Suite" if changed else "restarting as asked")
     os.kill(os.getpid(), signal.SIGTERM)
     return True
 

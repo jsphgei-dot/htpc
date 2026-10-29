@@ -1573,7 +1573,7 @@ class RomStream(unittest.TestCase):
         (self.tmp / "share/GC ROMs/Melee.iso").write_bytes(self.data)
         self.st = rom_stream.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
         self.log = mock.patch.multiple(rom_stream, LOG=self.tmp / "log", CHOSEN=self.tmp / "keep.json", STATUS=self.tmp / "status.json",
-                                       CLEAR=self.tmp / "clear")
+                                       CLEAR=self.tmp / "clear", RESTART=self.tmp / "restart")
         self.log.start()
 
     def tearDown(self):
@@ -1680,6 +1680,17 @@ class RomStream(unittest.TestCase):
             kill.assert_not_called()
             self.assertTrue(self.rs.updated(self.st, ["old"]))
             kill.assert_called_once()
+
+    def test_a_restart_request_waits_for_no_game_open_then_clears(self):
+        restart = self.tmp / "restart"
+        restart.touch()
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        with mock.patch.object(self.rs.os, "kill") as kill:
+            self.assertFalse(self.rs.updated(self.st, self.rs.code_stamp()))
+            self.st.release("/GC ROMs/Melee.iso", fh)
+            self.assertTrue(self.rs.updated(self.st, self.rs.code_stamp()))
+            kill.assert_called_once()
+            self.assertFalse(restart.exists())
 
     def test_a_chosen_game_keeps_copying_after_it_is_quit(self):
         fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)

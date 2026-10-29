@@ -44,6 +44,8 @@ ICONS = core.SHARE / "icons"
 STATUS_LINES = 4
 # Hint lines stay about as wide as the main window
 TIP_CHARS = 70
+# Background services of parts that restart straight away, while the game cache waits for no game to be open
+SERVICES = ("l3r3-quit.service", "htpc-motion.service", "ds-phone-vnc.service")
 
 
 @functools.cache
@@ -333,8 +335,12 @@ class Window(QWidget):
         self.update_suite.setToolTip(tip("Gets the newest HTPC Suite into its git checkout and reinstalls it, then restarts the tray app"))
         self.update_suite.clicked.connect(self.run_suite_update)
         self.update_suite.hide()
-        refresh = QPushButton("Refresh")
-        refresh.clicked.connect(lambda: self.refresh())
+        restart = QPushButton("Restart services")
+        restart.setObjectName("restart-services")
+        restart.setToolTip(tip("Restarts the background services of the parts that are on. "
+                               "The game cache restarts once no game is open."))
+        restart.clicked.connect(self.restart_services)
+        restart.setVisible(not core.WINDOWS)
         check = QPushButton("Check for updates")
         check.setObjectName("check-updates")
         check.clicked.connect(lambda: self.check_updates())
@@ -365,7 +371,7 @@ class Window(QWidget):
         layout.addWidget(self.save_conflicts)
         layout.addWidget(self.status)
         buttons = QHBoxLayout()
-        buttons.addWidget(refresh)
+        buttons.addWidget(restart)
         buttons.addWidget(check)
         buttons.addStretch()
         buttons.addWidget(quit_button)
@@ -585,6 +591,30 @@ class Window(QWidget):
             self.probe.finished.emit(result)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def restart_services(self):
+        if "restart-services" in self.busy:
+            return
+        cache = os.path.ismount(rom_stream.MOUNT)
+        if cache:
+            rom_stream.RESTART.touch()
+        later = " The game cache restarts once no game is open." if cache else ""
+        proc = QProcess(self)
+        self.busy["restart-services"] = proc
+        self.show_status("Restarting services...")
+
+        def done(code):
+            if self.busy.get("restart-services") is not proc:
+                return
+            del self.busy["restart-services"]
+            error = bytes(proc.readAllStandardError()).decode(errors="replace").strip()
+            self.show_status(("Services restarted." if code == 0 else f"Couldn't restart every service: {error or proc.errorString()}") + later)
+            proc.deleteLater()
+            self.refresh()
+
+        proc.finished.connect(lambda code, _status: done(code))
+        proc.errorOccurred.connect(lambda _err: done(-1))
+        proc.start("systemctl", ["--user", "try-restart", *SERVICES])
 
     def check_updates(self):
         self.show_window(refresh=False)
