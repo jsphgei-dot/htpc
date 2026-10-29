@@ -1466,6 +1466,18 @@ class RomStream(unittest.TestCase):
         self.assertEqual(sorted(rel for rel, g in st.games.items() if g.kept), ["GC ROMs/Melee.iso", "GC ROMs/Pikmin.iso"])
         self.assertFalse(st.games["GC ROMs/Mario.iso"].copies)
 
+    def test_an_update_restarts_the_service_only_once_no_game_is_open_or_copying(self):
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        with mock.patch.object(self.rs.os, "kill") as kill:
+            self.assertFalse(self.rs.updated(self.st, ["old"]))
+            game = self.play(self.st, "GC ROMs/Melee.iso")
+            self.assertFalse(game.kept)
+            self.st.release("/GC ROMs/Melee.iso", fh)
+            self.assertFalse(self.rs.updated(self.st, self.rs.code_stamp()))
+            kill.assert_not_called()
+            self.assertTrue(self.rs.updated(self.st, ["old"]))
+            kill.assert_called_once()
+
     def test_a_chosen_game_keeps_copying_after_it_is_quit(self):
         fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
         game = self.st.games["GC ROMs/Melee.iso"]

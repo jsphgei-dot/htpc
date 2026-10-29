@@ -7,6 +7,7 @@ import contextlib
 import errno
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -49,6 +50,18 @@ NET_WAIT = 600
 DOWN_SECONDS = 30
 # A chosen game that could not be downloaded is tried again after this long
 RETRY_SECONDS = 300
+# An update replaces these files under the running service, which then restarts on them once no game is open or copying
+CODE = (Path(__file__).resolve(), Path(__file__).resolve().parent / "suite_common.py")
+
+
+def code_stamp():
+    stamps = []
+    for f in CODE:
+        try:
+            stamps.append(f.stat().st_mtime_ns)
+        except OSError:
+            stamps.append(None)
+    return stamps
 
 
 def limit_gb():
@@ -495,6 +508,12 @@ class Stream:
         if g.copies:
             log(why)
 
+    # No game is open and no copy is running, so a restart goes unnoticed
+    def quiet(self):
+        with self.lock:
+            busy = any(g.opens > 0 or (g.started and not g.done) for g in self.games.values())
+        return not busy and not (self.fetcher and self.fetcher.is_alive())
+
     # A game nobody has open for a while is forgotten unless its copy finished, then the limit is kept
     def tidy(self, now=None):
         now = now or time.time()
@@ -600,6 +619,7 @@ def mount(stream, where=MOUNT):
 
 
 def tidy_loop(stream):
+    stamp = code_stamp()
     stream.restore()
     while True:
         time.sleep(2)
@@ -608,6 +628,17 @@ def tidy_loop(stream):
             stream.write_status()
         except Exception as e:  # noqa: BLE001
             log(f"tidy failed: {e!r}")
+        if updated(stream, stamp):
+            return
+
+
+# Ends the mount once the code changed and nothing would notice, and systemd starts the service again on the new code
+def updated(stream, stamp):
+    if code_stamp() == stamp or not stream.quiet():
+        return False
+    log("restarting on the updated HTPC Suite")
+    os.kill(os.getpid(), signal.SIGTERM)
+    return True
 
 
 def main():
