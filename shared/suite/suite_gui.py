@@ -3,6 +3,7 @@ import functools
 import json
 import os
 import sys
+import textwrap
 import threading
 import time
 
@@ -40,6 +41,8 @@ APP_ID = "HTPC.Suite"
 # The Windows installer saves the game controller icon of the Start menu shortcut here in a few sizes
 ICONS = core.SHARE / "icons"
 STATUS_LINES = 4
+# Hint lines stay about as wide as the main window
+TIP_CHARS = 70
 
 
 @functools.cache
@@ -69,6 +72,9 @@ def update_icon():
     painter.drawPolygon(QPolygon([QPoint(15, 31), QPoint(49, 31), QPoint(32, 51)]))
     painter.end()
     return QIcon(pixmap)
+
+def tip(text):
+    return "\n".join(textwrap.fill(line, TIP_CHARS) for line in text.splitlines())
 
 def add_captions(layout, c, indent=0):
     for text, style in ((c.description, ""), (c.note, "; font-style: italic")):
@@ -113,9 +119,9 @@ class ScriptRow(QWidget):
             lower = QCheckBox("Lower laptop screen to 1024x768")
             lower.setObjectName(f"{c.key}-lower")
             lower.setChecked(not core.FULL_PANEL.exists())
-            lower.setToolTip("While the laptop screen shows the bottom screen, it switches to 1024x768 so the bottom screen fills "
+            lower.setToolTip(tip("While the laptop screen shows the bottom screen, it switches to 1024x768 so the bottom screen fills "
                              "the picture sent to the phone, with less to send over the network. "
-                             "Clear it to keep the laptop screen at full resolution.")
+                             "Clear it to keep the laptop screen at full resolution."))
             lower.toggled.connect(self.lower_panel)
             self.extras.append(lower)
         # The window connects this, since the sync runs in the background and can open the save chooser
@@ -123,7 +129,7 @@ class ScriptRow(QWidget):
         if c.key == "save-sync":
             self.sync_now = QPushButton("Sync all saves")
             self.sync_now.setObjectName(f"{c.key}-now")
-            self.sync_now.setToolTip("Syncs every save on this machine with the shared folder now, then asks about any conflicts")
+            self.sync_now.setToolTip(tip("Syncs every save on this machine with the shared folder now, then asks about any conflicts"))
             self.extras.append(self.sync_now)
         if c.key == "rom-stream":
             limit = WheelSafeSpinBox()
@@ -134,13 +140,13 @@ class ScriptRow(QWidget):
             limit.setAccessibleName("Cache limit in GB")
             limit.setValue(rom_stream.limit_gb())
             limit.setKeyboardTracking(False)
-            limit.setToolTip("Saved as soon as you change it. The game cache uses the new limit within a few seconds "
-                             "and removes the games you played longest ago until the rest fit.")
+            limit.setToolTip(tip("Saved as soon as you change it. The game cache uses the new limit within a few seconds "
+                             "and removes the games you played longest ago until the rest fit."))
             limit.valueChanged.connect(rom_stream.set_limit_gb)
             self.extras.append(limit)
             choose = QPushButton("Choose games to keep")
             choose.setObjectName(f"{c.key}-choose")
-            choose.setToolTip("Pick games that stay on this PC so they play without the network")
+            choose.setToolTip(tip("Pick games that stay on this PC so they play without the network"))
             choose.clicked.connect(lambda: KeepGames(self).exec())
             self.extras.append(choose)
             clear = QPushButton("Clear cache")
@@ -269,7 +275,7 @@ class Window(QWidget):
         self.status.setWordWrap(True)
         self.add_games = QPushButton()
         self.add_games.setObjectName("add-new-games")
-        self.add_games.setToolTip("Steam closes for a moment while the shortcuts are added, then reopens in Big Picture")
+        self.add_games.setToolTip(tip("Steam closes for a moment while the shortcuts are added, then reopens in Big Picture"))
         self.add_games.clicked.connect(self.add_new_games)
         self.add_games.hide()
         self.save_conflicts = QPushButton()
@@ -284,12 +290,12 @@ class Window(QWidget):
         self.notified = set()
         self.update_all = QPushButton()
         self.update_all.setObjectName("update-all")
-        self.update_all.setToolTip("Steam might close for a moment if its game shortcuts need to point to the updated programs")
+        self.update_all.setToolTip(tip("Steam might close for a moment if its game shortcuts need to point to the updated programs"))
         self.update_all.clicked.connect(lambda: self.update_parts(sorted(self.behind)))
         self.update_all.hide()
         self.update_suite = QPushButton()
         self.update_suite.setObjectName("update-suite")
-        self.update_suite.setToolTip("Gets the newest HTPC Suite into its git checkout and reinstalls it, then restarts the tray app")
+        self.update_suite.setToolTip(tip("Gets the newest HTPC Suite into its git checkout and reinstalls it, then restarts the tray app"))
         self.update_suite.clicked.connect(self.run_suite_update)
         self.update_suite.hide()
         refresh = QPushButton("Refresh")
@@ -376,7 +382,7 @@ class Window(QWidget):
     def show_status(self, text):
         lines = text.splitlines()
         self.status.setText("\n".join(lines[-STATUS_LINES:]))
-        self.status.setToolTip(text if len(lines) > STATUS_LINES else "")
+        self.status.setToolTip(tip(text) if len(lines) > STATUS_LINES else "")
 
     # Shows the button for games the ROM link timer found while Steam was open
     # and how an update the tray started went, since the installer restarts the tray before it finishes
