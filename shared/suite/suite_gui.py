@@ -1019,7 +1019,8 @@ class KeepGames(QDialog):
         self.buttons.button(QDialogButtonBox.Save).setEnabled(not over)
 
     def save(self):
-        rom_stream.set_chosen(self.checked())
+        # Chosen games the list does not show stay chosen
+        rom_stream.set_chosen([rel for rel in self.chosen if rel not in self.items] + self.checked())
         self.accept()
 
 

@@ -1572,7 +1572,8 @@ class RomStream(unittest.TestCase):
         touch(self.tmp / "share/GC ROMs/Melee.iso")
         (self.tmp / "share/GC ROMs/Melee.iso").write_bytes(self.data)
         self.st = rom_stream.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
-        self.log = mock.patch.object(rom_stream, "LOG", self.tmp / "log")
+        self.log = mock.patch.multiple(rom_stream, LOG=self.tmp / "log", CHOSEN=self.tmp / "keep.json", STATUS=self.tmp / "status.json",
+                                       CLEAR=self.tmp / "clear")
         self.log.start()
 
     def tearDown(self):
@@ -1654,6 +1655,19 @@ class RomStream(unittest.TestCase):
         self.assertIs(st.games["GC ROMs/Melee.iso"], melee)
         self.assertEqual(sorted(rel for rel, g in st.games.items() if g.kept), ["GC ROMs/Melee.iso", "GC ROMs/Pikmin.iso"])
         self.assertFalse(st.games["GC ROMs/Mario.iso"].copies)
+
+    def test_a_missing_or_failing_chosen_game_does_not_stop_the_rest(self):
+        (self.tmp / "share/GC ROMs/Pikmin.iso").write_bytes(self.data)
+        (self.tmp / "share/GC ROMs/Mario.iso").write_bytes(self.data)
+        st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
+        games = ["GC ROMs/Gone.iso", "GC ROMs/Pikmin.iso", "GC ROMs/Mario.iso"]
+        real = st.download
+        with mock.patch.object(self.rs.threading.Thread, "start", lambda t: t.run()), \
+                mock.patch.object(st, "download", side_effect=lambda g: real(g) if g.rel != games[1] else os.pwrite(-1, b"", 0)):
+            st.keep_chosen(games, 0)
+        self.assertFalse(st.games["GC ROMs/Gone.iso"].done)
+        self.assertNotIn("GC ROMs/Pikmin.iso", st.games)
+        self.assertTrue(st.games["GC ROMs/Mario.iso"].kept)
 
     def test_an_update_restarts_the_service_only_once_no_game_is_open_or_copying(self):
         fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)

@@ -149,6 +149,8 @@ def game_of(rel):
 
 def files_of(source, rel):
     top = source / rel
+    if not top.exists():
+        raise FileNotFoundError(f"{top} is not on the share")
     if top.is_file():
         st = top.stat()
         return [(rel, st.st_size, st.st_mtime_ns)]
@@ -467,7 +469,13 @@ class Stream:
                     src = None
                 game.cancel.wait(5)
                 continue
-            os.pwrite(c.fd, data, i * CHUNK)
+            try:
+                os.pwrite(c.fd, data, i * CHUNK)
+            except OSError:
+                # Tidy may close the copy while this writes
+                if game.cancel.is_set():
+                    break
+                raise
             c.have[i] = 1
             c.left -= 1
             c.hint = i + 1
@@ -574,7 +582,13 @@ class Stream:
                 if game.started:
                     continue
                 game.started = True
-            self.download(game)
+            try:
+                self.download(game)
+            except Exception as e:
+                log(f"copy of {rel} failed, trying again later: {e}")
+                with self.lock:
+                    self.games.pop(rel, None)
+                self.forget(game, f"deleted the unfinished copy of {rel}")
 
     # A file that cannot be reached on the share counts as unchanged so kept games survive the share being away
     def unchanged(self, f, size, mtime):
