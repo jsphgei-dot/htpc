@@ -305,6 +305,26 @@ stage_all() {
     if [ -n "$release_dir" ]; then rm -rf "$release_dir"; fi
 }
 
+# Each user unit file the suite places, with its checksum
+unit_digests() {
+    local f
+    for f in "$USER_UNITS"/*.service; do
+        [ -f "$f" ] && printf '%s %s\n' "$(basename "$f")" "$(sha256sum < "$f" | cut -c1-64)"
+    done
+    return 0
+}
+
+# Restarts running units whose files changed, except the game cache, which restarts by itself once no game is open
+restart_changed_units() {
+    local name
+    while read -r name _; do
+        case "$name" in htpc-stream.service | l3r3-quit.service) continue ;; esac
+        if ! grep -qxF "$name $(sha256sum < "$USER_UNITS/$name" | cut -c1-64)" <<< "$1"; then
+            systemctl --user try-restart "$name"
+        fi
+    done < <(unit_digests)
+}
+
 # Runs the suite command line with sudo for the system parts
 suite() { HTPC_SUITE_SUDO=1 "$BIN/htpc-suite" "$@"; }
 
@@ -391,6 +411,10 @@ install_suite() {
     say "Staging the opt in parts"
     stage_all
 
+    # The unit files as they were, so units that changed restart once the new files are in
+    local units_before
+    units_before=$(unit_digests)
+
     say "Installing L3 + R3 quit and the ROM link timer (off until switched on)"
     put "$here/bin/l3r3-quit.py" "$BIN/l3r3-quit.py" 0755
     put "$here/bin/htpc-emu" "$BIN/htpc-emu" 0755
@@ -417,10 +441,12 @@ install_suite() {
         pkexec env HOME="$HOME" USER="$USER" bash "$here/install.sh" --system-files
         system_digest > "$SHARE/system.sha256"
     fi
-    systemctl --user daemon-reload
 
     say "Refreshing the parts that are switched on"
     "$BIN/htpc-suite" --refresh-files
+    # After the refresh, since it also brings new unit files for parts that are on
+    systemctl --user daemon-reload
+    restart_changed_units "$units_before"
     # The polkit rule lets the helper run without a password, so a tray update stays silent here
     if [ "$from_tray" = 1 ]; then pkexec "$HELPER" refresh; else sudo "$HELPER" refresh; fi
     install_azahar_release
