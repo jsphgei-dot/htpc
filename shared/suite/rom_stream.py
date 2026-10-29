@@ -95,27 +95,39 @@ def steam_games_played():
         except (OSError, ValueError):
             config = {}
         apps = config.get("UserLocalConfigStore", {}).get("Software", {}).get("Valve", {}).get("Steam", {}).get("apps", {})
+        grid = account / "config/grid"
         for entry in steam_games.read_shortcuts(account)[1].values():
             game = stream_game(shlex.split(entry.get("LaunchOptions", "")))
             if game:
                 # Steam keeps shortcut playtime under the signed appid
                 played = int(apps.get(str(vdf.signed(entry["appid"])), {}).get("Playtime", 0) or 0)
-                row = rows.setdefault(game, [game, 0, entry.get("AppName") or game.split("/")[-1]])
+                row = rows.setdefault(game, [game, 0, entry.get("AppName") or entry.get("appname") or game.split("/")[-1], None])
                 row[1] += played
+                # The tall Steam art, as Steam names it by the shortcut's unsigned appid
+                tall = (grid / f"{vdf.unsigned(entry['appid'])}p{ext}" for ext in (".png", ".jpg", ".jpeg", ".webp"))
+                row[3] = row[3] or next((p for p in tall if p.is_file()), None)
     return sorted(map(tuple, rows.values()), key=lambda r: (-r[1], r[2].lower()))
 
 
 # The share game a launch line plays, found through the ROM link that leads into the stream mount
 def stream_game(args):
+    # The mount by its own path and through any link above it, like /home on Fedora Atomic
+    mounts = (MOUNT, Path(os.path.realpath(MOUNT.parent)) / MOUNT.name)
     for arg in args:
         path = Path(arg)
-        # Checked from the top down so nothing past the link reaches into the stream mount
-        link = next((q for q in reversed((path, *path.parents)) if q.is_symlink()), None)
-        if link is None:
+        if not path.is_absolute():
             continue
-        target = Path(os.readlink(link)) / path.relative_to(link)
-        if target.is_relative_to(MOUNT):
-            return game_of(target.relative_to(MOUNT).as_posix())
+        here = Path(path.anchor)
+        for i, part in enumerate(path.parts[1:], 1):
+            here = here / part
+            # Links are followed from the top down, so nothing inside the stream mount is touched
+            for _ in range(40):
+                if any(here.is_relative_to(m) for m in mounts) or not here.is_symlink():
+                    break
+                here = Path(os.path.normpath(here.parent / os.readlink(here)))
+            mount = next((m for m in mounts if here.is_relative_to(m) and here != m), None)
+            if mount:
+                return game_of(here.joinpath(*path.parts[i + 1:]).relative_to(mount).as_posix())
     return None
 
 

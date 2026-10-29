@@ -1653,8 +1653,25 @@ class RomStream(unittest.TestCase):
 
         with mock.patch.object(steam_games, "accounts", return_value=[account]), \
                 mock.patch.object(steam_games, "read_shortcuts", return_value=(None, shortcuts)):
-            self.assertEqual(self.rs.steam_games_played(), [("GC ROMs/Pikmin.iso", 90, "Pikmin"),
-                                                            ("GC ROMs/Melee.iso", 5, "Melee"), ("GC ROMs/Mario.iso", 0, "Mario")])
+            touch(account / "config/grid/4294967276p.png")
+            self.assertEqual(self.rs.steam_games_played(), [("GC ROMs/Pikmin.iso", 90, "Pikmin", account / "config/grid/4294967276p.png"),
+                                                            ("GC ROMs/Melee.iso", 5, "Melee", None), ("GC ROMs/Mario.iso", 0, "Mario", None)])
+
+    def test_steam_playtime_is_found_under_a_linked_home(self):
+        # Fedora Atomic links /home to var/home, so the path to the ROM link starts with another link
+        roms = self.tmp / "var/home/roms/gc"
+        roms.mkdir(parents=True)
+        (self.tmp / "home").symlink_to("var/home")
+        (roms / "Pikmin.iso").symlink_to(self.rs.MOUNT / "GC ROMs/Pikmin.iso")
+        account = self.tmp / "userdata/1"
+        touch(account / "config/localconfig.vdf", '"UserLocalConfigStore" { }')
+        shortcuts = {"0": {"appid": -20, "appname": "Pikmin",
+                           "LaunchOptions": f'dolphin -e "{self.tmp / "home/roms/gc/Pikmin.iso"}"'}}
+        import steam_games
+
+        with mock.patch.object(steam_games, "accounts", return_value=[account]), \
+                mock.patch.object(steam_games, "read_shortcuts", return_value=(None, shortcuts)):
+            self.assertEqual(self.rs.steam_games_played(), [("GC ROMs/Pikmin.iso", 0, "Pikmin", None)])
 
     def test_kept_copies_come_back_after_a_restart_unless_the_game_changed(self):
         self.play(self.st, "GC ROMs/Melee.iso")

@@ -8,13 +8,13 @@ import textwrap
 import threading
 import time
 
-from PySide6.QtCore import QLockFile, QObject, QPoint, QProcess, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap, QPolygon
+from PySide6.QtCore import QLockFile, QObject, QPoint, QProcess, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygon, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
-    QMessageBox, QPushButton, QScrollArea, QSpinBox, QStyle, QSystemTrayIcon, QToolButton, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSpinBox, QStyle, QSystemTrayIcon, QToolButton, QVBoxLayout,
+    QWidget,
 )
 
 import rom_stream
@@ -847,45 +847,65 @@ def playtime_text(minutes):
     return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
 
 
-# Streamed games with checkboxes for the ones that stay on this PC, most played first
+# Tiles of the tall Steam art with the name and size underneath, six across
+TILE = QSize(120, 180)
+TILE_CELL = QSize(140, 252)
+TILE_COLUMNS = 6
+
+
+# Streamed games as tiles, where the ones picked stay on this PC, most played first
 class KeepGames(QDialog):
     sized = Signal(str, object)
+    drawn = Signal(str, object)
 
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle("Choose games to keep")
-        self.resize(720, 520)
         self.limit = rom_stream.limit_gb() << 30
         layout = QVBoxLayout(self)
-        intro = QLabel(f"Checked games stay on this PC so they play without the network. They count toward the "
+        intro = QLabel(f"Click the games that stay on this PC so they play without the network. They count toward the "
                        f"{rom_stream.limit_gb()} GB cache limit, and recently played games share the rest.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         status = rom_stream.read_json(rom_stream.STATUS)
         copying = {f"{g['system']}/{g['game']}": g["percent"] for g in status.get("games", [])}
         kept = {f"{k['system']}/{k['game']}": k["size"] for k in status.get("kept", [])}
-        chosen = set(rom_stream.chosen())
+        self.chosen = set(rom_stream.chosen())
         self.sizes = dict(kept)
-        self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Game", "Playtime", "Size", "Status"])
-        self.tree.setRootIsDecorated(False)
-        self.items = {}
-        for rel, minutes, name in rom_stream.steam_games_played():
+        self.tiles = QListWidget()
+        self.tiles.setObjectName("keep-games")
+        self.tiles.setViewMode(QListWidget.IconMode)
+        self.tiles.setIconSize(TILE)
+        self.tiles.setGridSize(TILE_CELL)
+        self.tiles.setResizeMode(QListWidget.Adjust)
+        self.tiles.setMovement(QListWidget.Static)
+        self.tiles.setWordWrap(True)
+        self.tiles.setSelectionMode(QListWidget.NoSelection)
+        self.tiles.itemClicked.connect(self.flip)
+        QShortcut(QKeySequence(Qt.Key_Space), self.tiles, lambda: self.flip(self.tiles.currentItem()))
+        self.items, self.names, self.art = {}, {}, {}
+        files = []
+        for rel, minutes, name, art in rom_stream.steam_games_played():
             if rel in kept:
-                where = "Kept" if rel in chosen else "Recently played"
+                where = "Kept" if rel in self.chosen else "Recently played"
             elif rel in copying:
                 where = f"Copying, {copying[rel]}% done"
             else:
                 where = "Streams from the network"
-            item = QTreeWidgetItem([name, playtime_text(minutes), size_text(kept[rel]) if rel in kept else "...", where])
-            item.setCheckState(0, Qt.Checked if rel in chosen else Qt.Unchecked)
-            item.setData(0, Qt.UserRole, rel)
-            self.tree.addTopLevelItem(item)
-            self.items[rel] = item
-        self.tree.resizeColumnToContents(1)
-        self.tree.setColumnWidth(0, 360)
-        self.tree.itemChanged.connect(self.update_total)
-        layout.addWidget(self.tree, 1)
+            item = QListWidgetItem()
+            item.setData(Qt.UserRole, rel)
+            item.setToolTip(f"{name}\n{playtime_text(minutes)}\n{where}")
+            item.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            self.tiles.addItem(item)
+            self.items[rel], self.names[rel] = item, name
+            self.art[rel] = None
+            self.draw(rel)
+            if art:
+                files.append((rel, art))
+        bar = self.tiles.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        self.tiles.setMinimumWidth(5 * TILE_CELL.width() + bar + 2 * self.tiles.frameWidth() + 4)
+        self.resize(TILE_COLUMNS * TILE_CELL.width() + bar + 2 * self.tiles.frameWidth() + 30, 640)
+        layout.addWidget(self.tiles, 1)
         self.total = QLabel()
         self.total.setObjectName("keep-total")
         layout.addWidget(self.total)
@@ -894,11 +914,13 @@ class KeepGames(QDialog):
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
         self.sized.connect(self.show_size)
+        self.drawn.connect(self.show_art)
         self.update_total()
         self.stopped = False
         self.finished.connect(self.stop)
-        missing = sorted((rel for rel in self.items if rel not in self.sizes), key=lambda rel: rel not in chosen)
+        missing = sorted((rel for rel in self.items if rel not in self.sizes), key=lambda rel: rel not in self.chosen)
         threading.Thread(target=self.measure, args=(missing,), daemon=True).start()
+        threading.Thread(target=self.load_art, args=(files,), daemon=True).start()
 
     def stop(self):
         self.stopped = True
@@ -914,25 +936,85 @@ class KeepGames(QDialog):
                 size = None
             self.sized.emit(rel, size)
 
+    # Art is read off the GUI thread as images, since a big library takes a moment to load
+    def load_art(self, files):
+        for rel, path in files:
+            if self.stopped:
+                return
+            image = QImage(str(path))
+            if not image.isNull():
+                self.drawn.emit(rel, image.scaled(TILE, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def show_art(self, rel, image):
+        self.art[rel] = QPixmap.fromImage(image)
+        self.draw(rel)
+
     def show_size(self, rel, size):
         self.sizes[rel] = size
-        self.tree.blockSignals(True)
-        self.items[rel].setText(2, "Unknown" if size is None else size_text(size))
-        self.tree.blockSignals(False)
+        self.draw(rel)
+        self.update_total()
+
+    # The art, or a plain card until it loads, with a frame and a check mark on games picked to keep
+    def draw(self, rel):
+        item = self.items[rel]
+        size = self.sizes.get(rel)
+        size = "..." if rel not in self.sizes else "Unknown" if size is None else size_text(size)
+        item.setText("\n".join(self.name_lines(self.names[rel]) + [size]))
+        tile = QPixmap(TILE)
+        tile.fill(Qt.transparent)
+        p = QPainter(tile)
+        p.setRenderHint(QPainter.Antialiasing)
+        art = self.art[rel]
+        if art:
+            p.drawPixmap((TILE.width() - art.width()) // 2, (TILE.height() - art.height()) // 2, art)
+        else:
+            p.fillRect(tile.rect(), self.palette().mid())
+        if rel in self.chosen:
+            accent = self.palette().highlight().color()
+            p.setPen(QPen(accent, 6))
+            p.drawRect(tile.rect().adjusted(3, 3, -3, -3))
+            p.setPen(Qt.NoPen)
+            p.setBrush(accent)
+            p.drawEllipse(TILE.width() - 34, 8, 26, 26)
+            p.setPen(QPen(self.palette().highlightedText().color(), 3))
+            p.drawPolyline(QPolygon([QPoint(TILE.width() - 28, 21), QPoint(TILE.width() - 23, 27), QPoint(TILE.width() - 14, 15)]))
+        p.end()
+        item.setIcon(QIcon(tile))
+        item.setData(Qt.AccessibleTextRole, f"{self.names[rel]}, {'kept' if rel in self.chosen else 'not kept'}")
+
+    # The name in at most two lines that fit under the art, so the size always shows below it
+    def name_lines(self, name):
+        fm, width = self.tiles.fontMetrics(), TILE_CELL.width() - 10
+        lines = []
+        for word in name.split():
+            if lines and fm.horizontalAdvance(f"{lines[-1]} {word}") <= width:
+                lines[-1] += f" {word}"
+            else:
+                lines.append(word)
+        if len(lines) > 2:
+            lines = [lines[0], " ".join(lines[1:])]
+        return [fm.elidedText(line, Qt.ElideRight, width) for line in lines]
+
+    def flip(self, item):
+        if item is None:
+            return
+        rel = item.data(Qt.UserRole)
+        self.chosen ^= {rel}
+        self.draw(rel)
         self.update_total()
 
     def checked(self):
-        return [rel for rel, item in self.items.items() if item.checkState(0) == Qt.Checked]
+        return [rel for rel in self.items if rel in self.chosen]
 
     def update_total(self, *_):
         picked = self.checked()
         used = sum(self.sizes.get(rel) or 0 for rel in picked)
         over = used > self.limit
-        text = f"{len(picked)} game{'s' if len(picked) != 1 else ''} checked, {size_text(used)} of {size_text(self.limit)}"
+        text = f"{len(picked)} game{'s' if len(picked) != 1 else ''} kept, {size_text(used)} of {size_text(self.limit)}"
         if any(rel not in self.sizes for rel in picked):
             text += ". Some sizes are still being checked"
         if over:
-            text += ". Uncheck some games or raise the cache limit to save"
+            text += ". Unpick some games or raise the cache limit to save"
         self.total.setText(text)
         self.buttons.button(QDialogButtonBox.Save).setEnabled(not over)
 
