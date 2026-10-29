@@ -479,12 +479,28 @@ class SteamGames(unittest.TestCase):
                 self.assertIn(f"autosave://{configs / key}", placed)
             self.assertIn("My layout", (configs / "mine/controller_switch_pro.vdf").read_text())
             self.assertFalse((configs / "switchfin").exists())
+            # A game keeping its own layout is noted, so an update never sees it as missing one
+            self.assertEqual(record["nintendo_pads"]["123"]["mine"], {"kept": True})
+            with mock.patch.object(steam_games, "RECORD", tmp / "record.json"), \
+                    mock.patch.object(steam_games, "accounts", return_value=[account]), \
+                    mock.patch.object(steam_games, "load_manifest"), mock.patch.object(steam_games, "wanted", return_value=want):
+                steam_games.write_json(steam_games.RECORD, record)
+                self.assertFalse(steam_games.pads_missing())
             steam_games.place_nintendo_pads(account, want, record)
             steam_games.remove_nintendo_pads(account, record)
             self.assertEqual((configs / "configset_controller_switch_pro.vdf").read_text(), before)
             self.assertIn("EmuDeck", (configs / "kirby/controller_switch_pro.vdf").read_text())
             self.assertFalse((configs / "emu game").exists())
             self.assertFalse((configs / "super smash bros for 3ds").exists())
+
+    def test_steam_stays_open_while_a_game_is_open(self):
+        with mock.patch.object(steam_games, "steam_running", return_value=True), \
+                mock.patch.object(steam_games, "game_running", return_value=True), \
+                mock.patch.object(steam_games.subprocess, "run") as run:
+            with self.assertRaises(RuntimeError):
+                with steam_games.SteamClosed():
+                    self.fail("wrote with a game open")
+        run.assert_not_called()
 
     def test_shipped_layout_is_placed_once_and_taken_back(self):
         tmp = Path(tempfile.mkdtemp())

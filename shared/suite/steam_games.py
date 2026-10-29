@@ -228,10 +228,35 @@ def steam_command():
     return ["steam"] if shutil.which("steam") else ["flatpak", "run", "com.valvesoftware.Steam"]
 
 
-# Closes Steam for the write and starts it again in Big Picture if it was running
+# A game Steam started, which closing Steam would end: on Linux its reaper wrapper stays open for the whole game
+def game_running():
+    import save_sync
+
+    if save_sync.emulator_running():
+        return True
+    if WINDOWS:
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+                return bool(winreg.QueryValueEx(k, "RunningAppID")[0])
+        except OSError:
+            return False
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if b"\0SteamLaunch\0" in cmdline.read_bytes():
+                return True
+        except OSError:
+            continue
+    return False
+
+
+# Closes Steam for the write and starts it again in Big Picture if it was running, never while a game is open
 class SteamClosed:
     def __enter__(self):
         self.was_running = steam_running()
+        if self.was_running and game_running():
+            raise RuntimeError("a game is open, so Steam was left running and nothing was changed. Close the game and try again")
         if self.was_running:
             print("closing Steam while the shortcuts are written")
             subprocess.run(steam_command() + ["-shutdown"], capture_output=True, **NO_WINDOW)
@@ -412,8 +437,11 @@ def place_nintendo_pads(account, want, record):
         key = configset_key(w["fields"]["appname"])
         file = configs / key / "controller_switch_pro.vdf"
         entry = sets.get(key)
-        if key not in mine:
+        how = mine.get(key)
+        # A game that keeps its own layout is noted too, so it never counts as missing one and is checked again each time
+        if how is None or how.get("kept"):
             if not replaceable(entry, file):
+                mine[key] = {"kept": True}
                 kept += 1
                 continue
             saved = None

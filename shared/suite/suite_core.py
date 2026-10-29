@@ -1989,7 +1989,7 @@ def update(keys=None, confirmed=False):
             if key in kinds:
                 KINDS[c.spec.kind].update(c)
             print(f"{c.name} updated")
-        except (SuiteError, OSError) as e:
+        except (SuiteError, OSError, RuntimeError) as e:
             problems.append(f"{c.name}: {e}")
     return problems + repoint_steam()
 
