@@ -1145,6 +1145,26 @@ class Updates(unittest.TestCase):
             core.UserFiles.disable(part)
             self.assertEqual(dest.read_text(), "[Old]\nB = 1\n")
 
+    def test_retroarch_bezels_come_back_from_emudeck_without_replacing_any(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / core.EMUDECK_OVERLAYS / "N64.cfg", "overlay0_overlay = n64.png\n")
+        touch(tmp / core.EMUDECK_OVERLAYS / "n64.png", "emudeck")
+        live = tmp / core.RETROARCH / "overlays/pegasus"
+        touch(live / "n64.png", "changed by hand")
+        with mock.patch.object(core, "HOME", tmp), mock.patch.object(core, "WINDOWS", False):
+            core.restore_overlays()
+        self.assertEqual((live / "N64.cfg").read_text(), "overlay0_overlay = n64.png\n")
+        self.assertEqual((live / "n64.png").read_text(), "changed by hand")
+
+    def test_retroarch_install_brings_back_its_bezels(self):
+        core = self.core
+        retroarch = core.BY_KEY["retroarch"]
+        with mock.patch.object(core.Flatpak, "install"), mock.patch.object(core, "apply_overrides"), \
+                mock.patch.object(core, "restore_overlays") as restore:
+            core.Flatpak.enable(retroarch, {})
+        restore.assert_called_once_with()
+
     def test_refresh_adds_missing_menu_entries_of_programs_that_are_on(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())

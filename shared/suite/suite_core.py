@@ -119,6 +119,8 @@ def winget(app):
 
 DOLPHIN = ".var/app/org.DolphinEmu.dolphin-emu/config/dolphin-emu"
 RETROARCH = ".var/app/org.libretro.RetroArch/config/retroarch"
+# The bezels the RetroArch settings point at come from EmuDeck's RetroArch setup, which keeps its own copy of them
+EMUDECK_OVERLAYS = ".config/EmuDeck/backend/configs/org.libretro.RetroArch/config/retroarch/overlays/pegasus"
 SETTINGS_FILES = (
     ("Dolphin.ini", f"{DOLPHIN}/Dolphin.ini", 0o644),
     ("GCPadNew.ini", f"{DOLPHIN}/GCPadNew.ini", 0o644),
@@ -583,6 +585,8 @@ class UserFiles(Kind):
         _save_owned(owned)
         if c.spec.settings:
             _save_base(c, enable)
+            if enable:
+                restore_overlays()
         if c.spec.reload:
             run(list(c.spec.reload))
 
@@ -599,6 +603,18 @@ def _save_base(c, enable):
     shutil.rmtree(SETTINGS_BASE / c.key, ignore_errors=True)
     if enable and (FILES / c.key).is_dir():
         shutil.copytree(FILES / c.key, SETTINGS_BASE / c.key)
+
+
+# Puts back bezels a RetroArch reinstall that cleared its data took away, leaving any that are there alone
+def restore_overlays():
+    source = HOME / EMUDECK_OVERLAYS
+    if WINDOWS or not source.is_dir():
+        return
+    for src in source.rglob("*"):
+        dest = HOME / RETROARCH / "overlays/pegasus" / src.relative_to(source)
+        if src.is_file() and not os.path.lexists(dest):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
 
 
 def file_components():
@@ -632,6 +648,8 @@ def refresh_settings():
         if not c.spec.settings:
             continue
         on = UserFiles.state(c)
+        if on:
+            restore_overlays()
         for src, dest, mode in _files(c):
             running = src is not None and save_sync.emulator_running((SETTINGS_EMULATOR.get(src.name, "retroarch"),))
             if src is not None and str(dest) not in owned and on and not running:
@@ -801,6 +819,8 @@ class Flatpak(Package):
         s = c.spec
         cls.install(s.target, c.name)
         apply_overrides(c.spec, c.name)
+        if s.target == "org.libretro.RetroArch":
+            restore_overlays()
 
     # An installed program counts as behind while it has an update or is missing its access settings
     @classmethod
