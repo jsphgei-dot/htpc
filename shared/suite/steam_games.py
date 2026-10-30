@@ -22,6 +22,8 @@ from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS,
                           toml_string, which, write_json)
 
 MANIFEST = CONFIG / "steam-games.toml"
+# The list as HTPC Suite ships it, which the installers stage for this PC's own copy
+SHIPPED = SHARE / "files/config/steam-games.toml"
 KEY_FILE = CONFIG / "steamgriddb.key"
 RECORD = SHARE / "steam-games.json"
 PENDING = SHARE / "steam-games-pending.json"
@@ -633,6 +635,8 @@ def write_text_vdf(path, data):
 
 
 def apply(manifest, art=True):
+    if art:
+        follow_shipped(manifest)
     want = wanted(load_manifest(manifest))
     key = api_key() if art else ""
     if art and not key:
@@ -874,6 +878,35 @@ def pin_games(manifest, games):
             block = re.sub(r"(?m)^(sgdb|art) = .*\n", "", block)
             parts[i] = block.rstrip("\n") + f"\nsgdb = {games[int(hit.group(1))]}\n\n"
     Path(manifest).write_text("".join(parts))
+
+
+def _pins(block):
+    return re.findall(r"(?m)^(?:sgdb|art) = .*$", block)
+
+
+# The SteamGridDB game and art HTPC Suite ships for an entry win over a pick made on this PC, so a wrong match is fixed
+def follow_shipped(manifest, shipped=None):
+    try:
+        text = Path(shipped or SHIPPED).read_text(encoding="utf-8")
+    except OSError:
+        return
+    pins = {}
+    for block in re.split(r"(?m)^(?=\[\[(?:game|app)\]\])", text):
+        hit = re.search(r"(?m)^appid = (\d+)$", block)
+        if hit and any(line.startswith("sgdb") for line in _pins(block)):
+            pins[int(hit.group(1))] = _pins(block)
+    parts = re.split(r"(?m)^(?=\[\[(?:game|app)\]\])", Path(manifest).read_text(encoding="utf-8"))
+    changed = False
+    for i, block in enumerate(parts):
+        hit = re.search(r"(?m)^appid = (\d+)$", block)
+        if hit and int(hit.group(1)) in pins and sorted(_pins(block)) != sorted(pins[int(hit.group(1))]):
+            block = re.sub(r"(?m)^(sgdb|art) = .*\n?", "", block)
+            parts[i] = block.rstrip("\n") + "\n" + "\n".join(pins[int(hit.group(1))]) + "\n\n"
+            title = re.search(r'(?m)^title = "(.*)"$', block)
+            print(f"{title.group(1) if title else hit.group(1)} now uses the SteamGridDB game HTPC Suite ships for it")
+            changed = True
+    if changed:
+        Path(manifest).write_text("".join(parts), encoding="utf-8")
 
 
 def fix(manifest, title, game):

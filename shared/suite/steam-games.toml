@@ -54,17 +54,21 @@ title = "youtube-tv-kiosk"
 appid = 2499359185
 linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/" }
 windows = { exe = '"{localappdata}/Programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '-AntiMicroX "{exe?:antimicrox.exe}"' }
+sgdb = 5329929
 
 [[app]]
 title = "Switchfin"
 appid = 3372764245
 linux = { exe = '"/usr/bin/flatpak"', start = "/usr/bin/", options = '"run" "--branch=stable" "--arch=x86_64" "--command=/app/bin/Switchfin" "fun.dragonfly.switchfin"', flatpak = "fun.dragonfly.switchfin" }
 windows = { exe = '"{exe:Switchfin.exe}"' }
+# SteamGridDB has no Switchfin, and searching for it finds an unrelated game, so it uses Jellyfin's art
+sgdb = 5321114
 
 [[app]]
 title = "Minecraft"
 appid = 2480699678
 linux = { exe = '"flatpak"', start = "./", options = "run org.prismlauncher.PrismLauncher --launch 7fa69896f3cb47698ff6d71f69fecbdb", flatpak = "org.prismlauncher.PrismLauncher" }
+sgdb = 38365
 
 [[game]]
 title = "Wipeout 3"
@@ -1036,6 +1040,7 @@ title = "Luigi's Mansion (GameCube)"
 system = "gc"
 rom = "Luigi's Mansion (USA).rvz"
 appid = 3593850304
+sgdb = 38627
 
 [[game]]
 title = "The Legend of Zelda - Spirit Tracks (Wii U)"

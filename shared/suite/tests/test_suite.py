@@ -442,6 +442,23 @@ class SettingsMerge(unittest.TestCase):
         self.assertEqual([k.text for k in root.find("e")], ["1", "3"])
 
 
+class ShippedPins(unittest.TestCase):
+    def test_art_download_follows_the_shipped_steamgriddb_game(self):
+        tmp = Path(tempfile.mkdtemp())
+        shipped, local = tmp / "shipped.toml", tmp / "local.toml"
+        touch(shipped, '[[app]]\ntitle = "Switchfin"\nappid = 1\nsgdb = 5\nart = { icon = 9 }\n\n'
+                                              '[[game]]\ntitle = "Mine"\nappid = 2\n')
+        touch(local, '[[app]]\ntitle = "Switchfin"\nappid = 1\nsgdb = 7\n\n'
+                                          '[[game]]\ntitle = "Mine"\nappid = 2\nsgdb = 3\n')
+        steam_games.follow_shipped(local, shipped)
+        m = steam_games.load_manifest(local)
+        self.assertEqual([(e["sgdb"], e.get("art")) for e in m["app"]], [(5, {"icon": 9})])
+        self.assertEqual(m["game"][0]["sgdb"], 3)
+        before = Path(local).read_text()
+        steam_games.follow_shipped(local, shipped)
+        self.assertEqual(Path(local).read_text(), before)
+
+
 class Vdf(unittest.TestCase):
     def test_round_trip(self):
         data = {"shortcuts": {"0": {"appid": vdf.signed(3000000000), "appname": "Game", "IsHidden": 0, "tags": {"0": "Fav"}}}}
