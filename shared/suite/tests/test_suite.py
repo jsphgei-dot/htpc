@@ -1103,6 +1103,31 @@ class Updates(unittest.TestCase):
             core.UserFiles.disable(part)
             self.assertFalse((tmp / "base" / part.key).exists())
 
+    def test_refresh_places_settings_files_a_newer_suite_added(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        part = core.BY_KEY["emulator-settings"]
+        (first, first_rel, _), (added, added_rel, _) = part.spec.files[0], part.spec.files[1]
+        touch(tmp / "files" / part.key / first, "[Core]\nA = 1\n")
+        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
+                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "SETTINGS_BASE", tmp / "base"), \
+                mock.patch.object(core, "AVAILABLE", [part]), mock.patch.object(core, "SCRIPTS", [part]), \
+                mock.patch("save_sync.emulator_running", return_value=False) as running:
+            core.UserFiles.enable(part, {})
+            dest = core.dest_path(added_rel)
+            touch(dest, "[Old]\nB = 1\n")
+            touch(tmp / "files" / part.key / added, "[New]\nB = 2\n")
+            running.return_value = True
+            core.refresh_settings()
+            self.assertEqual(dest.read_text(), "[Old]\nB = 1\n")
+            running.return_value = False
+            core.refresh_settings()
+            self.assertEqual(dest.read_text(), "[New]\nB = 2\n")
+            self.assertEqual(Path(f"{dest}{core.BACKUP}").read_text(), "[Old]\nB = 1\n")
+            self.assertIn(str(dest), core._owned())
+            core.UserFiles.disable(part)
+            self.assertEqual(dest.read_text(), "[Old]\nB = 1\n")
+
     def test_refresh_adds_missing_menu_entries_of_programs_that_are_on(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())

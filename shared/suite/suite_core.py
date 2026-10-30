@@ -118,7 +118,6 @@ def winget(app):
 
 
 DOLPHIN = ".var/app/org.DolphinEmu.dolphin-emu/config/dolphin-emu"
-# Core overrides that read the pad through SDL so Steam hides the real controller behind its virtual one
 RETROARCH = ".var/app/org.libretro.RetroArch/config/retroarch"
 SETTINGS_FILES = (
     ("Dolphin.ini", f"{DOLPHIN}/Dolphin.ini", 0o644),
@@ -130,6 +129,18 @@ SETTINGS_FILES = (
     ("qt-config.ini", ".config/azahar-emu/qt-config.ini", 0o644),
     ("settings.xml", ".config/Cemu/settings.xml", 0o644),
     ("controller0.xml", ".config/Cemu/controllerProfiles/controller0.xml", 0o644),
+    # Full screen with the bezels on the black bars, tuned by hand on the laptop past EmuDeck's own setup
+    ("retroarch.cfg", f"{RETROARCH}/retroarch.cfg", 0o644),
+    ("retroarch-snes.cfg", f"{RETROARCH}/config/Snes9x/snes.cfg", 0o644),
+    ("retroarch-snesna.cfg", f"{RETROARCH}/config/Snes9x/snesna.cfg", 0o644),
+    ("retroarch-nes.cfg", f"{RETROARCH}/config/Mesen/nes.cfg", 0o644),
+    ("retroarch-gba.cfg", f"{RETROARCH}/config/mGBA/gba.cfg", 0o644),
+    ("retroarch-n64.cfg", f"{RETROARCH}/config/Mupen64Plus-Next/n64.cfg", 0o644),
+    ("Snes9x.opt", f"{RETROARCH}/config/Snes9x/Snes9x.opt", 0o644),
+    ("Mesen.opt", f"{RETROARCH}/config/Mesen/Mesen.opt", 0o644),
+    ("mGBA.opt", f"{RETROARCH}/config/mGBA/mGBA.opt", 0o644),
+    ("Mupen64Plus-Next.opt", f"{RETROARCH}/config/Mupen64Plus-Next/Mupen64Plus-Next.opt", 0o644),
+    # Core overrides that read the pad through SDL so Steam hides the real controller behind its virtual one
     ("retroarch-core.cfg", f"{RETROARCH}/config/Mesen/Mesen.cfg", 0o644),
     ("retroarch-core.cfg", f"{RETROARCH}/config/Snes9x/Snes9x.cfg", 0o644),
     ("retroarch-core.cfg", f"{RETROARCH}/config/Mupen64Plus-Next/Mupen64Plus-Next.cfg", 0o644),
@@ -138,11 +149,11 @@ SETTINGS_FILES = (
     (None, "Applications/azahar.AppImage", 0o755),
     (None, "Applications/Cemu.AppImage", 0o755),
 )
-# The program each settings file belongs to, since a running emulator writes its settings back over a merge
+# The program each settings file belongs to, since a running emulator writes its settings back over a merge, and
+# every other one is RetroArch's
 SETTINGS_EMULATOR = {"Dolphin.ini": "dolphin-emu", "GCPadNew.ini": "dolphin-emu", "Hotkeys.ini": "dolphin-emu",
                      "WiimoteNew.ini": "dolphin-emu", "melonDS.toml": "melonds", "PCSX2.ini": "pcsx2",
-                     "qt-config.ini": "azahar", "settings.xml": "cemu", "controller0.xml": "cemu",
-                     "retroarch-core.cfg": "retroarch"}
+                     "qt-config.ini": "azahar", "settings.xml": "cemu", "controller0.xml": "cemu"}
 
 # Per user values that keep Game Bar and game capture from taking the Xbox button and Win+G
 GAME_BAR_VALUES = (
@@ -620,7 +631,21 @@ def refresh_settings():
     for c in file_components():
         if not c.spec.settings:
             continue
+        on = UserFiles.state(c)
         for src, dest, mode in _files(c):
+            running = src is not None and save_sync.emulator_running((SETTINGS_EMULATOR.get(src.name, "retroarch"),))
+            if src is not None and str(dest) not in owned and on and not running:
+                # A file a newer suite added to a part that is on replaces what was there, which is kept as a backup
+                backup = Path(f"{dest}{BACKUP}")
+                if os.path.lexists(dest) and not os.path.lexists(backup):
+                    dest.rename(backup)
+                _remove(dest)
+                _copy(src, dest, mode)
+                owned.add(str(dest))
+                _save_owned(owned)
+                (SETTINGS_BASE / c.key).mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, SETTINGS_BASE / c.key / src.name)
+                continue
             if src is None or str(dest) not in owned:
                 continue
             base = SETTINGS_BASE / c.key / src.name
@@ -632,7 +657,7 @@ def refresh_settings():
                     continue
             elif _same(src, base):
                 continue
-            elif save_sync.emulator_running((SETTINGS_EMULATOR.get(src.name, src.name),)):
+            elif running:
                 print(f"{src.name} gets this update's settings once its emulator is closed", file=sys.stderr)
                 continue
             else:
