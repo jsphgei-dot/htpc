@@ -1581,6 +1581,13 @@ class Ps2Cards(unittest.TestCase):
                        "Slot2_Filename = Mcd002.ps2\n")
         self.assertEqual(self.pc.slot_cards(ini, self.tmp), [self.tmp / "Mcd001.ps2"])
 
+    def test_slots_the_ini_leaves_out_use_the_pcsx2_default_cards(self):
+        ini = self.tmp / "PCSX2.ini"
+        ini.write_text("[UI]\nTheme = dark\n")
+        self.assertEqual(self.pc.slot_cards(ini, self.tmp), [self.tmp / "Mcd001.ps2", self.tmp / "Mcd002.ps2"])
+        ini.write_text("[MemoryCards]\nSlot1_Filename =\n")
+        self.assertEqual(self.pc.slot_cards(ini, self.tmp), [self.tmp / "Mcd002.ps2"])
+
 
 class RomStream(unittest.TestCase):
     def setUp(self):

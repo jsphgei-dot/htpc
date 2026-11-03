@@ -132,17 +132,19 @@ def is_blank(data):
 
 
 # Card files PCSX2 is set to use, from its slot settings in the memory card folder
+# A slot the ini never mentions keeps PCSX2's default of McdNNN.ps2 switched on, and an empty file name means no card
 def slot_cards(ini, folder):
     names = []
     try:
         text = Path(ini).read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         return []
-    for slot in ("Slot1", "Slot2"):
-        on = re.search(rf"^\s*{slot}_Enable\s*=\s*(\w+)", text, re.M)
-        name = re.search(rf"^\s*{slot}_Filename\s*=\s*(.+?)\s*$", text, re.M)
+    for n, slot in enumerate(("Slot1", "Slot2"), 1):
+        on = re.search(rf"^[ \t]*{slot}_Enable[ \t]*=[ \t]*(\w+)", text, re.M)
+        name = re.search(rf"^[ \t]*{slot}_Filename[ \t]*=[ \t]*(.*?)[ \t]*$", text, re.M)
+        name = name.group(1) if name else f"Mcd{n:03}.ps2"
         if name and (not on or on.group(1).lower() == "true"):
-            names.append(Path(folder) / name.group(1))
+            names.append(Path(folder) / name)
     return names
 
 
