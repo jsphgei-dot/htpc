@@ -658,6 +658,51 @@ class SteamGames(unittest.TestCase):
         self.assertFalse(got["user-collections.uc-mine"]["deleted"])
         self.assertEqual(record["collections"]["123"], {})
 
+    def test_a_steam_account_new_here_gets_the_shortcuts_groups_and_art_of_the_first(self):
+        import json
+        tmp = Path(tempfile.mkdtemp())
+        first, second = tmp / "steam/userdata/111", tmp / "steam/userdata/222"
+        for account in (first, second):
+            touch(account / "config/cloudstorage/cloud-storage-namespace-1.json", "[]")
+        touch(first / "config/localconfig.vdf", '"UserLocalConfigStore"\n{\n}\n')
+        want = {7: {"fields": {"appname": "Melee", "exe": '"C:\\D\\Dolphin.exe"'}, "category": "GameCube", "collection": "GameCube",
+                    "steam_input": "2", "art": {}, "sgdb": 99}}
+        record = tmp / "record.json"
+        with mock.patch.object(steam_games, "RECORD", record), mock.patch.object(steam_games, "PENDING", tmp / "pending.json"), \
+                mock.patch.object(steam_games, "BACKUP", tmp / "backup"), mock.patch.object(steam_games, "LAYOUTS", tmp / "layouts"), \
+                mock.patch.object(steam_games, "NINTENDO_PAD", tmp / "layouts/none.vdf"), \
+                mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"), \
+                mock.patch.object(steam_games, "accounts", return_value=[first]), \
+                mock.patch.object(steam_games, "load_manifest"), mock.patch.object(steam_games, "wanted", return_value=want), \
+                mock.patch.object(steam_games, "follow_shipped"), mock.patch.object(steam_games, "api_key", return_value="k"), \
+                mock.patch.object(steam_games, "resolve", return_value={7: 99}), \
+                mock.patch.object(steam_games, "art_url", return_value=(5, "https://x/a.png")), \
+                mock.patch.object(steam_games, "download", side_effect=lambda url, dest, timeout: touch(dest, "art")), \
+                mock.patch.object(steam_games, "add_new_games", return_value=[]), \
+                mock.patch.object(steam_games, "steam_running", return_value=False):
+            steam_games.apply("m")
+            self.assertEqual(steam_games.new_accounts(), [])
+            with mock.patch.object(steam_games, "accounts", return_value=[first, second]):
+                self.assertEqual(steam_games.new_accounts(), ["222"])
+                self.assertTrue(steam_games.is_applied())
+                # The second account has no localconfig.vdf yet, so its Steam Input choice waits
+                with mock.patch.object(steam_games, "art_url") as fetch:
+                    steam_games.sync("m")
+                fetch.assert_not_called()
+                self.assertEqual(steam_games.new_accounts(), [])
+                self.assertEqual(steam_games.unfinished(), ["222"])
+                shortcut = next(iter(steam_games.read_shortcuts(second)[1].values()))
+                self.assertEqual((shortcut["appname"], shortcut["tags"]), ("Melee", {"0": "GameCube"}))
+                self.assertEqual({p.name for p in (second / "config/grid").iterdir()}, {p.name for p in (first / "config/grid").iterdir()})
+                groups = json.loads((second / "config/cloudstorage/cloud-storage-namespace-1.json").read_text())
+                self.assertEqual([json.loads(e["value"])["added"] for _, e in groups], [[7]])
+                touch(second / "config/localconfig.vdf", '"UserLocalConfigStore"\n{\n}\n')
+                with mock.patch.object(steam_games, "apply", wraps=steam_games.apply) as again:
+                    steam_games.sync("m")
+                again.assert_called_once_with("m", art=False)
+                self.assertEqual(steam_games.unfinished(), [])
+                self.assertIn("UseSteamControllerConfig", (second / "config/localconfig.vdf").read_text())
+
     def test_kiosk_layout_sends_keys_and_volume(self):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
         kiosk = next(a["title"] for a in m["app"] if a["appid"] == 2499359185)

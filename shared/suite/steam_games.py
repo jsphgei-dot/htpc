@@ -329,6 +329,20 @@ def backup(account, path):
         shutil.copy2(path, dest)
 
 
+# The same art another Steam account here already has, so an account that logs in later gets it without SteamGridDB
+# Without a SteamGridDB game to match, as with no API key, the other account's art counts when the pinned artwork agrees
+def art_elsewhere(account, stem, appid, kind, pin, record):
+    for name, games in record.get("art", {}).items():
+        got = games.get(str(appid), {}).get(kind) if name != account.name else None
+        if not got or got.get("pin") != pin["pin"] or (pin["game"] and got.get("game") != pin["game"]):
+            continue
+        grid = steam_root() / "userdata" / name / "config/grid"
+        files = [grid / got["file"]] if got.get("file") else sorted(grid.glob(f"{stem}.*"))
+        if files and files[0].is_file():
+            return got, files[0]
+    return None, None
+
+
 # Places each pinned art file and skips ones already in place from an earlier run
 def place_art(account, grid, appid, w, record, key):
     placed = record.setdefault("art", {}).setdefault(account.name, {}).setdefault(str(appid), {})
@@ -339,20 +353,30 @@ def place_art(account, grid, appid, w, record, key):
         if present and (kind not in placed or {k: placed[kind].get(k) for k in pin} == pin):
             placed.setdefault(kind, dict(pin, file=None))
             continue
-        if not w["sgdb"] or not key:
+        # Without a SteamGridDB game the art already here stays, as it would without a copy to take
+        got, src = art_elsewhere(account, stem, appid, kind, pin, record) if pin["game"] or not present else (None, None)
+        if src:
+            art_id, url = got.get("id"), None
+        elif not w["sgdb"] or not key:
             continue
-        art_id, url = art_url(kind, w["sgdb"], pin["pin"], key)
-        if not url:
-            continue
-        dest = grid.path / f"{stem}{os.path.splitext(urllib.parse.urlparse(url).path)[1] or '.png'}"
+        else:
+            art_id, url = art_url(kind, w["sgdb"], pin["pin"], key)
+            if not url:
+                continue
+        ext = src.suffix if src else os.path.splitext(urllib.parse.urlparse(url).path)[1] or ".png"
+        dest = grid.path / f"{stem}{ext}"
         for old in present:
             backup(account, old)
             old.unlink()
-        download(url, dest, timeout=60)
+        if src:
+            shutil.copy2(src, dest)
+            pin = {k: got.get(k) for k in pin}
+        else:
+            download(url, dest, timeout=60)
         grid.replace(stem, dest)
         replaced = placed.get(kind, {}).get("replaced", []) if placed.get(kind, {}).get("file") else [p.name for p in present]
         placed[kind] = dict(pin, id=art_id, file=dest.name, replaced=replaced)
-        print(f"  {kind} art for {w['fields']['appname']}")
+        print(f"  {kind} art for {w['fields']['appname']}" + (f", copied from Steam account {src.parents[2].name}" if src else ""))
 
 
 # Steam Input layouts the installer stages from shared/steam-controller-layouts, one folder per shortcut title
@@ -535,10 +559,11 @@ def collection_key(name):
 
 # Puts each wanted game in its console's collection and takes the suite's games out of collections they no longer belong in
 # A collection already named for the console is used as it is, and the suite only ever adds or takes back its own games
+# False when the account has games for a collection but Steam hasn't made its cloud storage file yet
 def place_collections(account, want, record):
     path = cloud_storage(account)
     if not path.exists():
-        return
+        return not any(w.get("collection") for w in want.values())
     data = json.loads(path.read_text(encoding="utf-8"))
     where = {item[0]: i for i, item in enumerate(data)}
     live = {item[0]: json.loads(item[1]["value"]) for item in data
@@ -583,17 +608,19 @@ def place_collections(account, want, record):
             data.append(entry)
         print(f"  {name} collection now has {len(added)} games")
     if not changed:
-        return
+        return True
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, path)
+    return True
 
 
 # Steam keeps each game's Steam Input choice in localconfig.vdf under its unsigned appid: "0" forced off, "2" enabled
+# False when a game has a Steam Input choice but Steam hasn't made the account's localconfig.vdf yet
 def place_steam_input(account, want, record):
     path = account / "config/localconfig.vdf"
     if not path.exists():
-        return
+        return all(w.get("steam_input") is None for w in want.values())
     data = text_vdf.loads(path.read_text(encoding="utf-8"))
     apps = data.setdefault("UserLocalConfigStore", {}).setdefault("apps", {})
     before = record.setdefault("steam_input", {}).setdefault(account.name, {})
@@ -608,6 +635,7 @@ def place_steam_input(account, want, record):
         changed = True
     if changed:
         write_text_vdf(path, data)
+    return True
 
 
 def remove_steam_input(account, record):
@@ -665,7 +693,8 @@ def apply(manifest, art=True):
                 if w["category"]:
                     entry["tags"] = entry.get("tags") or {"0": w["category"]}
             grid = Grid(account / "config/grid")
-            if art:
+            # An account new here takes the other accounts' art even when SteamGridDB isn't asked
+            if art or account.name not in record.get("art", {}):
                 for n, (appid, w) in enumerate(want.items(), 1):
                     print(f"Art {n} of {len(want)}: {w['fields']['appname']}")
                     try:
@@ -680,8 +709,13 @@ def apply(manifest, art=True):
             for w in want.values():
                 place_layout(account, layout_folder(w["fields"]["appname"]), record)
             place_nintendo_pads(account, want, record)
-            place_collections(account, want, record)
-            place_steam_input(account, want, record)
+            missing = [what for what, done in (("collections", place_collections(account, want, record)),
+                                               ("Steam Input choices", place_steam_input(account, want, record))) if not done]
+            if missing:
+                record.setdefault("unfinished", {})[account.name] = missing
+                print(f"Steam hasn't set up the {' and '.join(missing)} for Steam account {account.name} yet, so they're added later")
+            else:
+                record.get("unfinished", {}).pop(account.name, None)
             write_json(RECORD, record)
             print(f"{len(want)} shortcuts in place for Steam account {account.name}")
     write_json(RECORD, record)
@@ -846,19 +880,37 @@ def pending():
     return read_json(PENDING).get("games", [])
 
 
-# Adds new linked games to the manifest and writes their shortcuts now when Steam is closed
+# Steam accounts that logged in here after the shortcuts went in, which get them the same way the first account did
+def new_accounts():
+    done = read_json(RECORD).get("shortcuts", {})
+    if not any(done.values()):
+        return []
+    return [a.name for a in accounts() if not done.get(a.name)]
+
+
+# Accounts whose collections or Steam Input choices waited for Steam to make their files
+def unfinished():
+    return sorted(read_json(RECORD).get("unfinished", {}))
+
+
+# Adds new linked games to the manifest and writes their shortcuts now when Steam is closed, along with any new Steam account
 # With Steam open they wait in PENDING for the tray app's button since writing means closing Steam
 def sync(manifest, art=True):
     added = add_new_games(manifest)
     waiting = pending() + [t for t in added if t not in pending()]
-    if not waiting:
+    fresh, redo = new_accounts(), unfinished()
+    if not waiting and not fresh and not redo:
         print("no new games")
         return []
     if steam_running():
-        write_json(PENDING, {"games": waiting})
-        print(f"{len(waiting)} new games wait for Steam to close or for the tray app's button")
+        if waiting:
+            write_json(PENDING, {"games": waiting})
+            print(f"{len(waiting)} new games wait for Steam to close or for the tray app's button")
+        if fresh:
+            print(f"Steam account {', '.join(fresh)} waits for Steam to close or for the tray app's button")
         return waiting
-    apply(manifest, art=art)
+    # Finishing an account only places what's on this machine, so SteamGridDB is asked only for new games or accounts
+    apply(manifest, art=art and bool(waiting or fresh))
     return waiting
 
 
@@ -962,6 +1014,7 @@ def main():
     a.add_argument("--no-art", action="store_true")
     sub.add_parser("remove", help="take back every shortcut and art file the suite placed")
     sub.add_parser("status", help="exit 0 when the shortcuts are in place")
+    sub.add_parser("new-accounts", help="list Steam accounts that logged in here after the shortcuts went in")
     sub.add_parser("stale", help="list shortcuts whose programs moved, and exit 1 when there are any")
     y = sub.add_parser("sync", help="pin newly linked games and write their shortcuts when Steam is closed")
     y.add_argument("--no-art", action="store_true")
@@ -979,6 +1032,9 @@ def main():
         remove()
     elif args.cmd == "status":
         return 0 if is_applied() else 1
+    elif args.cmd == "new-accounts":
+        for name in new_accounts():
+            print(name)
     elif args.cmd == "stale":
         moved = stale(args.manifest)
         for title in moved:

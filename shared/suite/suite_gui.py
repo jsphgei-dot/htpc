@@ -321,6 +321,7 @@ class Window(QWidget):
         self.save_conflicts.hide()
         self.conflicts_seen = set()
         self.pending_seen = 0
+        self.accounts_seen = set()
         self.behind = set()
         self.suite_behind = 0
         self.kiosk_behind = ""
@@ -438,14 +439,28 @@ class Window(QWidget):
         import steam_games
 
         games = steam_games.pending()
+        try:
+            fresh = steam_games.new_accounts()
+        except (OSError, ValueError):
+            fresh = []
         if games:
             self.add_games.setText(f"Add {len(games)} new game{'s' if len(games) != 1 else ''} to Steam")
             self.add_games.setEnabled(True)
             if len(games) > self.pending_seen and self.tray.isVisible():
                 self.tray.showMessage(APP_NAME, f"New games in the shared folder: {', '.join(games[:3])}"
                                       + (" and more" if len(games) > 3 else "") + ". Open HTPC Suite to add them to Steam.", app_icon())
+        elif fresh:
+            self.add_games.setText("Add the games to the new Steam account" if len(fresh) == 1
+                                   else f"Add the games to {len(fresh)} new Steam accounts")
+            self.add_games.setEnabled(True)
+        if set(fresh) - self.accounts_seen and self.tray.isVisible():
+            users = save_sync.steam_users()
+            names = ", ".join(users.get(a, {}).get("name") or a for a in fresh)
+            self.tray.showMessage(APP_NAME, f"The Steam account {names} is new on this PC. Open HTPC Suite to add the games, "
+                                            "groups and art to it.", app_icon())
         self.pending_seen = len(games)
-        self.add_games.setVisible(bool(games))
+        self.accounts_seen = set(fresh)
+        self.add_games.setVisible(bool(games or fresh))
         self.check_conflicts()
 
     # The background sync skips itself while a game runs, so this only ever starts it

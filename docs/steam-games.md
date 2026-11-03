@@ -69,6 +69,15 @@ When a game shows up on the shared folder, the ROM link timer links it and, with
 
 New entries are ordinary manifest entries, so `fix` and `review` work on them like on any other.
 
+## New Steam accounts
+
+Every Steam account keeps its own shortcuts, collections, art and controller layouts under `userdata/<account>`. When an account logs in on a machine for the first time after the shortcuts went in, it gets the same setup as the first one, rebuilt from the manifest and the shipped layouts rather than copied, so changes made by hand in the other account's Steam don't carry over. The art is the exception: each image is copied from an account that already has it, so a new account needs no SteamGridDB key or network.
+
+* **Steam closed:** the ROM link timer sets the account up within 15 minutes.
+* **Steam open:** the tray app shows a notification and an **Add the games to the new Steam account** button, which works like the new games button. `htpc-steam-games new-accounts` lists the accounts waiting.
+
+Steam makes an account's cloud storage file (where collections live) and `localconfig.vdf` (where the Steam Input choices live) after its first login. If either isn't there yet, the shortcuts and art still go in, and the collections or Steam Input choices are added on a later run of the timer once Steam has made the file.
+
 ## The SteamGridDB key
 
 Art downloads need a free API key from [steamgriddb.com/profile/preferences/api](https://www.steamgriddb.com/profile/preferences/api). Give it once with `--sgdb-key KEY` (`-SgdbKey KEY` on Windows), or paste it when the tray app asks. It's saved in `~/.config/htpc-suite/steamgriddb.key`, readable only by you, and never goes in the repo. Without a key, shortcuts are still written and art already on the machine is used.
