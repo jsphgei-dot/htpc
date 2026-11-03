@@ -322,6 +322,7 @@ class Window(QWidget):
         self.conflicts_seen = set()
         self.pending_seen = 0
         self.accounts_seen = set()
+        self.key_rejected_seen = False
         self.behind = set()
         self.suite_behind = 0
         self.kiosk_behind = ""
@@ -461,6 +462,10 @@ class Window(QWidget):
         self.pending_seen = len(games)
         self.accounts_seen = set(fresh)
         self.add_games.setVisible(bool(games or fresh))
+        rejected = steam_games.key_rejected()
+        if rejected and not self.key_rejected_seen and self.tray.isVisible():
+            self.tray.showMessage(APP_NAME, steam_games.REJECTED_TEXT + ".", QSystemTrayIcon.Warning)
+        self.key_rejected_seen = rejected
         self.check_conflicts()
 
     # The background sync skips itself while a game runs, so this only ever starts it
@@ -575,7 +580,11 @@ class Window(QWidget):
             return
         del self.busy["shortcuts"]
         self.rows["steam-games"].fill_art.setEnabled(True)
+        import steam_games
+
         lines = [l for l in self.all_output(proc).splitlines() if l.strip()]
+        if code == 0 and steam_games.key_rejected():
+            done = f"{done} with only the art already on this PC. {steam_games.REJECTED_TEXT}"
         self.show_status(done if code == 0 else f"{failed}: {lines[-1] if lines else proc.errorString()}")
         proc.deleteLater()
         self.check_pending()

@@ -80,6 +80,6 @@ Steam makes an account's cloud storage file (where collections live) and `localc
 
 ## The SteamGridDB key
 
-Art downloads need a free API key from [steamgriddb.com/profile/preferences/api](https://www.steamgriddb.com/profile/preferences/api). Give it once with `--sgdb-key KEY` (`-SgdbKey KEY` on Windows), or paste it when the tray app asks. It's saved in `~/.config/htpc-suite/steamgriddb.key`, readable only by you, and never goes in the repo. Without a key, shortcuts are still written and art already on the machine is used.
+Art downloads need a free API key from [steamgriddb.com/profile/preferences/api](https://www.steamgriddb.com/profile/preferences/api). Give it once with `--sgdb-key KEY` (`-SgdbKey KEY` on Windows), or paste it when the tray app asks. It's saved in `~/.config/htpc-suite/steamgriddb.key`, readable only by you, and never goes in the repo. Without a key, shortcuts are still written and art already on the machine is used. The same goes for a key SteamGridDB turns down (HTTP 401, as when the key was regenerated on the site): the shortcuts still go in, the tray app shows a notification once, and its status asks for a new key until a different one is saved.
 
 Use of SteamGridDB art is subject to SteamGridDB's terms and each artist's rights. The suite stores image IDs, not the images themselves.

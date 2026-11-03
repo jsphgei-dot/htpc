@@ -4,6 +4,7 @@ import argparse
 import base64
 import functools
 import glob
+import hashlib
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -27,6 +29,10 @@ SHIPPED = SHARE / "files/config/steam-games.toml"
 KEY_FILE = CONFIG / "steamgriddb.key"
 RECORD = SHARE / "steam-games.json"
 PENDING = SHARE / "steam-games-pending.json"
+# A short hash of the key SteamGridDB last turned down, so the tray asks for a new key until the key changes
+REJECTED = SHARE / "steamgriddb-rejected"
+REJECTED_TEXT = ("SteamGridDB turned down the API key, so no new art was downloaded. Get a new key at "
+                 "steamgriddb.com/profile/preferences/api and add it in HTPC Suite")
 CONSOLES = {"nes": "NES", "snes": "SNES", "n64": "N64", "gba": "GBA", "gb": "Game Boy", "gbc": "Game Boy Color", "nds": "DS",
             "n3ds": "3DS", "gc": "GameCube", "wii": "Wii", "wiiu": "Wii U", "ps2": "PS2", "psx": "PS1", "psp": "PSP", "switch": "Switch"}
 BACKUP = SHARE / "steam-games-backup"
@@ -291,11 +297,37 @@ def require_key():
     return key
 
 
+# Not an OSError, so the per game art errors that are skipped never swallow it and every caller stops asking SteamGridDB
+class KeyRejected(RuntimeError):
+    pass
+
+
+def fingerprint(key):
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def key_rejected():
+    key = api_key()
+    try:
+        return bool(key) and REJECTED.read_text(encoding="utf-8").strip() == fingerprint(key)
+    except OSError:
+        return False
+
+
 def sgdb_get(path, key, params=None):
     url = f"{SGDB}/{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}", "User-Agent": "htpc-suite"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code != 401:
+            raise
+        REJECTED.parent.mkdir(parents=True, exist_ok=True)
+        REJECTED.write_text(fingerprint(key), encoding="utf-8")
+        raise KeyRejected(REJECTED_TEXT) from None
+    REJECTED.unlink(missing_ok=True)
+    return data
 
 
 def sgdb_search(term, key):
@@ -669,9 +701,14 @@ def apply(manifest, art=True):
     key = api_key() if art else ""
     if art and not key:
         print("no SteamGridDB API key so only art already on this machine is used")
+    # A turned down key only costs the art, so the shortcuts still go in with the art already on this machine
     if key:
-        for appid, game in resolve(manifest, key, want).items():
-            want[appid]["sgdb"] = game
+        try:
+            for appid, game in resolve(manifest, key, want).items():
+                want[appid]["sgdb"] = game
+        except KeyRejected as e:
+            print(e)
+            key = ""
     record = read_json(RECORD)
     with SteamClosed():
         for account in accounts():
@@ -698,7 +735,12 @@ def apply(manifest, art=True):
                 for n, (appid, w) in enumerate(want.items(), 1):
                     print(f"Art {n} of {len(want)}: {w['fields']['appname']}")
                     try:
-                        place_art(account, grid, appid, w, record, key)
+                        try:
+                            place_art(account, grid, appid, w, record, key)
+                        except KeyRejected as e:
+                            print(e)
+                            key = ""
+                            place_art(account, grid, appid, w, record, key)
                     except OSError as e:
                         print(f"  art for {w['fields']['appname']} failed: {e}")
             for entry in shortcuts.values():
@@ -974,13 +1016,16 @@ def fix(manifest, title, game):
 def resolve(manifest, key, want):
     picks = {}
     missing = {appid: w for appid, w in want.items() if not w["sgdb"]}
-    for n, (appid, w) in enumerate(missing.items(), 1):
-        print(f"Looking up {n} of {len(missing)} on SteamGridDB: {w['fields']['appname']}")
-        hits = sgdb_search(clean_title(w["fields"]["appname"]), key)
-        if hits:
-            picks[appid] = hits[0]["id"]
-            print(f"  matched {w['fields']['appname']} to {hits[0]['name']} ({hits[0]['id']})")
-    pin_games(manifest, picks)
+    try:
+        for n, (appid, w) in enumerate(missing.items(), 1):
+            print(f"Looking up {n} of {len(missing)} on SteamGridDB: {w['fields']['appname']}")
+            hits = sgdb_search(clean_title(w["fields"]["appname"]), key)
+            if hits:
+                picks[appid] = hits[0]["id"]
+                print(f"  matched {w['fields']['appname']} to {hits[0]['name']} ({hits[0]['id']})")
+    finally:
+        # Matches found before a turned down key are kept
+        pin_games(manifest, picks)
     return picks
 
 
@@ -1054,4 +1099,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyRejected as e:
+        sys.exit(str(e))

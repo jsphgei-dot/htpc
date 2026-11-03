@@ -703,6 +703,42 @@ class SteamGames(unittest.TestCase):
                 self.assertEqual(steam_games.unfinished(), [])
                 self.assertIn("UseSteamControllerConfig", (second / "config/localconfig.vdf").read_text())
 
+    def test_a_turned_down_key_costs_only_the_art_until_the_key_changes(self):
+        import urllib.error
+        tmp = Path(tempfile.mkdtemp())
+        account = tmp / "steam/userdata/111"
+        (account / "config").mkdir(parents=True)
+        want = {7: {"fields": {"appname": "Melee"}, "category": "", "art": {}, "sgdb": None},
+                8: {"fields": {"appname": "Pikmin"}, "category": "", "art": {}, "sgdb": None}}
+        key = ["old"]
+        calls = []
+
+        def search(term, k):
+            calls.append(term)
+            if len(calls) > 1:
+                return steam_games.sgdb_get("search/autocomplete/x", k)
+            return [{"id": 99, "name": term}]
+
+        with mock.patch.object(steam_games, "RECORD", tmp / "record.json"), mock.patch.object(steam_games, "REJECTED", tmp / "rejected"), \
+                mock.patch.object(steam_games, "LAYOUTS", tmp / "layouts"), mock.patch.object(steam_games, "NINTENDO_PAD", tmp / "none.vdf"), \
+                mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"), \
+                mock.patch.object(steam_games, "accounts", return_value=[account]), \
+                mock.patch.object(steam_games, "load_manifest"), mock.patch.object(steam_games, "wanted", return_value=want), \
+                mock.patch.object(steam_games, "follow_shipped"), mock.patch.object(steam_games, "pin_games") as pin, \
+                mock.patch.object(steam_games, "api_key", side_effect=lambda: key[0]), \
+                mock.patch.object(steam_games, "steam_running", return_value=False), \
+                mock.patch.object(steam_games.urllib.request, "urlopen", side_effect=urllib.error.HTTPError("https://x", 401, "", {}, None)), \
+                mock.patch.object(steam_games, "sgdb_search", side_effect=search):
+            self.assertFalse(steam_games.key_rejected())
+            with self.assertRaises(steam_games.KeyRejected):
+                steam_games.sgdb_get("search/autocomplete/x", "old")
+            self.assertTrue(steam_games.key_rejected())
+            steam_games.apply("m")
+            pin.assert_called_once_with("m", {7: 99})
+            self.assertEqual(len(steam_games.read_shortcuts(account)[1]), 2)
+            key[0] = "new"
+            self.assertFalse(steam_games.key_rejected())
+
     def test_kiosk_layout_sends_keys_and_volume(self):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
         kiosk = next(a["title"] for a in m["app"] if a["appid"] == 2499359185)
