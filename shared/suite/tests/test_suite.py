@@ -989,6 +989,41 @@ class GameBarOff(unittest.TestCase):
                     pass
 
 
+class RemotePlayOff(unittest.TestCase):
+    def test_every_account_is_switched_off_a_new_one_shows_as_an_update_and_off_puts_each_back(self):
+        import suite_core
+        tmp = Path(tempfile.mkdtemp())
+        on = '"UserLocalConfigStore"\n{\n\t"streaming_v2"\n\t{\n\t\t"EnableStreaming"\t\t"1"\n\t\t"DefaultAudioDevice"\t\t"x"\n\t}\n}\n'
+        bare = '"UserLocalConfigStore"\n{\n\t"apps"\n\t{\n\t}\n}\n'
+        first, second, later = (tmp / f"userdata/{n}" for n in (111, 222, 333))
+        touch(first / "config/localconfig.vdf", on)
+        touch(second / "config/localconfig.vdf", bare)
+        touch(later / "config/localconfig.vdf", on)
+        accounts = [first, second]
+        c = suite_core.BY_KEY["remote-play-off"]
+        kind = suite_core.RemotePlayOff
+
+        def value(account):
+            return kind.streaming(account / "config/localconfig.vdf")[1].get("EnableStreaming")
+
+        with mock.patch.object(suite_core, "LEDGER", tmp / "ledger.json"), \
+                mock.patch.object(steam_games, "accounts", side_effect=lambda: accounts), \
+                mock.patch.object(steam_games, "steam_running", return_value=False):
+            self.assertFalse(kind.state(c))
+            kind.enable(c, {})
+            self.assertTrue(kind.state(c))
+            self.assertEqual((value(first), value(second)), ("0", "0"))
+            self.assertIn('"DefaultAudioDevice"\t\t"x"', (first / "config/localconfig.vdf").read_text())
+            self.assertEqual(kind.outdated([c]), set())
+            accounts.append(later)
+            self.assertEqual(kind.outdated([c]), {c.key})
+            kind.update(c)
+            self.assertEqual(value(later), "0")
+            kind.disable(c)
+            self.assertFalse(kind.state(c))
+            self.assertEqual((value(first), value(second), value(later)), ("1", None, "1"))
+
+
 class EmulatorSettings(unittest.TestCase):
     def setUp(self):
         import emulator_settings

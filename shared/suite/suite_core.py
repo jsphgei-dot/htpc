@@ -311,6 +311,13 @@ COMPONENTS = [
         note="Also stops the \"find an app to open ms-gamingoverlay\" prompt once Game Bar is uninstalled",
     ),
     Component(
+        "remote-play-off", "Steam Remote Play off",
+        "Games always run on this PC, so Steam never offers to stream them from another PC instead", "System",
+        Spec("remote-play-off"), Spec("remote-play-off"),
+        note="Applies to every Steam account here, including ones that log in later. Steam closes for a moment while it's "
+             "changed, and this PC can't be streamed to a phone or Steam Link while it's on",
+    ),
+    Component(
         "youtube-tv-kiosk", "YouTube TV kiosk", "Lets the Steam shortcut open youtube.com/tv in Brave's kiosk mode", "System",
         Spec("user-files", files=(
             ("youtube-tv-kiosk.sh", ".local/bin/youtube-tv-kiosk.sh", 0o755),
@@ -1805,6 +1812,83 @@ class Registry(Kind):
         write_json(LEDGER, ledger)
 
 
+# Turns off Steam Remote Play for every Steam account here, since with it on Steam's Play button can stream a game from another PC
+# with the same shortcut instead of running the copy on this one. Steam writes localconfig.vdf as it closes, so the change is made
+# with Steam closed, and what each account had comes back when switched off
+class RemotePlayOff(Kind):
+    @staticmethod
+    def configs():
+        import steam_games
+
+        return [p for p in (a / "config/localconfig.vdf" for a in steam_games.accounts()) if p.exists()]
+
+    @staticmethod
+    def streaming(path):
+        import text_vdf
+
+        data = text_vdf.loads(path.read_text(encoding="utf-8"))
+        return data, data.setdefault("UserLocalConfigStore", {}).setdefault("streaming_v2", {})
+
+    @staticmethod
+    def state(c):
+        return "remote-play" in read_json(LEDGER)
+
+    # An account that logged in later, or Remote Play switched back on in Steam, shows as an update that turns it off again
+    @classmethod
+    def outdated(cls, components):
+        try:
+            on = any(cls.streaming(p)[1].get("EnableStreaming") != "0" for p in cls.configs())
+        except (OSError, ValueError):
+            return set()
+        return {c.key for c in components if on and cls.state(c)}
+
+    @classmethod
+    def enable(cls, c, params):
+        import steam_games
+
+        ledger = read_json(LEDGER)
+        before = ledger.setdefault("remote-play", {})
+        try:
+            with steam_games.SteamClosed():
+                for path in cls.configs():
+                    data, streaming = cls.streaming(path)
+                    before.setdefault(path.parent.parent.name, streaming.get("EnableStreaming"))
+                    write_json(LEDGER, ledger)
+                    if streaming.get("EnableStreaming") != "0":
+                        streaming["EnableStreaming"] = "0"
+                        steam_games.write_text_vdf(path, data)
+        except RuntimeError as e:
+            raise SuiteError(str(e))
+        write_json(LEDGER, ledger)
+
+    @classmethod
+    def disable(cls, c):
+        import steam_games
+
+        ledger = read_json(LEDGER)
+        before = ledger.get("remote-play", {})
+        try:
+            with steam_games.SteamClosed():
+                for path in cls.configs():
+                    account = path.parent.parent.name
+                    if account not in before:
+                        continue
+                    data, streaming = cls.streaming(path)
+                    if before[account] is None:
+                        streaming.pop("EnableStreaming", None)
+                    else:
+                        streaming["EnableStreaming"] = before[account]
+                    steam_games.write_text_vdf(path, data)
+        except RuntimeError as e:
+            raise SuiteError(str(e))
+        ledger.pop("remote-play", None)
+        write_json(LEDGER, ledger)
+
+    @classmethod
+    def update(cls, c):
+        cls.enable(c, {})
+
+
 # The PS2 BIOS has to come from your own console, so a dump kept on the shared ROM folder is used where there is one
 def ps2_bios():
     import rom_links
@@ -1850,6 +1934,7 @@ class EmulatorSettings(Kind):
 
 KINDS = {
     "registry": Registry,
+    "remote-play-off": RemotePlayOff,
     "emulator-settings": EmulatorSettings,
     "user-files": UserFiles,
     "emudeck-hook": EmuDeckHook,
