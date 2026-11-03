@@ -158,11 +158,17 @@ SETTINGS_EMULATOR = {"Dolphin.ini": "dolphin-emu", "GCPadNew.ini": "dolphin-emu"
                      "qt-config.ini": "azahar", "settings.xml": "cemu", "controller0.xml": "cemu"}
 
 # Per user values that keep Game Bar and game capture from taking the Xbox button and Win+G
+# Windows still opens the Game Bar links on the Xbox button with Game Bar uninstalled, so they go to systray.exe, which quits at once
+NO_OP = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "systray.exe")
 GAME_BAR_VALUES = (
     (r"Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0),
     (r"Software\Microsoft\GameBar", "ShowStartupPanel", 0),
     (r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0),
     (r"System\GameConfigStore", "GameDVR_Enabled", 0),
+    *((path, name, value) for link in ("ms-gamingoverlay", "ms-gamebar") for path, name, value in (
+        (rf"Software\Classes\{link}", "URL Protocol", ""),
+        (rf"Software\Classes\{link}\shell\open\command", "", f'"{NO_OP}"'),
+    )),
 )
 
 COMPONENTS = [
@@ -1719,7 +1725,8 @@ class SaveSync(Kind):
         save_sync.ON.unlink(missing_ok=True)
 
 
-# Sets HKCU DWORD values and keeps what each was, so switching off puts back the old value or removes one that wasn't there
+# Sets HKCU DWORD or string values and keeps what each was, so switching off puts back the old value or removes one that wasn't there
+# Keys it had to make are kept in the ledger too, and switching off removes them again once they're empty
 class Registry(Kind):
     @staticmethod
     def read(path, name, hive="HKEY_CURRENT_USER"):
@@ -1731,6 +1738,22 @@ class Registry(Kind):
         except OSError:
             return None
 
+    @staticmethod
+    def exists(path):
+        import winreg
+
+        try:
+            winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, path))
+            return True
+        except OSError:
+            return False
+
+    @staticmethod
+    def write(k, name, value):
+        import winreg
+
+        winreg.SetValueEx(k, name, 0, winreg.REG_SZ if isinstance(value, str) else winreg.REG_DWORD, value)
+
     @classmethod
     def state(cls, c):
         return all(cls.read(path, name) == value for path, name, value in c.spec.files)
@@ -1741,10 +1764,16 @@ class Registry(Kind):
 
         ledger = read_json(LEDGER)
         before = ledger.setdefault("registry", {}).setdefault(c.key, {})
+        made = ledger.setdefault("registry-keys", {}).setdefault(c.key, [])
         for path, name, value in c.spec.files:
             before.setdefault(f"{path}\t{name}", cls.read(path, name))
+            parts = path.split("\\")
+            for i in range(1, len(parts) + 1):
+                sub = "\\".join(parts[:i])
+                if sub not in made and not cls.exists(sub):
+                    made.append(sub)
             with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as k:
-                winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, value)
+                cls.write(k, name, value)
         write_json(LEDGER, ledger)
 
     @classmethod
@@ -1753,6 +1782,7 @@ class Registry(Kind):
 
         ledger = read_json(LEDGER)
         before = ledger.get("registry", {}).pop(c.key, {})
+        made = ledger.get("registry-keys", {}).pop(c.key, [])
         for path, name, value in c.spec.files:
             old = before.get(f"{path}\t{name}")
             try:
@@ -1760,7 +1790,16 @@ class Registry(Kind):
                     if old is None:
                         winreg.DeleteValue(k, name)
                     else:
-                        winreg.SetValueEx(k, name, 0, winreg.REG_DWORD, old)
+                        cls.write(k, name, old)
+            except OSError:
+                pass
+        # Deepest first, and DeleteKey refuses a key that still has subkeys, so a key someone else filled in stays
+        for path in sorted(made, key=lambda p: p.count("\\"), reverse=True):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+                    if winreg.QueryInfoKey(k)[1]:
+                        continue
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
             except OSError:
                 pass
         write_json(LEDGER, ledger)

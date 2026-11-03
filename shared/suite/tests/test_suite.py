@@ -883,6 +883,30 @@ class GameBarOff(unittest.TestCase):
         finally:
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
 
+    def test_link_handler_strings_are_set_and_their_new_keys_removed(self):
+        import winreg
+        import suite_core
+        path = r"Software\htpc-suite-test"
+        values = ((path, "URL Protocol", ""), (path + r"\shell\open\command", "", '"C:\\x.exe"'))
+        c = suite_core.Component("t", "T", "", "System", None, suite_core.Spec("registry", files=values))
+        winreg.CloseKey(winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE))
+        ledger = Path(tempfile.mkdtemp()) / "ledger.json"
+        try:
+            with mock.patch.object(suite_core, "LEDGER", ledger):
+                suite_core.Registry.enable(c, {})
+                self.assertTrue(suite_core.Registry.state(c))
+                self.assertEqual(suite_core.Registry.read(path + r"\shell\open\command", ""), '"C:\\x.exe"')
+                suite_core.Registry.disable(c)
+                self.assertFalse(suite_core.Registry.exists(path + r"\shell"))
+                self.assertTrue(suite_core.Registry.exists(path))
+                self.assertIsNone(suite_core.Registry.read(path, "URL Protocol"))
+        finally:
+            for sub in (r"\shell\open\command", r"\shell\open", r"\shell", ""):
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path + sub)
+                except OSError:
+                    pass
+
 
 class EmulatorSettings(unittest.TestCase):
     def setUp(self):

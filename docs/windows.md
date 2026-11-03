@@ -42,7 +42,7 @@ It installs Python 3.13 for your user with winget if there's no Python 3.11 or n
 | L3 + R3 quit | The helper below, switched on and off through a UAC prompt |
 | Controller wake rule | `enable-controller-wake.ps1`, and `-Disable` to switch it off, through a UAC prompt |
 | Steam Big Picture at login | Steam's own `Run` registry entry with `-bigpicture`. Switching off puts back what was there |
-| Xbox Game Bar off | Four per user registry values (`UseNexusForGameBarEnabled`, `ShowStartupPanel`, `AppCaptureEnabled`, `GameDVR_Enabled`) so the controller's Xbox button goes to Steam instead of opening Game Bar. With Game Bar uninstalled it also stops the "find an app to open ms-gamingoverlay" prompt. Switching off puts back what each was |
+| Xbox Game Bar off | Four per user registry values (`UseNexusForGameBarEnabled`, `ShowStartupPanel`, `AppCaptureEnabled`, `GameDVR_Enabled`) so the controller's Xbox button goes to Steam instead of opening Game Bar. With Game Bar uninstalled Windows still opens the `ms-gamingoverlay` and `ms-gamebar` links on the Xbox button, so this also points both at `systray.exe`, which quits at once, to stop the "find a program to run this link" prompt. Switching off puts back what each was and removes the keys it made |
 | YouTube TV kiosk | The Windows release, unpacked to `%LOCALAPPDATA%\Programs\youtube-tv-kiosk`. Needs Brave and AntiMicroX |
 
 **Linux only, not offered on Windows:** autologin (it would mean storing the password in the registry, so use `netplwiz` below), USB wake (a Linux kernel setting), EmuDeck couch fixes, the phone bottom screen (it relies on X11 tools) and the emulator window rules (KWin; on Windows `play.py` places the windows instead).
