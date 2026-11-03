@@ -9,7 +9,7 @@ import sys
 import tomllib
 from pathlib import PurePosixPath
 
-from suite_common import CONFIG, SHARE, expand, toml_string
+from suite_common import CONFIG, SHARE, expand, read_link, toml_string
 
 DEFAULT_CONFIG = CONFIG / "rom-links.toml"
 # With the game streaming cache on, links go through its mirror of the share instead of straight to the share
@@ -26,6 +26,12 @@ def load(path):
     conf["share"] = expand(conf.get("share", "~/Emulation/roms-share"))
     conf["roms"] = expand(conf.get("roms", "~/Emulation/roms"))
     conf["via"] = expand(STREAM) if sys.platform != "win32" and STREAM_ON.exists() else conf["share"]
+    # On Windows the games kept on this PC link to their local copies instead
+    conf["kept_dir"], conf["kept"] = "", set()
+    if sys.platform == "win32":
+        import rom_keep
+
+        conf["kept_dir"], conf["kept"] = str(rom_keep.KEPT), rom_keep.ready()
     conf.setdefault("rule", [])
     conf.setdefault("skip", [])
     conf.setdefault("renames", {})
@@ -164,7 +170,9 @@ def plan(conf, have=None):
             inner = rel[len(rule["folder"]) + 1:]
             name = conf["renames"].get(rel) or default_name(rule, inner, is_dir)
             link = os.path.join(conf["roms"], *rule["system"].split("/"), name)
-            target = os.path.join(conf.get("via", conf["share"]), *rel.split("/"))
+            # A game is its entry two levels into the share, as the keep picker counts it
+            local = "/".join(rel.split("/")[:2]) in conf.get("kept", ())
+            target = os.path.join(conf["kept_dir"] if local else conf.get("via", conf["share"]), *rel.split("/"))
             if unsure and (have or {}).get(link) != target:
                 continue
             if links.get(link, target) != target:
@@ -176,7 +184,7 @@ def plan(conf, have=None):
 
 # Maps every symlink under the roms folder that points into the share or its streaming mirror to its target
 def existing(conf):
-    mirror = [] if sys.platform == "win32" else [expand(STREAM)]
+    mirror = [conf["kept_dir"]] if conf.get("kept_dir") else [] if sys.platform == "win32" else [expand(STREAM)]
     found, prefixes = {}, tuple({p + os.sep for p in [conf["share"], conf.get("via", conf["share"]), *mirror]})
     stack = [conf["roms"]]
     while stack:
@@ -186,7 +194,7 @@ def existing(conf):
             continue
         for entry in entries:
             if entry.is_symlink():
-                target = os.readlink(entry.path)
+                target = read_link(entry.path)
                 if target.startswith(prefixes):
                     found[entry.path] = target
             elif entry.is_dir():
@@ -269,7 +277,15 @@ def main():
     if args.capture:
         capture(conf)
     else:
+        keep = sys.platform == "win32" and not args.dry_run and not args.roms
+        if keep:
+            import rom_keep
+
+            rom_keep.fetch()
+            conf["kept"] = rom_keep.ready()
         apply(conf, args.dry_run)
+        if keep:
+            rom_keep.drop()
         if not args.dry_run and not args.roms:
             if sys.platform != "win32":
                 copy_ps2_bios(conf["share"])

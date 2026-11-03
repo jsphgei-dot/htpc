@@ -83,6 +83,14 @@ def main(argv):
     two = match is not None and len(shown) > 1
     if two:
         split(exe, files)
+    if Path(exe).name.lower() == "melonds.exe" and shown:
+        # melonDS goes fullscreen from the window it saved last, which a resolution change or closing while fullscreen can
+        # leave screen sized and off to one side, so it always starts from a window inside the main screen. On Linux the
+        # KWin rule places it instead
+        try:
+            es.patch_file(es.melonds_toml(exe), "toml", {("Instance0.Window0", "Geometry"): f'"{es.qt_geometry(shown[0])}"'}, {})
+        except OSError as e:
+            print(f"couldn't reset the melonDS window: {e}", file=sys.stderr)
     args = [f for f in flags if f not in args] + args
     try:
         proc = subprocess.Popen([exe] + args, cwd=os.getcwd())

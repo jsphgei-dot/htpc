@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from suite_common import CONFIG, HOME, SHARE, read_json, write_json  # noqa: E402
+from suite_common import CONFIG, HOME, SHARE, read_json, read_link, write_json  # noqa: E402
 
 SOURCE = HOME / "Emulation/roms-share"
 MOUNT = HOME / "Emulation/roms-stream"
@@ -111,9 +111,14 @@ def steam_games_played():
 
 
 # The share game a launch line plays, found through the ROM link that leads into the stream mount
+# On Windows, with no stream mount, the link leads into the share itself or the folder of games kept on this PC
 def stream_game(args):
     # The mount by its own path and through any link above it, like /home on Fedora Atomic
     mounts = (MOUNT, Path(os.path.realpath(MOUNT.parent)) / MOUNT.name)
+    if sys.platform == "win32":
+        import rom_keep
+
+        mounts = (SOURCE, rom_keep.KEPT)
     for arg in args:
         path = Path(arg)
         if not path.is_absolute():
@@ -125,7 +130,7 @@ def stream_game(args):
             for _ in range(40):
                 if any(here.is_relative_to(m) for m in mounts) or not here.is_symlink():
                     break
-                here = Path(os.path.normpath(here.parent / os.readlink(here)))
+                here = Path(os.path.normpath(here.parent / read_link(here)))
             mount = next((m for m in mounts if here.is_relative_to(m) and here != m), None)
             if mount:
                 return game_of(here.joinpath(*path.parts[i + 1:]).relative_to(mount).as_posix())

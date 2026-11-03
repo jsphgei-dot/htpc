@@ -989,6 +989,125 @@ class GameBarOff(unittest.TestCase):
                     pass
 
 
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
+class ScreenFit(unittest.TestCase):
+    def test_a_frame_shrinks_and_moves_inside_the_usable_area(self):
+        import suite_gui
+        area = (0, 0, 1280, 680)
+        self.assertEqual(suite_gui.fit_rect((100, 50, 520, 760), area), (100, 0, 520, 680))
+        self.assertEqual(suite_gui.fit_rect((1000, 600, 520, 300), area), (760, 380, 520, 300))
+        self.assertEqual(suite_gui.fit_rect((-50, -20, 2000, 300), area), (0, 0, 1280, 300))
+        # A second screen to the left keeps its own coordinates
+        self.assertEqual(suite_gui.fit_rect((-3000, 10, 400, 300), (-1920, 0, 1920, 1040)), (-1920, 10, 400, 300))
+
+    def test_a_window_bigger_than_the_screen_opens_inside_it(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+        app = suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        fit = suite_gui.ScreenFit(app)
+        area = app.primaryScreen().availableGeometry()
+        window = suite_gui.QWidget()
+        window.resize(area.width() + 300, area.height() + 400)
+        window.move(area.x() + area.width() // 2, area.y() + 50)
+        window.show()
+        app.processEvents()
+        app.processEvents()
+        frame = window.frameGeometry()
+        self.assertTrue(area.contains(frame), f"{frame} is not inside {area}")
+        window.close()
+        app.removeEventFilter(fit)
+
+
+@unittest.skipUnless(sys.platform == "win32", "keeping games is the Windows stand in for the streaming cache")
+class RomKeep(unittest.TestCase):
+    def setUp(self):
+        import rom_keep
+        import rom_stream
+        self.rk, self.rs = rom_keep, rom_stream
+        self.tmp = Path(tempfile.mkdtemp())
+        self.share, self.kept = self.tmp / "share", self.tmp / "kept"
+        touch(self.share / "GC ROMs/Melee.iso", "melee")
+        touch(self.share / "WiiU ROMs/Zelda [Game]/code/app.rpx", "code")
+        touch(self.share / "WiiU ROMs/Zelda [Game]/meta/meta.xml", "meta")
+        self.patches = [mock.patch.object(rom_keep, "KEPT", self.kept), mock.patch.object(rom_keep, "RECORD", self.kept / ".rec.json"),
+                        mock.patch.object(rom_keep, "PARTIAL", self.kept / ".partial"), mock.patch.object(rom_keep, "ON", self.tmp / "on"),
+                        mock.patch.object(rom_keep, "LOCK", self.tmp / "lock"), mock.patch.object(rom_stream, "SOURCE", self.share),
+                        mock.patch.object(rom_stream, "CHOSEN", self.tmp / "chosen.json"),
+                        mock.patch.object(rom_stream, "SETTINGS", self.tmp / "settings.json"),
+                        mock.patch.object(rom_stream, "STATUS", self.tmp / "status.json"), mock.patch.object(rom_stream, "RESERVE", 0),
+                        mock.patch.object(rom_stream, "LOG", self.tmp / "log")]
+        for p in self.patches:
+            p.start()
+        (self.tmp / "on").touch()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_picked_games_are_copied_whole_relinked_and_dropped_when_unpicked(self):
+        self.rs.set_chosen(["GC ROMs/Melee.iso", "WiiU ROMs/Zelda [Game]"])
+        self.assertEqual(self.rk.ready(), set())
+        self.rk.fetch()
+        self.assertEqual(self.rk.ready(), {"GC ROMs/Melee.iso", "WiiU ROMs/Zelda [Game]"})
+        self.assertEqual((self.kept / "WiiU ROMs/Zelda [Game]/meta/meta.xml").read_text(), "meta")
+        self.assertFalse((self.kept / ".partial/GC ROMs").exists())
+        status = self.rs.read_json(self.rs.STATUS)
+        self.assertEqual(sorted(k["game"] for k in status["kept"]), ["Melee.iso", "Zelda [Game]"])
+
+        conf = {"share": str(self.share), "roms": str(self.tmp / "roms"), "kept_dir": str(self.kept), "kept": self.rk.ready(),
+                "skip": [], "renames": {}, "rule": [{"folder": "GC ROMs", "system": "gc", "match": ["*.iso"]}]}
+        links = rom_links.plan(conf)
+        self.assertEqual(links[str(self.tmp / "roms/gc/Melee.iso")], str(self.kept / "GC ROMs/Melee.iso"))
+        self.assertEqual(rom_links.plan(dict(conf, kept=set()))[str(self.tmp / "roms/gc/Melee.iso")],
+                         str(self.share / "GC ROMs/Melee.iso"))
+
+        # A game changed on the share is copied again
+        touch(self.share / "GC ROMs/Melee.iso", "melee v2")
+        os.utime(self.share / "GC ROMs/Melee.iso", (time.time() + 10, time.time() + 10))
+        self.rk.fetch()
+        self.assertEqual((self.kept / "GC ROMs/Melee.iso").read_text(), "melee v2")
+
+        self.rs.set_chosen(["WiiU ROMs/Zelda [Game]"])
+        self.assertEqual(self.rk.ready(), {"WiiU ROMs/Zelda [Game]"})
+        self.rk.drop()
+        self.assertFalse((self.kept / "GC ROMs/Melee.iso").exists())
+        self.assertTrue((self.kept / "WiiU ROMs/Zelda [Game]/code/app.rpx").exists())
+        (self.tmp / "on").unlink()
+        self.assertEqual(self.rk.ready(), set())
+        self.rk.drop()
+        self.assertFalse((self.kept / "WiiU ROMs/Zelda [Game]").exists())
+
+    def test_a_game_past_the_limit_stays_on_the_share(self):
+        self.rs.set_limit_gb(0)
+        self.rs.set_chosen(["GC ROMs/Melee.iso"])
+        self.rk.fetch()
+        self.assertEqual(self.rk.ready(), set())
+        self.assertIn("doesn't fit", (self.tmp / "log").read_text())
+
+
+class ReadLink(unittest.TestCase):
+    def test_windows_link_prefixes_come_off(self):
+        import suite_common
+        for raw, plain in (("\\\\?\\C:\\Users\\x\\roms-share\\GC ROMs\\a.iso", "C:\\Users\\x\\roms-share\\GC ROMs\\a.iso"),
+                           ("\\\\?\\UNC\\100.64.0.1\\ROMs", "\\\\100.64.0.1\\ROMs"),
+                           ("/home/x/Emulation/roms-share/a.iso", "/home/x/Emulation/roms-share/a.iso")):
+            with mock.patch.object(suite_common.os, "readlink", return_value=raw):
+                self.assertEqual(suite_common.read_link("link"), plain)
+
+
+class MelonDSWindow(unittest.TestCase):
+    def test_the_saved_window_sits_inside_the_main_screen(self):
+        import base64
+        import struct
+        import emulator_settings
+        data = base64.b64decode(emulator_settings.qt_geometry((0, 0, 1360, 768)))
+        self.assertEqual(struct.unpack(">IHH", data[:8]), (0x1DD9D0CB, 3, 0))
+        left, top, right, bottom = struct.unpack(">4i", data[24:40])
+        self.assertEqual((left, top, right - left + 1, bottom - top + 1), (170, 96, 680, 384))
+        self.assertEqual(struct.unpack(">iBBi", data[40:50]), (0, 0, 0, 1360))
+        self.assertEqual(len(data), 66)
+
+
 class RemotePlayOff(unittest.TestCase):
     def test_every_account_is_switched_off_a_new_one_shows_as_an_update_and_off_puts_each_back(self):
         import suite_core

@@ -20,6 +20,14 @@ def expand(path):
     return os.path.normpath(os.path.expandvars(os.path.expanduser(path)))
 
 
+# Windows reads a link back as \\?\C:\... or \\?\UNC\SERVER\SHARE, so the prefix comes off to compare it with plain paths
+def read_link(path):
+    target = os.readlink(path)
+    if target.upper().startswith("\\\\?\\UNC\\"):
+        return "\\\\" + target[8:]
+    return target[4:] if target.startswith("\\\\?\\") else target
+
+
 def toml_string(s):
     return json.dumps(s, ensure_ascii=False)
 

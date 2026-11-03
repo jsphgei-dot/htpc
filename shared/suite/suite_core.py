@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS, download, fetch_json, installed_flatpaks, read_json,
-                          which, write_json)
+                          read_link, which, write_json)
 
 FILES = SHARE / "files"
 OWNED = SHARE / "owned"
@@ -251,6 +251,13 @@ COMPONENTS = [
         note="Linux only. Games link through ~/Emulation/roms-stream, and a game is copied only when you actually play it, "
              "never when an emulator lists your games. Close any running games before you turn it off.",
         tools=(("fusermount3", "fuse3"),),
+    ),
+    Component(
+        "rom-keep", "Keep games on this PC", "Copies the games you pick from the shared folder to this PC, so they play "
+        "without the network. The rest still play from the shared folder.", "Games",
+        None, Spec("rom-keep"),
+        note="Windows only. A picked game is copied straight away, which needs the network for a while, and is copied again "
+             "if it changes on the shared folder. Copies go in ~/Emulation/roms-kept.",
     ),
     Component(
         "save-sync", "Save sync", "Keeps game saves the same on every PC through a Saves folder in the shared folder", "Games",
@@ -1340,10 +1347,8 @@ def valid_share(server, share):
     return re.fullmatch(r"[A-Za-z0-9.\-]+", server or "") and re.fullmatch(r"[A-Za-z0-9._$\-]+", share or "")
 
 
-# Windows reads a share link back as \\?\UNC\SERVER\SHARE, so that prefix is turned back into \\
 def share_target():
-    target = os.readlink(ROM_SHARE_LINK)
-    return "\\\\" + target[8:] if target.upper().startswith("\\\\?\\UNC\\") else target
+    return read_link(ROM_SHARE_LINK)
 
 
 class RomShareLink(Kind):
@@ -1466,6 +1471,39 @@ class RomStream(UserUnit):
         rom_links.STREAM_ON.unlink(missing_ok=True)
         cls.relink()
         UserUnit.disable(c)
+
+
+# Windows has no FUSE for the streaming cache, so picked games are copied to this PC and their ROM links point at the copies
+# Switching off moves the links back to the share before the copies go, so a game never points at nothing
+class RomKeep(Kind):
+    @staticmethod
+    def state(c):
+        import rom_keep
+
+        return rom_keep.ON.exists()
+
+    @staticmethod
+    def enable(c, params):
+        import rom_keep
+
+        if not is_enabled(BY_KEY["rom-share"]):
+            raise SuiteError("turn on the shared ROM folder first, since the games are copied from it")
+        rom_keep.ON.parent.mkdir(parents=True, exist_ok=True)
+        rom_keep.ON.touch()
+        rom_keep.write_status()
+
+    @staticmethod
+    def disable(c):
+        import rom_keep
+        import rom_links
+
+        rom_keep.ON.unlink(missing_ok=True)
+        conf = rom_links.load(rom_links.DEFAULT_CONFIG)
+        if not rom_links.share_ready(conf["share"]):
+            print("The shared folder isn't reachable, so the kept games stay linked here until the next ROM link run moves them back")
+            return
+        rom_links.apply(conf)
+        rom_keep.drop()
 
 
 # The root helper copies the panel into Decky Loader's root owned plugin folder
@@ -1955,6 +1993,7 @@ KINDS = {
     "steam-games": SteamGames,
     "save-sync": SaveSync,
     "rom-stream": RomStream,
+    "rom-keep": RomKeep,
     "decky-panel": DeckyPanel,
     "decky-loader": DeckyLoader,
     "steam": Steam,

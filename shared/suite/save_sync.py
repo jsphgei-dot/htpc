@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from suite_common import HOME, LOCALAPPDATA, SHARE, WINDOWS, read_json, write_json  # noqa: E402
+from suite_common import HOME, LOCALAPPDATA, SHARE, WINDOWS, read_json, read_link, write_json  # noqa: E402
 
 SHARE_LINK = HOME / "Emulation/roms-share"
 REMOTE = SHARE_LINK / "Saves"
@@ -307,7 +307,7 @@ def prune_backups():
 # On the PC that hosts the share the link can also point at its own folder
 def share_ready():
     if WINDOWS:
-        target = os.readlink(SHARE_LINK).replace("\\\\?\\UNC\\", "\\\\") if SHARE_LINK.is_symlink() else ""
+        target = read_link(SHARE_LINK) if SHARE_LINK.is_symlink() else ""
         target = target[4:] if target.startswith("\\\\?\\") else target
         local = re.match(r"[A-Za-z]:\\", target) and os.path.isdir(target) and any(os.scandir(target))
         if not (target.startswith("\\\\") or local):

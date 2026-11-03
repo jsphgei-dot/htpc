@@ -8,7 +8,7 @@ import textwrap
 import threading
 import time
 
-from PySide6.QtCore import QLockFile, QObject, QPoint, QProcess, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QLockFile, QObject, QPoint, QProcess, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygon,
                            QShortcut)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -26,6 +26,7 @@ from htpc_suite import APP_NAME, INSTANCE_KEY
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "htpc_suite.py")
 STEAM_GAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steam_games.py")
 SAVE_SYNC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "save_sync.py")
+ROM_LINKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rom_links.py")
 # Saves a game left while the share was away go up on the next background sync
 SAVE_SYNC_MS = 15 * 60 * 1000
 PENDING_CHECK_MS = 60000
@@ -76,6 +77,77 @@ def update_icon():
     painter.drawPolygon(QPolygon([QPoint(15, 31), QPoint(49, 31), QPoint(32, 51)]))
     painter.end()
     return QIcon(pixmap)
+
+SCREEN_MARGIN = 2
+
+
+# Moves and shrinks a window's frame (x, y, width, height) to sit inside a screen's usable area, and returns the frame
+def fit_rect(frame, area):
+    x, y, width, height = frame
+    left, top, area_width, area_height = area
+    width, height = min(width, area_width), min(height, area_height)
+    return (min(max(x, left), left + area_width - width), min(max(y, top), top + area_height - height), width, height)
+
+
+# Keeps every window and dialog inside the part of its screen the taskbar leaves free, when it opens, when the resolution or
+# the screens change and when it moves to another screen, so no title bar or button ever ends up out of reach
+class ScreenFit(QObject):
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.watched = set()
+        app.installEventFilter(self)
+        app.screenAdded.connect(self.watch_screen)
+        app.screenRemoved.connect(lambda _screen: QTimer.singleShot(0, self.fit_all))
+        for screen in app.screens():
+            self.watch_screen(screen)
+
+    def watch_screen(self, screen):
+        screen.availableGeometryChanged.connect(lambda _area: self.fit_all())
+        self.fit_all()
+
+    @staticmethod
+    def fits(widget):
+        return widget.isWidgetType() and widget.isWindow() and widget.windowType() in (Qt.Window, Qt.Dialog)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Show and self.fits(obj):
+            handle = obj.windowHandle()
+            if handle is not None and id(handle) not in self.watched:
+                self.watched.add(id(handle))
+                handle.screenChanged.connect(lambda _screen, w=obj: QTimer.singleShot(0, lambda: self.fit(w)))
+            # Once shown the window has its frame and place, which the title bar and borders count in
+            QTimer.singleShot(0, lambda w=obj: self.fit(w))
+        return False
+
+    def fit_all(self):
+        for widget in self.app.topLevelWidgets():
+            if self.fits(widget) and widget.isVisible():
+                self.fit(widget)
+
+    @staticmethod
+    def fit(widget):
+        try:
+            if not widget.isVisible() or widget.isMaximized() or widget.isFullScreen():
+                return
+        except RuntimeError:
+            return
+        screen = widget.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return
+        # Windows draws the frame a pixel past what Qt counts, so a small margin keeps it clear of the taskbar
+        area = screen.availableGeometry().adjusted(SCREEN_MARGIN, SCREEN_MARGIN, -SCREEN_MARGIN, -SCREEN_MARGIN)
+        frame = widget.frameGeometry()
+        x, y, width, height = fit_rect((frame.x(), frame.y(), frame.width(), frame.height()),
+                                       (area.x(), area.y(), area.width(), area.height()))
+        extra_width, extra_height = frame.width() - widget.width(), frame.height() - widget.height()
+        if (width, height) != (frame.width(), frame.height()):
+            # A window whose layout can't go that small still keeps its minimum, and is then kept to the top left
+            widget.setMinimumSize(min(widget.minimumWidth(), width - extra_width), min(widget.minimumHeight(), height - extra_height))
+            widget.resize(width - extra_width, height - extra_height)
+        if (x, y) != (frame.x(), frame.y()):
+            widget.move(x, y)
+
 
 def tip(text):
     return "\n".join(textwrap.fill(line, TIP_CHARS) for line in text.splitlines())
@@ -156,7 +228,7 @@ class ScriptRow(QWidget):
             self.fill_art.setToolTip(tip("Downloads SteamGridDB art for games that have none. Steam closes for a moment, "
                                          "then reopens in Big Picture"))
             self.extras.append(self.fill_art)
-        if c.key == "rom-stream":
+        if c.key in ("rom-stream", "rom-keep"):
             limit = WheelSafeSpinBox()
             limit.setObjectName(f"{c.key}-limit")
             limit.setRange(1, 1000)
@@ -166,7 +238,8 @@ class ScriptRow(QWidget):
             limit.setValue(rom_stream.limit_gb())
             limit.setKeyboardTracking(False)
             limit.setToolTip(tip("Saved as soon as you change it. The game cache uses the new limit within a few seconds "
-                             "and removes the games you played longest ago until the rest fit."))
+                             "and removes the games you played longest ago until the rest fit." if c.key == "rom-stream" else
+                             "Saved as soon as you change it. The games you keep together stay under this size."))
             limit.valueChanged.connect(rom_stream.set_limit_gb)
             self.extras.append(limit)
             choose = QPushButton("Choose games to keep")
@@ -174,10 +247,11 @@ class ScriptRow(QWidget):
             choose.setToolTip(tip("Pick games that stay on this PC so they play without the network"))
             choose.clicked.connect(lambda: KeepGames(self).exec())
             self.extras.append(choose)
-            clear = QPushButton("Clear cache")
-            clear.setObjectName(f"{c.key}-clear")
-            clear.clicked.connect(self.clear_cache)
-            self.extras.append(clear)
+            if c.key == "rom-stream":
+                clear = QPushButton("Clear cache")
+                clear.setObjectName(f"{c.key}-clear")
+                clear.clicked.connect(self.clear_cache)
+                self.extras.append(clear)
             # How much the cache holds now, read from the status the cache service rewrites every two seconds
             self.cache_used = QLabel()
             self.cache_used.setObjectName(f"{c.key}-used")
@@ -213,7 +287,7 @@ class ScriptRow(QWidget):
             w.setVisible(enabled and not busy)
         if self.sgdb:
             self.sgdb.setText(("Change" if core.SGDB_KEY.unless_exists.exists() else "Add") + " SteamGridDB key")
-        if self.c.key == "rom-stream":
+        if self.c.key in ("rom-stream", "rom-keep"):
             if enabled and not busy:
                 self.show_cache_used()
                 self.cache_timer.start(CACHE_CHECK_MS)
@@ -226,6 +300,15 @@ class ScriptRow(QWidget):
 
     def show_cache_used(self):
         status = rom_stream.read_json(rom_stream.STATUS)
+        if self.c.key == "rom-keep":
+            # Written by each copy run rather than a running service, so it's never out of date for being old
+            kept, copying = status.get("kept", []), status.get("games", [])
+            text = f"{len(kept)} game{'s' if len(kept) != 1 else ''} kept, {size_text(status.get('used', 0))} of " \
+                   f"{size_text(rom_stream.limit_gb() << 30)}"
+            if copying and time.time() - status.get("time", 0) <= CACHE_FRESH:
+                text += ". Copying " + ", ".join(f"{g['game']} ({g['percent']}%)" for g in copying)
+            self.cache_used.setText(text)
+            return
         if time.time() - status.get("time", 0) > CACHE_FRESH:
             self.cache_used.setText("Cache size unknown, since the cache service isn't running")
         elif "used" not in status:
@@ -924,7 +1007,9 @@ class KeepGames(QDialog):
         self.limit = rom_stream.limit_gb() << 30
         layout = QVBoxLayout(self)
         intro = QLabel(f"Click the games that stay on this PC so they play without the network. They count toward the "
-                       f"{rom_stream.limit_gb()} GB cache limit, and recently played games share the rest.")
+                       f"{rom_stream.limit_gb()} GB cache limit, and recently played games share the rest." if not core.WINDOWS else
+                       f"Click the games that stay on this PC so they play without the network. They're copied as soon as "
+                       f"you save, up to {rom_stream.limit_gb()} GB together, and the rest play from the shared folder.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         status = rom_stream.read_json(rom_stream.STATUS)
@@ -951,7 +1036,7 @@ class KeepGames(QDialog):
             elif rel in copying:
                 where = f"Copying, {copying[rel]}% done"
             else:
-                where = "Streams from the network"
+                where = "Plays from the shared folder" if core.WINDOWS else "Streams from the network"
             item = QListWidgetItem()
             item.setData(Qt.UserRole, rel)
             item.setToolTip(f"{name}\n{playtime_text(minutes)}\n{where}")
@@ -963,7 +1048,10 @@ class KeepGames(QDialog):
             if art:
                 files.append((rel, art))
         bar = self.tiles.style().pixelMetric(QStyle.PM_ScrollBarExtent)
-        self.tiles.setMinimumWidth(5 * TILE_CELL.width() + bar + 2 * self.tiles.frameWidth() + 4)
+        # Five tiles across at least, unless the screen itself is narrower
+        screen = (parent.screen() if parent else None) or QApplication.primaryScreen()
+        room = screen.availableGeometry().width() - 60 if screen else 1 << 20
+        self.tiles.setMinimumWidth(min(5 * TILE_CELL.width() + bar + 2 * self.tiles.frameWidth() + 4, room))
         self.resize(TILE_COLUMNS * TILE_CELL.width() + bar + 2 * self.tiles.frameWidth() + 30, 640)
         layout.addWidget(self.tiles, 1)
         self.total = QLabel()
@@ -1081,6 +1169,9 @@ class KeepGames(QDialog):
     def save(self):
         # Chosen games the list does not show stay chosen
         rom_stream.set_chosen([rel for rel in self.chosen if rel not in self.items] + self.checked())
+        if core.WINDOWS:
+            # The ROM link run copies the new picks and moves their links now, instead of on its next 15 minute turn
+            QProcess.startDetached(PYTHON, [ROM_LINKS])
         self.accept()
 
 
@@ -1270,6 +1361,7 @@ def run(hidden):
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName("htpc-suite")
     app.setQuitOnLastWindowClosed(False)
+    app.screen_fit = ScreenFit(app)
     # Only the copy holding the lock runs, and a lock whose process died is taken over, so two launches at once
     # or one during another's start up never leave two tray apps
     core.SHARE.mkdir(parents=True, exist_ok=True)
