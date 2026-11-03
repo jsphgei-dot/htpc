@@ -260,13 +260,17 @@ def game_running():
 
 
 # Closes Steam for the write and starts it again in Big Picture if it was running, never while a game is open
+# The reason finishes the line saying why Steam is closing
 class SteamClosed:
+    def __init__(self, reason="the shortcuts are written"):
+        self.reason = reason
+
     def __enter__(self):
         self.was_running = steam_running()
         if self.was_running and game_running():
             raise RuntimeError("a game is open, so Steam was left running and nothing was changed. Close the game and try again")
         if self.was_running:
-            print("closing Steam while the shortcuts are written")
+            print(f"closing Steam while {self.reason}")
             subprocess.run(steam_command() + ["-shutdown"], capture_output=True, **NO_WINDOW)
             for _ in range(120):
                 if not steam_running():
@@ -767,7 +771,7 @@ def apply(manifest, art=True):
 # Takes back every shortcut and art file the suite placed and puts back what it replaced
 def remove():
     record = read_json(RECORD)
-    with SteamClosed():
+    with SteamClosed("the shortcuts are taken back"):
         for account in accounts():
             path, shortcuts = read_shortcuts(account)
             index = by_appid(shortcuts)

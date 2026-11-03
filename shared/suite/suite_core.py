@@ -1535,7 +1535,7 @@ class Steam(Elevated):
         import steam_games
 
         native = HOME / ".local/share/Steam"
-        with steam_games.SteamClosed():
+        with steam_games.SteamClosed("it moves to the Steam package for this system"):
             elevate(["enable", c.key])
             if STEAM_FLATPAK in installed_flatpaks():
                 check(["flatpak", "uninstall", "-y", STEAM_FLATPAK], "removing flatpak Steam")
@@ -1849,7 +1849,7 @@ class RemotePlayOff(Kind):
         ledger = read_json(LEDGER)
         before = ledger.setdefault("remote-play", {})
         try:
-            with steam_games.SteamClosed():
+            with steam_games.SteamClosed("Remote Play is switched off"):
                 for path in cls.configs():
                     data, streaming = cls.streaming(path)
                     before.setdefault(path.parent.parent.name, streaming.get("EnableStreaming"))
@@ -1868,7 +1868,7 @@ class RemotePlayOff(Kind):
         ledger = read_json(LEDGER)
         before = ledger.get("remote-play", {})
         try:
-            with steam_games.SteamClosed():
+            with steam_games.SteamClosed("Remote Play is put back"):
                 for path in cls.configs():
                     account = path.parent.parent.name
                     if account not in before:
