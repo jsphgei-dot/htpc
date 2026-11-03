@@ -82,6 +82,22 @@ def cover(hwnd, rect):
     user32.SetWindowPos(hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
 
 
+# Moves and sizes a window and leaves its frame as it is
+def move(hwnd, rect):
+    left, top, width, height = rect
+    user32.SetWindowPos(hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_SHOWWINDOW)
+
+
+# Whether a window has a title bar, which fullscreen windows drop
+def framed(hwnd):
+    return bool(user32.GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION)
+
+
+# A minimized window sits far off screen and a maximized one a few pixels past it, both on purpose
+def minimized_or_maximized(hwnd):
+    return bool(user32.IsIconic(hwnd) or user32.IsZoomed(hwnd))
+
+
 def window_rect(hwnd):
     r = wintypes.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(r))

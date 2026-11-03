@@ -1095,17 +1095,45 @@ class ReadLink(unittest.TestCase):
                 self.assertEqual(suite_common.read_link("link"), plain)
 
 
-class MelonDSWindow(unittest.TestCase):
-    def test_the_saved_window_sits_inside_the_main_screen(self):
-        import base64
-        import struct
-        import emulator_settings
-        data = base64.b64decode(emulator_settings.qt_geometry((0, 0, 1360, 768)))
-        self.assertEqual(struct.unpack(">IHH", data[:8]), (0x1DD9D0CB, 3, 0))
-        left, top, right, bottom = struct.unpack(">4i", data[24:40])
-        self.assertEqual((left, top, right - left + 1, bottom - top + 1), (170, 96, 680, 384))
-        self.assertEqual(struct.unpack(">iBBi", data[40:50]), (0, 0, 0, 1360))
-        self.assertEqual(len(data), 66)
+@unittest.skipUnless(sys.platform == "win32", "play.py places Windows emulator windows")
+class GameWindows(unittest.TestCase):
+    def test_fullscreen_snaps_to_the_main_screen_and_a_stray_window_moves_back_in(self):
+        import play
+        screen = (0, 0, 1360, 768)
+        self.assertIsNone(play.placement(screen, screen))
+        # melonDS went fullscreen from a screen sized window it had saved at 352,89
+        self.assertEqual(play.placement((352, 89, 1360, 768), screen), ("cover", screen))
+        # and then came up borderless at 0,1 and 1360x726, short of the screen with the taskbar showing below it
+        self.assertEqual(play.placement((0, 1, 1360, 726), screen, framed=False), ("cover", screen))
+        self.assertIsNone(play.placement((0, 1, 1360, 726), screen, framed=True))
+        self.assertIsNone(play.placement((100, 100, 640, 480), screen))
+        self.assertIsNone(play.placement((100, 100, 640, 480), screen, framed=False))
+        self.assertEqual(play.placement((1000, 600, 640, 480), screen), ("move", (720, 288, 640, 480)))
+        self.assertEqual(play.placement((-50, 10, 1500, 500), screen), ("move", (0, 10, 1360, 500)))
+        # A second screen to the left keeps its own coordinates
+        self.assertEqual(play.placement((-1900, 0, 1920, 1080), (-1920, 0, 1920, 1080)), ("cover", (-1920, 0, 1920, 1080)))
+
+    def test_windows_are_watched_until_they_stay_put(self):
+        import threading
+        import play
+        rects = {1: (352, 89, 1360, 768), 2: (5, 5, 300, 200), 3: (2000, 0, 800, 600)}
+        moves = []
+
+        def place(how):
+            def act(hwnd, rect):
+                moves.append((how, hwnd, rect))
+                rects[hwnd] = rect
+            return act
+
+        with mock.patch.object(play.screens, "windows", return_value=[(1, "melonDS"), (2, "dialog"), (3, "[w2] bottom")]), \
+                mock.patch.object(play.screens, "window_rect", side_effect=lambda h: rects[h]), \
+                mock.patch.object(play.screens, "minimized_or_maximized", return_value=False), \
+                mock.patch.object(play.screens, "framed", return_value=True), \
+                mock.patch.object(play.screens, "cover", side_effect=place("cover")), \
+                mock.patch.object(play.screens, "move", side_effect=place("move")), \
+                mock.patch.object(play.time, "sleep"):
+            play.settle({7}, lambda t: t.startswith("[w2]"), (0, 0, 1360, 768), threading.Event())
+        self.assertEqual(moves, [("cover", 1, (0, 0, 1360, 768))])
 
 
 class RemotePlayOff(unittest.TestCase):

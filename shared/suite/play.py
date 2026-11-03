@@ -66,6 +66,49 @@ def place(pids, match, rect, stop):
         time.sleep(0.5)
 
 
+# Where a game window belongs on the main screen, or None when it's fine where it is. One at least as big as the screen, or
+# a borderless one covering nearly all of it, was meant to be fullscreen and is put exactly on it, since an emulator can go
+# fullscreen from a window it saved off to one side (melonDS once came up at 0,1 and 1360x726 on a 1360x768 screen, with
+# the taskbar showing below it), and a smaller one partly off the screen moves back inside it
+NEARLY = 0.9
+
+
+def placement(rect, screen, framed=True):
+    x, y, width, height = rect
+    left, top, screen_width, screen_height = screen
+    if rect == screen:
+        return None
+    if (width >= screen_width and height >= screen_height) or \
+            (not framed and width >= screen_width * NEARLY and height >= screen_height * NEARLY):
+        return "cover", screen
+    width, height = min(width, screen_width), min(height, screen_height)
+    fitted = (min(max(x, left), left + screen_width - width), min(max(y, top), top + screen_height - height), width, height)
+    return None if fitted == rect else ("move", fitted)
+
+
+# Keeps every emulator window on the main screen while the game settles, since games resize their windows as they load
+# The bottom screen window that place() puts on a second screen is skipped
+SETTLE_CHECKS = 20
+
+
+def settle(pids, skip, screen, stop, wait=120):
+    end, steady, seen = time.monotonic() + wait, 0, False
+    while not stop.is_set() and steady < SETTLE_CHECKS:
+        moved = False
+        for hwnd, title in screens.windows(pids):
+            if (skip and skip(title)) or screens.minimized_or_maximized(hwnd):
+                continue
+            seen = True
+            where = placement(screens.window_rect(hwnd), screen, screens.framed(hwnd))
+            if where:
+                (screens.cover if where[0] == "cover" else screens.move)(hwnd, where[1])
+                moved = True
+        if not seen and time.monotonic() > end:
+            return
+        steady = steady + 1 if seen and not moved else 0
+        time.sleep(0.5)
+
+
 # A save sync problem is written to its log and never keeps a game from starting or closing
 def sync_saves(step):
     try:
@@ -83,14 +126,6 @@ def main(argv):
     two = match is not None and len(shown) > 1
     if two:
         split(exe, files)
-    if Path(exe).name.lower() == "melonds.exe" and shown:
-        # melonDS goes fullscreen from the window it saved last, which a resolution change or closing while fullscreen can
-        # leave screen sized and off to one side, so it always starts from a window inside the main screen. On Linux the
-        # KWin rule places it instead
-        try:
-            es.patch_file(es.melonds_toml(exe), "toml", {("Instance0.Window0", "Geometry"): f'"{es.qt_geometry(shown[0])}"'}, {})
-        except OSError as e:
-            print(f"couldn't reset the melonDS window: {e}", file=sys.stderr)
     args = [f for f in flags if f not in args] + args
     try:
         proc = subprocess.Popen([exe] + args, cwd=os.getcwd())
@@ -98,6 +133,8 @@ def main(argv):
         stop = threading.Event()
         if two:
             threading.Thread(target=place, args=({proc.pid}, match, shown[1], stop), daemon=True).start()
+        if shown:
+            threading.Thread(target=settle, args=({proc.pid}, match if two else None, shown[0], stop), daemon=True).start()
         code = proc.wait()
         stop.set()
     finally:

@@ -1,10 +1,8 @@
 # Couch settings for the Windows emulators: Steam Input pads as players 1 to 4, fullscreen, and no first run prompts
 # Only the keys listed here are changed, and the value each had before is kept so switching off puts it back
-import base64
 import hashlib
 import os
 import re
-import struct
 from pathlib import Path
 
 from suite_common import HOME, LOCALAPPDATA, SHARE, download, read_json, write_json
@@ -224,16 +222,6 @@ def pcsx2_files(bios=None):
 # melonDS reads raw SDL joysticks: a button index, a hat (0x100 | dir) and an axis direction can share one value
 MELONDS_PAD = {"A": 1, "B": 0, "X": 3, "Y": 2, "L": 4, "R": 5, "Select": 6, "Start": 7,
                "Up": 0x01110101, "Down": 0x01010104, "Left": 0x00110108, "Right": 0x00010102}
-
-
-# A Qt saved window (QWidget::saveGeometry version 3) for a plain window inside a screen given as (left, top, width, height)
-# It sits an eighth in from the top left at half the screen's size, which stays on the screen up to 175% display scaling
-def qt_geometry(screen):
-    left, top, width, height = screen
-    x, y, w, h = left + width // 8, top + height // 8, width // 2, height // 2
-    rect = struct.pack(">4i", x, y, x + w - 1, y + h - 1)
-    data = struct.pack(">IHH", 0x1DD9D0CB, 3, 0) + rect + rect + struct.pack(">iBBi", 0, 0, 0, width) + rect
-    return base64.b64encode(data).decode()
 
 
 # The official Windows build keeps its config next to the exe, so the real file behind winget's link is used
