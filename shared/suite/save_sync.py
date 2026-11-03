@@ -383,20 +383,35 @@ def switch(old, new, report):
         switch(journal["to"], new, report)
 
 
+# Each result goes in the log the moment it happens, so a long sync can be watched while it runs
+NOTE_WORDS = {"pushed": "sent", "pulled": "brought in", "conflicts": "conflict", "errors": "error"}
+PROGRESS_SECONDS = 10
+
+
+def note(report, kind, item):
+    report[kind].append(item)
+    log(f"{NOTE_WORDS[kind]} {item}")
+
+
 def sync_set(acct, state, name, root, include, exclude, when, report, label):
     local = scan(root, include, exclude) if root.is_dir() else {}
     remote_root = REMOTE / acct / name
     remote = scan(remote_root, ["**"], []) if remote_root.is_dir() else {}
     base, conflicts = state["base"], state["conflicts"]
     lcache, rcache = state["stat"]["local"], state["stat"]["remote"]
-    for rel in sorted(set(local) | set(remote)):
+    names = sorted(set(local) | set(remote))
+    shown = time.monotonic()
+    for n, rel in enumerate(names, 1):
+        if time.monotonic() - shown >= PROGRESS_SECONDS:
+            shown = time.monotonic()
+            log(f"{label}{name}: {n - 1} of {len(names)} files checked")
         key = f"{name}/{rel}"
         if key in conflicts:
             continue
         try:
             here = digest(local[rel], lcache, key) if rel in local else None
         except OSError as e:
-            report["errors"].append(f"{label}{key}: {e}")
+            note(report, "errors", f"{label}{key}: {e}")
             continue
         try:
             shared = digest(remote[rel], rcache, key) if rel in remote else None
@@ -412,18 +427,18 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
                 raise Offline(str(e))
             digest(remote_root / rel, rcache, key)
             base[key] = here
-            report["pushed"].append(label + key)
+            note(report, "pushed", label + key)
         elif here is None or here == was:
             dest = root / rel
             try:
                 backup(dest, f"{acct}/{key}", when)
                 copy(remote[rel], dest)
             except OSError as e:
-                report["errors"].append(f"{label}{key}: {e}")
+                note(report, "errors", f"{label}{key}: {e}")
                 continue
             digest(dest, lcache, key)
             base[key] = shared
-            report["pulled"].append(label + key)
+            note(report, "pulled", label + key)
         else:
             try:
                 copy(remote[rel], account_dir(acct) / "conflicts" / key)
@@ -431,8 +446,7 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
                 raise Offline(str(e))
             conflicts[key] = {"here": here, "shared": shared, "here_time": local[rel].stat().st_mtime,
                               "shared_time": remote[rel].stat().st_mtime}
-            report["conflicts"].append(label + key)
-            log(f"conflict {label}{key}")
+            note(report, "conflicts", label + key)
 
 
 # PCSX2 card files become folder cards first, so two machines' PS2 saves merge per game instead of one card winning
@@ -448,7 +462,7 @@ def convert_cards(report):
             saves = ps2_cards.convert(card)
             log(f"turned the PCSX2 card {card.name} into a folder card with {saves} saves, the old card is {card.name}{ps2_cards.BACKUP}")
         except (ps2_cards.CardError, OSError) as e:
-            report["errors"].append(f"pcsx2/{card.name}: left as a card file, since {e}")
+            note(report, "errors", f"pcsx2/{card.name}: left as a card file, since {e}")
 
 
 # The logged in account syncs the emulator folders, and every stashed account syncs its stash
@@ -479,12 +493,15 @@ def sync_account(acct, sets, online, report, label=""):
 
 def sync(timeout=15):
     report = {"pushed": [], "pulled": [], "conflicts": [], "errors": [], "offline": False, "account": None}
+    started = time.monotonic()
     owner = read_owner()
     active = steam_account() or owner
     if active is None:
         log("no Steam account has logged in on this machine, so nothing synced")
         report["errors"].append("no Steam account")
         return report
+    name = steam_users().get(active, {}).get("name")
+    log(f"sync started for Steam account {active}" + (f" ({name})" if name else ""))
     if owner is None:
         # Saves already on this machine belong to the account logged in when sync first runs
         write_owner(active)
@@ -502,9 +519,9 @@ def sync(timeout=15):
     if not online:
         log("share unreachable, will retry")
     prune_backups()
-    for kind in ("pushed", "pulled", "errors"):
-        for key in report[kind]:
-            log(f"{ {'pushed': 'sent', 'pulled': 'brought in', 'errors': 'error'}[kind]} {key}")
+    counts = ", ".join(f"{len(report[k])} {NOTE_WORDS[k]}" + ("s" if k in ("conflicts", "errors") and len(report[k]) != 1 else "")
+                       for k in NOTE_WORDS if report[k])
+    log(f"sync finished in {time.monotonic() - started:.0f}s" + (f": {counts}" if counts else ", nothing changed"))
     return report
 
 

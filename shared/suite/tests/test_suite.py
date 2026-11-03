@@ -1422,6 +1422,29 @@ class SaveSync(unittest.TestCase):
     def read(self, machine, name):
         return (self.tmp / machine / "saves" / name).read_text()
 
+    def test_each_result_is_logged_while_the_sync_runs_and_a_summary_at_the_end(self):
+        self.save("a", "Kart.sav", "one")
+        self.save("a", "Zelda.sav", "two")
+        seen = []
+        real_copy = self.ss.copy
+
+        # The log is read part way through, the way the tray's log window reads it
+        def copy(src, dest):
+            seen.append((self.tmp / "log").read_text() if (self.tmp / "log").exists() else "")
+            real_copy(src, dest)
+
+        clock = iter(range(0, 1000, 11))
+        with mock.patch.object(self.ss, "copy", side_effect=copy), \
+                mock.patch.object(self.ss.time, "monotonic", side_effect=lambda: next(clock)):
+            self.on("a", self.ss.sync)
+        self.assertIn("sent melonds/Kart.sav", seen[1])
+        log = (self.tmp / "log").read_text()
+        self.assertIn("sync started for Steam account 100", log)
+        self.assertIn("melonds: 1 of 2 files checked", log)
+        self.assertRegex(log, r"sync finished in \d+s: 2 sent\n")
+        self.on("a", self.ss.sync)
+        self.assertTrue((self.tmp / "log").read_text().rstrip().endswith("nothing changed"))
+
     def test_a_lock_frees_once_its_sync_is_gone_but_a_running_sync_keeps_it(self):
         lock = self.tmp / "save-sync.lock"
         with mock.patch.object(self.ss, "LOCK", lock):

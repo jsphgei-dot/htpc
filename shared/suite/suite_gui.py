@@ -8,12 +8,13 @@ import textwrap
 import threading
 import time
 
-from PySide6.QtCore import QLockFile, QObject, QPoint, QProcess, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygon, QShortcut
+from PySide6.QtCore import QLockFile, QObject, QPoint, QProcess, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygon,
+                           QShortcut)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSpinBox, QStyle, QSystemTrayIcon, QToolButton, QVBoxLayout,
+    QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStyle, QSystemTrayIcon, QToolButton, QVBoxLayout,
     QWidget,
 )
 
@@ -143,6 +144,11 @@ class ScriptRow(QWidget):
             self.sync_now.setObjectName(f"{c.key}-now")
             self.sync_now.setToolTip(tip("Syncs every save on this machine with the shared folder now, then asks about any conflicts"))
             self.extras.append(self.sync_now)
+            self.show_log = QPushButton("Show sync log")
+            self.show_log.setObjectName(f"{c.key}-log")
+            self.show_log.setToolTip(tip("Follows what save sync sends, brings in and runs into, as it happens"))
+            self.show_log.clicked.connect(lambda: SyncLog.open(self))
+            self.extras.append(self.show_log)
         self.fill_art = None
         if c.key == "steam-games":
             self.fill_art = QPushButton("Fill in missing art")
@@ -1079,6 +1085,73 @@ class KeepGames(QDialog):
 
 
 # One row per save both machines changed, with when each copy was last written
+# Follows the save sync log while it's open, keeping to the end unless scrolled up to read something
+class SyncLog(QDialog):
+    LINES = 500
+    window = None
+
+    @classmethod
+    def open(cls, parent):
+        if cls.window is None:
+            cls.window = cls(parent.window())
+        cls.window.show()
+        cls.window.raise_()
+        cls.window.activateWindow()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Save sync log")
+        self.resize(720, 420)
+        layout = QVBoxLayout(self)
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        self.text.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.text.setFont(QFont("Consolas" if sys.platform == "win32" else "monospace"))
+        layout.addWidget(self.text, 1)
+        buttons = QHBoxLayout()
+        folder = QPushButton("Open the log folder")
+        folder.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(save_sync.LOG.parent))))
+        buttons.addWidget(folder)
+        buttons.addStretch()
+        close = QPushButton("Close")
+        close.clicked.connect(self.hide)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+        self.seen = None
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.reload)
+        self.timer.start(1000)
+        self.reload()
+
+    def showEvent(self, event):
+        self.timer.start(1000)
+        self.reload()
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def reload(self):
+        try:
+            info = save_sync.LOG.stat()
+            stamp = (info.st_size, info.st_mtime_ns)
+        except OSError:
+            stamp = None
+        if stamp == self.seen:
+            return
+        self.seen = stamp
+        try:
+            lines = save_sync.LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-self.LINES:]
+        except OSError:
+            lines = ["Save sync hasn't written anything yet"]
+        bar = self.text.verticalScrollBar()
+        at_end = bar.value() >= bar.maximum() - 2
+        self.text.setPlainText("\n".join(lines))
+        if at_end:
+            bar.setValue(bar.maximum())
+
+
 class SaveConflicts(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
