@@ -227,6 +227,13 @@ COMPONENTS = [
         winget("Cemu.Cemu"),
     ),
     Component(
+        "vigembus", "Virtual test controller", "A virtual Xbox 360 pad for automated controller tests through Steam Input "
+        "(steam_input_check.py pad)", "Programs",
+        None, winget("ViGEm.ViGEmBus"),
+        note="Windows only. Installs the ViGEmBus driver, which asks for administrator rights and may want a restart. The "
+             "virtual pad only exists while a test runs, so games never see it otherwise.",
+    ),
+    Component(
         "rom-share", "Shared ROM folder", "Connects a network folder of game files (ROMs) at ~/Emulation/roms-share whenever "
         "it's used", "Games",
         Spec("rom-share-mount", params=SHARE_PARAMS), Spec("rom-share-link", params=SHARE_PARAMS),

@@ -775,13 +775,16 @@ class WindowsComponents(unittest.TestCase):
         self.assertTrue(core.WINDOWS)
         keys = set(core.BY_KEY)
         self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
-        self.assertTrue({"steam", "developer-mode"} <= keys)
+        self.assertTrue({"steam", "developer-mode", "vigembus"} <= keys)
         self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "phone-screen", "window-rules", "decky-loader", "emudeck"} & keys)
-        self.assertNotIn("developer-mode", self.load_as("linux").BY_KEY)
         self.assertEqual(core.BY_KEY["dolphin"].spec.kind, "release")
         self.assertEqual(core.BY_KEY["retroarch"].spec.kind, "winget")
+        self.assertEqual(core.BY_KEY["vigembus"].spec.kind, "winget")
         kiosk = core.dest_path(core.BY_KEY["youtube-tv-kiosk"].spec.files[0][1])
         self.assertEqual(kiosk, core.LOCALAPPDATA / "Programs/youtube-tv-kiosk")
+        # Last, since reloading as Linux changes the same module that core points to
+        linux = set(self.load_as("linux").BY_KEY)
+        self.assertFalse({"developer-mode", "vigembus"} & linux)
 
     def test_every_kind_is_handled(self):
         for platform in ("linux", "win32"):

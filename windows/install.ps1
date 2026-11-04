@@ -256,6 +256,15 @@ function Install-Suite {
         & $Py -m pip install --quiet --disable-pip-version-check --upgrade PySide6
         if ($LASTEXITCODE -ne 0) { Write-Warning 'PySide6 could not be updated so the installed one is kept' }
     }
+    # vgamepad drives the Virtual test controller part. Its own setup would install an older ViGEmBus driver beside the
+    # one that part installs through winget, so that's skipped
+    if (-not (Invoke-Probe $Py '-c', 'import vgamepad.win.vigem_client; print(1)')) {
+        Say 'Installing vgamepad for automated controller tests'
+        $env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = 'true'
+        & $Py -m pip install --quiet --disable-pip-version-check vgamepad
+        Remove-Item Env:\VGAMEPAD_SKIP_VIGEMBUS_INSTALL
+        if ($LASTEXITCODE -ne 0) { Write-Warning 'vgamepad could not be installed, so automated controller tests are unavailable' }
+    }
 
     Say 'Staging the opt in parts'
     foreach ($f in $SuitePy) { Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination $Share -Force }
