@@ -491,7 +491,9 @@ def sync_account(acct, sets, online, report, label=""):
     save_state(acct, state)
 
 
-def sync(timeout=15):
+# With only set, just those save folders of the account logged in are synced, which is what a game about to start needs.
+# The full sync is slow over a far share, and an emulator started late is one Steam doesn't count as part of the game
+def sync(timeout=15, only=None):
     report = {"pushed": [], "pulled": [], "conflicts": [], "errors": [], "offline": False, "account": None}
     started = time.monotonic()
     owner = read_owner()
@@ -501,24 +503,26 @@ def sync(timeout=15):
         report["errors"].append("no Steam account")
         return report
     name = steam_users().get(active, {}).get("name")
-    log(f"sync started for Steam account {active}" + (f" ({name})" if name else ""))
+    log(f"sync started for Steam account {active}" + (f" ({name})" if name else "") + (f", {', '.join(only)} only" if only else ""))
     if owner is None:
         # Saves already on this machine belong to the account logged in when sync first runs
         write_owner(active)
     elif active != owner or (SYNC / "switching").exists():
         switch(owner, active, report)
     report["account"] = active
-    convert_cards(report)
+    if not only or "pcsx2" in only:
+        convert_cards(report)
     online = reachable(timeout)
     report["offline"] = not online
-    sets = save_sets()
+    sets = [s for s in save_sets() if not only or s[0] in only]
     sync_account(active, sets, online, report)
-    others = sorted(d.parent.name for d in (SYNC / "accounts").glob("*/stash") if d.parent.name != active)
+    others = [] if only else sorted(d.parent.name for d in (SYNC / "accounts").glob("*/stash") if d.parent.name != active)
     for acct in others:
         sync_account(acct, [(n, stash(acct) / n, ["**"], []) for n, _, _, _ in sets], online, report, label=f"{acct}:")
     if not online:
         log("share unreachable, will retry")
-    prune_backups()
+    if not only:
+        prune_backups()
     counts = ", ".join(f"{len(report[k])} {NOTE_WORDS[k]}" + ("s" if k in ("conflicts", "errors") and len(report[k]) != 1 else "")
                        for k in NOTE_WORDS if report[k])
     log(f"sync finished in {time.monotonic() - started:.0f}s" + (f": {counts}" if counts else ", nothing changed"))
@@ -562,12 +566,12 @@ def locked(wait):
         time.sleep(0.5)
 
 
-def run_locked(wait, timeout):
+def run_locked(wait, timeout, only=None):
     SHARE.mkdir(parents=True, exist_ok=True)
     if not locked(wait):
         return None
     try:
-        return sync(timeout)
+        return sync(timeout, only)
     finally:
         LOCK.unlink(missing_ok=True)
 

@@ -16,6 +16,11 @@ from suite_common import SHARE, read_json, write_json  # noqa: E402
 STATE = SHARE / "play-split.json"
 
 
+# The save folders each emulator plays from, so only those sync before a game. Steam only counts an emulator as part of the
+# game when it starts soon after Steam starts play.py (11 s did, 30 s didn't), and Steam Input gives an emulator it doesn't
+# count its Desktop configuration, so the pad does nothing in it
+SAVE_SETS = {"melonds.exe": ("melonds",), "dolphin.exe": ("dolphin-gc", "dolphin-wii"), "pcsx2-qt.exe": ("pcsx2",),
+             "azahar.exe": ("azahar",), "cemu.exe": ("cemu",), "retroarch.exe": ("retroarch",)}
 # Per emulator: the fullscreen flags, the settings that split off the bottom screen, and how to tell that window apart
 def emulators(exe):
     return {

@@ -13,6 +13,7 @@ WS_THICKFRAME = 0x00040000
 SWP_NOZORDER = 0x0004
 SWP_FRAMECHANGED = 0x0020
 SWP_SHOWWINDOW = 0x0040
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JobObjectExtendedLimitInformation = 9
 
@@ -25,6 +26,9 @@ MonitorEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.
 WindowEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.GetWindowLongW.restype = ctypes.c_long
 user32.SetWindowLongW.restype = ctypes.c_long
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
 
 
 # Each screen as (left, top, width, height), the main one first
@@ -75,11 +79,53 @@ def wait_window(pids, match, timeout=60):
 
 
 # Makes a window cover one screen without a frame, the way borderless fullscreen does
+# A window that's already borderless keeps its style untouched, so an emulator's own fullscreen is only moved into place
 def cover(hwnd, rect):
     style = user32.GetWindowLongW(hwnd, GWL_STYLE)
-    user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~(WS_CAPTION | WS_THICKFRAME))
+    flags = SWP_NOZORDER | SWP_SHOWWINDOW
+    if style & (WS_CAPTION | WS_THICKFRAME):
+        user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~(WS_CAPTION | WS_THICKFRAME))
+        flags |= SWP_FRAMECHANGED
     left, top, width, height = rect
-    user32.SetWindowPos(hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW)
+    user32.SetWindowPos(hwnd, None, left, top, width, height, flags)
+
+
+# The active window and the process it belongs to
+def foreground():
+    hwnd = user32.GetForegroundWindow()
+    pid = wintypes.DWORD()
+    if hwnd:
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return hwnd, pid.value
+
+
+# A process's program file name in lower case, or "" when it can't be read
+def process_name(pid):
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid) if pid else None
+    if not handle:
+        return ""
+    try:
+        buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return ""
+        return buf.value.rsplit("\\", 1)[-1].lower()
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+# Makes a window the active one. Windows only lets the process that has the foreground hand it on, so this thread borrows
+# that process's input queue for the moment it takes
+def bring_to_front(hwnd):
+    current, _ = foreground()
+    theirs = user32.GetWindowThreadProcessId(current, None) if current else 0
+    mine = kernel32.GetCurrentThreadId()
+    attached = bool(theirs and theirs != mine and user32.AttachThreadInput(mine, theirs, True))
+    try:
+        user32.SetForegroundWindow(hwnd)
+        user32.BringWindowToTop(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(mine, theirs, False)
 
 
 # Moves and sizes a window and leaves its frame as it is
