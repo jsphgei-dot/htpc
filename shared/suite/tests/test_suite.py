@@ -4,6 +4,7 @@ import importlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -523,7 +524,7 @@ class SteamGames(unittest.TestCase):
                 mock.patch.object(steam_games, "WINDOWS_DIRS", [str(tmp / "links"), str(tmp / "programs")]):
             found = steam_games.find_exe("melonDS.exe")
         steam_games.find_exe.cache_clear()
-        self.assertEqual(Path(found).parent, tmp / "links")
+        self.assertEqual(Path(found.replace("\\", "/")).parent, tmp / "links")
 
     def test_clean_title_for_search(self):
         self.assertEqual(steam_games.clean_title("Legend of Zelda, The - Majora's Mask (U) [!]"), "The Legend of Zelda - Majora's Mask")
@@ -760,7 +761,8 @@ class SteamGames(unittest.TestCase):
 
 class WindowsComponents(unittest.TestCase):
     def load_as(self, platform):
-        with mock.patch.object(sys, "platform", platform):
+        with mock.patch.object(sys, "platform", platform), \
+                mock.patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True):
             import suite_common
             import suite_core
 
@@ -786,7 +788,6 @@ class WindowsComponents(unittest.TestCase):
         self.assertEqual(core.BY_KEY["vigembus"].spec.kind, "winget")
         kiosk = core.dest_path(core.BY_KEY["youtube-tv-kiosk"].spec.files[0][1])
         self.assertEqual(kiosk, core.LOCALAPPDATA / "Programs/youtube-tv-kiosk")
-        # Last, since reloading as Linux changes the same module that core points to
         linux = set(self.load_as("linux").BY_KEY)
         self.assertFalse({"developer-mode", "vigembus"} & linux)
 
@@ -864,9 +865,9 @@ class WindowsComponents(unittest.TestCase):
 
     def test_update_repoints_steam_after_a_move(self):
         core = self.load_as("win32")
-        with mock.patch.object(core, "kinds_outdated", return_value={"retroarch"}), mock.patch.object(core, "needs_outdated", return_value=set()), \
-                mock.patch.object(core.Winget, "update") as upgrade, \
-                mock.patch.object(core, "is_enabled", return_value=True), \
+        with mock.patch.object(core, "kinds_outdated", return_value={"retroarch"}), \
+                mock.patch.object(core, "needs_outdated", return_value=set()), mock.patch.object(core.Winget, "update") as upgrade, \
+                mock.patch.object(core, "existing_change", return_value=False), mock.patch.object(core, "is_enabled", return_value=True), \
                 mock.patch.object(steam_games, "stale", return_value=["Melee"]), mock.patch.object(steam_games, "apply") as apply:
             self.assertEqual(core.update(), [])
             upgrade.assert_called_once_with(core.BY_KEY["retroarch"])
