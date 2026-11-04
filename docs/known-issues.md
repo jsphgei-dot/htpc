@@ -23,6 +23,40 @@ A capability free copy of the KDE Connect daemon, from the workaround below. No 
 
 ## Lessons
 
+### Steam Input only reaches an emulator that starts within about 11 s (Windows)
+
+Steam attaches a program to a game (and gives it the game's controller layout) only when the program starts running within roughly 11 to 15 s of Steam launching the shortcut. In tests on 4 November 2026, melonDS started at 3, 10 and 11 s was attached, and at 15, 25 and 40 s it wasn't. One created at once but kept paused for 47 s wasn't attached either, though the Steam overlay loaded into it, so starting the process early doesn't help. It has to run early.
+
+An emulator Steam hasn't attached to gets the **Desktop** layout. melonDS and Azahar read pads through SDL, and Steam tells SDL (`SDL_GAMECONTROLLER_IGNORE_DEVICES`) to ignore the real pad and read only Steam's virtual one, which does nothing on Desktop. So the pad is dead in the game. Cemu, Dolphin, PCSX2 and RetroArch read XInput, which ignores that, so they keep working even unattached (Cemu was never attached in any launch in Steam's logs and Kirby 64 still played).
+
+What pushed melonDS past the limit was the save sync before the game: it waited up to 10 s for the lock while another sync (the tray's background sync, or the full sync after the previous game) held it, up to 10 s more for the share, and then the sync itself took up to 16 s over a slow share. Now the whole sync before a game stops after 8 s (`save_sync.GAME_DEADLINE`), between files so nothing is half copied, and the rest syncs after the game. The lock and share waits are 3 s each, and the sync after a game covers only that emulator's saves, so the lock is free in seconds. The tray does the full sync on its timer.
+
+### A game opening behind another window gets no controller (Windows)
+
+Steam gives the controller only to the focused window, and Windows won't let a newly started program take the focus from a window someone used moments ago. A terminal kept the focus while melonDS opened behind it, and no press reached the game. `play.py` now brings the emulator to the front once its window shows (up to 5 tries, logged in `play.log`), and the suite shows a **Game behind another window** popup if the emulator never had the focus in its first 30 s.
+
+### Azahar hung before its window (Windows)
+
+From the afternoon of 4 November 2026, Azahar stopped 0.12 s into starting, before any window, on every launch and even when started by hand. Its log stopped right after SDL started. With `SDL_JOYSTICK_RAWINPUT=0` it started at once, so `play.py` now starts every emulator with that setting. SDL reads Xbox pads through XInput without the Raw Input driver, and Steam Input's virtual pads come through XInput anyway; melonDS, Azahar, Dolphin, PCSX2, Cemu and RetroArch were each tested controllable with it. Why Raw Input started hanging is unknown.
+
+While it hung, Big Picture sat on its launch screen, and its "B to abort" did nothing, even clicked with a mouse. Now any emulator that shows no window within 45 s gets a **Game stuck starting** popup, and `play.py` ends it at 120 s, which clears Steam's launch screen.
+
+### A game showing as playing after L3 + R3 (Windows)
+
+L3 + R3 closed melonDS straight away, but `play.py` then ran the save sync after the game over the share, and Steam shows the game as playing until `play.py` ends. That took 12 to 45 s or more, and pressing Stop killed the sync partway. Now `play.py` hands that sync to the tray and ends within about 2 s. Without the tray running it still syncs itself, as before. An emulator that keeps running with no window for 20 s is ended too.
+
+### Logs for game launches (Windows)
+
+In `%LOCALAPPDATA%\htpc-suite`:
+
+* `play.log`: every step of every launch, with the seconds since Steam started it: the save sync time, when the emulator started, when Steam attached to it, each controller layout Steam switched to and what had the focus then, window changes, L3 + R3 presses, the exit and the handoff.
+* `steam-input.log`: one line per launch (`OK` or `ISSUE ...`) with the timings, and a line for each issue with its next steps. A launch whose `play.py` was killed before finishing is reported at the next launch.
+* `steam-input-events.jsonl`: the issues the tray shows. The tray shows a notification and a banner over the game that never takes the focus. The banner goes after 30 s, when the game closes, or on a click.
+
+To test a launch from a terminal, with Steam open: `python steam_input_check.py test "Pokemon White"` starts the shortcut, closes the emulator the way L3 + R3 does and prints the timeline and result. Add `--delay 20` to start the emulator 20 s late on purpose. `python steam_input_check.py report` lists the last results.
+
+To test that a game takes controller input, turn on **Virtual test controller** in HTPC Suite (it installs the ViGEmBus driver) and run `python steam_input_check.py pad "<game>" "<steps>"`. It presses buttons on a virtual Xbox 360 pad that Steam Input treats like a real one and saves a screenshot after every step. How to write the steps for a game, and the ones verified for each emulator, are in `CLAUDE.md` at the top of the repo.
+
 ### Hard power offs lose pending updates
 
 If the screen freezes, try switching to a text console (Ctrl+Alt+F3) or SSH in before holding the power button. A hard power off throws away any downloaded update. See [Updates](boot-to-couch.md#updates).

@@ -1135,6 +1135,33 @@ class GameWindows(unittest.TestCase):
             play.settle({7}, lambda t: t.startswith("[w2]"), (0, 0, 1360, 768), threading.Event())
         self.assertEqual(moves, [("cover", 1, (0, 0, 1360, 768))])
 
+    def test_leaving_steam_brings_the_emulator_back_but_steam_and_the_emulator_keep_the_focus(self):
+        import threading
+        import play
+        stop = threading.Event()
+        # Each check sees the next active window: the game, Steam's menu, Steam still, then the desktop after Resume game
+        seen = iter([(1, 7), (50, 100), (50, 100), (60, 200), (1, 7), (60, 200)])
+        names = {7: "melonds.exe", 100: "steamwebhelper.exe", 200: "explorer.exe"}
+        fronted = []
+
+        def foreground():
+            try:
+                return next(seen)
+            except StopIteration:
+                stop.set()
+                return 1, 7
+
+        with mock.patch.object(play.screens, "foreground", side_effect=foreground), \
+                mock.patch.object(play.screens, "process_name", side_effect=lambda pid: names.get(pid, "")), \
+                mock.patch.object(play.screens, "windows", return_value=[(2, "[w2] bottom"), (1, "melonDS")]), \
+                mock.patch.object(play.screens, "minimized_or_maximized", return_value=False), \
+                mock.patch.object(play.screens, "bring_to_front", side_effect=fronted.append), \
+                mock.patch.object(stop, "wait"):
+            play.refocus({7}, lambda t: t.startswith("[w2]"), stop)
+        # Only once, after Steam: the desktop taking the focus straight from the game is left alone
+        self.assertEqual(fronted, [1])
+        self.assertEqual(play.launch_env()["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"], "1")
+
 
 class RemotePlayOff(unittest.TestCase):
     def test_every_account_is_switched_off_a_new_one_shows_as_an_update_and_off_puts_each_back(self):
@@ -1611,6 +1638,20 @@ class SaveSync(unittest.TestCase):
             self.assertEqual(self.ss.main(["sync"]), 0)
         run.assert_not_called()
         self.assertIn("Close the game first", json.loads(out.getvalue())["errors"][0])
+
+    def test_a_sync_before_a_game_stops_at_its_deadline_and_the_next_one_finishes(self):
+        self.save("laptop", "Kart.sav", "lap 1")
+        with mock.patch.object(self.ss, "_deadline", time.monotonic() - 1):
+            report = self.on("laptop", self.ss.sync)
+        self.assertTrue(report["late"])
+        self.assertEqual(report["pushed"], [])
+        self.assertFalse((self.remote / "100/melonds/Kart.sav").exists())
+        # The sync after the game clears the deadline first, so it does what the one before left
+        with mock.patch.object(self.ss, "_deadline", time.monotonic() - 1), mock.patch.object(self.ss, "run_locked",
+                                                                                                side_effect=lambda **kw: self.on("laptop", self.ss.sync)):
+            with mock.patch.object(self.ss, "ON", self.tmp / "on"):
+                (self.tmp / "on").write_text("")
+                self.assertEqual(self.ss.after_game()["pushed"], ["melonds/Kart.sav"])
 
     def test_a_save_travels_to_the_other_machine(self):
         self.save("laptop", "Kart.sav", "lap 1")
@@ -2185,6 +2226,242 @@ class RomLinksThroughTheCache(unittest.TestCase):
             self.assertEqual(os.readlink(link), str(tmp / "stream/GBA ROMs/Zelda.gba"))
             rom_links.apply(dict(conf, via=conf["share"]))
             self.assertEqual(os.readlink(link), str(tmp / "share/GBA ROMs/Zelda.gba"))
+
+
+class FakeProbe:
+    def __init__(self):
+        self.fg, self.titles, self.pad_slots = 0, [], [0]
+
+    def foreground(self):
+        return self.fg
+
+    def process_name(self, pid):
+        return "steamwebhelper.exe"
+
+    def windows(self, pids):
+        return list(self.titles)
+
+    def pads(self):
+        return self.pad_slots
+
+
+# Lines and ids as Steam wrote them on 4 November 2026 (Pokemon White 9508070012892479488, Mario Kart DS 17485219286942220288)
+class SteamInputCheck(unittest.TestCase):
+    WHITE, KART = 9508070012892479488, 17485219286942220288
+
+    def setUp(self):
+        import steam_input_check as sic
+
+        self.sic = sic
+        self.tmp = Path(tempfile.mkdtemp())
+        self.logs = self.tmp / "logs"
+        self.logs.mkdir()
+        for name in ("gameprocess_log.txt", "controller.txt"):
+            (self.logs / name).write_text("[2026-11-04 12:00:00] old line from before the game\n")
+        self.patches = [mock.patch.object(sic, n, self.tmp / f) for n, f in
+                        (("PLAY_LOG", "play.log"), ("RESULTS", "steam-input.log"), ("EVENTS", "events.jsonl"),
+                         ("SESSION", "session.json"), ("L3R3_LOG", "l3r3.log"), ("TEST", "test.json"))]
+        for p in self.patches:
+            p.start()
+        self.now = 0.0
+        self.probe = FakeProbe()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def session(self, exe, rom, gameid=None):
+        env = {"SteamGameId": str(gameid)} if gameid else {}
+        s = self.sic.Session(exe, [rom, "-f"], probe=self.probe, steam_logs=self.logs, clock=lambda: self.now, env=env)
+        s.start()
+        return s
+
+    def steam(self, name, text):
+        with open(self.logs / name, "a") as f:
+            f.write(f"[2026-11-04 12:45:19] {text}\n")
+
+    def run_for(self, s, seconds):
+        for _ in range(int(seconds)):
+            self.now += 1
+            s.sample()
+
+    def events(self):
+        return self.sic.read_events(0)[0]
+
+    def test_layout_ids(self):
+        self.assertEqual(self.sic.layout_id(self.WHITE), -2081197235)
+        self.assertEqual(self.sic.layout_id(self.KART), -223872435)
+        self.assertEqual(self.sic.layout_id(440), 440)
+        self.assertEqual(self.sic.game_name([r"C:\roms\wiiu\roms\Kirby 64 The Crystal Shards/title.tmd", "-f"]),
+                         "Kirby 64 The Crystal Shards")
+
+    def test_pokemon_white_not_attached_desktop_layout(self):
+        s = self.session("melonDS.exe", r"C:\roms\nds\Pokemon White.nds")
+        self.steam("gameprocess_log.txt", f'AppID {self.WHITE} adding PID {os.getpid()} as a tracked process "pythonw play.py"')
+        self.now = 31
+        s.started(4242)
+        self.probe.fg, self.probe.titles = 4242, ["melonDS 1.0"]
+        self.run_for(s, 5)
+        self.assertEqual(s.gameid, self.WHITE)
+        self.steam("controller.txt", "Queueing activation for controller: 0 app: 413080")
+        self.run_for(s, 20)
+        self.assertEqual(set(s.issues), {"not_tracked", "desktop_layout"})
+        shown = self.events()
+        self.assertEqual([e["kind"] for e in shown], ["desktop_layout", "not_tracked"])
+        self.assertTrue(all(e["steps"] and e["title"] == "Steam Input issue: Pokemon White" for e in shown))
+        s.finish(0)
+        result = (self.tmp / "steam-input.log").read_text()
+        self.assertIn("attached to Steam never", result)
+        self.assertIn("layout while playing: Desktop", result)
+        self.assertIn("emulator started +31.0s", result)
+
+    def test_mario_kart_attached_game_layout(self):
+        s = self.session("melonDS.exe", r"C:\roms\nds\Mario Kart DS.nds", gameid=self.KART)
+        self.now = 11
+        s.started(12036)
+        self.steam("gameprocess_log.txt", f'AppID {self.KART} adding PID 12036 as a tracked process "melonDS.exe"')
+        self.steam("controller.txt", "Queueing activation for controller: 0 app: -223872435")
+        self.probe.fg, self.probe.titles = 12036, ["melonDS 1.0"]
+        self.run_for(s, 30)
+        self.assertEqual(s.issues, {})
+        s.exited(0)
+        # Steam goes back to Desktop once the emulator closes, which was once counted as Desktop while playing
+        self.steam("controller.txt", "Queueing activation for controller: 0 app: 413080")
+        self.run_for(s, 2)
+        self.assertEqual(s.issues, {})
+        self.assertEqual(self.events(), [])
+        s.finish(0)
+        self.assertIn("OK; attached to Steam 1.0s after starting; layout while playing: the game's own",
+                      (self.tmp / "steam-input.log").read_text())
+
+    def test_cemu_not_attached_is_logged_without_popup(self):
+        s = self.session("Cemu.exe", r"C:\roms\wiiu\roms\Kirby 64 The Crystal Shards/title.tmd")
+        s.started(7000)
+        self.probe.fg, self.probe.titles = 7000, ["Cemu"]
+        self.run_for(s, 30)
+        self.assertIn("not_tracked", s.issues)
+        self.assertEqual(self.events(), [])
+        self.assertIn("should still work", (self.tmp / "steam-input.log").read_text())
+
+    def test_windowless_emulator_and_l3r3_log(self):
+        (self.tmp / "l3r3.log").write_text("")
+        s = self.session("melonDS.exe", r"C:\roms\nds\Pokemon White.nds")
+        s.started(4242)
+        self.run_for(s, 3)
+        self.assertEqual(s.windowless(), 0)  # still starting up, so never counted
+        self.probe.titles = ["melonDS"]
+        self.run_for(s, 2)
+        with open(self.tmp / "l3r3.log", "a") as f:
+            f.write("2026-11-04 12:47:10.916  L3+R3 on xinput0: closed melonDS (Qt683QWindowIcon)\n")
+        self.probe.titles = []
+        self.run_for(s, 25)
+        self.assertGreater(s.windowless(), self.sic.LINGER)
+        self.assertIn("L3 + R3 helper: L3+R3 on xinput0: closed melonDS", (self.tmp / "play.log").read_text())
+
+    def test_session_killed_from_outside_is_reported(self):
+        self.sic.write_json(self.sic.SESSION, {"id": "x", "pid": 999999, "game": "Pokemon White", "emulator": "melonDS"})
+        with mock.patch.object(self.sic, "pid_alive", return_value=False):
+            self.session("melonDS.exe", r"C:\roms\nds\Mario Kart DS.nds")
+        self.assertIn("Pokemon White (melonDS): the session before", (self.tmp / "steam-input.log").read_text())
+
+    def test_events_read_whole_lines_only(self):
+        with open(self.sic.EVENTS, "w") as f:
+            f.write('{"kind": "a"}\n{"kind": "b"')
+        events, pos = self.sic.read_events(0)
+        self.assertEqual([e["kind"] for e in events], ["a"])
+        with open(self.sic.EVENTS, "a") as f:
+            f.write("}\n")
+        self.assertEqual([e["kind"] for e in self.sic.read_events(pos)[0]], ["b"])
+
+    def test_stuck_emulator_with_no_window(self):
+        s = self.session("azahar.exe", r"C:\roms\n3ds\Super Mario 3D Land.3ds")
+        s.started(8960)
+        self.run_for(s, self.sic.NO_WINDOW - 5)
+        self.assertNotIn("no_window", s.issues)
+        self.run_for(s, 10)
+        self.assertIn("no_window", s.issues)
+        self.assertTrue(any(e["kind"] == "no_window" for e in self.events()))
+        self.assertGreater(s.never_shown(), self.sic.NO_WINDOW)
+        self.probe.titles = ["Azahar"]
+        self.run_for(s, 1)
+        self.assertEqual(s.never_shown(), 0)
+
+    def test_window_that_never_gets_the_focus(self):
+        s = self.session("melonDS.exe", r"C:\roms\nds\Pokemon White.nds")
+        s.started(4242)
+        self.probe.fg, self.probe.titles = 1, ["melonDS 1.1"]  # a terminal keeps the focus
+        self.run_for(s, self.sic.FOCUS_GRACE + 5)
+        self.assertIn("never_focused", s.issues)
+        s2 = self.session("melonDS.exe", r"C:\roms\nds\Mario Kart DS.nds")
+        s2.started(4243)
+        self.probe.fg, self.probe.titles = 4243, ["melonDS 1.1"]
+        self.run_for(s2, self.sic.FOCUS_GRACE + 5)
+        self.assertNotIn("never_focused", s2.issues)
+
+    def test_popup_goes_when_its_game_closes(self):
+        s = self.session("melonDS.exe", r"C:\roms\nds\Pokemon White.nds")
+        self.assertTrue(self.sic.session_running(s.id))
+        self.assertFalse(self.sic.session_running("another game"))
+        s.finish(0)
+        self.assertFalse(self.sic.session_running(s.id))
+
+    def test_pad_steps(self):
+        self.assertEqual(self.sic.parse_steps("20, a,4,A ,45,down"),
+                         [("wait", 20.0), ("press", "A"), ("wait", 4.0), ("press", "A"), ("wait", 45.0), ("press", "DOWN")])
+        with self.assertRaises(SystemExit):
+            self.sic.parse_steps("A,jump")
+        # Waits alone are a look only run, for seeing a game's screens before choosing any press
+        self.assertEqual(self.sic.parse_steps("5,10"), [("wait", 5.0), ("wait", 10.0)])
+        self.assertEqual(self.sic.change(bytes([0, 10]), bytes([0, 10])), 0)
+        self.assertEqual(self.sic.change(bytes([0, 0]), bytes([255, 0])), 127.5)
+
+    def test_test_delay_is_used_once(self):
+        self.sic.write_json(self.sic.TEST, {"delay": 30, "since": time.time()})
+        self.assertEqual(self.sic.take_test_delay(), 30)
+        self.assertEqual(self.sic.take_test_delay(), 0)
+
+
+class AfterGameHandOff(unittest.TestCase):
+    def setUp(self):
+        import save_sync
+
+        self.ss = save_sync
+        self.tmp = Path(tempfile.mkdtemp())
+        self.patches = [mock.patch.object(save_sync, "ON", self.tmp / "on"),
+                        mock.patch.object(save_sync, "PLAYING", self.tmp / "playing"),
+                        mock.patch.object(save_sync, "AFTER_GAME_REQUEST", self.tmp / "request")]
+        for p in self.patches:
+            p.start()
+        (self.tmp / "on").write_text("")
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_without_a_tray_the_request_is_taken_back(self):
+        self.assertFalse(self.ss.hand_off_after_game(wait=0.5))
+        self.assertFalse((self.tmp / "request").exists())
+
+    def test_the_tray_takes_it(self):
+        import threading
+
+        taken = []
+
+        def tray():
+            while not (self.tmp / "request").exists():
+                time.sleep(0.05)
+            time.sleep(0.1)
+            taken.append(json.loads((self.tmp / "request").read_text()))
+            (self.tmp / "request").unlink()
+
+        threading.Thread(target=tray, daemon=True).start()
+        self.assertTrue(self.ss.hand_off_after_game(("melonds",), wait=5))
+        self.assertEqual(taken[0]["only"], ["melonds"])
+
+    def test_off_needs_nothing(self):
+        (self.tmp / "on").unlink()
+        self.assertTrue(self.ss.hand_off_after_game(wait=0.5))
+        self.assertFalse((self.tmp / "request").exists())
 
 
 def read_state(path):

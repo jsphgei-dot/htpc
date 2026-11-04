@@ -3,7 +3,7 @@
 # Games always play from local saves, sync pulls before a game and pushes after it, and the tray app retries in the background
 # The emulators hold the saves of the Steam account logged in, and the other accounts' saves wait in a stash on this machine
 # Only save files are synced, never save states or installed games, and a file is never deleted by a sync
-# Usage: save_sync.py before-game [PID] | after-game | background | sync | status | resolve KEY here|shared | resolve-all here|shared
+# Usage: save_sync.py before-game [PID] | after-game [SET,SET] | background | sync | status | resolve KEY here|shared | resolve-all here|shared
 import datetime
 import hashlib
 import json
@@ -393,15 +393,34 @@ def note(report, kind, item):
     log(f"{NOTE_WORDS[kind]} {item}")
 
 
+# A sync before a game stops at this point in time, between files, so the emulator starts while Steam still attaches to
+# it. With the lock and share waits capped it still took 16 s over a slow share on 4 November 2026, and Steam left melonDS
+# on the Desktop layout. Each copy is all or nothing, so stopping between files leaves nothing half done, and the account
+# stays pending so the sync after the game does the rest
+class Deadline(Exception):
+    pass
+
+
+_deadline = None
+
+
+def check_deadline():
+    if _deadline is not None and time.monotonic() > _deadline:
+        raise Deadline()
+
+
 def sync_set(acct, state, name, root, include, exclude, when, report, label):
+    check_deadline()
     local = scan(root, include, exclude) if root.is_dir() else {}
     remote_root = REMOTE / acct / name
+    check_deadline()
     remote = scan(remote_root, ["**"], []) if remote_root.is_dir() else {}
     base, conflicts = state["base"], state["conflicts"]
     lcache, rcache = state["stat"]["local"], state["stat"]["remote"]
     names = sorted(set(local) | set(remote))
     shown = time.monotonic()
     for n, rel in enumerate(names, 1):
+        check_deadline()
         if time.monotonic() - shown >= PROGRESS_SECONDS:
             shown = time.monotonic()
             log(f"{label}{name}: {n - 1} of {len(names)} files checked")
@@ -484,6 +503,10 @@ def sync_account(acct, sets, online, report, label=""):
             save_state(acct, state)
         state["pending"] = False
         state["last_sync"] = time.time()
+    except Deadline:
+        report["late"] = True
+        state["pending"] = True
+        log("stopped so the game can start in time, the rest syncs after it")
     except (Offline, OSError) as e:
         report["offline"] = True
         state["pending"] = True
@@ -632,22 +655,62 @@ def playing():
 GAME_WAIT = 30
 
 
-def before_game(pid):
+# Steam only attaches to an emulator that starts within about 11 s of the game's launch, and one it hasn't attached to
+# gets the Desktop layout, so the pad does nothing in it (see play.py). So a game doesn't wait long for another sync to
+# let go of the lock, or for a share that isn't there, and plays from the local saves instead
+GAME_LOCK_WAIT = 3
+GAME_SHARE_TIMEOUT = 3
+# The whole sync before a game, waits included, stops after this many seconds (see check_deadline)
+GAME_DEADLINE = 8
+
+
+def before_game(pid, only=None):
+    global _deadline
     if not ON.exists():
         return None
+    _deadline = time.monotonic() + GAME_DEADLINE
     result = []
-    t = threading.Thread(target=lambda: result.append(run_locked(wait=10, timeout=10)), daemon=True)
+    t = threading.Thread(target=lambda: result.append(run_locked(wait=GAME_LOCK_WAIT, timeout=GAME_SHARE_TIMEOUT, only=only)),
+                         daemon=True)
     t.start()
     t.join(GAME_WAIT)
     write_json(PLAYING, {"pid": pid, "since": time.time()})
     return result[0] if result else None
 
 
-def after_game():
+# Only the saves of the emulator that just closed, so the lock is free again in seconds for the next game. The full sync
+# took 47 to 105 s on 4 November 2026, and a game started meanwhile waited for it. The tray's timer syncs the rest
+def after_game(only=None):
+    global _deadline
+    _deadline = None  # play.py runs this itself when the tray doesn't, and the deadline before the game is long past
     PLAYING.unlink(missing_ok=True)
     if not ON.exists():
         return None
-    return run_locked(wait=60, timeout=15)
+    return run_locked(wait=60, timeout=15, only=only)
+
+
+# Steam shows a game as playing until play.py ends, so after the emulator closes play.py hands its sync to the tray and
+# ends at once. Before this, the sync over the share kept the game playing for up to a few minutes after L3 + R3, and
+# pressing Stop killed it mid sync. The tray takes a request by deleting it. True when the tray took it or none is needed
+AFTER_GAME_REQUEST = SHARE / "save-sync.after-game"
+HAND_OFF_WAIT = 8
+
+
+def hand_off_after_game(only=None, wait=HAND_OFF_WAIT):
+    PLAYING.unlink(missing_ok=True)
+    if not ON.exists():
+        return True
+    write_json(AFTER_GAME_REQUEST, {"pid": os.getpid(), "since": time.time(), "only": list(only or [])})
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if not AFTER_GAME_REQUEST.exists():
+            return True
+        time.sleep(0.25)
+    try:
+        AFTER_GAME_REQUEST.unlink()
+    except FileNotFoundError:
+        return True
+    return False
 
 
 def background():
@@ -702,7 +765,7 @@ def main(argv):
     if cmd == "before-game":
         report = before_game(int(argv[1]) if len(argv) > 1 else os.getppid())
     elif cmd == "after-game":
-        report = after_game()
+        report = after_game(argv[1].split(",") if len(argv) > 1 and argv[1] else None)
     elif cmd == "background":
         report = background()
     elif cmd == "sync":

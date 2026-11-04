@@ -5,22 +5,24 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emulator_settings as es  # noqa: E402
 import save_sync  # noqa: E402
 import screens  # noqa: E402
+import steam_input_check as sic  # noqa: E402
 from suite_common import SHARE, read_json, write_json  # noqa: E402
 
 STATE = SHARE / "play-split.json"
-
-
 # The save folders each emulator plays from, so only those sync before a game. Steam only counts an emulator as part of the
 # game when it starts soon after Steam starts play.py (11 s did, 30 s didn't), and Steam Input gives an emulator it doesn't
 # count its Desktop configuration, so the pad does nothing in it
 SAVE_SETS = {"melonds.exe": ("melonds",), "dolphin.exe": ("dolphin-gc", "dolphin-wii"), "pcsx2-qt.exe": ("pcsx2",),
              "azahar.exe": ("azahar",), "cemu.exe": ("cemu",), "retroarch.exe": ("retroarch",)}
+
+
 # Per emulator: the fullscreen flags, the settings that split off the bottom screen, and how to tell that window apart
 def emulators(exe):
     return {
@@ -114,6 +116,68 @@ def settle(pids, skip, screen, stop, wait=120):
         time.sleep(0.5)
 
 
+# Windows doesn't let a new program take the focus from a window someone used moments ago (a terminal a test was started
+# from on 4 November 2026 kept it, and melonDS opened behind it). Steam only gives the controller to the focused game, so
+# once the emulator's main window shows, it's brought to the front, a few times if something keeps the focus
+def take_focus(pids, skip, stop, session, wait=180, tries=5):
+    end = time.monotonic() + wait
+    while not stop.is_set() and time.monotonic() < end:
+        main = next((h for h, title in screens.windows(pids)
+                     if not (skip and skip(title)) and not screens.minimized_or_maximized(h)), None)
+        if main:
+            break
+        stop.wait(0.5)
+    else:
+        return
+    for attempt in range(1, tries + 1):
+        if stop.is_set():
+            return
+        _, pid = screens.foreground()
+        if pid in pids:
+            if attempt > 1:
+                session.note(f"{session.name} has the focus after {attempt - 1} tr{'y' if attempt == 2 else 'ies'}")
+            return
+        session.note(f"{screens.process_name(pid) or 'nothing'} has the focus, so {session.name} is brought to the front")
+        screens.bring_to_front(main)
+        stop.wait(1)
+    session.note(f"{session.name} couldn't take the focus after {tries} tries")
+
+
+# Steam starts play.py, which has no window, so Resume game in Big Picture has nothing to hand the focus back to and the
+# emulator stays behind. Whenever the focus leaves Steam for anything but the emulator, its main window comes back to the front
+STEAM = {"steam.exe", "steamwebhelper.exe"}
+
+
+def refocus(pids, skip, stop):
+    from_steam = False
+    while not stop.is_set():
+        hwnd, pid = screens.foreground()
+        if pid in pids:
+            from_steam = False
+        elif screens.process_name(pid) in STEAM:
+            from_steam = True
+        elif from_steam:
+            main = next((h for h, title in screens.windows(pids)
+                         if not (skip and skip(title)) and not screens.minimized_or_maximized(h)), None)
+            if main:
+                screens.bring_to_front(main)
+            from_steam = False
+        stop.wait(0.5)
+
+
+# The emulator gets its environment passed explicitly. Steam's gameprocess_log showed it counting the emulator as part of
+# the game only then (melonDS on 3 November 2026, and the Cemu launches before it that inherited it were never tracked),
+# and an untracked emulator gets Steam Input's Desktop configuration whenever it has the focus, so the pad does nothing
+# in it. SDL is also told to keep pad input when the emulator isn't the active window; Steam Input sends the pad to Steam
+# itself while its menu is open, so the game never sees menu presses
+#
+# SDL's Raw Input pad driver is off too. On 4 November 2026 it hung Azahar 0.12 s into starting, before any window, on
+# every launch and even started by hand, while SDL_JOYSTICK_RAWINPUT=0 let it start at once. It only adds separate
+# triggers for Xbox pads, which SDL reads through XInput without it, and Steam Input's virtual pads come through XInput
+def launch_env():
+    return {**os.environ, "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1", "SDL_JOYSTICK_RAWINPUT": "0"}
+
+
 # A save sync problem is written to its log and never keeps a game from starting or closing
 def sync_saves(step):
     try:
@@ -122,31 +186,97 @@ def sync_saves(step):
         save_sync.log(f"sync around a game failed: {e}")
 
 
-def main(argv):
-    exe, args = argv[0], argv[1:]
+# Follows the session for steam_input_check once a second. An emulator whose windows are all gone (L3 + R3 closes the
+# focused one) but that keeps running would keep Steam showing the game as playing, so it's ended after a while
+def watch(proc, session, stop):
+    while not stop.is_set():
+        try:
+            session.sample()
+            if proc.poll() is None and session.windowless() > sic.LINGER:
+                session.note(f"{session.name} has had no window for {sic.LINGER}s but is still running, so play.py ends it")
+                proc.terminate()
+                return
+            if proc.poll() is None and session.never_shown() > sic.NO_WINDOW_END:
+                session.note(f"{session.name} never showed a window in {sic.NO_WINDOW_END}s, so it's stuck and play.py ends it")
+                proc.terminate()
+                return
+        except Exception as e:  # noqa: BLE001 logging must never stop the game
+            session.note(f"watching failed: {e!r}")
+        stop.wait(1)
+
+
+def after_game(session, only):
+    if not save_sync.ON.exists():
+        return
+    started = time.monotonic()
+    if save_sync.hand_off_after_game(only):
+        session.note(f"the tray took the save sync after the game ({time.monotonic() - started:.1f}s), so Steam can end the session now")
+    else:
+        session.note("the tray didn't take the save sync after the game, so it runs here and Steam shows the game as "
+                     "playing until it finishes")
+        sync_saves(lambda: save_sync.after_game(only))
+        session.note(f"save sync after the game took {time.monotonic() - started:.1f}s")
+
+
+# Steam only attaches to a program that starts running within about 11 s of the game's launch (10 s did and 15 s didn't
+# on 4 November 2026, and one made at once but kept paused for 47 s wasn't, though the overlay loaded into it), and an
+# emulator it hasn't attached to gets the Desktop layout, so the pad does nothing in melonDS. So the save sync before a
+# game has to be quick (see save_sync.before_game)
+def run(exe, args, session):
     unsplit()
-    sync_saves(lambda: save_sync.before_game(os.getpid()))
+    started, report = time.monotonic(), []
+    sync_saves(lambda: report.append(save_sync.before_game(os.getpid(), SAVE_SETS.get(Path(exe).name.lower()))))
+    session.sync_seconds = time.monotonic() - started if save_sync.ON.exists() else None
+    late = bool(report and report[0] and report[0].get("late"))
+    session.note("save sync before the game " + (f"took {session.sync_seconds:.1f}s" if session.sync_seconds is not None else "is off")
+                 + (f", stopped at its {save_sync.GAME_DEADLINE}s limit so Steam still attaches, and the rest syncs after the game"
+                    if late else ""))
     flags, files, match = emulators(exe)
     shown = screens.screens()
     two = match is not None and len(shown) > 1
+    session.note(f"screens {shown}" + (", bottom screen split onto the second" if two else ""))
     if two:
         split(exe, files)
     args = [f for f in flags if f not in args] + args
+    delay = sic.take_test_delay()
+    if delay:
+        session.note(f"TEST: waiting {delay}s before starting {session.name}, as steam_input_check.py test asked")
+        time.sleep(delay)
     try:
-        proc = subprocess.Popen([exe] + args, cwd=os.getcwd())
+        proc = subprocess.Popen([exe] + args, cwd=os.getcwd(), env=launch_env())
+        session.started(proc.pid)
         job = screens.tie_to_me(proc._handle)  # noqa: F841 kept open so Windows ends the emulator with this process
         stop = threading.Event()
         if two:
             threading.Thread(target=place, args=({proc.pid}, match, shown[1], stop), daemon=True).start()
         if shown:
             threading.Thread(target=settle, args=({proc.pid}, match if two else None, shown[0], stop), daemon=True).start()
+        threading.Thread(target=take_focus, args=({proc.pid}, match if two else None, stop, session), daemon=True).start()
+        threading.Thread(target=refocus, args=({proc.pid}, match if two else None, stop), daemon=True).start()
+        threading.Thread(target=watch, args=(proc, session, stop), daemon=True).start()
         code = proc.wait()
         stop.set()
+        session.exited(code)
     finally:
         if two:
             unsplit()
-        sync_saves(save_sync.after_game)
+        after_game(session, SAVE_SETS.get(Path(exe).name.lower()))
     return code
+
+
+def main(argv):
+    exe, args = argv[0], argv[1:]
+    session = sic.Session(exe, args, probe=sic.Probe())
+    session.start()
+    code, failed = None, None
+    try:
+        code = run(exe, args, session)
+        return code
+    except BaseException as e:
+        failed = "".join(traceback.format_exception(e)).strip().replace("\n", " | ")
+        raise
+    finally:
+        session.finish(code, failed)
 
 
 if __name__ == "__main__":

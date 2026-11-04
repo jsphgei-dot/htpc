@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 import rom_stream
 import save_sync
+import steam_input_check
 import suite_core as core
 from htpc_suite import APP_NAME, INSTANCE_KEY
 
@@ -48,6 +49,39 @@ STATUS_LINES = 4
 TIP_CHARS = 70
 # Background services of parts that restart straight away, while the game cache waits for no game to be open
 SERVICES = ("l3r3-quit.service", "htpc-motion.service", "ds-phone-vnc.service")
+# How often the tray looks for a game handing off its save sync and for Steam Input issues, and how long a banner shows
+GAME_CHECK_MS = 2000
+BANNER_MS = 30000
+
+
+# A Steam Input issue shown over the game. It never takes the focus, so the game keeps the controller. It goes after
+# BANNER_MS, when the game it's about closes, or on a click
+class Banner(QWidget):
+    def __init__(self, event):
+        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
+        self.session = event.get("session")
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setStyleSheet("QWidget { background: #2b1a00; color: white; } QLabel#title { color: #ffb74d; font-weight: bold; }")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 14, 20, 14)
+        title = QLabel(event.get("title", "Steam Input issue"))
+        title.setObjectName("title")
+        title.setFont(QFont(title.font().family(), 14, QFont.Bold))
+        layout.addWidget(title)
+        lines = [event.get("detail", "")] + [f"{n}. {s}" for n, s in enumerate(event.get("steps", []), 1)]
+        text = QLabel("\n".join(lines))
+        text.setWordWrap(True)
+        text.setFont(QFont(text.font().family(), 11))
+        layout.addWidget(text)
+        screen = QApplication.primaryScreen().availableGeometry()
+        self.setFixedWidth(min(900, screen.width() - 40))
+        self.adjustSize()
+        self.move(screen.x() + (screen.width() - self.width()) // 2, screen.y() + 30)
+        QTimer.singleShot(BANNER_MS, self.close)
+
+    def mousePressEvent(self, _event):
+        self.close()
 
 
 @functools.cache
@@ -504,6 +538,12 @@ class Window(QWidget):
         self.save_timer.timeout.connect(self.sync_saves)
         self.save_timer.start(SAVE_SYNC_MS)
         QTimer.singleShot(PENDING_CHECK_MS, self.sync_saves)
+        # Issues from before the tray started were already logged, so only new ones are shown
+        self.events_pos = steam_input_check.events_end()
+        self.banner = None
+        self.game_timer = QTimer(self)
+        self.game_timer.timeout.connect(self.check_game)
+        self.game_timer.start(GAME_CHECK_MS)
         self.check_pending()
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(lambda: self.refresh(check_suite=True))
@@ -567,11 +607,38 @@ class Window(QWidget):
         proc.errorOccurred.connect(lambda *_: self.saves_synced(proc))
         proc.start(PYTHON, [SAVE_SYNC, "background"])
 
-    def saves_synced(self, proc):
-        if self.busy.get("saves") is proc:
-            del self.busy["saves"]
+    def saves_synced(self, proc, key="saves"):
+        if self.busy.get(key) is proc:
+            del self.busy[key]
             proc.deleteLater()
         self.check_conflicts()
+
+    # Takes the save sync a game hands over as it closes (see save_sync.hand_off_after_game), and shows Steam Input issues
+    def check_game(self):
+        request = save_sync.read_json(save_sync.AFTER_GAME_REQUEST)
+        try:
+            save_sync.AFTER_GAME_REQUEST.unlink()
+        except OSError:
+            pass
+        else:
+            proc = QProcess(self)
+            self.busy["saves-after"] = proc
+            proc.finished.connect(lambda *_: self.saves_synced(proc, "saves-after"))
+            proc.errorOccurred.connect(lambda *_: self.saves_synced(proc, "saves-after"))
+            proc.start(PYTHON, [SAVE_SYNC, "after-game", ",".join(request.get("only") or [])])
+        if self.banner and not steam_input_check.session_running(self.banner.session):
+            self.banner.close()
+        events, self.events_pos = steam_input_check.read_events(self.events_pos)
+        for event in events:
+            if self.tray.isVisible():
+                steps = event.get("steps") or []
+                self.tray.showMessage(event.get("title", "Steam Input issue"),
+                                      event.get("detail", "") + (f" Next: {steps[0]}" if steps else ""), QSystemTrayIcon.Warning)
+            if self.banner:
+                self.banner.close()
+            self.banner = Banner(event)
+            self.banner.destroyed.connect(lambda *_, b=self.banner: setattr(self, "banner", None) if self.banner is b else None)
+            self.banner.show()
 
     # Syncs every save now even when the timer would wait, but never while a game has its saves open
     def sync_saves_now(self):
