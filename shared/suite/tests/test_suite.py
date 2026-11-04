@@ -1272,6 +1272,23 @@ class EmulatorSettings(unittest.TestCase):
         self.assertEqual(pro.count("<entry>"), 24)
         self.assertNotIn("<mapping>11</mapping>", pro)
 
+    def test_melonds_gets_a_save_folder_and_keeps_its_saves(self):
+        exe = self.tmp / "melonDS/melonDS.exe"
+        touch(exe)
+        touch(self.tmp / "home/Emulation/roms/nds/Kart.sav", "beside link")
+        touch(self.tmp / "kept/NDS ROMs/Zelda.sav", "beside copy")
+        touch(self.tmp / "saves/Kart.sav", "already moved")
+        with mock.patch.object(self.es, "HOME", self.tmp / "home"), \
+                mock.patch.object(self.es, "MELONDS_SAVES", self.tmp / "saves"), \
+                mock.patch("rom_keep.KEPT", self.tmp / "kept"):
+            wanted = self.es.melonds_files(exe)[0][2]
+            self.es.copy_melonds_saves()
+        self.assertEqual(wanted[("Instance0", "SaveFilePath")], f'"{(self.tmp / "saves").as_posix()}"')
+        self.assertEqual((self.tmp / "saves/Kart.sav").read_text(), "already moved")
+        self.assertEqual((self.tmp / "saves/Zelda.sav").read_text(), "beside copy")
+        touch(exe.parent / "melonDS.toml", '[Instance0]\nSaveFilePath = "D:/mine"\n')
+        self.assertNotIn(("Instance0", "SaveFilePath"), self.es.melonds_files(exe)[0][2])
+
     def test_cemu_settings_skip_first_run_and_come_back(self):
         exe = self.tmp / "Cemu_2.6/Cemu.exe"
         touch(exe)

@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import shutil
 from pathlib import Path
 
 from suite_common import HOME, LOCALAPPDATA, SHARE, download, read_json, write_json
@@ -230,10 +231,29 @@ def melonds_toml(exe):
     return (folder / "portable" if (folder / "portable").is_dir() else folder) / "melonDS.toml"
 
 
+MELONDS_SAVES = HOME / "Emulation/saves/melonds/saves"
+
+
 def melonds_files(exe):
     wanted = {("Instance0", "JoystickID"): "0"}
     wanted.update({("Instance0.Joystick", k): str(v) for k, v in MELONDS_PAD.items()})
+    toml = melonds_toml(exe)
+    text = toml.read_text(encoding="utf-8-sig") if toml.exists() else ""
+    if read_value(text, "Instance0", "SaveFilePath", "toml") in (None, "", '""'):
+        wanted[("Instance0", "SaveFilePath")] = f'"{MELONDS_SAVES.as_posix()}"'
     return [(melonds_toml(exe), "toml", wanted)]
+
+
+# Copies saves melonDS wrote beside its games into the save folder, never replacing one already there
+def copy_melonds_saves():
+    from rom_keep import KEPT
+
+    for path in [*(HOME / "Emulation/roms/nds").glob("*.sav"), *KEPT.rglob("*.sav")]:
+        dest = MELONDS_SAVES / path.name
+        if path.is_symlink() or dest.exists():
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dest)
 
 
 # Azahar ---------------------------------------------------------------------------------------------------------------
@@ -426,8 +446,12 @@ def apply(find_exe, manifest, bios=None):
     if find_exe("retroarch.exe"):
         files += retroarch_files()
         fetch_cores(wanted_cores(manifest), record)
-    if find_exe("melonDS.exe"):
-        files += melonds_files(find_exe("melonDS.exe"))
+    melonds = find_exe("melonDS.exe")
+    if melonds:
+        melonds = melonds_files(melonds)
+        if ("Instance0", "SaveFilePath") in melonds[0][2]:
+            copy_melonds_saves()
+        files += melonds
     if find_exe("azahar.exe"):
         files += azahar_files()
     for path, style, wanted in files:
