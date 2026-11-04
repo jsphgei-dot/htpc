@@ -278,6 +278,7 @@ class FlatpakOverrides(unittest.TestCase):
                 mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}):
             self.assertEqual(suite_core.Steam.outdated([steam]), set())
 
+    @unittest.skipIf(sys.platform == "win32", "Steam is a winget program on Windows, never a flatpak")
     def test_changes_to_programs_from_before_the_suite_are_described(self):
         import suite_core
 
@@ -290,6 +291,7 @@ class FlatpakOverrides(unittest.TestCase):
             with mock.patch.object(suite_core.Steam, "outdated", return_value={"steam"}):
                 self.assertIn("Flatpak", suite_core.existing_change(steam, "update"))
 
+    @unittest.skipIf(sys.platform == "win32", "Steam is a winget program on Windows, never a flatpak")
     def test_unconfirmed_updates_skip_programs_from_before_the_suite(self):
         import suite_core
 
@@ -304,6 +306,7 @@ class FlatpakOverrides(unittest.TestCase):
             suite_core.update(confirmed=True)
             update.assert_called_once_with(steam)
 
+    @unittest.skipIf(sys.platform == "win32", "Steam is a winget program on Windows, never a flatpak")
     def test_replacing_flatpak_steam_moves_its_folder_and_fixes_the_autostart(self):
         import suite_core
 
@@ -565,7 +568,8 @@ class SteamGames(unittest.TestCase):
                 self.assertEqual(sets[key], {"autosave": "1"})
                 placed = (configs / key / "controller_switch_pro.vdf").read_text()
                 self.assertIn("HTPC Suite Nintendo pad by position", placed)
-                self.assertIn(f"autosave://{configs / key}", placed)
+                # Steam takes forward slashes in the layout url on Windows too
+                self.assertIn(f"autosave://{(configs / key).as_posix()}", placed)
             self.assertIn("My layout", (configs / "mine/controller_switch_pro.vdf").read_text())
             self.assertFalse((configs / "switchfin").exists())
             # A game keeping its own layout is noted, so an update never sees it as missing one
@@ -860,7 +864,8 @@ class WindowsComponents(unittest.TestCase):
 
     def test_update_repoints_steam_after_a_move(self):
         core = self.load_as("win32")
-        with mock.patch.object(core, "outdated", return_value={"retroarch"}), mock.patch.object(core.Winget, "update") as upgrade, \
+        with mock.patch.object(core, "kinds_outdated", return_value={"retroarch"}), mock.patch.object(core, "needs_outdated", return_value=set()), \
+                mock.patch.object(core.Winget, "update") as upgrade, \
                 mock.patch.object(core, "is_enabled", return_value=True), \
                 mock.patch.object(steam_games, "stale", return_value=["Melee"]), mock.patch.object(steam_games, "apply") as apply:
             self.assertEqual(core.update(), [])
@@ -1354,7 +1359,8 @@ class Updates(unittest.TestCase):
         core = self.core
         with mock.patch.object(core.shutil, "which", return_value="flatpak"), \
                 mock.patch.object(core, "run", side_effect=self.remote_ls("com.brave.Browser\n", "net.pcsx2.PCSX2\n")), \
-                mock.patch.object(core, "missing_overrides", return_value=[]):
+                mock.patch.object(core, "missing_overrides", return_value=[]), \
+                mock.patch.object(core, "installed_flatpaks", return_value={"net.pcsx2.PCSX2"}):
             self.assertEqual(core.flatpak_updates(), {"com.brave.Browser": "--user", "net.pcsx2.PCSX2": "--system"})
             self.assertEqual(core.Flatpak.outdated([core.BY_KEY["pcsx2"], core.BY_KEY["cemu"]]), {"pcsx2"})
 
@@ -1559,7 +1565,7 @@ class Updates(unittest.TestCase):
                 mock.patch.object(core, "git") as git, mock.patch.object(core.subprocess, "Popen") as popen:
             self.assertTrue(core.update_suite())
         git.assert_called_once_with("/k", "pull", "--ff-only", "--quiet")
-        self.assertEqual(popen.call_args.args[0], ["bash", "/h/linux/install.sh", "--from-tray"])
+        self.assertEqual(popen.call_args.args[0], ["bash", str(Path("/h/linux/install.sh")), "--from-tray"])
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
 
@@ -1625,7 +1631,8 @@ class SaveSync(unittest.TestCase):
     def test_a_lock_frees_once_its_sync_is_gone_but_a_running_sync_keeps_it(self):
         lock = self.tmp / "save-sync.lock"
         with mock.patch.object(self.ss, "LOCK", lock):
-            dead = __import__("subprocess").Popen(["true"])
+            # Python itself, since a Unix "true" isn't there from PowerShell on Windows
+            dead = __import__("subprocess").Popen([sys.executable, "-c", ""])
             dead.wait()
             lock.write_text(str(dead.pid))
             os.utime(lock, (time.time() - 10, time.time() - 10))
@@ -1744,6 +1751,7 @@ class SaveSync(unittest.TestCase):
             self.assertEqual(self.ss.background(), {})
             run.assert_called_once()
 
+    @unittest.skipIf(sys.platform == "win32", "reads /proc, and the emulator names are fixed at import for the platform")
     def test_the_kde_file_manager_is_not_taken_for_the_dolphin_emulator(self):
         proc = self.tmp / "proc"
         touch(proc / "100/comm", "dolphin\n")
@@ -1943,6 +1951,7 @@ class Ps2Cards(unittest.TestCase):
         self.assertEqual(self.pc.slot_cards(ini, self.tmp), [self.tmp / "Mcd002.ps2"])
 
 
+@unittest.skipIf(sys.platform == "win32", "the streaming cache is a FUSE mount, which is Linux only")
 class RomStream(unittest.TestCase):
     def setUp(self):
         import rom_stream
@@ -2216,6 +2225,7 @@ class RomStream(unittest.TestCase):
 
 
 class RomLinksThroughTheCache(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "the streaming mirror is a FUSE mount, which is Linux only")
     def test_links_move_to_the_mirror_and_back(self):
         tmp = Path(tempfile.mkdtemp())
         touch(tmp / "share/GBA ROMs/Zelda.gba")
