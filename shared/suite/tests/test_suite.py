@@ -1580,11 +1580,51 @@ class Updates(unittest.TestCase):
                 mock.patch.object(core, "suite_behind", return_value=0), mock.patch.object(core, "kiosk_behind", return_value="1 new change"), \
                 mock.patch.object(core, "KIOSK_SOURCE", tmp / "kiosk-source.json"), mock.patch.object(core, "UPDATE_LOG", tmp / "log"), \
                 mock.patch.object(core, "UPDATE_RESULT", tmp / "result"), \
-                mock.patch.object(core, "git") as git, mock.patch.object(core.subprocess, "Popen") as popen:
+                mock.patch.object(core, "git", return_value=mock.Mock(stdout="")), \
+                mock.patch.object(core, "fast_forward") as ff, mock.patch.object(core.subprocess, "Popen") as popen:
             self.assertTrue(core.update_suite())
-        git.assert_called_once_with("/k", "pull", "--ff-only", "--quiet")
+        ff.assert_called_once_with("/k")
         self.assertEqual(popen.call_args.args[0], ["bash", str(Path("/h/linux/install.sh")), "--from-tray"])
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
+
+    def test_local_commits_move_to_a_pushed_branch_before_main_follows_upstream(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+
+        def sh(repo, *args):
+            return core.git(str(repo), *args).stdout.strip()
+
+        core.check(["git", "init", "--quiet", "--bare", "-b", "main", str(tmp / "origin.git")], "git init")
+        for name in ("mine", "other"):
+            core.check(["git", "clone", "--quiet", str(tmp / "origin.git"), str(tmp / name)], "git clone")
+            sh(tmp / name, "config", "user.email", "t@t")
+            sh(tmp / name, "config", "user.name", "t")
+        sh(tmp / "mine", "commit", "--quiet", "--allow-empty", "-m", "base")
+        sh(tmp / "mine", "push", "--quiet", "-u", "origin", "main")
+        sh(tmp / "other", "pull", "--quiet")
+        sh(tmp / "other", "commit", "--quiet", "--allow-empty", "-m", "upstream")
+        sh(tmp / "other", "push", "--quiet")
+        touch(tmp / "mine/a.txt", "work")
+        sh(tmp / "mine", "add", "a.txt")
+        sh(tmp / "mine", "commit", "--quiet", "-m", "local")
+        sh(tmp / "mine", "fetch", "--quiet")
+        local = sh(tmp / "mine", "rev-parse", "HEAD")
+
+        core.fast_forward(str(tmp / "mine"))
+        self.assertEqual(sh(tmp / "mine", "rev-parse", "HEAD"), sh(tmp / "mine", "rev-parse", "origin/main"))
+        branch = sh(tmp / "mine", "branch", "--list", "wip/auto-*", "--format=%(refname:short)")
+        self.assertEqual(sh(tmp / "mine", "rev-parse", branch), local)
+        self.assertEqual(sh(tmp / "origin.git", "rev-parse", branch), local)
+
+    def test_uncommitted_changes_stop_the_update(self):
+        core = self.core
+        with mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}), \
+                mock.patch.object(core, "suite_behind", return_value=1), mock.patch.object(core, "kiosk_behind", return_value=""), \
+                mock.patch.object(core, "git", return_value=mock.Mock(stdout=" M README\n")), \
+                mock.patch.object(core, "fast_forward") as ff, mock.patch.object(core.subprocess, "Popen") as popen:
+            self.assertRaisesRegex(core.SuiteError, "uncommitted", core.update_suite)
+        ff.assert_not_called()
+        popen.assert_not_called()
 
 
 class SaveSync(unittest.TestCase):

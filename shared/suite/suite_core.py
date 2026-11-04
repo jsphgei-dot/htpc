@@ -2253,6 +2253,21 @@ def take_update_result():
     return text
 
 
+# Fast forwards main or moves its local commits to a pushed wip branch and resets main to its upstream
+def fast_forward(repo):
+    if git(repo, "rev-list", "--count", "@{u}..HEAD").stdout.strip() == "0":
+        git(repo, "merge", "--ff-only", "--quiet", "@{u}")
+        return
+    branch = time.strftime("wip/auto-%Y%m%d-%H%M%S")
+    git(repo, "branch", branch)
+    try:
+        git(repo, "push", "--quiet", "origin", branch)
+        print(f"Saved the local commits in {repo} to {branch} and pushed it")
+    except SuiteError as e:
+        print(f"Saved the local commits in {repo} to {branch}, but couldn't push it ({e})")
+    git(repo, "reset", "--hard", "--quiet", "@{u}")
+
+
 # Pulls the checkouts that are behind and reruns the installer, which restarts the tray app on the new code
 def update_suite():
     src = source()
@@ -2265,11 +2280,13 @@ def update_suite():
     if not behind and not kiosk:
         print("HTPC Suite and the YouTube TV kiosk are up to date")
         return False
-    if behind:
-        git(src["repo"], "pull", "--ff-only", "--quiet")
     kiosk_repo = kiosk_source().get("repo")
-    if kiosk and kiosk_repo:
-        git(kiosk_repo, "pull", "--ff-only", "--quiet")
+    repos = ([src["repo"]] if behind else []) + ([kiosk_repo] if kiosk and kiosk_repo else [])
+    for repo in repos:
+        if git(repo, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+            raise SuiteError(f"{repo} has uncommitted changes, so commit or put them aside and update again")
+    for repo in repos:
+        fast_forward(repo)
     UPDATE_RESULT.unlink(missing_ok=True)
     log = open(UPDATE_LOG, "w")
     if WINDOWS:
