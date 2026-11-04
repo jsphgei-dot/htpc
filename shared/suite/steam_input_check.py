@@ -472,7 +472,8 @@ def steam_in_front():
 def update_event(found):
     return {"title": "HTPC Suite updates", "session": None,
             "detail": f"Updates are ready for {', '.join(found)}.",
-            "steps": ["To install them, go to the desktop, right-click the HTPC Suite icon in the tray and select Update now."]}
+            "steps": ["To install them, start Update HTPC Suite from your Steam library.",
+                      "On the desktop, Update now in the HTPC Suite tray menu does the same."]}
 
 
 # Whether the game a popup is about is still open: its session file goes when play.py finishes, and a killed play.py

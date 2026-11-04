@@ -56,6 +56,13 @@ linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.loca
 windows = { exe = '"{localappdata}/Programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '-AntiMicroX "{exe?:antimicrox.exe}"' }
 sgdb = 5329929
 
+# Installs HTPC Suite's updates from Big Picture with the controller. Windows only, since on Linux the HTPC Suite panel
+# in Big Picture already has Update now
+[[app]]
+title = "Update HTPC Suite"
+appid = 2840515135
+windows = { exe = '"{localappdata}/htpc-suite/venv/Scripts/pythonw.exe"', options = '"{localappdata}/htpc-suite/steam_update.py"', start = "{localappdata}/htpc-suite/" }
+
 [[app]]
 title = "Switchfin"
 appid = 3372764245

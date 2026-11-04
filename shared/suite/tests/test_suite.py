@@ -2449,6 +2449,64 @@ class SteamInputCheck(unittest.TestCase):
         self.assertEqual(self.sic.take_test_delay(), 0)
 
 
+# steam_input_check.py once shipped without being on either installer's list while the tray imported it, which would have
+# stopped the tray from starting after an update. Every module a program the suite starts imports at the top must be listed
+class InstallLists(unittest.TestCase):
+    ROOT = HERE.parent.parent
+
+    def listed(self, path, pattern):
+        import re
+
+        text = (self.ROOT / path).read_text(encoding="utf-8")
+        return set(re.findall(r"[\w]+\.py", re.search(pattern, text, re.S).group(1)))
+
+    def needs(self, entry):
+        import re
+
+        local = {p.name for p in HERE.glob("*.py")}
+        todo, found = [entry], set()
+        while todo:
+            name = todo.pop()
+            if name in found:
+                continue
+            found.add(name)
+            text = (HERE / name).read_text(encoding="utf-8")
+            # Imports inside functions count too: htpc_suite.py only imports suite_gui when the tray starts
+            for mod in re.findall(r"(?m)^[ \t]*(?:import (\w+)|from (\w+) import)", text):
+                file = f"{mod[0] or mod[1]}.py"
+                if file in local:
+                    todo.append(file)
+        return found
+
+    def test_windows_installs_what_its_programs_import(self):
+        listed = self.listed("windows/install.ps1", r"\$SuitePy = (.*?)\n\n")
+        for entry in ("htpc_suite.py", "play.py", "steam_update.py", "steam_input_check.py"):
+            self.assertEqual(self.needs(entry) - listed, set(), entry)
+
+    def test_linux_installs_what_its_programs_import(self):
+        listed = self.listed("linux/install.sh", r"SUITE_PY=\((.*?)\)")
+        self.assertEqual(self.needs("htpc_suite.py") - listed - self.WINDOWS_ONLY, set())
+
+    # Only Windows code paths import these, so Linux leaves them out
+    WINDOWS_ONLY = {"screens.py", "play.py", "emulator_settings.py", "steam_update.py"}
+
+    def test_the_update_shortcut_and_its_summary(self):
+        import steam_update
+
+        m = steam_games.load_manifest(HERE / "steam-games.toml")
+        app = next(a for a in m["app"] if a["title"] == "Update HTPC Suite")
+        self.assertIn("steam_update.py", app["windows"]["options"])
+        self.assertNotIn("linux", app)
+        self.assertEqual(steam_update.summary(0, ["melonDS updated"]), "Updates installed")
+        # The live run on 4 November 2026 said "Updates installed" with nothing to update
+        self.assertEqual(steam_update.summary(0, ["HTPC Suite and the YouTube TV kiosk are up to date"]),
+                         "Everything is already up to date")
+        self.assertIn("need the desktop", steam_update.summary(0, ["Cemu updated", "Skipped PCSX2 because ..."]))
+        self.assertIn("need the desktop", steam_update.summary(0, ["Skipped PCSX2 because ..."]))
+        self.assertEqual(steam_update.summary(1, ["Couldn't update Cemu"]), "Couldn't update Cemu")
+        self.assertEqual(steam_update.summary(0, [], "HTPC Suite updated"), "HTPC Suite updated")
+
+
 class AfterGameHandOff(unittest.TestCase):
     def setUp(self):
         import save_sync
