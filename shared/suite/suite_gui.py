@@ -541,6 +541,7 @@ class Window(QWidget):
         # Issues from before the tray started were already logged, so only new ones are shown
         self.events_pos = steam_input_check.events_end()
         self.banner = None
+        self.update_banner_due = None
         self.game_timer = QTimer(self)
         self.game_timer.timeout.connect(self.check_game)
         self.game_timer.start(GAME_CHECK_MS)
@@ -626,11 +627,17 @@ class Window(QWidget):
             proc.finished.connect(lambda *_: self.saves_synced(proc, "saves-after"))
             proc.errorOccurred.connect(lambda *_: self.saves_synced(proc, "saves-after"))
             proc.start(PYTHON, [SAVE_SYNC, "after-game", ",".join(request.get("only") or [])])
-        if self.banner and not steam_input_check.session_running(self.banner.session):
+        # A banner about a game goes when the game closes. An update banner has no game and waits for its own timer
+        if self.banner and self.banner.session and not steam_input_check.session_running(self.banner.session):
             self.banner.close()
         events, self.events_pos = steam_input_check.read_events(self.events_pos)
+        # An update banner never covers a game, so it waits until Steam is in front with nothing playing
+        if self.update_banner_due and not self.banner and steam_input_check.steam_in_front() and not save_sync.playing():
+            events.append(steam_input_check.update_event(self.update_banner_due))
+            self.update_banner_due = None
         for event in events:
-            if self.tray.isVisible():
+            # An update banner's news already went out as a notification from show_updates
+            if self.tray.isVisible() and event.get("session"):
                 steps = event.get("steps") or []
                 self.tray.showMessage(event.get("title", "Steam Input issue"),
                                       event.get("detail", "") + (f" Next: {steps[0]}" if steps else ""), QSystemTrayIcon.Warning)
@@ -856,6 +863,11 @@ class Window(QWidget):
         if keys - self.notified and self.tray.isVisible():
             self.tray.showMessage(APP_NAME, f"Updates are ready for {', '.join(found)}. To install them, right-click the tray icon "
                                   "and select Update now.", app_icon())
+        # The same news over Big Picture, which hides Windows notifications. check_game shows it once Steam is in front
+        if keys - self.notified:
+            self.update_banner_due = found
+        elif not found:
+            self.update_banner_due = None
         self.notified = keys
 
     def updating(self):

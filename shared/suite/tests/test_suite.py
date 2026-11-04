@@ -2411,6 +2411,21 @@ class SteamInputCheck(unittest.TestCase):
         self.run_for(s2, self.sic.FOCUS_GRACE + 5)
         self.assertNotIn("never_focused", s2.issues)
 
+    def test_update_banner_text_and_when_steam_is_in_front(self):
+        e = self.sic.update_event(["HTPC Suite (2 new changes)", "melonDS"])
+        self.assertEqual(e["detail"], "Updates are ready for HTPC Suite (2 new changes), melonDS.")
+        self.assertIsNone(e["session"])
+        self.assertTrue(e["steps"])
+        if sys.platform == "win32":
+            import screens
+
+            for name, front in (("steamwebhelper.exe", True), ("steam.exe", True), ("melonds.exe", False), ("", False)):
+                with mock.patch.object(screens, "foreground", return_value=(1, 2)), \
+                        mock.patch.object(screens, "process_name", return_value=name):
+                    self.assertEqual(self.sic.steam_in_front(), front, name)
+        else:
+            self.assertFalse(self.sic.steam_in_front())
+
     def test_popup_goes_when_its_game_closes(self):
         s = self.session("melonDS.exe", r"C:\roms\nds\Pokemon White.nds")
         self.assertTrue(self.sic.session_running(s.id))

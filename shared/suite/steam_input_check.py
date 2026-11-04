@@ -455,6 +455,26 @@ def read_events(pos):
     return events, pos + end
 
 
+# Steam (Big Picture or its desktop window) has the focus. Windows notifications don't show over Big Picture, so the tray
+# shows update notices as a banner once Steam is in front
+STEAM_PROGRAMS = {"steam.exe", "steamwebhelper.exe"}
+
+
+def steam_in_front():
+    if not WINDOWS:
+        return False
+    import screens
+
+    return screens.process_name(screens.foreground()[1]) in STEAM_PROGRAMS
+
+
+# What an update banner says, made here so the tray and its tests share it
+def update_event(found):
+    return {"title": "HTPC Suite updates", "session": None,
+            "detail": f"Updates are ready for {', '.join(found)}.",
+            "steps": ["To install them, go to the desktop, right-click the HTPC Suite icon in the tray and select Update now."]}
+
+
 # Whether the game a popup is about is still open: its session file goes when play.py finishes, and a killed play.py
 # leaves one whose process is gone
 def session_running(session_id):
