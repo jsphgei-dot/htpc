@@ -45,7 +45,7 @@ The tray app is [`shared/suite/`](../shared/suite/), the same code on Linux and 
 
 * **Programs** have an Install button that greys out to "Installed", with a trash icon beside it to uninstall (after a confirm): Switchfin, RetroArch, Dolphin, melonDS, Azahar, PCSX2 and Cemu from Flathub per user (no password, each with the folder access it needs).
 * **Games** are checkboxes: Shared ROM folder ([details](../docs/shared-roms.md)), ROM library links, Steam game shortcuts ([details](../docs/steam-games.md)), Emulator settings, EmuDeck couch fixes, Emulator window rules and Phone bottom screen.
-* **System** are checkboxes: L3 + R3 quit, Steam Big Picture at login, the YouTube TV kiosk, autologin, USB wake and the controller wake rule. The two wake switches also need USB wake from S3 sleep turned on in the BIOS or UEFI setup, which the window notes under each one.
+* **System** are checkboxes: L3 + R3 quit, Steam Big Picture at login, Screen stays on (no dimming or screen off on mains power, so the TV never needs the keyboard to wake), the YouTube TV kiosk, autologin, USB wake and the controller wake rule. The two wake switches also need USB wake from S3 sleep turned on in the BIOS or UEFI setup, which the window notes under each one.
 
 Parts that need details (the share login, the SteamGridDB key) ask for them in a small dialog. Closing the window hides it to the system tray. Click the tray icon to bring it back, or right click it to flip a part or quit. It starts hidden at login and is in the app menu as **HTPC Suite**.
 

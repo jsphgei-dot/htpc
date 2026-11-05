@@ -170,6 +170,11 @@ GAME_BAR_VALUES = (
         (rf"Software\Classes\{link}\shell\open\command", "", f'"{NO_OP}"'),
     )),
 )
+# Plasma power settings on mains power that keep the TV from dimming and going dark when no keyboard or mouse is touched
+SCREEN_ON_VALUES = (
+    ("powerdevilrc", ("AC", "Display"), "DimDisplayWhenIdle", "false"),
+    ("powerdevilrc", ("AC", "Display"), "TurnOffDisplayWhenIdle", "false"),
+)
 
 COMPONENTS = [
     Component(
@@ -330,6 +335,11 @@ COMPONENTS = [
         Spec("remote-play-off"), Spec("remote-play-off"),
         note="Applies to every Steam account here, including ones that log in later. Steam closes for a moment while it's "
              "changed, and this PC can't be streamed to a phone or Steam Link while it's on",
+    ),
+    Component(
+        "screen-on", "Screen stays on", "Keeps the TV from dimming or turning off while the controller is the only thing in use",
+        "System", Spec("kde-config", files=SCREEN_ON_VALUES, reload=("systemctl", "--user", "restart", "plasma-powerdevil.service")),
+        note="Linux only. Applies while the laptop is plugged in.",
     ),
     Component(
         "youtube-tv-kiosk", "YouTube TV kiosk", "Lets the Steam shortcut open youtube.com/tv in Brave's kiosk mode", "System",
@@ -1934,6 +1944,51 @@ class RemotePlayOff(Kind):
         cls.enable(c, {})
 
 
+# What kreadconfig6 prints for a key that isn't set
+UNSET = "<htpc-suite unset>"
+
+
+# Sets KDE settings with kwriteconfig6 and keeps what each was, so switching off puts back the old value or removes one that
+# wasn't there
+class KdeConfig(Kind):
+    @staticmethod
+    def _where(file, groups):
+        return ["--file", file] + [a for g in groups for a in ("--group", g)]
+
+    @classmethod
+    def read(cls, file, groups, key):
+        out = run(["kreadconfig6", *cls._where(file, groups), "--key", key, "--default", UNSET]).stdout.strip()
+        return None if out == UNSET else out
+
+    @classmethod
+    def state(cls, c):
+        return all(cls.read(*where) == value for *where, value in c.spec.files)
+
+    @classmethod
+    def _write(cls, c, values):
+        for file, groups, key, value in values:
+            run(["kwriteconfig6", *cls._where(file, groups), "--key", key, *(["--delete"] if value is None else [value])])
+        if c.spec.reload:
+            run(list(c.spec.reload))
+
+    @classmethod
+    def enable(cls, c, params):
+        ledger = read_json(LEDGER)
+        before = ledger.setdefault("kde-config", {}).setdefault(c.key, {})
+        for file, groups, key, value in c.spec.files:
+            before.setdefault("\t".join((file, *groups, key)), cls.read(file, groups, key))
+        write_json(LEDGER, ledger)
+        cls._write(c, c.spec.files)
+
+    @classmethod
+    def disable(cls, c):
+        ledger = read_json(LEDGER)
+        before = ledger.get("kde-config", {}).pop(c.key, {})
+        write_json(LEDGER, ledger)
+        cls._write(c, [(file, groups, key, before.get("\t".join((file, *groups, key))))
+                       for file, groups, key, value in c.spec.files])
+
+
 # The PS2 BIOS has to come from your own console, so a dump kept on the shared ROM folder is used where there is one
 def ps2_bios():
     import rom_links
@@ -1980,6 +2035,7 @@ class EmulatorSettings(Kind):
 KINDS = {
     "registry": Registry,
     "remote-play-off": RemotePlayOff,
+    "kde-config": KdeConfig,
     "emulator-settings": EmulatorSettings,
     "user-files": UserFiles,
     "emudeck-hook": EmuDeckHook,

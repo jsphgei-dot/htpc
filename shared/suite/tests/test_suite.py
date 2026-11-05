@@ -4,6 +4,7 @@ import importlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1205,6 +1206,26 @@ class RemotePlayOff(unittest.TestCase):
             kind.disable(c)
             self.assertFalse(kind.state(c))
             self.assertEqual((value(first), value(second), value(later)), ("1", None, "1"))
+
+
+@unittest.skipUnless(sys.platform != "win32" and shutil.which("kwriteconfig6"), "uses kwriteconfig6")
+class ScreenOn(unittest.TestCase):
+    def test_values_are_set_and_put_back(self):
+        import suite_core
+        home = Path(tempfile.mkdtemp())
+        values = (("htpc-suite-testrc", ("AC", "Display"), "Kept", "false"),
+                  ("htpc-suite-testrc", ("AC", "Display"), "New", "false"))
+        c = suite_core.Component("t", "T", "", "System", suite_core.Spec("kde-config", files=values))
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(home)}), \
+                mock.patch.object(suite_core, "LEDGER", home / "ledger.json"):
+            suite_core.run(["kwriteconfig6", "--file", "htpc-suite-testrc", "--group", "AC", "--group", "Display",
+                            "--key", "Kept", "true"])
+            self.assertFalse(suite_core.KdeConfig.state(c))
+            suite_core.KdeConfig.enable(c, {})
+            self.assertTrue(suite_core.KdeConfig.state(c))
+            suite_core.KdeConfig.disable(c)
+            self.assertEqual(suite_core.KdeConfig.read(*values[0][:3]), "true")
+            self.assertIsNone(suite_core.KdeConfig.read(*values[1][:3]))
 
 
 class EmulatorSettings(unittest.TestCase):
