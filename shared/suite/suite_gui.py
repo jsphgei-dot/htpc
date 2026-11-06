@@ -462,8 +462,8 @@ class Window(QWidget):
         self.update_suite.hide()
         restart = QPushButton("Restart services")
         restart.setObjectName("restart-services")
-        restart.setToolTip(tip("Restarts the background services of the parts that are on. "
-                               "The game cache restarts once no game is open."))
+        restart.setToolTip(tip("Restarts the background services of the parts that are on and reconnects the shared "
+                               "ROM folder if its mount gave up. The game cache restarts once no game is open."))
         restart.clicked.connect(self.restart_services)
         restart.setVisible(not core.WINDOWS)
         check = QPushButton("Check for updates")
@@ -795,13 +795,17 @@ class Window(QWidget):
                 return
             del self.busy["restart-services"]
             error = bytes(proc.readAllStandardError()).decode(errors="replace").strip()
-            self.show_status(("Services restarted." if code == 0 else f"Couldn't restart every service: {error or proc.errorString()}") + later)
+            said = bytes(proc.readAllStandardOutput()).decode(errors="replace").strip()
+            self.show_status(("Services restarted." if code == 0 else f"Couldn't restart every service: {error or proc.errorString()}")
+                             + (f" {said}." if said else "") + later)
             proc.deleteLater()
             self.refresh()
 
         proc.finished.connect(lambda code, _status: done(code))
         proc.errorOccurred.connect(lambda _err: done(-1))
-        proc.start("systemctl", ["--user", "try-restart", *SERVICES])
+        # The shared ROM folder mounts as a system unit, so the helper brings back its automount if it gave up
+        heal = f'pkexec "{core.HELPER}" heal-share || code=$?; ' if os.path.exists(core.HELPER) else ""
+        proc.start("bash", ["-c", f'code=0; systemctl --user try-restart "$@" || code=$?; {heal}exit $code', "restart", *SERVICES])
 
     def check_updates(self):
         self.show_window(refresh=False)

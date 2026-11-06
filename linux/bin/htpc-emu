@@ -2,4 +2,49 @@
 # Starts an emulator flatpak for a Steam shortcut with the EmuDeck couch fixes when they are on
 couch="$HOME/.config/EmuDeck/htpc-couch.sh"
 [ -f "$couch" ] && . "$couch"
+
+HELPER=/usr/local/libexec/htpc-suite-helper
+EVENTS="$HOME/.local/share/htpc-suite/steam-input-events.jsonl"
+# Steam only gives a game its controller layout when the emulator starts within about 11 s, so the wait stays short
+WAIT_STEPS=16
+
+# The game is the last argument in the Emulation folder, which links into the shared folder for most games
+game=""
+for arg in "$@"; do
+    case "$arg" in "$HOME"/Emulation/*) game=$arg ;; esac
+done
+
+json() {
+    local s=${1//\\/\\\\}
+    s=${s//\"/\\\"}
+    printf '"%s"' "$s"
+}
+
+# A game on the shared folder is missing while the share is down. The helper brings back a share mount that gave up,
+# and the game gets a few seconds to appear before the launch is called off with a message instead of a silent exit
+if [ -n "$game" ] && [ ! -e "$game" ]; then
+    if [ -x "$HELPER" ]; then pkexec "$HELPER" heal-share >/dev/null 2>&1; fi
+    for _ in $(seq "$WAIT_STEPS"); do
+        [ -e "$game" ] && break
+        sleep 0.5
+    done
+fi
+if [ -n "$game" ] && [ ! -e "$game" ]; then
+    name=$(basename "$game")
+    name=${name%.*}
+    if [ -L "$game" ]; then
+        detail="The game file is on the shared ROM folder, which isn't connected right now. Check that the PC sharing it is on."
+    else
+        detail="The game file is missing: $game"
+    fi
+    title="Couldn't start $name"
+    steps='["In the HTPC Suite tray app, press Restart services to reconnect the shared folder.", "Then start the game again."]'
+    mkdir -p "$(dirname "$EVENTS")"
+    printf '{"time": %s, "session": null, "title": %s, "detail": %s, "steps": %s}\n' \
+        "$(date +%s)" "$(json "$title")" "$(json "$detail")" "$steps" >> "$EVENTS"
+    notify-send -a "HTPC Suite" -i input-gaming "$title" "$detail" 2>/dev/null || true
+    echo "$title: $detail" >&2
+    exit 1
+fi
+
 flatpak run "$@"

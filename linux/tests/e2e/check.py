@@ -371,6 +371,7 @@ def phase_install():
                 "rom-links", "steam-games", "emulator-settings", "emudeck-couch", "phone-screen"):
         check(not system_state(key), f"{key} stays off after install")
     check(system_state("rom-share"), "an existing fstab share mount shows the shared folder as on")
+    check_share_guard("an existing fstab share")
     check(not flatpak_installed("fun.dragonfly.switchfin") and not flatpak_installed("org.DolphinEmu.dolphin-emu"), "no programs installed without asking")
     check(STEAM_AUTOSTART.read_text() == MY_STEAM, "existing Steam autostart left alone")
     check(KIOSK.is_symlink() and DEV_KIOSK.read_text() == "# dev checkout\n", "existing kiosk symlink left alone")
@@ -385,6 +386,27 @@ def phase_install():
     check("Entering main event loop" in log and "Error" not in log, "polkit compiles the rule without errors")
     bad = run("sudo", "/usr/local/libexec/htpc-suite-helper", "enable", "../../etc/shadow")
     check(bad.returncode == 2, "helper rejects unknown components")
+
+
+# A share mount that failed at boot must never leave its automount given up for good
+def check_share_guard(what):
+    name = share_unit()
+    limit = run("systemctl", "show", "-p", "StartLimitIntervalUSec", f"{name}.mount").stdout.strip()
+    check(limit == "StartLimitIntervalUSec=0", f"{what} has no start limit to give up on")
+    check(unit_state("htpc-share-heal.timer") == "enabled", f"{what} gets the timer that reconnects it")
+    # An unprivileged container can't run automount units at all, so there only the attempt to start one is checked
+    works = run("systemctl", "is-active", f"{name}.automount").stdout.strip() == "active"
+    run("sudo", "systemctl", "stop", f"{name}.automount")
+    out = run("sudo", "/usr/local/libexec/htpc-suite-helper", "heal-share")
+    state = run("systemctl", "is-active", f"{name}.automount").stdout.strip()
+    if not works:
+        check(f"{name}.automount" in out.stderr, f"{what} is started again after its automount stopped "
+                                                 "(the container can't run automounts)")
+        return
+    check(out.returncode == 0 and "Reconnected" in out.stdout and state == "active",
+          f"{what} comes back after its automount stopped ({out.returncode} {state} {out.stderr.strip()})")
+    out = run("sudo", "/usr/local/libexec/htpc-suite-helper", "heal-share")
+    check(out.returncode == 0 and not out.stdout.strip(), f"{what} is left alone while it works")
 
 
 def fake_share():
@@ -480,12 +502,14 @@ def phase_cli():
     check("password=secret" in run("sudo", "cat", "/etc/htpc-suite/rom-share.cred").stdout, "share login saved")
     check("secret" not in mount, "password stays out of the mount unit")
     check(unit_state(f"{share_unit()}.automount") == "enabled", "share mounts on use")
+    check_share_guard("the suite's share")
     fstab = Path("/etc/fstab").read_text()
     check(f"#htpc-suite# {FSTAB_LINE}" in fstab, "the old fstab mount is set aside")
     out = installer("--disable", "rom-share", "--confirmed")
     check(out.returncode == 0 and not Path(f"{unit}.mount").exists(), "switching the shared folder off removes its units")
     check(run("sudo", "test", "-e", "/etc/htpc-suite/rom-share.cred").returncode != 0, "switching it off removes the login")
     check(not system_state("rom-share"), "shared folder shows off")
+    check(unit_state("htpc-share-heal.timer") not in ("enabled", "static"), "switching it off removes the reconnect timer")
 
     fake_share()
     conf = CONFIG / "rom-links.toml"

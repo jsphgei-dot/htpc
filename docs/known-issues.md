@@ -57,6 +57,10 @@ To test a launch from a terminal, with Steam open: `python steam_input_check.py 
 
 To test that a game takes controller input, turn on **Virtual test controller** in HTPC Suite (it installs the ViGEmBus driver) and run `python steam_input_check.py pad "<game>" "<steps>"`. It presses buttons on a virtual Xbox 360 pad that Steam Input treats like a real one and saves a screenshot after every step. How to write the steps for a game, and the ones verified for each emulator, are in `CLAUDE.md` at the top of the repo.
 
+### 3DS games closed at once because the share mount gave up (Linux)
+
+On 4 November 2026 at 22:25, 20 s after boot, the game cache touched `~/Emulation/roms-share` before the network was up. The mount failed twice in the same second with "Network is unreachable", systemd's start limit tripped, and the automount ended as `mount-start-limit-hit`. It stayed off for 19 hours, so only the games copied to the laptop existed. Azahar logged `Failed to obtain loader` for every other 3DS game and closed in about a second with nothing on screen, and save sync logged "share unreachable" every 15 minutes. **Restart services** didn't help, since it only restarted user services. The fix is in [Shared ROM folder](shared-roms.md): no start limit, a reconnect timer, the button reconnecting the share, and a banner when a game's file is missing.
+
 ### Hard power offs lose pending updates
 
 If the screen freezes, try switching to a text console (Ctrl+Alt+F3) or SSH in before holding the power button. A hard power off throws away any downloaded update. See [Updates](boot-to-couch.md#updates).
