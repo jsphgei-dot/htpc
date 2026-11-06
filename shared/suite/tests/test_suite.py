@@ -16,9 +16,14 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 
+import restart  # noqa: E402
 import rom_links  # noqa: E402
 import steam_games  # noqa: E402
 import vdf  # noqa: E402
+
+
+# Tests never look for, close or start the programs really running on this PC
+restart.find = lambda targets: []
 
 
 def touch(path, text="x"):
@@ -2633,6 +2638,151 @@ def read_state(path):
     import json
 
     return json.loads(path.read_text())
+
+
+# Every process here is made up, and closing or starting one is mocked, so no real program is touched
+class Restarts(unittest.TestCase):
+    KIOSK = "/home/u/.local/bin/youtube-tv-kiosk.sh"
+
+    def kiosk_table(self, steam=True):
+        P = restart.Proc
+        table = {
+            1: P(1, 0, "systemd"),
+            50: P(50, 1, "flatpak-portal"),
+            100: P(100, 1, "steam" if steam else "plasmashell"),
+            200: P(200, 100, "reaper", ["/steam/reaper", "SteamLaunch", "AppId=2499359185", "--", self.KIOSK])
+            if steam else P(200, 100, "kioskstarter", ["/usr/bin/kioskstarter"]),
+            300: P(300, 200, "systemd-inhibit", ["systemd-inhibit", "--what=idle:sleep", self.KIOSK]),
+            301: P(301, 300, "bash", ["bash", self.KIOSK]),
+            400: P(400, 301, "bwrap", ["bwrap", "--args", "81", "--", "brave", "--kiosk"]),
+            401: P(401, 400, "bwrap", ["bwrap"]),
+            402: P(402, 401, "brave", ["/app/brave/brave", "--kiosk"]),
+            500: P(500, 301, "bwrap", ["bwrap", "--args", "78", "--", "antimicrox", "--tray"]),
+            501: P(501, 500, "antimicrox", ["antimicrox", "--tray"]),
+            600: P(600, 50, "bwrap", ["bwrap", "--args", "79", "--", "/app/bin/zypak-helper"]),
+            # Someone's own Brave window, started from the desktop
+            700: P(700, 1, "bwrap", ["bwrap", "--args", "70", "--", "brave", "--incognito"]),
+            701: P(701, 700, "brave", ["/app/brave/brave"]),
+        }
+        instances = [(400, "com.brave.Browser"), (500, "io.github.antimicrox.antimicrox"), (600, "com.brave.Browser"),
+                     (700, "com.brave.Browser")]
+        return table, instances
+
+    def setUp(self):
+        patches = [mock.patch.object(restart, "LAUNCHERS", Path("/home/u/.local/bin")),
+                   mock.patch.object(restart, "environ", side_effect=lambda pid: {"FROM": str(pid)}),
+                   mock.patch.object(restart, "cwd", return_value="/home/u"),
+                   mock.patch.object(restart.os.path, "realpath", side_effect=lambda p: p)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_steam_started_kiosk_starts_again_through_steam(self):
+        table, instances = self.kiosk_table()
+        found = restart.find_linux(restart.Target("kiosk", script=self.KIOSK), table, instances)
+        self.assertEqual(len(found), 1)
+        r = found[0]
+        self.assertEqual((r.root, r.game), (200, (2499359185 << 32) | 0x02000000))
+        # Brave and AntiMicroX close, never Brave's helper sandbox or someone's other Brave window
+        self.assertEqual(sorted(r.close), [402, 501])
+
+    def test_a_brave_update_restarts_the_kiosk_and_other_brave_windows_their_own_way(self):
+        table, instances = self.kiosk_table()
+        found = restart.find_linux(restart.Target("Brave", flatpak="com.brave.Browser"), table, instances)
+        by_root = {r.root: r for r in found}
+        self.assertEqual(sorted(by_root), [200, 700])
+        self.assertTrue(by_root[200].game)
+        own = by_root[700]
+        self.assertEqual(own.argv, ["flatpak", "run", "--command=brave", "com.brave.Browser", "--incognito"])
+        self.assertEqual((own.close, own.env), ([701], {"FROM": "1"}))
+
+    def test_a_desktop_started_kiosk_runs_its_launcher_again_above_the_wrapper(self):
+        table, instances = self.kiosk_table(steam=False)
+        r, = restart.find_linux(restart.Target("kiosk", script=self.KIOSK), table, instances)
+        self.assertEqual((r.root, r.game, r.argv), (300, 0, [self.KIOSK]))
+        # The environment of what started systemd-inhibit, so the launcher wraps itself again
+        self.assertEqual(r.env, {"FROM": "200"})
+
+    def test_steam_game_ids(self):
+        self.assertEqual(restart.game_id(2499359185), (2499359185 << 32) | 0x02000000)
+        self.assertEqual(restart.game_id(570), 570)
+
+    def test_windows_programs_start_again_through_steam_or_their_launcher(self):
+        P = restart.Proc
+        table = {
+            10: P(10, 1, "explorer.exe"),
+            20: P(20, 10, "steam.exe"),
+            30: P(30, 20, "youtube-tv-kiosk.exe", command='"C:\\k\\youtube-tv-kiosk.exe"', path="C:\\k\\youtube-tv-kiosk.exe"),
+            40: P(40, 30, "brave.exe", command="brave.exe --kiosk"),
+            41: P(41, 40, "brave.exe", command="brave.exe --type=renderer"),
+            50: P(50, 10, "youtube-tv-kiosk.exe", command='"C:\\k\\youtube-tv-kiosk.exe"', path="C:\\k\\youtube-tv-kiosk.exe"),
+            60: P(60, 50, "brave.exe", command="brave.exe --kiosk"),
+        }
+        found = restart.find_windows(restart.Target("Brave", exes=("brave.exe",)), table, appid=2499359185)
+        by_root = {r.root: r for r in found}
+        self.assertEqual(sorted(by_root), [30, 50])
+        self.assertEqual(by_root[30].game, (2499359185 << 32) | 0x02000000)
+        self.assertEqual((by_root[50].game, by_root[50].command, by_root[50].cwd), (0, '"C:\\k\\youtube-tv-kiosk.exe"', "C:\\k"))
+
+    def order(self, windows, closes=True):
+        steps = []
+        r = restart.Running("kiosk", 1, [2])
+        with mock.patch.object(restart, "WINDOWS", windows), mock.patch.object(restart, "find", return_value=[r]), \
+                mock.patch.object(restart, "close", side_effect=lambda f: steps.append("close") or (f if closes else [])), \
+                mock.patch.object(restart, "start", side_effect=lambda r: steps.append("start")):
+            with restart.restarting([restart.kiosk_target()]):
+                steps.append("update")
+        return steps
+
+    def test_linux_updates_before_closing_and_windows_closes_first(self):
+        self.assertEqual(self.order(False), ["update", "close", "start"])
+        self.assertEqual(self.order(True), ["close", "update", "start"])
+
+    def test_a_program_that_wont_close_is_not_started_twice(self):
+        self.assertEqual(self.order(False, closes=False), ["update", "close"])
+
+    def test_nothing_is_looked_up_without_targets(self):
+        with mock.patch.object(restart, "find") as find:
+            with restart.restarting([None]):
+                pass
+        find.assert_not_called()
+
+    def test_a_program_that_stays_open_is_left_running(self):
+        r = restart.Running("kiosk", 1, [2])
+        with mock.patch.object(restart, "WINDOWS", False), mock.patch.object(restart.os, "kill") as kill, \
+                mock.patch.object(restart, "alive", return_value=True), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(restart.close([r], wait=0), [])
+        kill.assert_called_once_with(2, restart.signal.SIGTERM)
+
+
+class UpdateRestarts(unittest.TestCase):
+    setUp, tearDown = Updates.setUp, Updates.tearDown
+
+    def test_updates_restart_the_programs_they_change(self):
+        core = self.core
+        kiosk, retroarch = core.BY_KEY["youtube-tv-kiosk"], core.BY_KEY["retroarch"]
+        self.assertEqual(core.restart_targets(retroarch, True, set()),
+                         [restart.Target("RetroArch", flatpak="org.libretro.RetroArch")])
+        self.assertEqual(core.restart_targets(kiosk, False, {"com.brave.Browser"}),
+                         [restart.Target("Brave", flatpak="com.brave.Browser")])
+        self.assertEqual(core.restart_targets(kiosk, True, set()), [])
+
+    def test_the_kiosk_restarts_only_when_its_files_change(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        name, rel, _ = kiosk.spec.files[0]
+        touch(tmp / "files" / kiosk.key / name, "new")
+        targets = []
+        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
+                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "AVAILABLE", [kiosk]), \
+                mock.patch.object(core, "SCRIPTS", [kiosk]), \
+                mock.patch.object(core.restart, "restarting", side_effect=lambda t: targets.append(t) or contextlib.nullcontext()):
+            touch(core.dest_path(rel), "old")
+            touch(tmp / "owned", f"{core.dest_path(rel)}\n")
+            core.refresh_user_files()
+            core.refresh_user_files()
+        self.assertEqual(targets, [[restart.kiosk_target()], []])
 
 
 if __name__ == "__main__":

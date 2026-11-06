@@ -15,6 +15,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+import restart
 from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS, download, fetch_json, installed_flatpaks, read_json,
                           read_link, which, write_json)
 
@@ -658,17 +659,40 @@ def file_components():
     return [c for c in SCRIPTS if c.spec.files and issubclass(KINDS[c.spec.kind], (UserFiles, EmuDeckHook))]
 
 
+# A part set up by hand with links, like a kiosk run from its own checkout, is left as it is
+def linked(c, owned=None):
+    owned = _owned() if owned is None else owned
+    return any(os.path.islink(dest_path(rel)) and str(dest_path(rel)) not in owned for _, rel, _ in c.spec.files)
+
+
+def _same_tree(src, dest):
+    if not src.is_dir():
+        return _same(src, dest)
+    if not dest.is_dir() or dest.is_symlink():
+        return False
+    mine = sorted(p.relative_to(src) for p in src.rglob("*"))
+    if mine != sorted(p.relative_to(dest) for p in dest.rglob("*")):
+        return False
+    return all(_same(src / rel, dest / rel) for rel in mine if (src / rel).is_file())
+
+
+# The open programs a part's new files change, which only the kiosk has
+def file_targets(c):
+    return [restart.kiosk_target()] if c.key == "youtube-tv-kiosk" else []
+
+
 def refresh_user_files():
     owned = _owned()
     for c in file_components():
         if c.spec.settings:
             continue
-        # A part set up by hand with links, like a kiosk run from its own checkout, is left as it is
-        linked = any(os.path.islink(dest_path(rel)) and str(dest_path(rel)) not in owned for _, rel, _ in c.spec.files)
-        on = UserFiles.state(c) and not linked
-        for src, dest, mode in _files(c):
-            # A file a newer suite added to a part that is already on gets placed too
-            if src is not None and (str(dest) in owned or _same(src, dest) or on and not os.path.lexists(dest)):
+        on = UserFiles.state(c) and not linked(c, owned)
+        # A file a newer suite added to a part that is already on gets placed too
+        files = [(src, dest, mode) for src, dest, mode in _files(c)
+                 if src is not None and (str(dest) in owned or _same(src, dest) or on and not os.path.lexists(dest))]
+        changed = any(not _same_tree(src, dest) for src, dest, _ in files)
+        with restart.restarting(file_targets(c) if changed else []):
+            for src, dest, mode in files:
                 _remove(dest)
                 _copy(src, dest, mode)
                 owned.add(str(dest))
@@ -2189,16 +2213,28 @@ def needs_outdated(components=None):
     return {c.key for c in wanted if states[c.key]}
 
 
-def update_needs(c):
+def newer_packages():
+    return upgradable_winget() if WINDOWS else set(flatpak_updates())
+
+
+def update_needs(c, newer=None):
     if not WINDOWS:
         update_flatpaks(c.needs)
         install_tools(c)
         return
-    newer = upgradable_winget()
+    newer = upgradable_winget() if newer is None else newer
     for app in c.needs:
         if app in newer:
             check(["winget", "upgrade", "--id", app, "-e", "--silent", "--accept-package-agreements",
                    "--accept-source-agreements", "--disable-interactivity"], f"updating {app}")
+
+
+# The open programs an update of a part changes: the program the part installs, and the programs it needs that have updates
+def restart_targets(c, itself, newer):
+    targets = [restart.need_target(app) for app in c.needs if app in newer]
+    if itself and c.spec.kind in ("flatpak", "winget", "release"):
+        targets.append(restart.package_target(c.key, c.name, c.spec.target))
+    return targets
 
 
 def outdated(components=None):
@@ -2341,8 +2377,12 @@ def update_suite():
     for repo in repos:
         if git(repo, "status", "--porcelain", "--untracked-files=no").stdout.strip():
             raise SuiteError(f"{repo} has uncommitted changes, so commit or put them aside and update again")
-    for repo in repos:
-        fast_forward(repo)
+    # A kiosk linked to its checkout changes as the checkout moves on, so it restarts here instead of in the installer
+    kiosk_part = BY_KEY.get("youtube-tv-kiosk")
+    kiosk_moves = bool(kiosk and kiosk_repo and kiosk_part and linked(kiosk_part))
+    with restart.restarting(file_targets(kiosk_part) if kiosk_moves else []):
+        for repo in repos:
+            fast_forward(repo)
     UPDATE_RESULT.unlink(missing_ok=True)
     log = open(UPDATE_LOG, "w")
     if WINDOWS:
@@ -2365,6 +2405,7 @@ def update(keys=None, confirmed=False):
     problems = []
     components = [BY_KEY[k] for k in keys if k in BY_KEY] if keys else None
     kinds, needs = kinds_outdated(components), needs_outdated(components)
+    newer = newer_packages() if needs else set()
     for key in sorted(kinds | needs):
         c = BY_KEY[key]
         if not confirmed and key in kinds and existing_change(c, "update"):
@@ -2372,10 +2413,11 @@ def update(keys=None, confirmed=False):
                   "Update it from HTPC Suite on the desktop.")
             continue
         try:
-            if key in needs:
-                update_needs(c)
-            if key in kinds:
-                KINDS[c.spec.kind].update(c)
+            with restart.restarting(restart_targets(c, key in kinds, newer if key in needs else ())):
+                if key in needs:
+                    update_needs(c, newer)
+                if key in kinds:
+                    KINDS[c.spec.kind].update(c)
             print(f"{c.name} updated")
         except (SuiteError, OSError, RuntimeError) as e:
             problems.append(f"{c.name}: {e}")
