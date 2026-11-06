@@ -1059,6 +1059,56 @@ class UserUnit(Kind):
 
 
 # Runs the root helper through pkexec or sudo on Linux and through a UAC prompt on Windows
+ELEVATOR = "/run/htpc-suite/elevator.sock"
+ELEVATOR_LOCK = SHARE / "elevator.lock"
+
+
+def ask_elevator(args, stdin=None):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.connect(ELEVATOR)
+        s.sendall((json.dumps({"args": list(args), "stdin": stdin or ""}) + "\n").encode())
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+    try:
+        reply = json.loads(data)
+    except ValueError:
+        raise SuiteError("the elevator closed without an answer")
+    return subprocess.CompletedProcess([HELPER, *args], reply["rc"], reply["stdout"], reply["stderr"])
+
+
+# Runs a helper action through the elevator, so one password covers every system change for a while. The first
+# action starts it through pkexec, which asks for the password; later ones reach the running one without asking
+def through_elevator(args, stdin=None):
+    import fcntl
+
+    try:
+        return ask_elevator(args, stdin)
+    except OSError:
+        pass
+    ELEVATOR_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    # Parts switched on together start only one elevator, so only one password prompt shows
+    with open(ELEVATOR_LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            return ask_elevator(args, stdin)
+        except OSError:
+            pass
+        starter = subprocess.Popen(["pkexec", HELPER, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        ready = starter.stdout.readline().strip() == "ready"
+        starter.stdout.close()
+        if not ready:
+            # A helper from before the elevator doesn't know serve, so the action runs through pkexec on its own
+            if starter.wait() == 2:
+                return run(["pkexec", HELPER, *args], input=stdin)
+            raise SuiteError("the password prompt for system changes was cancelled or failed")
+    return ask_elevator(args, stdin)
+
+
 def elevate(args, stdin=None):
     if WINDOWS:
         arglist = ",".join(f"'{a}'" for a in ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f'"{HELPER}"', *args])
@@ -1066,7 +1116,13 @@ def elevate(args, stdin=None):
         return check(["powershell", "-NoProfile", "-Command", script], "the elevated helper")
     graphical = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
     sudo = os.environ.get("HTPC_SUITE_SUDO") == "1" or not graphical or os.environ.get("SSH_CONNECTION")
-    return check((["sudo"] if sudo else ["pkexec"]) + [HELPER, *args], "the system helper", input=stdin)
+    if sudo:
+        return check(["sudo", HELPER, *args], "the system helper", input=stdin)
+    out = through_elevator(args, stdin)
+    if out.returncode != 0:
+        lines = (out.stderr or out.stdout).strip().splitlines()
+        raise SuiteError(f"the system helper failed: {lines[-1] if lines else f'exit {out.returncode}'}")
+    return out
 
 
 class Elevated(Kind):

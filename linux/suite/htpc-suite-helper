@@ -1,7 +1,7 @@
 #!/bin/bash
 # Root side of the htpc suite tray app run through pkexec
 # Takes enable or disable and a component key or packages and package names or refresh or purge for the installer
-# heal-share starts the shared ROM folder's automount again after it gave up
+# heal-share starts the shared ROM folder's automount again after it gave up, and serve starts the elevator
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -466,6 +466,8 @@ case "${1:-}" in
         fi
         ;;
     heal-share) heal_share ;;
+    # The elevator runs these same actions for one user after one password, until it sits idle for a while
+    serve) exec /usr/bin/python3 -I "$SHARE/elevator.py" "${PKEXEC_UID:-${SUDO_UID:-}}" ;;
     purge)
         while read -r dest; do
             if owned "$dest"; then rm -f "$dest"; fi

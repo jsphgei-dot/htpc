@@ -347,6 +347,7 @@ print(json.dumps({k: os.environ[v] for k, v in keys.items()}))' | suite --enable
 # Root owned files, run with sudo from a terminal or as root through pkexec for a tray update
 install_system_files() {
     sudo install -D -m 0755 "$here/suite/htpc-suite-helper" "$HELPER"
+    sudo install -D -m 0644 "$here/suite/htpc-suite-elevator.py" "$SYS_SHARE/elevator.py"
     for rule in "${UDEV_RULES[@]}"; do
         sudo install -D -m 0644 "$here/udev/$rule" "$SYS_SHARE/udev/$rule"
     done
@@ -367,7 +368,7 @@ install_system_files() {
 # Changes whenever a file install_system_files writes would change
 system_digest() {
     {
-        cat "$here/suite/htpc-suite-helper" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
+        cat "$here/suite/htpc-suite-helper" "$here/suite/htpc-suite-elevator.py" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
             "$here/etc/sddm-autologin.conf" "$here/etc/lightdm-autologin.conf" \
             "${DECKY_FILES[@]/#/$here/decky/htpc-suite/}"
         for u in "${SYSTEM_UNITS[@]}"; do render "$here/systemd-system/$u"; done
@@ -455,8 +456,12 @@ install_suite() {
     # After the refresh, since it also brings new unit files for parts that are on
     systemctl --user daemon-reload
     restart_changed_units "$units_before"
-    # The polkit rule lets the helper run without a password, so a tray update stays silent here
-    if [ "$from_tray" = 1 ]; then pkexec "$HELPER" refresh; else sudo "$HELPER" refresh; fi
+    # From the tray this goes through the elevator, so it shares the one password prompt with every other system step
+    if [ "$from_tray" = 1 ]; then
+        "$python" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import suite_core; suite_core.elevate(["refresh"])' "$SHARE"
+    else
+        sudo "$HELPER" refresh
+    fi
     install_azahar_release
     systemctl --user try-restart l3r3-quit.service
     echo "$new" > "$SHARE/.installed"

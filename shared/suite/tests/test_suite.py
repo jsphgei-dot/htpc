@@ -1,6 +1,7 @@
 # Unit tests for the shared suite code that run on Linux or Windows with python -m unittest
 import contextlib
 import importlib
+import importlib.util
 import io
 import json
 import os
@@ -2783,6 +2784,134 @@ class UpdateRestarts(unittest.TestCase):
             core.refresh_user_files()
             core.refresh_user_files()
         self.assertEqual(targets, [[restart.kiosk_target()], []])
+
+
+def load_elevator():
+    spec = importlib.util.spec_from_file_location("elevator", HERE.parent.parent / "linux/suite/htpc-suite-elevator.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# The elevator runs as root on a real system; here it runs as this user against a stub helper
+@unittest.skipIf(sys.platform == "win32", "the elevator is Linux only")
+class Elevator(unittest.TestCase):
+    def setUp(self):
+        import socket
+
+        self.socket = socket
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.helper = self.tmp / "helper"
+        self.helper.write_text('#!/bin/sh\necho "args $*"\ncat\n[ "$1" = fail ] && { echo broke >&2; exit 3; }\nexit 0\n')
+        self.helper.chmod(0o755)
+        self.elevator = load_elevator()
+        self.elevator.HELPER = str(self.helper)
+
+    def ask(self, request, uid=None):
+        a, b = self.socket.socketpair()
+        with a, b:
+            a.sendall((json.dumps(request) + "\n").encode())
+            self.elevator.handle(b, os.getuid() if uid is None else uid)
+            b.close()
+            data = b""
+            while True:
+                chunk = a.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+        return json.loads(data)
+
+    def test_runs_the_helper_with_its_input(self):
+        reply = self.ask({"args": ["enable", "rom-share"], "stdin": "server\n"})
+        self.assertEqual((reply["rc"], reply["stdout"]), (0, "args enable rom-share\nserver\n"))
+        reply = self.ask({"args": ["fail"]})
+        self.assertEqual((reply["rc"], reply["stderr"]), (3, "broke\n"))
+
+    def test_only_the_user_who_started_it_and_never_serve(self):
+        self.assertEqual(self.ask({"args": ["enable", "x"]}, uid=os.getuid() + 1)["rc"], 126)
+        self.assertEqual(self.ask({"args": ["serve"]})["rc"], 2)
+        self.assertEqual(self.ask({"args": []})["rc"], 2)
+
+
+@unittest.skipIf(sys.platform == "win32", "the elevator is Linux only")
+class ElevatorClient(unittest.TestCase):
+    setUp, tearDown = Updates.setUp, Updates.tearDown
+
+    def serve(self, path, helper):
+        import socket
+        import threading
+
+        elevator = load_elevator()
+        elevator.HELPER = str(helper)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(path))
+        server.listen(4)
+        self.addCleanup(server.close)
+
+        def loop():
+            while True:
+                try:
+                    conn, _ = server.accept()
+                except OSError:
+                    return
+                with conn:
+                    elevator.handle(conn, os.getuid())
+
+        threading.Thread(target=loop, daemon=True).start()
+
+    def fake_starter(self, path, helper, said="ready\n", code=0):
+        real = subprocess.Popen
+
+        def popen(cmd, **kw):
+            # The elevator in this process runs its stub helper through the same Popen
+            if cmd[0] != "pkexec":
+                return real(cmd, **kw)
+            self.started.append(cmd)
+            if said == "ready\n":
+                self.serve(path, helper)
+            starter = mock.Mock()
+            starter.stdout = io.StringIO(said)
+            starter.wait.return_value = code
+            return starter
+        return popen
+
+    def setup_paths(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        helper = tmp / "helper"
+        helper.write_text('#!/bin/sh\necho "args $*"\n')
+        helper.chmod(0o755)
+        self.started = []
+        return tmp, tmp / "elevator.sock", helper
+
+    def test_one_password_covers_every_action(self):
+        core = self.core
+        tmp, sock, helper = self.setup_paths()
+        with mock.patch.object(core, "ELEVATOR", str(sock)), mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"), \
+                mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper)):
+            first = core.through_elevator(["enable", "usb-wake"])
+            second = core.through_elevator(["enable", "autologin"])
+        self.assertEqual((first.returncode, first.stdout), (0, "args enable usb-wake\n"))
+        self.assertEqual(second.stdout, "args enable autologin\n")
+        self.assertEqual(self.started, [["pkexec", core.HELPER, "serve"]])
+
+    def test_a_cancelled_prompt_changes_nothing(self):
+        core = self.core
+        tmp, sock, helper = self.setup_paths()
+        with mock.patch.object(core, "ELEVATOR", str(sock)), mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"), \
+                mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper, said="", code=126)):
+            with self.assertRaises(core.SuiteError):
+                core.through_elevator(["enable", "usb-wake"])
+
+    def test_a_helper_from_before_the_elevator_still_works(self):
+        core = self.core
+        tmp, sock, helper = self.setup_paths()
+        with mock.patch.object(core, "ELEVATOR", str(sock)), mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"), \
+                mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper, said="", code=2)), \
+                mock.patch.object(core, "run", return_value=mock.Mock(returncode=0)) as run:
+            core.through_elevator(["enable", "usb-wake"], "x")
+        run.assert_called_once_with(["pkexec", core.HELPER, "enable", "usb-wake"], input="x")
 
 
 if __name__ == "__main__":
