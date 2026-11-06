@@ -803,8 +803,9 @@ class Window(QWidget):
 
         proc.finished.connect(lambda code, _status: done(code))
         proc.errorOccurred.connect(lambda _err: done(-1))
-        # The shared ROM folder mounts as a system unit, so the helper brings back its automount if it gave up
-        heal = f'pkexec "{core.HELPER}" heal-share || code=$?; ' if os.path.exists(core.HELPER) else ""
+        # The shared ROM folder mounts as a system unit, and its reconnect unit brings back an automount that gave up.
+        # The suite's polkit rule lets this user start that one unit without a password
+        heal = "systemctl start --no-ask-password htpc-share-heal.service || code=$?; " if os.path.exists(core.HELPER) else ""
         proc.start("bash", ["-c", f'code=0; systemctl --user try-restart "$@" || code=$?; {heal}exit $code', "restart", *SERVICES])
 
     def check_updates(self):
