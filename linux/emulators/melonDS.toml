@@ -5,7 +5,7 @@ RecentROM = []
 UITheme = ""
 SlowmoFPS = 30.0
 TargetFPS = 60.0
-LastROMFolder = "/home/user/Emulation/roms/nds"
+LastROMFolder = "@HOME@/Emulation/roms/nds"
 AudioSync = false
 LimitFPS = true
 
@@ -15,8 +15,8 @@ DirectMode = false
 [Instance0]
 CheatFilePath = ""
 JoystickID = 0
-SavestatePath = "/home/user/Emulation/saves/melonds/states"
-SaveFilePath = "/home/user/Emulation/saves/melonds/saves"
+SavestatePath = "@HOME@/Emulation/saves/melonds/states"
+SaveFilePath = "@HOME@/Emulation/saves/melonds/saves"
 EnableCheats = false
 
 [Instance0.Audio]
@@ -212,16 +212,16 @@ MaxBlockSize = 32
 Enable = false
 
 [DS]
-FirmwarePath = "/home/user/Emulation/bios/firmware.bin"
-BIOS7Path = "/home/user/Emulation/bios/bios7.bin"
-BIOS9Path = "/home/user/Emulation/bios/bios9.bin"
+FirmwarePath = "@HOME@/Emulation/bios/firmware.bin"
+BIOS7Path = "@HOME@/Emulation/bios/bios7.bin"
+BIOS9Path = "@HOME@/Emulation/bios/bios9.bin"
 
 [DSi]
-FirmwarePath = "/home/user/Emulation/bios/dsi_firmware.bin"
+FirmwarePath = "@HOME@/Emulation/bios/dsi_firmware.bin"
 FullBIOSBoot = false
-NANDPath = "/home/user/Emulation/bios/dsi_nand.bin"
-BIOS7Path = "/home/user/Emulation/bios/dsi_bios7.bin"
-BIOS9Path = "/home/user/Emulation/bios/dsi_bios9.bin"
+NANDPath = "@HOME@/Emulation/bios/dsi_nand.bin"
+BIOS7Path = "@HOME@/Emulation/bios/dsi_bios7.bin"
+BIOS9Path = "@HOME@/Emulation/bios/dsi_bios9.bin"
 
 [DSi.Camera1]
 DeviceName = ""

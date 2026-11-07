@@ -65,8 +65,7 @@ warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 render() {
-    sed -e "s#/home/user#$HOME#g" \
-        -e "s#/run/media/redacted#/run/media/$USER#g" \
+    sed -e "s#@HOME@#$HOME#g" \
         -e "s#@BIN@#$BIN#g" "$1"
 }
 
@@ -351,8 +350,7 @@ install_system_files() {
     for rule in "${UDEV_RULES[@]}"; do
         sudo install -D -m 0644 "$here/udev/$rule" "$SYS_SHARE/udev/$rule"
     done
-    sed 's/^User=.*/User=@USER@/' "$here/etc/plasmalogin.conf" | sudo install -D -m 0644 /dev/stdin "$SYS_SHARE/plasmalogin.conf"
-    for f in sddm-autologin.conf lightdm-autologin.conf; do sudo install -D -m 0644 "$here/etc/$f" "$SYS_SHARE/$f"; done
+    for f in plasmalogin.conf sddm-autologin.conf lightdm-autologin.conf; do sudo install -D -m 0644 "$here/etc/$f" "$SYS_SHARE/$f"; done
     for u in "${SYSTEM_UNITS[@]}"; do
         put "$here/systemd-system/$u" "/etc/systemd/system/$u" 0644 sudo
     done

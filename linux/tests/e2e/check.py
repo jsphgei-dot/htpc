@@ -363,7 +363,7 @@ def phase_install():
     check((staged / "ublock-origin/manifest.json").exists(), "uBlock Origin downloaded from the kiosk release")
     check((SHARE / "files/window-rules/htpc-window-rules.kwinrules").exists(), "window rules staged")
     pcsx2 = (SHARE / "files/emulator-settings/PCSX2.ini").read_text()
-    check(f"Bios = {HOME}/Emulation/bios" in pcsx2 and "/home/user" not in pcsx2, "emulator settings templated to this user")
+    check(f"Bios = {HOME}/Emulation/bios" in pcsx2 and "@HOME@" not in pcsx2, "emulator settings templated to this user")
     for name in ("rom-links.toml", "steam-games.toml"):
         check((CONFIG / name).read_bytes() == (SUITE_SRC / name).read_bytes(), f"{name} placed for editing")
 

@@ -1846,24 +1846,24 @@ class SaveSync(unittest.TestCase):
             self.assertTrue(self.ss.emulator_running())
 
     def test_each_steam_account_has_its_own_saves(self):
-        self.save("laptop", "Kart.sav", "redacted")
+        self.save("laptop", "Kart.sav", "mine")
         self.on("laptop", self.ss.sync)
         self.account["laptop"] = "200"
         report = self.on("laptop", self.ss.sync)
         self.assertEqual(report["switched"], ["100", "200"])
         self.assertFalse((self.tmp / "laptop/saves/Kart.sav").exists())
-        self.assertEqual((self.tmp / "laptop/sync/accounts/100/stash/melonds/Kart.sav").read_text(), "redacted")
+        self.assertEqual((self.tmp / "laptop/sync/accounts/100/stash/melonds/Kart.sav").read_text(), "mine")
         self.save("laptop", "Kart.sav", "brother")
         self.on("laptop", self.ss.sync)
         self.assertEqual((self.remote / "200/melonds/Kart.sav").read_text(), "brother")
-        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "redacted")
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "mine")
         self.account["laptop"] = "100"
         self.on("laptop", self.ss.sync)
-        self.assertEqual(self.read("laptop", "Kart.sav"), "redacted")
+        self.assertEqual(self.read("laptop", "Kart.sav"), "mine")
         self.assertEqual((self.tmp / "laptop/sync/accounts/200/stash/melonds/Kart.sav").read_text(), "brother")
 
     def test_switching_works_offline(self):
-        self.save("laptop", "Kart.sav", "redacted")
+        self.save("laptop", "Kart.sav", "mine")
         with mock.patch.object(self.ss, "reachable", return_value=False):
             self.on("laptop", self.ss.sync)
             self.account["laptop"] = "200"
@@ -1871,23 +1871,23 @@ class SaveSync(unittest.TestCase):
             self.assertFalse((self.tmp / "laptop/saves/Kart.sav").exists())
             self.account["laptop"] = "100"
             self.on("laptop", self.ss.sync)
-        self.assertEqual(self.read("laptop", "Kart.sav"), "redacted")
+        self.assertEqual(self.read("laptop", "Kart.sav"), "mine")
 
     def test_a_stashed_account_still_gets_its_saves_from_other_machines(self):
-        self.save("laptop", "Kart.sav", "redacted 1")
+        self.save("laptop", "Kart.sav", "mine 1")
         self.on("laptop", self.ss.sync)
         self.account["laptop"] = "200"
         self.on("laptop", self.ss.sync)
         self.on("desk", self.ss.sync)
-        self.save("desk", "Kart.sav", "redacted 2")
+        self.save("desk", "Kart.sav", "mine 2")
         self.on("desk", self.ss.sync)
         self.assertIn("100:melonds/Kart.sav", self.on("laptop", self.ss.sync)["pulled"])
         self.account["laptop"] = "100"
         self.on("laptop", self.ss.sync)
-        self.assertEqual(self.read("laptop", "Kart.sav"), "redacted 2")
+        self.assertEqual(self.read("laptop", "Kart.sav"), "mine 2")
 
     def test_an_interrupted_switch_never_mixes_accounts(self):
-        self.save("laptop", "Kart.sav", "redacted")
+        self.save("laptop", "Kart.sav", "mine")
         self.on("laptop", self.ss.sync)
         touch(self.tmp / "laptop/sync/accounts/200/stash/melonds/Mario.sav", "brother")
         touch(self.tmp / "laptop/sync/accounts/200/stash/melonds/Zelda.sav", "brother")

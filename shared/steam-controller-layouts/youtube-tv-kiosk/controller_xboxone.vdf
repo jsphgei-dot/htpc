@@ -6,7 +6,7 @@
 	"description"		"#SettingsController_AutosaveDescription"
 	"creator"		"0"
 	"progenitor"		"default://youtube-tv-kiosk"
-	"url"		"autosave:///var/home/user/.local/share/Steam/steamapps/common/Steam Controller Configs/0/config/youtube-tv-kiosk/controller_xboxone.vdf"
+	"url"		"autosave://youtube-tv-kiosk/controller_xboxone.vdf"
 	"export_type"		"unknown"
 	"controller_type"		"controller_xboxone"
 	"controller_caps"		"1590271"
