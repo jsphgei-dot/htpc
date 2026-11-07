@@ -100,6 +100,17 @@ Same structure as the kiosk repo: one folder per platform, plus what both share.
 * `docs/`: the stack, with Linux and Windows differences called out.
 * The YouTube TV kiosk has its own repo, [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk). `linux/install.sh` installs it as one of the suite's scripts.
 
----
+## License
 
-<sub>this code was made using ai assistance</sub>
+The suite is free software under the [GNU General Public License version 3](LICENSE). `shared/suite/mfusepy.py` is a copy of [mfusepy](https://github.com/mxmlnkn/mfusepy) and keeps its own ISC license in the file header. Every program the suite installs, like Steam, the emulators, Brave and AntiMicroX, comes from its own publisher under its own license and is not part of this repo.
+
+## Legal notices
+
+* **No games, BIOS or firmware are included.** The suite only links and launches files you already have. Use only games, BIOS and firmware files you own and have the right to use where you live.
+* **Not affiliated.** This project is not made by, affiliated with or endorsed by Valve, Microsoft, Nintendo, Sony, Google, YouTube, Mojang or any emulator project. Their names and trademarks belong to their owners and appear here only to say what the suite works with.
+* **YouTube TV kiosk.** The kiosk is an unofficial way to watch `youtube.com/tv` that blocks ads and skips sponsor segments. You are responsible for following YouTube's Terms of Service where you use it.
+* **No warranty.** The suite changes system settings and runs some steps as root. It comes with no warranty, as the license explains. Read what a part does before you turn it on.
+
+## AI assistance
+
+This code was made with AI assistance and reviewed by its author.
