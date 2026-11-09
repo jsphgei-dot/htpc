@@ -864,6 +864,16 @@ class SteamGames(unittest.TestCase):
             self.assertIn(g["system"], m["systems"])
 
 
+class TestRegister(unittest.TestCase):
+    def test_every_part_has_a_test_register_entry(self):
+        import suite_core
+
+        register = (HERE.parent.parent / "TESTING.md").read_text(encoding="utf-8")
+        headings = "\n".join(line for line in register.splitlines() if line.startswith("### "))
+        missing = [c.key for c in suite_core.COMPONENTS if f"`{c.key}`" not in headings]
+        self.assertEqual(missing, [], "add an entry for each new part to TESTING.md")
+
+
 class WindowsComponents(unittest.TestCase):
     def load_as(self, platform):
         with mock.patch.object(sys, "platform", platform), \
