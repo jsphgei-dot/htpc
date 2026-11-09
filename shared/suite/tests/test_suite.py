@@ -455,6 +455,28 @@ class WindowRules(unittest.TestCase):
             self.assertEqual(cp["General"]["count"], "4")
             self.assertEqual((tmp / "base" / c.key / c.spec.asset).read_text(), staged.read_text())
 
+    # KWin 6.8 rewrites the file with Order and no rules or count
+    def test_reads_the_order_list_kwin_68_writes(self):
+        import suite_core
+
+        tmp = Path(tempfile.mkdtemp())
+        c = suite_core.BY_KEY["window-rules"]
+        staged = tmp / "files" / c.key / c.spec.asset
+        touch(staged, "[a]\nDescription=A\n\n[b]\nDescription=B\n")
+        rc = tmp / "home/.config/kwinrulesrc"
+        touch(rc, "[General]\nOrder=a,mine,b\n\n[a]\nDescription=A\n\n[b]\nDescription=B\n\n[mine]\nDescription=Mine\n")
+        with mock.patch.object(suite_core, "FILES", tmp / "files"), mock.patch.object(suite_core, "HOME", tmp / "home"), \
+                mock.patch.object(suite_core, "SETTINGS_BASE", tmp / "base"), \
+                mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")):
+            kind = suite_core.KwinRules
+            self.assertTrue(kind.state(c))
+            kind.disable(c)
+            cp = kind._load(rc)
+            self.assertEqual(cp["General"]["Order"], "mine")
+            self.assertEqual(cp["General"]["rules"], "mine")
+            kind.enable(c, {})
+            self.assertEqual(kind._load(rc)["General"]["Order"], "a,b,mine")
+
 
 class SettingsMerge(unittest.TestCase):
     def test_ini_takes_new_settings_and_keeps_changed_ones(self):

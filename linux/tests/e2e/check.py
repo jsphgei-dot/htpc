@@ -186,9 +186,11 @@ def system_state(key):
 
 
 def kwin_rules():
-    for line in KWINRULES.read_text().splitlines():
-        if line.startswith("rules="):
-            return line[6:].split(",")
+    lines = KWINRULES.read_text().splitlines()
+    for key in ("Order=", "rules="):
+        for line in lines:
+            if line.startswith(key):
+                return line[len(key):].split(",")
     return []
 
 

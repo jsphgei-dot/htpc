@@ -1264,9 +1264,10 @@ class KwinRules(Kind):
             cp.read(path)
         return cp
 
+    # KWin 6.8 keeps the list as Order and drops rules and count, older KWin only reads rules
     @staticmethod
     def _rules(cp):
-        names = cp.get("General", "rules", fallback="")
+        names = cp.get("General", "Order", fallback="") or cp.get("General", "rules", fallback="")
         return [n for n in (x.strip() for x in names.split(",")) if n]
 
     @classmethod
@@ -1287,6 +1288,7 @@ class KwinRules(Kind):
     def _save(cls, path, cp, rules):
         if not cp.has_section("General"):
             cp.add_section("General")
+        cp["General"]["Order"] = ",".join(rules)
         cp["General"]["count"] = str(len(rules))
         cp["General"]["rules"] = ",".join(rules)
         path.parent.mkdir(parents=True, exist_ok=True)
