@@ -151,15 +151,17 @@ prep)
     fi
     ;;
 restore)
-    systemctl --user stop ds-phone-vnc.service 2>/dev/null
-    normal_layouts
-    virtual_off
+    # Screens go first and the phone share stops without waiting for it, so the panel still goes off
+    # when the launcher is cut short (stopping the share has taken 14 seconds)
+    systemctl --user stop --no-block ds-phone-vnc.service 2>/dev/null
     if [ -f "$lowered" ]; then
         mode=$(panel_mode)
         [ -n "$mode" ] && kscreen output.eDP-1.mode."$mode"
         rm -f "$lowered"
     fi
     tv_connected && kscreen output.eDP-1.disable
+    normal_layouts
+    virtual_off
     ;;
 status)
     [ -f "$flag" ] && echo "switch: on" || echo "switch: off"

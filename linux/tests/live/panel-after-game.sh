@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Live check for the laptop panel staying on after a game (needs the TV connected and the phone screen part on). Runs the installed EmuDeck couch hook as if it were the
+# melonDS launcher (no emulator starts), lets the bottom screen set up, then ends the launcher's process group
+# with SIGTERM twice, the second one while the cleanup runs, like Steam ending the launcher early.
+# Save sync is skipped with SAVE_SYNC_HOOKED so no sync runs.
+out=${1:?log file}
+panel() { cat /sys/class/drm/card1-eDP-1/enabled; }
+: > "$out"
+echo "before: panel $(panel)" >> "$out"
+SAVE_SYNC_HOOKED=1 setsid bash -c '. "$HOME/.config/EmuDeck/htpc-couch.sh"; sleep 600 & wait $!' melonds.sh &
+pid=$!
+sleep 6
+echo "after prep: panel $(panel), phone share $(systemctl --user is-active ds-phone-vnc.service), lowered flag $([ -f ~/.config/ds-bottom-screen/panel-lowered ] && echo yes || echo no)" >> "$out"
+kill -TERM -- "-$pid"
+sleep 0.5
+kill -TERM -- "-$pid" 2>/dev/null
+for i in $(seq 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+sleep 1
+echo "launcher gone: $(kill -0 "$pid" 2>/dev/null && echo no || echo yes)" >> "$out"
+echo "after end: panel $(panel), phone share $(systemctl --user is-active ds-phone-vnc.service), lowered flag $([ -f ~/.config/ds-bottom-screen/panel-lowered ] && echo yes || echo no)" >> "$out"

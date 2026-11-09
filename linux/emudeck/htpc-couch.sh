@@ -10,7 +10,9 @@ export GDK_BACKEND=x11
 unset SteamVirtualGamepadInfo
 
 # Undoes what the hooks below set up once the launcher exits
+# Steam ending the launcher must not cut this short, or the laptop panel stays on
 htpc_couch_exit() {
+    trap '' TERM HUP INT
     if [ -n "${htpc_ds_restore:-}" ]; then "$HOME/.local/bin/ds-bottom-screen" restore; fi
     if [ -n "${htpc_save_sync:-}" ]; then setsid -f "$HOME/.local/bin/htpc-save-sync" after-game >/dev/null 2>&1; fi
 }
