@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -894,6 +895,33 @@ class TestRegister(unittest.TestCase):
         headings = "\n".join(line for line in register.splitlines() if line.startswith("### "))
         missing = [c.key for c in suite_core.COMPONENTS if f"`{c.key}`" not in headings]
         self.assertEqual(missing, [], "add an entry for each new part to TESTING.md")
+
+    @staticmethod
+    def section(register, title):
+        start = register.index(f"## {title}\n")
+        end = register.find("\n## ", start + 1)
+        return register[start:end if end != -1 else None]
+
+    def test_every_part_has_a_coverage_matrix_row(self):
+        import suite_core
+
+        register = (HERE.parent.parent / "TESTING.md").read_text(encoding="utf-8")
+        rows = "\n".join(line.split("|")[1] for line in self.section(register, "Coverage matrix").splitlines()
+                         if line.startswith("| ") and line.count("|") > 2)
+        missing = [c.key for c in suite_core.COMPONENTS if f"`{c.key}`" not in rows]
+        self.assertEqual(missing, [], "add a coverage matrix row for each new part to TESTING.md")
+
+    # Failed runs need a bug, and every bug a run names must be listed under Bugs
+    def test_failed_runs_name_a_listed_bug(self):
+        register = (HERE.parent.parent / "TESTING.md").read_text(encoding="utf-8")
+        listed = set(re.findall(r"^\| `(BUG-\d+)` \|", self.section(register, "Bugs"), re.M))
+        runs = [line for line in register.splitlines()
+                if re.match(r"^\| [^|]+ \| `[A-Z0-9]+-\d+` \|", line)]
+        self.assertTrue(runs, "no run rows found, so the runs table layout changed")
+        unnamed = [line for line in runs if "| Fail |" in line and not re.search(r"BUG-\d+", line)]
+        self.assertEqual(unnamed, [], "a failed run in TESTING.md names no bug")
+        unknown = sorted(set(re.findall(r"BUG-\d+", register)) - listed)
+        self.assertEqual(unknown, [], "TESTING.md names bugs that aren't in its Bugs table")
 
 
 class WindowsComponents(unittest.TestCase):
