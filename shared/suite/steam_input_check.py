@@ -19,7 +19,7 @@ import re
 import sys
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from suite_common import LOCALAPPDATA, SHARE, WINDOWS, read_json, write_json  # noqa: E402
@@ -140,7 +140,7 @@ def layout_id(gameid):
 
 def game_name(args):
     for a in args:
-        p = Path(a)
+        p = PureWindowsPath(a)
         if p.suffix and not a.startswith("-"):
             return p.parent.name if p.name.lower() == "title.tmd" else p.stem
     return ""
