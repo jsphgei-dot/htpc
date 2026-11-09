@@ -348,6 +348,8 @@ Description=Reconnect the shared ROM folder when its mount gave up
 
 [Service]
 Type=oneshot
+# The helper finds the user's home, and so the share's units, from the user id that pkexec or sudo would give it
+Environment=PKEXEC_UID=$SHARE_UID
 ExecStart=$HELPER_PATH heal-share
 END
     then changed=1; fi
@@ -378,6 +380,8 @@ unguard_share() {
 
 # Starts the share's automount again when it failed or stopped, and clears a failed mount so the next use tries again
 heal_share() {
+    # rom_share_paths runs login_user in a subshell, where its exit doesn't stop this one, so the user is checked here
+    login_user >/dev/null || exit 1
     guard_share
     share_name || return 0
     local state wanted

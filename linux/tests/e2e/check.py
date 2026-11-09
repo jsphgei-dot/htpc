@@ -399,6 +399,13 @@ def check_share_guard(what):
     run("sudo", "systemctl", "stop", f"{name}.automount")
     out = run("sudo", "/usr/local/libexec/htpc-suite-helper", "heal-share")
     state = run("systemctl", "is-active", f"{name}.automount").stdout.strip()
+    # The timer and game launches run it as a service, where no pkexec or sudo says whose share it is
+    service = run("systemctl", "show", "-p", "Environment", "htpc-share-heal.service").stdout
+    check(f"PKEXEC_UID={os.getuid()}" in service, f"{what} reconnect service knows whose share it is ({service.strip()})")
+    run("sudo", "systemctl", "start", "htpc-share-heal.service")
+    log = run("sudo", "journalctl", "-u", "htpc-share-heal.service", "-n", "20", "--no-pager").stdout
+    check("cannot tell which user" not in log and "no such user" not in log,
+          f"{what} reconnect service finds the user's share")
     if not works:
         check(f"{name}.automount" in out.stderr, f"{what} is started again after its automount stopped "
                                                  "(the container can't run automounts)")

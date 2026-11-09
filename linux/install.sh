@@ -599,6 +599,15 @@ done
 if [ "$mode" = system ]; then
     [ "$(id -u)" -eq 0 ] || die "--system-files is run as root by a tray update"
     install_system_files
+    # This step already asked for the password, so it starts the elevator for the rest of the update, which would
+    # otherwise ask a second time. The update waits a moment for it, and a slow start only means one more prompt
+    if [ -n "${PKEXEC_UID:-}" ]; then
+        PKEXEC_UID=$PKEXEC_UID setsid -f "$HELPER" serve </dev/null >/dev/null 2>&1
+        for _ in $(seq 20); do
+            [ -S /run/htpc-suite/elevator.sock ] && break
+            sleep 0.25
+        done
+    fi
     exit 0
 fi
 [ "$(id -u)" -ne 0 ] || die "run this as your normal user, not root"
