@@ -67,6 +67,8 @@ When a game shows up on the shared folder, the ROM link timer links it and, with
 * **Steam closed:** the shortcut is written straight away, with art when there's a SteamGridDB key.
 * **Steam open:** writing shortcuts means closing Steam, which would interrupt someone playing. So the new games wait, the tray app shows a notification, and its window shows an **Add N new games to Steam** button. One click closes Steam, writes the shortcuts and art, and opens Big Picture again. `htpc-steam-games apply` does the same from a terminal.
 
+**Find new games automatically**, under Steam game shortcuts in HTPC Suite, is on by default. Clear it and the timer still links new games but no longer adds them to Steam. **Manual scan** on the same line looks for new games now, whether the box is on or off, and they then go in the same way: straight away with Steam closed, or through the **Add N new games to Steam** button with Steam open. `htpc-rom-links --scan` does the same from a terminal.
+
 New entries are ordinary manifest entries, so `fix` and `review` work on them like on any other.
 
 ## New Steam accounts

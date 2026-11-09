@@ -267,6 +267,7 @@ def main():
     parser.add_argument("--roms", help="build the links here instead of the configured roms folder")
     parser.add_argument("--dry-run", action="store_true", help="show what would change")
     parser.add_argument("--capture", action="store_true", help="print a skip list and renames that match the current links")
+    parser.add_argument("--scan", action="store_true", help="look for new games even with automatic detection off")
     args = parser.parse_args()
     conf = load(args.config)
     if args.roms:
@@ -289,17 +290,17 @@ def main():
         if not args.dry_run and not args.roms:
             if sys.platform != "win32":
                 copy_ps2_bios(conf["share"])
-            sync_steam()
+            sync_steam(args.scan)
     return 0
 
 
 # Gives newly linked games their Steam shortcuts when the Steam game shortcuts part is on
-def sync_steam():
+def sync_steam(scan=False):
     import steam_games
 
     try:
         if steam_games.MANIFEST.exists() and steam_games.is_applied():
-            steam_games.sync(str(steam_games.MANIFEST))
+            steam_games.sync(str(steam_games.MANIFEST), scan=scan or None)
     except (OSError, ValueError, RuntimeError) as e:
         print(f"could not add new games to Steam: {e}", file=sys.stderr)
 

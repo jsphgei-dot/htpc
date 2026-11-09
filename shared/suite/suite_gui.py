@@ -262,6 +262,25 @@ class ScriptRow(QWidget):
             self.fill_art.setToolTip(tip("Downloads SteamGridDB art for games that have none. Steam closes for a moment, "
                                          "then reopens in Big Picture"))
             self.extras.append(self.fill_art)
+            import steam_games
+
+            auto = QCheckBox("Find new games automatically")
+            auto.setObjectName(f"{c.key}-auto")
+            auto.setChecked(not steam_games.NO_AUTO_SCAN.exists())
+            auto.setToolTip(tip("Looks for new games on the shared folder every 15 minutes. "
+                                "Clear it to look only when you press Manual scan."))
+            auto.toggled.connect(self.auto_scan)
+            # The window connects this since the scan runs in the background and fills the add games button
+            self.scan = QPushButton("Manual scan")
+            self.scan.setObjectName(f"{c.key}-scan")
+            self.scan.setToolTip(tip("Looks for new games on the shared folder now"))
+            line = QWidget()
+            row = QHBoxLayout(line)
+            row.setContentsMargins(26, 0, 0, 0)
+            row.addWidget(auto)
+            row.addStretch()
+            row.addWidget(self.scan)
+            self.below.append(line)
         if c.key in ("rom-stream", "rom-keep"):
             limit = WheelSafeSpinBox()
             limit.setObjectName(f"{c.key}-limit")
@@ -361,6 +380,14 @@ class ScriptRow(QWidget):
         else:
             core.FULL_PANEL.touch()
 
+    def auto_scan(self, on):
+        import steam_games
+
+        if on:
+            steam_games.NO_AUTO_SCAN.unlink(missing_ok=True)
+        else:
+            steam_games.NO_AUTO_SCAN.touch()
+
     def change_sgdb_key(self):
         text, ok = QInputDialog.getText(self, APP_NAME, core.SGDB_KEY.prompt.replace(" (optional, ", " ("), QLineEdit.Password)
         if not ok or not text.strip():
@@ -431,6 +458,7 @@ class Window(QWidget):
         if getattr(self.rows.get("save-sync"), "sync_now", None):
             self.rows["save-sync"].sync_now.clicked.connect(self.sync_saves_now)
         self.rows["steam-games"].fill_art.clicked.connect(self.fill_in_art)
+        self.rows["steam-games"].scan.clicked.connect(self.scan_games)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.add_games = QPushButton()
@@ -705,6 +733,37 @@ class Window(QWidget):
 
     def add_new_games(self):
         self.write_shortcuts("Adding the new games to Steam...", "New games added to Steam", "Couldn't add the new games to Steam")
+
+    def scan_games(self):
+        if "scan" in self.busy:
+            return
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+        self.busy["scan"] = proc
+        self.rows["steam-games"].scan.setEnabled(False)
+        self.follow(proc, "Looking for new games...")
+        proc.finished.connect(lambda code, _status: self.games_scanned(proc, code))
+        proc.errorOccurred.connect(lambda _err: self.games_scanned(proc, -1))
+        proc.start(PYTHON, ["-u", ROM_LINKS, "--scan"])
+
+    def games_scanned(self, proc, code):
+        if self.busy.get("scan") is not proc:
+            return
+        del self.busy["scan"]
+        self.rows["steam-games"].scan.setEnabled(True)
+        import steam_games
+
+        lines = [l for l in self.all_output(proc).splitlines() if l.strip()]
+        last = lines[-1] if lines else proc.errorString()
+        games = len(steam_games.pending())
+        if code != 0:
+            self.show_status(f"Couldn't look for new games: {last}")
+        elif games:
+            self.show_status(f"{games} new game{'s' if games != 1 else ''} ready to add to Steam")
+        else:
+            self.show_status("No new games found" if last == "no new games" else last)
+        proc.deleteLater()
+        self.check_pending()
 
     def fill_in_art(self):
         self.write_shortcuts("Filling in missing game art...", "Missing game art filled in", "Couldn't fill in the missing game art")

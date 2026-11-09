@@ -199,6 +199,20 @@ appid = 2
             steam_games.sync(str(self.manifest))
             apply.assert_called_once()
 
+    def test_automatic_detection_off_waits_for_a_manual_scan(self):
+        import rom_links
+
+        off = self.tmp / "no-auto-scan"
+        touch(off)
+        with mock.patch.object(steam_games, "PENDING", self.tmp / "pending.json"), \
+                mock.patch.object(steam_games, "NO_AUTO_SCAN", off), mock.patch.object(steam_games, "MANIFEST", self.manifest), \
+                mock.patch.object(steam_games, "is_applied", return_value=True), \
+                mock.patch.object(steam_games, "steam_running", return_value=True):
+            rom_links.sync_steam()
+            self.assertEqual(steam_games.pending(), [])
+            rom_links.sync_steam(scan=True)
+            self.assertEqual(steam_games.pending(), ["Luigi's Mansion (GameCube)"])
+
 
 class ShareHost(unittest.TestCase):
     def test_tailscale_name_wins_over_a_router_that_answers_every_name(self):

@@ -30,6 +30,8 @@ SHIPPED = SHARE / "files/config/steam-games.toml"
 KEY_FILE = CONFIG / "steamgriddb.key"
 RECORD = SHARE / "steam-games.json"
 PENDING = SHARE / "steam-games-pending.json"
+# Present when new games are only looked for with the Manual scan button
+NO_AUTO_SCAN = SHARE / "steam-games-no-auto-scan"
 # A short hash of the key SteamGridDB last turned down, so the tray asks for a new key until the key changes
 REJECTED = SHARE / "steamgriddb-rejected"
 REJECTED_TEXT = ("SteamGridDB turned down the API key, so no new art was downloaded. Get a new key at "
@@ -1014,8 +1016,10 @@ def unfinished():
 
 # Adds new linked games to the manifest and writes their shortcuts now when Steam is closed, along with any new Steam account
 # With Steam open they wait in PENDING for the tray app's button since writing means closing Steam
-def sync(manifest, art=True):
-    added = add_new_games(manifest)
+def sync(manifest, art=True, scan=None):
+    if scan is None:
+        scan = not NO_AUTO_SCAN.exists()
+    added = add_new_games(manifest) if scan else []
     waiting = pending() + [t for t in added if t not in pending()]
     fresh, redo = new_accounts(), unfinished()
     if not waiting and not fresh and not redo:
