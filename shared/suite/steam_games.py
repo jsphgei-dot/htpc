@@ -767,17 +767,20 @@ def write_text_vdf(path, data):
     os.replace(tmp, path)
 
 
-def apply(manifest, art=True):
+# With only, just those shortcuts are written and given art, except in accounts new here, which get every one
+def apply(manifest, art=True, only=None):
     if art:
         follow_shipped(manifest)
     want = wanted(load_manifest(manifest))
+    picked = want if only is None else {appid: w for appid, w in want.items() if appid in only}
+    fresh = set(new_accounts()) if only is not None else set()
     key = api_key() if art else ""
     if art and not key:
         print("no SteamGridDB API key so only art already on this machine is used")
     # A turned down key only costs the art, so the shortcuts still go in with the art already on this machine
     if key:
         try:
-            for appid, game in resolve(manifest, key, want).items():
+            for appid, game in resolve(manifest, key, want if fresh else picked).items():
                 want[appid]["sgdb"] = game
         except KeyRejected as e:
             print(e)
@@ -789,7 +792,8 @@ def apply(manifest, art=True):
             move_to_local_ids(account, shortcuts, want, record)
             index = by_appid(shortcuts)
             mine = record.setdefault("shortcuts", {}).setdefault(account.name, {})
-            for appid, w in want.items():
+            todo = want if account.name in fresh else picked
+            for appid, w in todo.items():
                 slot = index.get(appid)
                 if slot is None:
                     slot = str(max((int(k) for k in shortcuts), default=-1) + 1)
@@ -806,8 +810,8 @@ def apply(manifest, art=True):
             grid = Grid(account / "config/grid")
             # An account new here takes the other accounts' art even when SteamGridDB isn't asked
             if art or account.name not in record.get("art", {}):
-                for n, (appid, w) in enumerate(want.items(), 1):
-                    print(f"Art {n} of {len(want)}: {w['fields']['appname']}")
+                for n, (appid, w) in enumerate(todo.items(), 1):
+                    print(f"Art {n} of {len(todo)}: {w['fields']['appname']}")
                     try:
                         try:
                             place_art(account, grid, appid, w, record, key)
@@ -822,18 +826,19 @@ def apply(manifest, art=True):
                 if icons and not entry.get("icon"):
                     entry["icon"] = str(icons[0])
             write_shortcuts(path, shortcuts)
-            for w in want.values():
+            for w in todo.values():
                 place_layout(account, layout_folder(w["fields"]["appname"]), record)
-            place_nintendo_pads(account, want, record)
+            place_nintendo_pads(account, todo, record)
+            # Collections take every game since a game left out would be taken out of its collection
             missing = [what for what, done in (("collections", place_collections(account, want, record)),
-                                               ("Steam Input choices", place_steam_input(account, want, record))) if not done]
+                                               ("Steam Input choices", place_steam_input(account, todo, record))) if not done]
             if missing:
                 record.setdefault("unfinished", {})[account.name] = missing
                 print(f"Steam hasn't set up the {' and '.join(missing)} for Steam account {account.name} yet, so they're added later")
             else:
                 record.get("unfinished", {}).pop(account.name, None)
             write_json(RECORD, record)
-            print(f"{len(want)} shortcuts in place for Steam account {account.name}")
+            print(f"{len(todo)} shortcuts in place for Steam account {account.name}")
     write_json(RECORD, record)
     PENDING.unlink(missing_ok=True)
 
@@ -966,12 +971,13 @@ def capture(manifest):
 
 
 # Pins every linked game the manifest doesn't list yet as a new entry and returns their titles
-def add_new_games(manifest):
+# Linked games the manifest does not have yet as title and manifest entry
+def new_games(manifest):
     m = load_manifest(manifest)
     values = template_values(m)
     known = {(g["system"], g["rom"]) for g in m["game"]}
     taken = {clean_title(e["title"]).lower() for e in m["game"] + m["app"]}
-    blocks, added = [], []
+    found = []
     for key, system in m["systems"].items():
         spec = system.get(PLATFORM)
         folder = os.path.join(m["roms"], *system.get("folder", key).split("/"))
@@ -988,13 +994,37 @@ def add_new_games(manifest):
             if not title or exe is None:
                 continue
             taken.add(title.lower())
-            added.append(title)
-            blocks.append(f"[[game]]\ntitle = {toml_string(title)}\nsystem = {toml_string(key)}\n"
-                          f"rom = {toml_string(entry.name)}\nappid = {vdf.shortcut_id(exe, title)}\n")
+            found.append((title, f"[[game]]\ntitle = {toml_string(title)}\nsystem = {toml_string(key)}\n"
+                                 f"rom = {toml_string(entry.name)}\nappid = {vdf.shortcut_id(exe, title)}\n"))
+    return found
+
+
+# Pins new linked games in the manifest, or only the picked ones
+def add_new_games(manifest, pick=None):
+    found = [(t, b) for t, b in new_games(manifest) if pick is None or t in pick]
+    added, blocks = [t for t, _ in found], [b for _, b in found]
     if blocks:
         text = Path(manifest).read_text()
         Path(manifest).write_text(text.rstrip("\n") + "\n\n# Added when the game showed up on the shared folder\n" + "\n".join(blocks))
     return added
+
+
+# Games and apps without a shortcut in a Steam account the suite set up, as title and whether it is new to the manifest
+def missing(manifest=MANIFEST):
+    done = read_json(RECORD).get("shortcuts", {})
+    have = [set(by_appid(read_shortcuts(a)[1])) for a in accounts() if done.get(a.name)]
+    if not have:
+        return []
+    out = [(w["fields"]["appname"], False) for appid, w in wanted(load_manifest(manifest)).items()
+           if any(appid not in ids for ids in have)]
+    return sorted(out + [(t, True) for t, _ in new_games(manifest)], key=lambda g: g[0].lower())
+
+
+# Pins the picked new games in the manifest and writes the shortcuts and art of the picked games only
+def add(manifest, titles):
+    add_new_games(manifest, pick=set(titles))
+    want = wanted(load_manifest(manifest))
+    apply(manifest, only={appid for appid, w in want.items() if w["fields"]["appname"] in titles})
 
 
 def pending():
@@ -1145,6 +1175,9 @@ def main():
     y = sub.add_parser("sync", help="pin newly linked games and write their shortcuts when Steam is closed")
     y.add_argument("--no-art", action="store_true")
     sub.add_parser("capture", help="print manifest entries for shortcuts not in the manifest yet")
+    sub.add_parser("missing", help="list games without a Steam shortcut, with new ones marked")
+    d = sub.add_parser("add", help="add only these games to Steam with their art")
+    d.add_argument("titles", nargs="+")
     f = sub.add_parser("fix", help="point a title at a different SteamGridDB game")
     f.add_argument("title")
     f.add_argument("game", type=int)
@@ -1168,6 +1201,11 @@ def main():
         return 1 if moved else 0
     elif args.cmd == "sync":
         sync(args.manifest, art=not args.no_art)
+    elif args.cmd == "missing":
+        for title, new in missing(args.manifest):
+            print(f"{title} (new)" if new else title)
+    elif args.cmd == "add":
+        add(args.manifest, args.titles)
     elif args.cmd == "capture":
         capture(args.manifest)
     elif args.cmd == "fix":

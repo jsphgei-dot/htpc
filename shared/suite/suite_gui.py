@@ -273,7 +273,7 @@ class ScriptRow(QWidget):
             # The window connects this since the scan runs in the background and fills the add games button
             self.scan = QPushButton("Manual scan")
             self.scan.setObjectName(f"{c.key}-scan")
-            self.scan.setToolTip(tip("Looks for new games on the shared folder now"))
+            self.scan.setToolTip(tip("Lists the games without a Steam shortcut so you can pick which to add"))
             line = QWidget()
             row = QHBoxLayout(line)
             row.setContentsMargins(26, 0, 0, 0)
@@ -732,7 +732,31 @@ class Window(QWidget):
             self.sync_saves()
 
     def add_new_games(self):
-        self.write_shortcuts("Adding the new games to Steam...", "New games added to Steam", "Couldn't add the new games to Steam")
+        import steam_games
+
+        if steam_games.pending():
+            self.pick_games()
+        else:
+            self.write_shortcuts("Adding the games to the new Steam account...", "Games added to the new Steam account",
+                                 "Couldn't add the games to the new Steam account")
+
+    # Offers the games without a Steam shortcut and adds only the ones picked, with their art
+    def pick_games(self):
+        import steam_games
+
+        try:
+            games = steam_games.missing()
+        except (OSError, ValueError) as e:
+            self.show_status(f"Couldn't look for games without Steam shortcuts: {e}")
+            return
+        if not games:
+            self.show_status("Every game already has a Steam shortcut")
+            return
+        picker = AddGames(self, games, set(steam_games.pending()))
+        titles = picker.checked() if picker.exec() == QDialog.Accepted else []
+        if titles:
+            n = f"{len(titles)} game{'s' if len(titles) != 1 else ''}"
+            self.write_shortcuts(f"Adding {n} to Steam...", f"{n} added to Steam", "Couldn't add the games to Steam", ["add", *titles])
 
     def scan_games(self):
         if "scan" in self.busy:
@@ -751,25 +775,18 @@ class Window(QWidget):
             return
         del self.busy["scan"]
         self.rows["steam-games"].scan.setEnabled(True)
-        import steam_games
-
         lines = [l for l in self.all_output(proc).splitlines() if l.strip()]
-        last = lines[-1] if lines else proc.errorString()
-        games = len(steam_games.pending())
-        if code != 0:
-            self.show_status(f"Couldn't look for new games: {last}")
-        elif games:
-            self.show_status(f"{games} new game{'s' if games != 1 else ''} ready to add to Steam")
-        else:
-            self.show_status("No new games found" if last == "no new games" else last)
         proc.deleteLater()
-        self.check_pending()
+        if code != 0:
+            self.show_status(f"Couldn't look for new games: {lines[-1] if lines else proc.errorString()}")
+            return
+        self.pick_games()
 
     def fill_in_art(self):
         self.write_shortcuts("Filling in missing game art...", "Missing game art filled in", "Couldn't fill in the missing game art")
 
     # Writes every shortcut and fetches any missing art, which closes Steam for a moment
-    def write_shortcuts(self, heading, done, failed):
+    def write_shortcuts(self, heading, done, failed, args=("apply",)):
         if "shortcuts" in self.busy:
             return
         proc = QProcess(self)
@@ -780,7 +797,7 @@ class Window(QWidget):
         self.follow(proc, heading)
         proc.finished.connect(lambda code, _status: self.shortcuts_written(proc, code, done, failed))
         proc.errorOccurred.connect(lambda _err: self.shortcuts_written(proc, -1, done, failed))
-        proc.start(PYTHON, ["-u", STEAM_GAMES, "apply"])
+        proc.start(PYTHON, ["-u", STEAM_GAMES, *args])
 
     # Shows the output of a running command under its heading in the status as lines arrive
     def follow(self, proc, heading):
@@ -1137,6 +1154,39 @@ def playtime_text(minutes):
 TILE = QSize(120, 180)
 TILE_CELL = QSize(140, 252)
 TILE_COLUMNS = 6
+
+
+# A checklist of the games without a Steam shortcut, with new games and ones the timer found already ticked
+class AddGames(QDialog):
+    def __init__(self, parent, games, found):
+        super().__init__(parent)
+        self.setWindowTitle("Add games to Steam")
+        layout = QVBoxLayout(self)
+        intro = QLabel("These games have no Steam shortcut. Tick the ones to add. Steam closes for a moment while their "
+                       "shortcuts and art go in, then reopens in Big Picture.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.games = QListWidget()
+        self.games.setObjectName("add-games")
+        for title, new in games:
+            item = QListWidgetItem(title + (" (new)" if new else ""))
+            item.setData(Qt.UserRole, title)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if new or title in found else Qt.Unchecked)
+            item.setToolTip("New on the shared folder" if new else "In the game list but not in Steam, for example after "
+                            "you removed it there")
+            self.games.addItem(item)
+        layout.addWidget(self.games, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText("Add to Steam")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.resize(460, 520)
+
+    def checked(self):
+        items = (self.games.item(i) for i in range(self.games.count()))
+        return [item.data(Qt.UserRole) for item in items if item.checkState() == Qt.Checked]
 
 
 # Streamed games as tiles, where the ones picked stay on this PC, most played first

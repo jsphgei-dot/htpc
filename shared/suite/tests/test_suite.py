@@ -199,19 +199,30 @@ appid = 2
             steam_games.sync(str(self.manifest))
             apply.assert_called_once()
 
-    def test_automatic_detection_off_waits_for_a_manual_scan(self):
-        import rom_links
-
+    def test_automatic_detection_off_finds_nothing_by_itself(self):
         off = self.tmp / "no-auto-scan"
         touch(off)
-        with mock.patch.object(steam_games, "PENDING", self.tmp / "pending.json"), \
-                mock.patch.object(steam_games, "NO_AUTO_SCAN", off), mock.patch.object(steam_games, "MANIFEST", self.manifest), \
-                mock.patch.object(steam_games, "is_applied", return_value=True), \
+        with mock.patch.object(steam_games, "PENDING", self.tmp / "pending.json"), mock.patch.object(steam_games, "NO_AUTO_SCAN", off), \
                 mock.patch.object(steam_games, "steam_running", return_value=True):
-            rom_links.sync_steam()
-            self.assertEqual(steam_games.pending(), [])
-            rom_links.sync_steam(scan=True)
-            self.assertEqual(steam_games.pending(), ["Luigi's Mansion (GameCube)"])
+            self.assertEqual(steam_games.sync(str(self.manifest)), [])
+            self.assertEqual(steam_games.sync(str(self.manifest), scan=True), ["Luigi's Mansion (GameCube)"])
+
+    def test_manual_scan_adds_only_the_picked_games(self):
+        account = self.tmp / "userdata/5"
+        touch(account / "config/shortcuts.vdf", "")
+        touch(self.tmp / "l/dolphin-emu.sh")
+        self.manifest.write_text(self.manifest.read_text().replace('launchers = "/l"', f'launchers = "{self.tmp / "l"}"'))
+        app = steam_games.local_id(1)
+        with mock.patch.object(steam_games, "RECORD", self.tmp / "record.json"), \
+                mock.patch.object(steam_games, "accounts", return_value=[account]), \
+                mock.patch.object(steam_games, "read_shortcuts", return_value=(None, {"0": {"appid": app}})):
+            steam_games.write_json(steam_games.RECORD, {"shortcuts": {"5": {str(app): {"how": "added"}}}})
+            self.assertEqual(steam_games.missing(str(self.manifest)), [("Luigi's Mansion (GameCube)", True), ("Super Smash Bros. Melee", False)])
+            with mock.patch.object(steam_games, "apply") as apply:
+                steam_games.add(str(self.manifest), ["Luigi's Mansion (GameCube)"])
+        m = steam_games.load_manifest(self.manifest)
+        new = next(g for g in m["game"] if g["title"] == "Luigi's Mansion (GameCube)")
+        self.assertEqual(apply.call_args.kwargs["only"], {steam_games.local_id(new["appid"])})
 
 
 class ShareHost(unittest.TestCase):
