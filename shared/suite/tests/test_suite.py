@@ -497,7 +497,7 @@ class SteamGames(unittest.TestCase):
              "game": [{"title": "A", "system": "gc", "rom": "A.iso", "appid": 1},
                       {"title": "B", "system": "nds", "rom": "B.nds", "appid": 2}]}
         with mock.patch.object(steam_games, "installed_flatpaks", return_value={"net.kuribo64.melonDS"}):
-            self.assertEqual(list(steam_games.wanted(m)), [2])
+            self.assertEqual(list(steam_games.wanted(m)), [steam_games.local_id(2)])
 
     def test_missing_windows_program_skips_the_shortcut(self):
         with mock.patch.object(steam_games, "find_exe", return_value=None):
@@ -669,6 +669,63 @@ class SteamGames(unittest.TestCase):
         self.assertEqual(got["user-collections.uc-mine"]["added"], [440])
         self.assertFalse(got["user-collections.uc-mine"]["deleted"])
         self.assertEqual(record["collections"]["123"], {})
+
+    @unittest.skipIf(sys.platform == "win32", "Windows keeps the manifest's ids")
+    def test_linux_ids_never_match_the_manifest_ids_windows_uses(self):
+        ids = [2499359185, 2840515135, 3372764245, 7]
+        local = [steam_games.local_id(a) for a in ids]
+        self.assertEqual(local, [steam_games.local_id(a) for a in ids])
+        self.assertFalse(set(local) & set(ids))
+        self.assertTrue(all(a & 0x80000000 for a in local))
+        with mock.patch.object(steam_games, "WINDOWS", True):
+            self.assertEqual(steam_games.local_id(2499359185), 2499359185)
+
+    # A Windows PC on the same Steam account merges its shortcuts in through Remote Play, and a shared id let its kiosk
+    # answer Play on the laptop, so the suite's Linux shortcuts move to their own ids with everything Steam keeps for them
+    @unittest.skipIf(sys.platform == "win32", "Windows keeps the manifest's ids")
+    def test_shortcuts_move_to_this_machines_ids_with_their_art_play_time_and_records(self):
+        import text_vdf
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        account = tmp / "steam/userdata/111"
+        old, other = 2499359185, 3000000001
+        new = steam_games.local_id(old)
+        grid = account / "config/grid"
+        for name in (f"{old}p.png", f"{old}_hero.jpg", f"{old}_icon.png", f"{old}.json", f"{old}1p.png"):
+            touch(grid / name, name)
+        touch(account / "config/localconfig.vdf", text_vdf.dumps({"UserLocalConfigStore": {"apps": {
+            str(old): {"UseSteamControllerConfig": "0"}, str(vdf.signed(old)): {"Playtime": "75"}}}}))
+        shortcuts = {"0": dict(steam_games.new_entry(old, {"category": ""}), appname="youtube-tv-kiosk", LastPlayTime=99,
+                               icon=str(grid / f"{old}_icon.png")),
+                     "1": dict(steam_games.new_entry(other, {"category": ""}), appname="Not the suite's")}
+        want = {new: {"manifest_id": old, "fields": {"appname": "youtube-tv-kiosk"}},
+                steam_games.local_id(other): {"manifest_id": other, "fields": {"appname": "Not the suite's"}}}
+        record = {"shortcuts": {"111": {str(old): {"how": "kept", "before": {}}}},
+                  "art": {"111": {str(old): {"tall": {"file": f"{old}p.png", "pin": None, "game": 5}}}},
+                  "steam_input": {"111": {str(old): None}}}
+        with mock.patch.object(steam_games, "RECORD", tmp / "record.json"), \
+                mock.patch.object(steam_games, "accounts", return_value=[account]), \
+                mock.patch.object(steam_games, "wanted", return_value=want), mock.patch.object(steam_games, "load_manifest"):
+            steam_games.write_json(tmp / "record.json", record)
+            touch(account / "config/shortcuts.vdf", "")
+            steam_games.write_shortcuts(account / "config/shortcuts.vdf", shortcuts)
+            # Shortcuts still on the manifest's id show as needing an update, which moves them
+            self.assertEqual(steam_games.stale(), ["youtube-tv-kiosk"])
+            self.assertEqual(steam_games.move_to_local_ids(account, shortcuts, want, record), 1)
+        moved = shortcuts["0"]
+        self.assertEqual((vdf.unsigned(moved["appid"]), moved["LastPlayTime"]), (new, 99))
+        self.assertEqual(moved["icon"], str(grid / f"{new}_icon.png"))
+        # A shortcut the suite doesn't own keeps its id
+        self.assertEqual(vdf.unsigned(shortcuts["1"]["appid"]), other)
+        self.assertEqual(sorted(p.name for p in grid.iterdir()),
+                         sorted([f"{new}p.png", f"{new}_hero.jpg", f"{new}_icon.png", f"{new}.json", f"{old}1p.png"]))
+        apps = text_vdf.loads((account / "config/localconfig.vdf").read_text())["UserLocalConfigStore"]["apps"]
+        self.assertEqual(apps, {str(new): {"UseSteamControllerConfig": "0"}, str(vdf.signed(new)): {"Playtime": "75"}})
+        self.assertEqual(list(record["shortcuts"]["111"]), [str(new)])
+        self.assertEqual(record["art"]["111"][str(new)]["tall"]["file"], f"{new}p.png")
+        self.assertEqual(list(record["steam_input"]["111"]), [str(new)])
+        # Running it again changes nothing
+        self.assertEqual(steam_games.move_to_local_ids(account, shortcuts, want, record), 0)
 
     def test_a_steam_account_new_here_gets_the_shortcuts_groups_and_art_of_the_first(self):
         import json

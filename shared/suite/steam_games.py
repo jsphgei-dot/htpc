@@ -16,6 +16,7 @@ import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 
 import text_vdf
@@ -118,6 +119,16 @@ def load_manifest(path=MANIFEST):
     return m
 
 
+# The id a shortcut has on this machine. Steam Remote Play merges in the shortcuts of another PC signed in to the same
+# account, and when one of them has the same id as a shortcut here, whichever Steam loads first takes the id. The other PC's
+# shortcut then answers Play, so the kiosk or a game tries to start on that PC. So Linux shortcuts get ids of their own,
+# made from the manifest's id so every Linux machine agrees on them, and Windows keeps the manifest's ids
+def local_id(appid):
+    if WINDOWS:
+        return appid
+    return (zlib.crc32(f"linux:{appid}".encode()) & 0xFFFFFFFF) | 0x80000000
+
+
 # Builds the shortcuts this machine can run as appid to shortcut fields plus the art pins
 def wanted(m):
     values = template_values(m)
@@ -138,7 +149,8 @@ def wanted(m):
             entry["nintendo_pad"] = True
             if WINDOWS:
                 through_play(entry["fields"])
-            out[g["appid"]] = entry
+            entry["manifest_id"] = g["appid"]
+            out[local_id(g["appid"])] = entry
     for a in m["app"]:
         spec = a.get(PLATFORM)
         if not runnable(spec):
@@ -148,7 +160,8 @@ def wanted(m):
             # AntiMicroX only sees the controller while Steam Input leaves it alone
             if "-AntiMicroX" in entry["fields"]["LaunchOptions"]:
                 entry["steam_input"] = "0"
-            out[a["appid"]] = entry
+            entry["manifest_id"] = a["appid"]
+            out[local_id(a["appid"])] = entry
     return out
 
 
@@ -692,6 +705,60 @@ def remove_steam_input(account, record):
     write_text_vdf(path, data)
 
 
+# Moves the suite's shortcuts that still have the manifest's id to this machine's own id, along with what Steam and the
+# suite keep under that id: the art files, the Steam Input choice and play time, and the suite's record. Collections follow
+# on their own, since place_collections takes the old id out and puts the new one in
+def move_to_local_ids(account, shortcuts, want, record):
+    index = by_appid(shortcuts)
+    mine = record.get("shortcuts", {}).get(account.name, {})
+    moves = {}
+    for appid, w in want.items():
+        old = w.get("manifest_id", appid)
+        if old != appid and str(old) in mine and old in index and appid not in index:
+            moves[old] = appid
+    if not moves:
+        return 0
+    grid = account / "config/grid"
+    names = sorted(f.name for f in grid.iterdir()) if grid.is_dir() else []
+    for old, new in moves.items():
+        entry = shortcuts[index[old]]
+        entry["appid"] = vdf.signed(new)
+        for name in names:
+            rest = name[len(str(old)):]
+            if name.startswith(str(old)) and not rest[:1].isdigit():
+                target = grid / f"{new}{rest}"
+                if not target.exists():
+                    os.replace(grid / name, target)
+        icon = key_of(entry, "icon")
+        if entry.get(icon):
+            folder, name = os.path.split(entry[icon])
+            if name.startswith(f"{old}_"):
+                entry[icon] = os.path.join(folder, f"{new}{name[len(str(old)):]}")
+        mine[str(new)] = mine.pop(str(old))
+        for part in ("art", "steam_input"):
+            kept = record.get(part, {}).get(account.name, {})
+            if str(old) in kept:
+                kept[str(new)] = kept.pop(str(old))
+        for placed in record.get("art", {}).get(account.name, {}).get(str(new), {}).values():
+            if (placed.get("file") or "").startswith(str(old)):
+                placed["file"] = f"{new}{placed['file'][len(str(old)):]}"
+    # Steam keeps a shortcut's Steam Input choice under its unsigned id and its play time under its signed one
+    path = account / "config/localconfig.vdf"
+    if path.exists():
+        data = text_vdf.loads(path.read_text(encoding="utf-8"))
+        apps = data.get("UserLocalConfigStore", {}).get("apps", {})
+        changed = False
+        for old, new in moves.items():
+            for convert in (vdf.unsigned, vdf.signed):
+                if str(convert(old)) in apps and str(convert(new)) not in apps:
+                    apps[str(convert(new))] = apps.pop(str(convert(old)))
+                    changed = True
+        if changed:
+            write_text_vdf(path, data)
+    print(f"  moved {len(moves)} shortcuts to this machine's own ids, so another PC's shortcuts can't take them over")
+    return len(moves)
+
+
 def write_text_vdf(path, data):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(text_vdf.dumps(data), encoding="utf-8")
@@ -717,6 +784,7 @@ def apply(manifest, art=True):
     with SteamClosed():
         for account in accounts():
             path, shortcuts = read_shortcuts(account)
+            move_to_local_ids(account, shortcuts, want, record)
             index = by_appid(shortcuts)
             mine = record.setdefault("shortcuts", {}).setdefault(account.name, {})
             for appid, w in want.items():
@@ -814,6 +882,10 @@ def stale(manifest=MANIFEST):
             entry, w = shortcuts[slot], want.get(appid)
             if w and str(appid) in mine and any(entry.get(key_of(entry, k)) != v for k, v in w["fields"].items()):
                 out.add(w["fields"]["appname"])
+        for appid, w in want.items():
+            old = w.get("manifest_id", appid)
+            if old != appid and str(old) in mine:
+                out.add(w["fields"]["appname"])
     return sorted(out)
 
 
@@ -857,6 +929,7 @@ def capture(manifest):
         folder = os.path.join(m["roms"], *system.get("folder", name).split("/"))
         systems.append((name, folder, template_regex(spec.get("exe", ""), values), template_regex(spec.get("options", ""), values)))
     known = {e["appid"] for e in m["game"] + m["app"]}
+    known |= {local_id(a) for a in known}
     seen = set()
     for account in accounts():
         for entry in read_shortcuts(account)[1].values():
@@ -1028,8 +1101,8 @@ def resolve(manifest, key, want):
                 picks[appid] = hits[0]["id"]
                 print(f"  matched {w['fields']['appname']} to {hits[0]['name']} ({hits[0]['id']})")
     finally:
-        # Matches found before a turned down key are kept
-        pin_games(manifest, picks)
+        # Matches found before a turned down key are kept, under the manifest's ids
+        pin_games(manifest, {want[appid].get("manifest_id", appid): game for appid, game in picks.items()})
     return picks
 
 

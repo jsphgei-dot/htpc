@@ -23,6 +23,12 @@ A capability free copy of the KDE Connect daemon, from the workaround below. No 
 
 ## Lessons
 
+### Another PC's shortcut took over the kiosk on the laptop (Linux)
+
+On 8 November 2026 the kiosk on the laptop tried to start on redacted instead. Both PCs were signed in to the same Steam account, and Steam Remote Play (which finds the other PC even over Tailscale) merges the other PC's shortcuts into the library. The suite gave every shortcut the same id on Windows and Linux, so all 96 suite shortcuts collided at every login. Steam's `console_log.txt` shows `sanitize shortcut app id ... key already in use in m_mapAppIdToShortcut` for each one. Whichever set Steam loaded first kept the ids. For days the laptop's own shortcuts won. After an account switch redacted connected one second before the laptop's shortcuts loaded, so its `youtube-tv-kiosk.exe` took id 2499359185, and the kiosk's Play button started a remote launch (`remote_connections.txt`: `starting appid 2499359185 on ... (redacted)`). The local `shortcuts.vdf` never changed, which is why the files looked fine.
+
+Linux shortcuts now get ids of their own (`steam_games.local_id`), and the suite moves existing ones to them with their art, play time and Steam Input choice. After the move Steam logged in with no collisions while redacted was connected. **Steam Remote Play off** is on as well, but it doesn't stop the link: with `EnableStreaming` at `0` the laptop still connected to redacted, so the separate ids are what prevent this.
+
 ### Steam Input only reaches an emulator that starts within about 11 s (Windows)
 
 Steam attaches a program to a game (and gives it the game's controller layout) only when the program starts running within roughly 11 to 15 s of Steam launching the shortcut. In tests on 4 November 2026, melonDS started at 3, 10 and 11 s was attached, and at 15, 25 and 40 s it wasn't. One created at once but kept paused for 47 s wasn't attached either, though the Steam overlay loaded into it, so starting the process early doesn't help. It has to run early.
