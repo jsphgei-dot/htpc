@@ -710,14 +710,25 @@ def remove_steam_input(account, record):
 # Moves the suite's shortcuts that still have the manifest's id to this machine's own id, along with what Steam and the
 # suite keep under that id: the art files, the Steam Input choice and play time, and the suite's record. Collections follow
 # on their own, since place_collections takes the old id out and puts the new one in
+# A shortcut the suite placed under any other id for the same title moves too, so a changed id never adds a second copy
 def move_to_local_ids(account, shortcuts, want, record):
     index = by_appid(shortcuts)
     mine = record.get("shortcuts", {}).get(account.name, {})
+    strays = {}
+    for appid, slot in index.items():
+        if str(appid) in mine and appid not in want:
+            entry = shortcuts[slot]
+            strays.setdefault((entry.get(key_of(entry, "appname")) or "").lower(), appid)
     moves = {}
     for appid, w in want.items():
         old = w.get("manifest_id", appid)
-        if old != appid and str(old) in mine and old in index and appid not in index:
+        name = w["fields"]["appname"].lower()
+        if appid in index:
+            continue
+        if old != appid and str(old) in mine and old in index:
             moves[old] = appid
+        elif name in strays and strays[name] not in moves:
+            moves[strays.pop(name)] = appid
     if not moves:
         return 0
     grid = account / "config/grid"

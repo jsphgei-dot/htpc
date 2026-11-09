@@ -752,6 +752,22 @@ class SteamGames(unittest.TestCase):
         # Running it again changes nothing
         self.assertEqual(steam_games.move_to_local_ids(account, shortcuts, want, record), 0)
 
+    def test_a_suite_shortcut_under_an_unknown_id_moves_instead_of_getting_a_twin(self):
+        tmp = Path(tempfile.mkdtemp())
+        account = tmp / "userdata/111"
+        stray, mine_too, new = 4001983925, 4001983926, steam_games.local_id(2404586707)
+        touch(account / "config/grid" / f"{stray}p.png")
+        shortcuts = {"0": dict(steam_games.new_entry(stray, {"category": ""}), appname="Wipeout 3", LastPlayTime=7),
+                     "1": dict(steam_games.new_entry(mine_too, {"category": ""}), appname="ATM10")}
+        want = {new: {"manifest_id": 2404586707, "fields": {"appname": "Wipeout 3"}}}
+        record = {"shortcuts": {"111": {str(stray): {"how": "added"}}}}
+        self.assertEqual(steam_games.move_to_local_ids(account, shortcuts, want, record), 1)
+        self.assertEqual((vdf.unsigned(shortcuts["0"]["appid"]), shortcuts["0"]["LastPlayTime"]), (new, 7))
+        self.assertTrue((account / "config/grid" / f"{new}p.png").exists())
+        # A shortcut the suite never placed keeps its id
+        self.assertEqual(vdf.unsigned(shortcuts["1"]["appid"]), mine_too)
+        self.assertEqual(list(record["shortcuts"]["111"]), [str(new)])
+
     def test_a_steam_account_new_here_gets_the_shortcuts_groups_and_art_of_the_first(self):
         import json
         tmp = Path(tempfile.mkdtemp())
