@@ -1,8 +1,11 @@
 # KWin window rules the htpc suite merges into ~/.config/kwinrulesrc
 # Bottom screens go fullscreen at 1920,0 (the laptop panel or the virtual screen beside the TV), games fullscreen on the TV
+# Bottom screens never take focus, so L3+R3 (which closes the focused window) closes the game and not the bottom screen
 
 [melonds-bottom-screen]
 Description=melonDS bottom screen fullscreen on the bottom screen
+acceptfocus=false
+acceptfocusrule=2
 fullscreen=true
 fullscreenrule=2
 position=1920,0
@@ -15,6 +18,8 @@ wmclassmatch=2
 
 [azahar-bottom-screen]
 Description=Azahar bottom screen on phone monitor
+acceptfocus=false
+acceptfocusrule=2
 fullscreen=true
 fullscreenrule=3
 position=1920,0
