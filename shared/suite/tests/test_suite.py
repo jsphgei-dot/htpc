@@ -887,6 +887,28 @@ class SteamGames(unittest.TestCase):
             self.assertIn(g["system"], m["systems"])
 
 
+class LoginConfig(unittest.TestCase):
+    def test_gdm_autologin_goes_in_its_daemon_section(self):
+        import suite_core
+
+        with mock.patch.object(suite_core.os.path, "realpath", return_value="/usr/lib/systemd/system/gdm.service"):
+            self.assertEqual(suite_core.login_config(), ("/etc/gdm/custom.conf", "[daemon]", "AutomaticLogin"))
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("awk"), "needs bash and awk")
+    def test_gdm_file_keeps_other_settings_and_replaces_the_old_user(self):
+        helper = (HERE.parent.parent / "linux/suite/htpc-suite-helper").read_text()
+        fn = re.search(r"^gdm_conf\(\) \{.*?^\}", helper, re.M | re.S).group(0)
+        with tempfile.TemporaryDirectory() as d:
+            conf = Path(d, "custom.conf")
+            conf.write_text("[daemon]\nWaylandEnable=false\nAutomaticLogin=old\n\n[security]\n")
+            script = f'BACKUP=.bak\nlogin_user() {{ echo redacted; }}\n{fn}\ngdm_conf "$1"\n'
+            out = subprocess.run(["bash", "-c", script, "bash", str(conf)], capture_output=True, text=True, check=True).stdout
+            self.assertEqual(out, "[daemon]\nWaylandEnable=false\n\nAutomaticLoginEnable=True\nAutomaticLogin=redacted\n[security]\n")
+            conf.write_text("[security]\n")
+            out = subprocess.run(["bash", "-c", script, "bash", str(conf)], capture_output=True, text=True, check=True).stdout
+            self.assertEqual(out, "[security]\n[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=redacted\n")
+
+
 class TestRegister(unittest.TestCase):
     def test_every_part_has_a_test_register_entry(self):
         import suite_core

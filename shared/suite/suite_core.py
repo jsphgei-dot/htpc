@@ -365,7 +365,7 @@ COMPONENTS = [
     ),
     Component(
         "autologin", "Autologin", "Signs you in to the desktop at startup", "System", Spec("autologin", "/etc/plasmalogin.conf"),
-        note="Works with Plasma's login screen, SDDM and LightDM",
+        note="Works with Plasma's login screen, SDDM and LightDM. GNOME's GDM is new and untested",
     ),
     Component(
         "developer-mode", "Developer Mode", "Lets the suite make the shared ROM folder link and ROM library links", "System",
@@ -1159,9 +1159,15 @@ class SystemFile(Elevated):
 # The login screen this machine starts and where autologin goes for it, the same way the root helper finds it
 def login_config():
     dm = Path(os.path.realpath("/etc/systemd/system/display-manager.service")).name.removesuffix(".service")
-    if dm not in ("plasmalogin", "sddm", "lightdm"):
+    dm = "gdm" if dm == "gdm3" else dm
+    if dm not in ("plasmalogin", "sddm", "lightdm", "gdm"):
         dm = ("plasmalogin" if Path("/etc/plasmalogin.conf").exists() else "lightdm" if Path("/etc/lightdm").is_dir()
-              else "sddm" if Path("/etc/sddm.conf.d").is_dir() or Path("/etc/sddm.conf").exists() else None)
+              else "sddm" if Path("/etc/sddm.conf.d").is_dir() or Path("/etc/sddm.conf").exists()
+              else "gdm" if Path("/etc/gdm").is_dir() or Path("/etc/gdm3").is_dir() else None)
+    if dm == "gdm":
+        gdm = ("/etc/gdm/custom.conf" if Path("/etc/gdm").is_dir() else
+               "/etc/gdm3/daemon.conf" if Path("/etc/gdm3/daemon.conf").exists() else "/etc/gdm3/custom.conf")
+        return gdm, "[daemon]", "AutomaticLogin"
     return {"plasmalogin": ("/etc/plasmalogin.conf", "[Autologin]", "User"),
             "sddm": ("/etc/sddm.conf.d/zz-htpc-suite-autologin.conf", "[Autologin]", "User"),
             "lightdm": ("/etc/lightdm/lightdm.conf.d/90-htpc-suite-autologin.conf", "[Seat:*]", "autologin-user")}.get(dm)

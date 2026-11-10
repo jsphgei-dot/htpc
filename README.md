@@ -15,7 +15,7 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 * Python 3.11 or newer. PySide6 is used if it's there, otherwise the installer puts it in its own environment
 * `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
 * A git clone of this repo, so the tray app can tell when the suite has an update (the single file installer can't)
-* Autologin works with Plasma's login screen, SDDM and LightDM. L3 + R3 quit closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
+* Autologin works with Plasma's login screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 quit closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
 * Only for the parts that use them: EmuDeck (its launchers, which save sync, the couch fixes, the phone bottom screen and the Steam game shortcuts build on) and Decky Loader (Panel in Steam), both under Programs in the suite, distrobox (phone bottom screen, which makes its own `vnc-box`), and `gh` logged in (YouTube TV kiosk release, since that repo is private). Switching on the YouTube TV kiosk installs Brave and AntiMicroX
 
 **Windows**

@@ -26,19 +26,28 @@ login_manager() {
     dm=$(basename "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null)" .service)
     case "$dm" in
         plasmalogin|sddm|lightdm) echo "$dm" ;;
+        gdm|gdm3) echo gdm ;;
         *)
             if [ -e /etc/plasmalogin.conf ]; then echo plasmalogin
             elif [ -d /etc/lightdm ]; then echo lightdm
             elif [ -d /etc/sddm.conf.d ] || [ -e /etc/sddm.conf ]; then echo sddm
+            elif [ -d /etc/gdm ] || [ -d /etc/gdm3 ]; then echo gdm
             else echo none
             fi
             ;;
     esac
 }
 
-# Plasma's own login screen keeps one file, while SDDM and LightDM read a drop in the suite owns alone
+# Plasma's own login screen and GDM keep one file while SDDM and LightDM read a drop in the suite owns alone
+# Fedora keeps the GDM file in /etc/gdm while Debian names it daemon.conf and Ubuntu custom.conf in /etc/gdm3
 case "$(login_manager)" in
     plasmalogin) LOGIN=/etc/plasmalogin.conf ;;
+    gdm)
+        if [ -d /etc/gdm ]; then LOGIN=/etc/gdm/custom.conf
+        elif [ -e /etc/gdm3/daemon.conf ]; then LOGIN=/etc/gdm3/daemon.conf
+        else LOGIN=/etc/gdm3/custom.conf
+        fi
+        ;;
     sddm) LOGIN=/etc/sddm.conf.d/zz-htpc-suite-autologin.conf ;;
     lightdm) LOGIN=/etc/lightdm/lightdm.conf.d/90-htpc-suite-autologin.conf ;;
     *) LOGIN="" ;;
@@ -51,6 +60,21 @@ sddm_session() {
         if [ -e "$s" ]; then basename "$s"; return; fi
     done
     echo plasma.desktop
+}
+
+# GDM has no drop ins so its file is the original with the autologin keys set in the daemon section
+# Built from the backup once there is one so other settings like WaylandEnable stay
+gdm_conf() {
+    local base=$1
+    [ -e "$base$BACKUP" ] && base=$base$BACKUP
+    [ -e "$base" ] || base=/dev/null
+    awk -v user="$(login_user)" '
+        function add() { print "AutomaticLoginEnable=True"; print "AutomaticLogin=" user; done = 1 }
+        /^\[/ { if (daemon && !done) add(); daemon = ($0 == "[daemon]") }
+        daemon && /^AutomaticLogin(Enable)?=/ { next }
+        { print }
+        END { if (!done) { if (!daemon) print "[daemon]"; add() } }
+    ' "$base"
 }
 
 login_user() {
@@ -69,6 +93,7 @@ source_of() {
         /etc/plasmalogin.conf) sed "s/@USER@/$(login_user)/" "$SHARE/plasmalogin.conf" ;;
         */zz-htpc-suite-autologin.conf) sed -e "s/@USER@/$(login_user)/" -e "s/@SESSION@/$(sddm_session)/" "$SHARE/sddm-autologin.conf" ;;
         */90-htpc-suite-autologin.conf) sed "s/@USER@/$(login_user)/" "$SHARE/lightdm-autologin.conf" ;;
+        /etc/gdm/custom.conf|/etc/gdm3/*) gdm_conf "$1" ;;
         *) cat "$SHARE/udev/$(basename "$1")" ;;
     esac
 }
@@ -426,7 +451,7 @@ case "${1:-}" in
             motion) file "$1" /etc/udev/rules.d/70-htpc-motion.rules; reload_udev input ;;
             autologin)
                 if [ -z "$LOGIN" ]; then
-                    echo "autologin knows Plasma's login screen, SDDM and LightDM, and this machine uses none of them" >&2
+                    echo "autologin knows Plasma's login screen, SDDM, LightDM and GDM, and this machine uses none of them" >&2
                     exit 1
                 fi
                 file "$1" "$LOGIN"
