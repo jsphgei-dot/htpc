@@ -2043,8 +2043,17 @@ class KdeConfig(Kind):
     def _where(file, groups):
         return ["--file", file] + [a for g in groups for a in ("--group", g)]
 
+    # PCs without KDE Plasma don't have these tools, and listing the parts must still work there
+    @staticmethod
+    def _need_tools():
+        missing = [t for t in ("kreadconfig6", "kwriteconfig6") if not shutil.which(t)]
+        if missing:
+            raise SuiteError(f"This part needs KDE Plasma ({', '.join(missing)} is missing)")
+
     @classmethod
     def read(cls, file, groups, key):
+        if not shutil.which("kreadconfig6"):
+            return None
         out = run(["kreadconfig6", *cls._where(file, groups), "--key", key, "--default", UNSET]).stdout.strip()
         return None if out == UNSET else out
 
@@ -2061,6 +2070,7 @@ class KdeConfig(Kind):
 
     @classmethod
     def enable(cls, c, params):
+        cls._need_tools()
         ledger = read_json(LEDGER)
         before = ledger.setdefault("kde-config", {}).setdefault(c.key, {})
         for file, groups, key, value in c.spec.files:
@@ -2070,6 +2080,8 @@ class KdeConfig(Kind):
 
     @classmethod
     def disable(cls, c):
+        # Check first, so the old values stay in the ledger when nothing can be put back
+        cls._need_tools()
         ledger = read_json(LEDGER)
         before = ledger.get("kde-config", {}).pop(c.key, {})
         write_json(LEDGER, ledger)

@@ -891,8 +891,17 @@ class LoginConfig(unittest.TestCase):
     def test_gdm_autologin_goes_in_its_daemon_section(self):
         import suite_core
 
-        with mock.patch.object(suite_core.os.path, "realpath", return_value="/usr/lib/systemd/system/gdm.service"):
+        # Fake the folders too, so the result doesn't depend on what this PC has in /etc.
+        def only(*dirs):
+            return lambda p: str(p) in dirs
+
+        with mock.patch.object(suite_core.os.path, "realpath", return_value="/usr/lib/systemd/system/gdm.service"), \
+                mock.patch.object(suite_core.Path, "is_dir", autospec=True, side_effect=only("/etc/gdm")):
             self.assertEqual(suite_core.login_config(), ("/etc/gdm/custom.conf", "[daemon]", "AutomaticLogin"))
+        with mock.patch.object(suite_core.os.path, "realpath", return_value="/usr/lib/systemd/system/gdm3.service"), \
+                mock.patch.object(suite_core.Path, "is_dir", autospec=True, side_effect=only("/etc/gdm3")), \
+                mock.patch.object(suite_core.Path, "exists", autospec=True, side_effect=only("/etc/gdm3/daemon.conf")):
+            self.assertEqual(suite_core.login_config(), ("/etc/gdm3/daemon.conf", "[daemon]", "AutomaticLogin"))
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("awk"), "needs bash and awk")
     def test_gdm_file_keeps_other_settings_and_replaces_the_old_user(self):
@@ -1412,6 +1421,26 @@ class ScreenOn(unittest.TestCase):
             suite_core.KdeConfig.disable(c)
             self.assertEqual(suite_core.KdeConfig.read(*values[0][:3]), "true")
             self.assertIsNone(suite_core.KdeConfig.read(*values[1][:3]))
+
+
+# BUG-7: listing the parts crashed on any PC without KDE Plasma
+class ScreenOnWithoutKde(unittest.TestCase):
+    def test_reads_as_off_and_changes_explain_why(self):
+        import suite_core
+        home = Path(tempfile.mkdtemp())
+        values = (("htpc-suite-testrc", ("AC", "Display"), "New", "false"),)
+        c = suite_core.Component("t", "T", "", "System", suite_core.Spec("kde-config", files=values))
+        ledger = {"kde-config": {"t": {"htpc-suite-testrc\tAC\tDisplay\tNew": "true"}}}
+        (home / "ledger.json").write_text(json.dumps(ledger))
+        with mock.patch.object(suite_core.shutil, "which", return_value=None), \
+                mock.patch.object(suite_core, "run", side_effect=AssertionError("ran a KDE tool")), \
+                mock.patch.object(suite_core, "LEDGER", home / "ledger.json"):
+            self.assertFalse(suite_core.KdeConfig.state(c))
+            with self.assertRaisesRegex(suite_core.SuiteError, "KDE Plasma"):
+                suite_core.KdeConfig.enable(c, {})
+            with self.assertRaisesRegex(suite_core.SuiteError, "KDE Plasma"):
+                suite_core.KdeConfig.disable(c)
+        self.assertEqual(json.loads((home / "ledger.json").read_text()), ledger)
 
 
 class EmulatorSettings(unittest.TestCase):
