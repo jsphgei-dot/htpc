@@ -1,0 +1,98 @@
+# Feature set
+
+What the HTPC suite can do today, in one place. Check this before answering "how could we do X" or "can the suite do Y", then read the linked doc for detail. `TESTING.md` says how well each part is tested; this file says what exists.
+
+**Keep it current.** Every new part, tool or capability adds a line here in the same commit, and a removed one comes out. A unit test (`TestFeatureSet` in `shared/suite/tests/test_suite.py`) fails when a part in `suite_core.COMPONENTS` has no row here.
+
+Last full review: 2026-11-11, at commit 4089d3b.
+
+## What the suite is
+
+One app, **HTPC Suite**, that sets up a PC as a couch gaming machine run from Steam Big Picture with a controller. It runs on Linux (Bazzite, Fedora, Linux Mint; KDE Plasma for the window parts) and Windows. Every feature is a part with a tick box in the suite window (the tray app), grouped Programs, Games and System. The same parts can be switched on and off from the installer's command line. Each part records what it changed, so switching it off or uninstalling puts things back.
+
+## Parts
+
+Platforms: **L** Linux, **W** Windows.
+
+### Programs
+
+| Part | Key | On | What it gives you | How it's installed | Doc |
+|---|---|---|---|---|---|
+| Steam | `steam` | L W | Big Picture, where everything is used from | Comes with Bazzite, RPM Fusion on Fedora; winget `Valve.Steam`. Replaces Flatpak Steam with native Steam | `docs/boot-to-couch.md` |
+| Decky Loader | `decky-loader` | L | Plugin loader for Big Picture, needed by Panel in Steam | Decky's own scripts | `docs/apps.md` |
+| EmuDeck | `emudeck` | L | Emulator launchers and folders the Linux game parts build on | Opens EmuDeck's own setup | `docs/apps.md` |
+| Switchfin | `switchfin` | L W | Jellyfin client for controllers | Flatpak; winget | `docs/apps.md` |
+| RetroArch | `retroarch` | L W | NES, SNES, N64, GBA | Flatpak; winget | `docs/apps.md` |
+| Dolphin | `dolphin` | L W | GameCube, Wii | Flatpak; Dolphin's beta release on Windows | `docs/apps.md` |
+| melonDS | `melonds` | L W | DS | Flatpak; winget | `docs/apps.md` |
+| Azahar | `azahar` | L W | 3DS | Flatpak, then swapped for the patched build from the private `azahar-htpc` repo when `gh` is logged in; winget `AzaharEmu.Azahar` (upstream, unpatched) | `docs/apps.md` |
+| PCSX2 | `pcsx2` | L W | PS2 | Flatpak; winget | `docs/apps.md` |
+| Cemu | `cemu` | L W | Wii U | Flatpak; winget | `docs/apps.md` |
+| Virtual test controller | `vigembus` | W | Virtual Xbox 360 pad for automated Steam Input tests | winget ViGEmBus | `CLAUDE.md` |
+
+### Games
+
+| Part | Key | On | What it gives you | Doc |
+|---|---|---|---|---|
+| Shared ROM folder | `rom-share` | L W | Mounts an SMB share of games (on another PC, reached over Tailscale by device name) at `~/Emulation/roms-share`. Mounts on use, retries and heals itself after boot failures | `docs/shared-roms.md` |
+| ROM library links | `rom-links` | L W | Every 15 minutes, links games on the share into the emulator folders with clean names, by the rules in `rom-links.toml` | `docs/shared-roms.md` |
+| Steam game shortcuts | `steam-games` | L W | A Steam shortcut per game with pinned titles, SteamGridDB art and collections | `docs/steam-games.md` |
+| Game streaming cache | `rom-stream` | L | Games start from the share at once and copy to disk while played, so a dropped network doesn't stop them. Cache limit, and games picked to keep | `docs/shared-roms.md` |
+| Keep games on this PC | `rom-keep` | W | Copies picked games locally so they play offline | `docs/shared-roms.md` |
+| Save sync | `save-sync` | L W | Saves for all six emulators synced through a `Saves` folder on the share, before and after each game, with conflict prompts. Save states stay local | `docs/shared-roms.md` |
+| Emulator settings | `emulator-settings` | L W | Tuned controller, display and path settings for the six emulators, merged into their configs | `docs/apps.md` |
+| Emulator window rules | `window-rules` | L | KWin rules: games full screen on the TV, DS, 3DS and GamePad bottom screens on the laptop panel | `docs/input.md` |
+| EmuDeck couch fixes | `emudeck-couch` | L | Keeps Steam controller layouts in emulators, runs the phone bottom screen | `docs/input.md` |
+| Motion controls | `motion` | L | Gyro from Switch, DualShock 4 or DualSense pads to Azahar and Cemu through evdevhook2 (DSU on `127.0.0.1:26760`) | `docs/input.md` |
+| Phone bottom screen | `phone-screen` | L | DS, 3DS and GamePad bottom screen on a phone over VNC, by USB (adb) or WiFi | `docs/input.md` |
+
+### System
+
+| Part | Key | On | What it gives you | Doc |
+|---|---|---|---|---|
+| L3 + R3 quit | `l3r3-quit` | L W | Both sticks close the focused window | `docs/input.md` |
+| Steam Big Picture at login | `steam-autostart` | L W | Steam starts in Big Picture | `docs/boot-to-couch.md` |
+| Xbox Game Bar off | `game-bar-off` | W | Xbox button goes to Steam | `docs/windows.md` |
+| Steam Remote Play off | `remote-play-off` | L W | Steam never streams a game from another PC | `docs/boot-to-couch.md` |
+| Screen stays on | `screen-on` | L | TV doesn't dim while only the controller is used (KDE) | `docs/boot-to-couch.md` |
+| YouTube TV kiosk | `youtube-tv-kiosk` | L W | `youtube.com/tv` in Brave kiosk mode as a Steam shortcut, controller driven | `docs/apps.md` |
+| Panel in Steam | `decky-panel` | L | Save sync, game cache, phone screen and updates in Big Picture's quick access menu | `docs/apps.md` |
+| Autologin | `autologin` | L | Desktop sign in at boot (Plasma login, SDDM, LightDM; GDM untested) | `docs/boot-to-couch.md` |
+| Developer Mode | `developer-mode` | W | Lets the suite make links without admin rights | `docs/windows.md` |
+| USB wake | `usb-wake` | L | USB devices wake the PC from sleep | `docs/boot-to-couch.md` |
+| Controller wake rule | `controller-wake` | W | The wired controller wakes the PC from sleep | `docs/windows.md` |
+
+## Tools and other capabilities
+
+* **Installer:** `linux/install.sh` and `windows/install.ps1`, also built into a single installer (`linux/build-installer.sh`). Flags switch parts on and off (`--enable`, `--rom-share`, `-Enable`, `-RomShare`).
+* **Suite updates:** the suite updates itself by fast forwarding its git checkout, saving any local commits on a `wip/auto-*` branch first (see `CLAUDE.md`). Updating a program part runs `flatpak update` or `winget upgrade`, so programs move to the newest release on each channel. Versions are **not pinned**: two PCs match only when both channels have the same release. Linux Azahar follows the `azahar-htpc` release tag (now `2126.2-htpc1`, built on Flathub 2126.2).
+* **Restart services:** a button in the tray app restarts the share mount, heal timer and other services.
+* **`play.py` (Windows):** starts each emulator game for Steam so Steam Input attaches, handles one or two screens, keeps focus on the game.
+* **`steam_input_check.py` (Windows):** scripted launch tests and virtual pad tests (see `CLAUDE.md`).
+* **`htpc-save-sync`, `htpc-rom-links`:** command line versions of save sync and the link rules (`status`, `sync`, `--dry-run`).
+* **Root helper:** the Linux suite asks for root through `pkexec` only for the parts that need it.
+* **Tests:** unit tests in `shared/suite/tests`, a Fedora container end to end test in `linux/tests/e2e/run.sh`, and the register in `TESTING.md`.
+
+## Infrastructure the suite already relies on
+
+Useful when judging what a new idea would cost.
+
+* **Tailscale** on every PC (`tailscaled`, from Homebrew on Linux). The share is reached by its Tailscale device name, so it works from any home without port forwarding. Today's share PC is `redacted`, a Windows machine on the tailnet.
+* **SMB share** with a login, readable and writable by save sync. The suite installs nothing on the share PC itself.
+* **`gh` login** for private releases (patched Azahar, the kiosk).
+* **SSH, KDE remote desktop and KDE Connect** for remote management (`docs/remote-access.md`).
+* **Azahar ships `azahar-room`**, a standalone multiplayer room server, inside its Flatpak (checked on `redacted`, 2026-11-11). The suite doesn't use it yet.
+
+## Not built yet
+
+Planned in `TODO.md`: MetaDeck game info, the phone as a motion controller, local game library folders, and setting up a PC as the share from the suite window. Ideas discussed but not planned:
+
+* **Online play (2026-11-11):** an Azahar room server on the share PC, then Dolphin and RetroArch netplay, with one player name and address in the suite set in every emulator. Blocked on matching versions (`BUG-12`). Full plan and owner decisions in `docs/netplay.md`.
+
+## Limits worth knowing
+
+* The window parts (`window-rules`, `phone-screen`, `screen-on`) need KDE Plasma.
+* Steam Input only gives a game its layout when the emulator starts within about 11 to 15 s of the launch, and only to the focused window.
+* Windows gets upstream Azahar, Linux gets the patched one, so the two can differ.
+* Updates only install when someone starts one (tray, Panel in Steam or the Steam update shortcut), so PCs drift apart on versions (`BUG-12`).
+* Open bugs and what's unconfirmed are in the Bugs table of `TESTING.md`.

@@ -918,6 +918,15 @@ class LoginConfig(unittest.TestCase):
             self.assertEqual(out, "[security]\n[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=redacted\n")
 
 
+class TestFeatureSet(unittest.TestCase):
+    def test_every_part_is_in_the_feature_set(self):
+        import suite_core
+
+        features = (HERE.parent.parent / "FEATURESET.md").read_text(encoding="utf-8")
+        missing = [c.key for c in suite_core.COMPONENTS if f"| `{c.key}` |" not in features]
+        self.assertEqual(missing, [], "add a row for each new part to FEATURESET.md")
+
+
 class TestRegister(unittest.TestCase):
     def test_every_part_has_a_test_register_entry(self):
         import suite_core
