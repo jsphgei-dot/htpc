@@ -63,6 +63,14 @@ To test a launch from a terminal, with Steam open: `python steam_input_check.py 
 
 To test that a game takes controller input, turn on **Virtual test controller** in HTPC Suite (it installs the ViGEmBus driver) and run `python steam_input_check.py pad "<game>" "<steps>"`. It presses buttons on a virtual Xbox 360 pad that Steam Input treats like a real one and saves a screenshot after every step. How to write the steps for a game, and the ones verified for each emulator, are in `CLAUDE.md` at the top of the repo.
 
+### Emulator Flatpaks got the Desktop controller layout (Linux, Steam 64 bit client)
+
+Steam's update to its 64 bit client on 13 November 2026 changed how it matches windows to games. It gives a game its layout only while a window of a process it tracks has the focus, and it finds that process from the window's X11 connection (it discards `_NET_WM_PID` 2 from a sandbox as invalid). It registers processes as they start through its launcher, which never reaches the processes inside a Flatpak sandbox. The old 32 bit client gave a running game its layout anyway; the new one gave the Desktop layout (413080). Setting `STEAM_GAME` or `_NET_WM_PID` on the window, or moving the sandbox into Steam's game scope, changed nothing. `htpc-emu` now routes the emulator's X11 connection through `htpc-x11-relay`, a process Steam tracks (`BUG-14`). To check a launch: `~/.local/share/Steam/logs/controller.txt` should show `Queueing activation for controller: N app: <the shortcut's signed appid>`, not 413080.
+
+### A game showing as playing after it closed (Linux)
+
+Steam's launcher adopts every process the game starts, so the save sync after the game, started with `setsid` by the couch hook, kept the game playing for up to two minutes. The hook now hands that sync to the tray as `play.py` does on Windows (`BUG-15`).
+
 ### 3DS games closed at once because the share mount gave up (Linux)
 
 On 4 November 2026 at 22:25, 20 s after boot, the game cache touched `~/Emulation/roms-share` before the network was up. The mount failed twice in the same second with "Network is unreachable", systemd's start limit tripped, and the automount ended as `mount-start-limit-hit`. It stayed off for 19 hours, so only the games copied to the laptop existed. Azahar logged `Failed to obtain loader` for every other 3DS game and closed in about a second with nothing on screen, and save sync logged "share unreachable" every 15 minutes. **Restart services** didn't help, since it only restarted user services. The fix is in [Shared ROM folder](shared-roms.md): no start limit, a reconnect timer, the button reconnecting the share, and a banner when a game's file is missing.

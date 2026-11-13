@@ -69,6 +69,7 @@ Platforms: **L** Linux, **W** Windows.
 * **Restart services:** a button in the tray app restarts the share mount, heal timer and other services.
 * **`play.py` (Windows):** starts each emulator game for Steam so Steam Input attaches, handles one or two screens, keeps focus on the game.
 * **`steam_input_check.py` (Windows):** scripted launch tests and virtual pad tests (see `CLAUDE.md`).
+* **`htpc-emu` and `htpc-x11-relay` (Linux):** every emulator game from a Steam shortcut starts through `htpc-emu`, which waits for the shared folder, runs the couch fixes and save sync, and routes the emulator's X11 connection through `htpc-x11-relay` so Steam's 64 bit client gives the game its controller layout.
 * **`htpc-save-sync`, `htpc-rom-links`:** command line versions of save sync and the link rules (`status`, `sync`, `--dry-run`).
 * **Root helper:** the Linux suite asks for root through `pkexec` only for the parts that need it.
 * **Tests:** unit tests in `shared/suite/tests`, a Fedora container end to end test in `linux/tests/e2e/run.sh`, and the register in `TESTING.md`.
@@ -95,4 +96,5 @@ Planned in `TODO.md`: MetaDeck game info, the phone as a motion controller, loca
 * Steam Input only gives a game its layout when the emulator starts within about 11 to 15 s of the launch, and only to the focused window.
 * Windows gets upstream Azahar, Linux gets the patched one, so the two can differ.
 * Updates only install when someone starts one (tray, Panel in Steam or the Steam update shortcut), so PCs drift apart on versions (`BUG-12`).
+* Save sync copies each emulator's save paths as they are, so two PCs with different save folder layouts (RetroArch core folders) don't see each other's saves (`BUG-16`).
 * Open bugs and what's unconfirmed are in the Bugs table of `TESTING.md`.
