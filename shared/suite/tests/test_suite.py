@@ -2873,6 +2873,12 @@ class AfterGameHandOff(unittest.TestCase):
         self.assertEqual(cmd[-2:], ["after-game", "dolphin-gc,dolphin-wii"])
         here.assert_not_called()
 
+    def test_before_game_command_takes_the_emulators_save_sets(self):
+        with mock.patch.object(self.ss, "before_game", return_value=None) as before:
+            self.assertEqual(self.ss.main(["before-game", "123", "retroarch"]), 0)
+            self.assertEqual(self.ss.main(["before-game", "123", ""]), 0)
+        self.assertEqual(before.call_args_list, [mock.call(123, ["retroarch"]), mock.call(123, None)])
+
     def test_hand_off_command_syncs_here_when_no_unit_can_start(self):
         with mock.patch.object(self.ss, "hand_off_after_game", return_value=False), \
                 mock.patch.object(self.ss.shutil, "which", return_value=None), \

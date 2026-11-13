@@ -43,11 +43,12 @@ esac
 fi
 
 # Syncs saves before the game and after it from the top level launcher only
-# The sync before waits for the share at most half a minute, and the one after runs on its own so Steam is not held up
+# Both only check the saves of this launcher's emulator. The sync before stops in time for the game to start, and the one
+# after goes to the tray so Steam can end the session
 if [ "${BASH_SUBSHELL:-0}" = 0 ] && [ -z "${SAVE_SYNC_HOOKED:-}" ] && [ -x "$HOME/.local/bin/htpc-save-sync" ] \
     && [ -e "$HOME/.local/share/htpc-suite/save-sync-on" ]; then
     export SAVE_SYNC_HOOKED=1
-    "$HOME/.local/bin/htpc-save-sync" before-game "$$" >/dev/null 2>&1
+    "$HOME/.local/bin/htpc-save-sync" before-game "$$" "${htpc_save_sets:-}" >/dev/null 2>&1
     htpc_save_sync=1
     trap htpc_couch_exit EXIT
     trap 'exit 143' TERM HUP INT

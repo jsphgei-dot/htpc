@@ -3,7 +3,7 @@
 # Games always play from local saves, sync pulls before a game and pushes after it, and the tray app retries in the background
 # The emulators hold the saves of the Steam account logged in, and the other accounts' saves wait in a stash on this machine
 # Only save files are synced, never save states or installed games, and a file is never deleted by a sync
-# Usage: save_sync.py before-game [PID] | after-game [SET,SET] | hand-off [SET,SET] | background | sync | status | resolve KEY here|shared | resolve-all here|shared
+# Usage: save_sync.py before-game [PID [SET,SET]] | after-game [SET,SET] | hand-off [SET,SET] | background | sync | status | resolve KEY here|shared | resolve-all here|shared
 import datetime
 import hashlib
 import json
@@ -764,7 +764,8 @@ def status():
 def main(argv):
     cmd = argv[0] if argv else "sync"
     if cmd == "before-game":
-        report = before_game(int(argv[1]) if len(argv) > 1 else os.getppid())
+        only = argv[2].split(",") if len(argv) > 2 and argv[2] else None
+        report = before_game(int(argv[1]) if len(argv) > 1 else os.getppid(), only)
     elif cmd == "after-game":
         report = after_game(argv[1].split(",") if len(argv) > 1 and argv[1] else None)
     elif cmd == "hand-off":
