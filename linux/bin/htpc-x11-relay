@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+# Relays X11 connections from a free display number to the real one, for an emulator started from a Steam shortcut.
+#
+# Steam gives a game its controller layout only while a window of a process it tracks has the focus, and it finds that
+# process from the window's X11 connection. Since the 64 bit Steam client (13 November 2026) it no longer tracks the
+# processes inside a Flatpak sandbox, so an emulator Flatpak got the Desktop layout. Started by htpc-emu inside the game,
+# this relay is a process Steam tracks, and every window that connects through it counts as the game's.
+#
+# Usage: htpc-x11-relay WATCH_PID. Prints the display number it serves, then relays until WATCH_PID exits.
+# File descriptors sent over the connection (DRI3, MIT-SHM) are passed along, so GPU rendering works as before.
+import array
+import os
+import re
+import selectors
+import signal
+import socket
+import sys
+
+SOCKETS = "/tmp/.X11-unix"
+FIRST, LAST = 60, 99
+MAX_FDS = 64
+
+
+def real_socket():
+    m = re.fullmatch(r"(?:unix)?:(\d+)(?:\.\d+)?", os.environ.get("DISPLAY", ""))
+    path = m and f"{SOCKETS}/X{m.group(1)}"
+    return path if path and os.path.exists(path) else None
+
+
+def listen():
+    for n in range(FIRST, LAST + 1):
+        path = f"{SOCKETS}/X{n}"
+        if os.path.exists(path) or os.path.exists(f"/tmp/.X{n}-lock"):
+            continue
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.bind(path)
+        except OSError:
+            s.close()
+            continue
+        s.listen(64)
+        return n, path, s
+    return None
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def main():
+    watch = int(sys.argv[1])
+    target = real_socket()
+    found = target and listen()
+    if not found:
+        return 1
+    n, path, lst = found
+    xauth = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"htpc-x11-relay-{n}.xauth")
+
+    def cleanup(*_):
+        for p in (path, xauth):
+            try:
+                os.unlink(p)
+            except FileNotFoundError:
+                pass
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, cleanup)
+    signal.signal(signal.SIGHUP, cleanup)
+    signal.signal(signal.SIGINT, cleanup)
+    signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+    print(n, flush=True)
+    sys.stdout.close()
+
+    sel = selectors.DefaultSelector()
+    sel.register(lst, selectors.EVENT_READ)
+    peer = {}
+
+    def drop(s):
+        for x in (s, peer.get(s)):
+            if x is None:
+                continue
+            peer.pop(x, None)
+            try:
+                sel.unregister(x)
+            except (KeyError, ValueError):
+                pass
+            x.close()
+
+    def pump(src):
+        dst = peer.get(src)
+        if dst is None:
+            return
+        fds = array.array("i")
+        try:
+            data, anc, _, _ = src.recvmsg(1 << 16, socket.CMSG_LEN(MAX_FDS * fds.itemsize))
+        except OSError:
+            return drop(src)
+        for level, kind, d in anc:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                fds.frombytes(d[:len(d) - len(d) % fds.itemsize])
+        try:
+            if not data and not fds:
+                return drop(src)
+            if fds:
+                dst.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)])
+            else:
+                dst.sendall(data)
+        except OSError:
+            drop(src)
+        finally:
+            for fd in fds:
+                os.close(fd)
+
+    while alive(watch):
+        for key, _ in sel.select(timeout=1):
+            s = key.fileobj
+            if s is lst:
+                client, _ = lst.accept()
+                server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    server.connect(target)
+                except OSError:
+                    client.close()
+                    server.close()
+                    continue
+                peer[client], peer[server] = server, client
+                sel.register(client, selectors.EVENT_READ)
+                sel.register(server, selectors.EVENT_READ)
+            else:
+                pump(s)
+    cleanup()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

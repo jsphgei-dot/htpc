@@ -47,4 +47,21 @@ if [ -n "$game" ] && [ ! -e "$game" ]; then
     exit 1
 fi
 
+# Steam only gives the game its controller layout in windows of processes it tracks, and the 64 bit Steam client doesn't
+# track the ones inside a Flatpak. The emulator's X11 connection goes through a relay that Steam does track (see
+# htpc-x11-relay). Without the relay the game still starts, on the Desktop layout
+relay="$HOME/.local/bin/htpc-x11-relay"
+if [ -n "${SteamGameId:-}" ] && [ -n "${DISPLAY:-}" ] && [ -x "$relay" ]; then
+    exec {relay_out}< <("$relay" $$ 2>/dev/null)
+    if read -r -t 5 n <&"$relay_out" && [ -n "$n" ]; then
+        cookie=$(xauth list "$DISPLAY" 2>/dev/null | awk 'NR == 1 {print $3}')
+        if [ -n "$cookie" ]; then
+            auth="${XDG_RUNTIME_DIR:-/tmp}/htpc-x11-relay-$n.xauth"
+            xauth -f "$auth" add ":$n" MIT-MAGIC-COOKIE-1 "$cookie" 2>/dev/null && export XAUTHORITY="$auth"
+        fi
+        export DISPLAY=":$n"
+    fi
+    exec {relay_out}<&-
+fi
+
 flatpak run "$@"
