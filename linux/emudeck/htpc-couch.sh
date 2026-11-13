@@ -14,8 +14,20 @@ unset SteamVirtualGamepadInfo
 htpc_couch_exit() {
     trap '' TERM HUP INT
     if [ -n "${htpc_ds_restore:-}" ]; then "$HOME/.local/bin/ds-bottom-screen" restore; fi
-    if [ -n "${htpc_save_sync:-}" ]; then setsid -f "$HOME/.local/bin/htpc-save-sync" after-game >/dev/null 2>&1; fi
+    # Steam's launcher adopts anything started here, so a sync left running kept the game playing for minutes after it
+    # closed. The tray takes it instead (in a moment), or it runs as its own user unit outside the game
+    if [ -n "${htpc_save_sync:-}" ]; then "$HOME/.local/bin/htpc-save-sync" hand-off "${htpc_save_sets:-}" >/dev/null 2>&1; fi
 }
+
+# The saves of the emulator this launcher starts, so the sync after the game only checks those
+case "$(basename "$0") $*" in
+    melonds.sh*|*net.kuribo64.melonDS*) htpc_save_sets=melonds ;;
+    azahar.sh*|*org.azahar_emu.Azahar*) htpc_save_sets=azahar ;;
+    cemu.sh*|*info.cemu.Cemu*) htpc_save_sets=cemu ;;
+    dolphin*.sh*|*org.DolphinEmu.dolphin-emu*) htpc_save_sets=dolphin-gc,dolphin-wii ;;
+    pcsx2*.sh*|*net.pcsx2.PCSX2*) htpc_save_sets=pcsx2 ;;
+    retroarch.sh*|*org.libretro.RetroArch*) htpc_save_sets=retroarch ;;
+esac
 
 # Splits the DS 3DS and Wii U bottom screen to the phone from the top level launcher only
 if [ "${BASH_SUBSHELL:-0}" = 0 ] && [ -z "${DS_BOTTOM_HOOKED:-}" ] && [ -x "$HOME/.local/bin/ds-bottom-screen" ]; then

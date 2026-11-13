@@ -2852,6 +2852,34 @@ class AfterGameHandOff(unittest.TestCase):
         self.assertTrue(self.ss.hand_off_after_game(wait=0.5))
         self.assertFalse((self.tmp / "request").exists())
 
+    def test_hand_off_command_ends_when_the_tray_takes_it(self):
+        with mock.patch.object(self.ss, "hand_off_after_game", return_value=True) as hand, \
+                mock.patch.object(self.ss, "after_game") as here, mock.patch.object(self.ss.subprocess, "run") as run:
+            self.assertEqual(self.ss.main(["hand-off", "retroarch"]), 0)
+        hand.assert_called_once_with(["retroarch"])
+        here.assert_not_called()
+        run.assert_not_called()
+
+    # Steam's launcher keeps a game playing while anything it started runs, so without a tray the sync leaves its tree
+    def test_hand_off_command_runs_as_its_own_unit_without_a_tray(self):
+        done = subprocess.CompletedProcess([], 0)
+        with mock.patch.object(self.ss, "hand_off_after_game", return_value=False), \
+                mock.patch.object(self.ss.shutil, "which", return_value="/usr/bin/systemd-run"), \
+                mock.patch.object(self.ss, "after_game") as here, \
+                mock.patch.object(self.ss.subprocess, "run", return_value=done) as run:
+            self.assertEqual(self.ss.main(["hand-off", "dolphin-gc,dolphin-wii"]), 0)
+        cmd = run.call_args[0][0]
+        self.assertEqual(cmd[:4], ["systemd-run", "--user", "--collect", "--quiet"])
+        self.assertEqual(cmd[-2:], ["after-game", "dolphin-gc,dolphin-wii"])
+        here.assert_not_called()
+
+    def test_hand_off_command_syncs_here_when_no_unit_can_start(self):
+        with mock.patch.object(self.ss, "hand_off_after_game", return_value=False), \
+                mock.patch.object(self.ss.shutil, "which", return_value=None), \
+                mock.patch.object(self.ss, "after_game", return_value=None) as here:
+            self.assertEqual(self.ss.main(["hand-off"]), 0)
+        here.assert_called_once_with(None)
+
 
 def read_state(path):
     import json
