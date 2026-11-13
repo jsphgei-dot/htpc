@@ -55,7 +55,7 @@ Platforms: **L** Linux, **W** Windows.
 | Xbox Game Bar off | `game-bar-off` | W | Xbox button goes to Steam | `docs/windows.md` |
 | Steam Remote Play off | `remote-play-off` | L W | Steam never streams a game from another PC | `docs/boot-to-couch.md` |
 | Screen stays on | `screen-on` | L | TV doesn't dim while only the controller is used (KDE) | `docs/boot-to-couch.md` |
-| YouTube TV kiosk | `youtube-tv-kiosk` | L W | `youtube.com/tv` in Brave kiosk mode as a Steam shortcut, controller driven | `docs/apps.md` |
+| YouTube TV kiosk | `youtube-tv-kiosk` | L W | `youtube.com/tv` in Brave kiosk mode as a Steam shortcut, driven from any number of controllers, including ones switched on later | `docs/apps.md` |
 | Panel in Steam | `decky-panel` | L | Save sync, game cache, phone screen and updates in Big Picture's quick access menu | `docs/apps.md` |
 | Autologin | `autologin` | L | Desktop sign in at boot (Plasma login, SDDM, LightDM; GDM untested) | `docs/boot-to-couch.md` |
 | Developer Mode | `developer-mode` | W | Lets the suite make links without admin rights | `docs/windows.md` |
