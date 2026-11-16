@@ -282,6 +282,8 @@ fstab_lines() {
     if [ "$mode" = show ] && ! grep -q "^$FSTAB_MARK" /etc/fstab; then rm -f "/etc/fstab$BACKUP"; fi
 }
 
+SHARE_OPTS=nohandlecache,echo_interval=5
+
 # Reads the server, share, user name and password as four lines on stdin
 enable_rom_share() {
     local server share username password
@@ -310,7 +312,7 @@ Wants=network-online.target
 What=//$server/$share
 Where=$WHERE
 Type=cifs
-Options=credentials=$CRED,uid=$SHARE_UID,gid=$SHARE_GID,file_mode=0664,dir_mode=0775,iocharset=utf8,soft,_netdev
+Options=credentials=$CRED,uid=$SHARE_UID,gid=$SHARE_GID,file_mode=0664,dir_mode=0775,iocharset=utf8,soft,$SHARE_OPTS,_netdev
 TimeoutSec=20
 EOF
     cat > "$UNIT.automount" <<EOF
@@ -334,18 +336,19 @@ EOF
 
 HELPER_PATH=/usr/local/libexec/htpc-suite-helper
 HEAL=/etc/systemd/system/htpc-share-heal
+PREDOWN=/etc/NetworkManager/dispatcher.d/pre-down.d/50-htpc-share
 GUARD_CONF=htpc-suite-retry.conf
 
 # Writes a file only when it differs and says whether it did, so systemd reloads only for a real change
 write_if_changed() {
-    local dest=$1 tmp
+    local dest=$1 mode=${2:-0644} tmp
     tmp=$(mktemp)
     cat > "$tmp"
     if cmp -s "$tmp" "$dest"; then
         rm -f "$tmp"
         return 1
     fi
-    install -D -m 0644 "$tmp" "$dest"
+    install -D -m "$mode" "$tmp" "$dest"
     rm -f "$tmp"
 }
 
@@ -362,6 +365,12 @@ share_name() {
 guard_share() {
     share_name || return 0
     local changed=0
+    # A dead server must fail the share's requests before the kernel freeze gives up at 20 s, and cached directory
+    # handles wait on it at teardown. Units from before these options get them here
+    if [ -f "$UNIT.mount" ] && ! grep -q '^Options=.*nohandlecache' "$UNIT.mount"; then
+        sed -i "/^Options=/s/,_netdev/,$SHARE_OPTS,_netdev/" "$UNIT.mount"
+        changed=1
+    fi
     if write_if_changed "$UNIT.mount.d/$GUARD_CONF" <<END
 [Unit]
 StartLimitIntervalSec=0
@@ -390,6 +399,14 @@ OnUnitActiveSec=3min
 WantedBy=timers.target
 END
     then changed=1; fi
+    # A share whose server is gone blocks the kernel freeze and its own unmount, so sleep hangs. NetworkManager runs
+    # this before it drops a connection, sleep included, while the server can still answer the unmount
+    write_if_changed "$PREDOWN" 0755 <<END || true
+#!/bin/sh
+[ "\$2" = pre-down ] || exit 0
+findmnt -n -t cifs -M "$WHERE" >/dev/null || exit 0
+timeout 10 umount "$WHERE" || umount -l "$WHERE"
+END
     if [ "$changed" = 1 ]; then
         systemctl daemon-reload
         systemctl enable --now htpc-share-heal.timer >/dev/null 2>&1 || true
@@ -399,7 +416,7 @@ END
 unguard_share() {
     rom_share_paths
     systemctl disable --now htpc-share-heal.timer >/dev/null 2>&1 || true
-    rm -f "$HEAL.service" "$HEAL.timer" "$UNIT.mount.d/$GUARD_CONF"
+    rm -f "$HEAL.service" "$HEAL.timer" "$PREDOWN" "$UNIT.mount.d/$GUARD_CONF"
     rmdir "$UNIT.mount.d" 2>/dev/null || true
 }
 
