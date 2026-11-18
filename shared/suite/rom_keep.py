@@ -47,12 +47,14 @@ def size_of(files):
 
 # How the picker and the tray show the copies: what's kept and how far each copy in progress has got
 def write_status(copying=None):
-    kept = [{"system": rel.split("/")[0], "game": rel.split("/", 1)[1], "size": size_of(files)}
-            for rel, files in sorted(record().items()) if "/" in rel]
-    games = [{"system": rel.split("/")[0], "game": rel.split("/", 1)[1], "percent": percent}
-             for rel, percent in (copying or {}).items()]
-    write_json(rom_stream.STATUS, {"time": time.time(), "kept": kept, "games": games,
-                                   "used": sum(k["size"] for k in kept), "limit": rom_stream.limit_gb() << 30})
+    kept = [
+        {"system": rel.split("/")[0], "game": rel.split("/", 1)[1], "size": size_of(files)} for rel, files in sorted(record().items()) if "/" in rel
+    ]
+    games = [{"system": rel.split("/")[0], "game": rel.split("/", 1)[1], "percent": percent} for rel, percent in (copying or {}).items()]
+    write_json(
+        rom_stream.STATUS,
+        {"time": time.time(), "kept": kept, "games": games, "used": sum(k["size"] for k in kept), "limit": rom_stream.limit_gb() << 30},
+    )
 
 
 # Only one run copies or deletes at a time, and Windows frees the lock when its process ends however it ends

@@ -49,8 +49,7 @@ FOCUS_GRACE = 30
 NO_WINDOW = 45
 NO_WINDOW_END = 120
 # Popup titles. Anything not listed is about the controller, so it's a Steam Input issue
-TITLES = {"no_window": "Game stuck starting", "never_focused": "Game behind another window",
-          "game_missing": "Couldn't start"}
+TITLES = {"no_window": "Game stuck starting", "never_focused": "Game behind another window", "game_missing": "Couldn't start"}
 PAD_EVERY = 5
 STEAM_ENV = re.compile(r"^(steam|sdl_)", re.I)
 SECRET = re.compile(r"token|key|pass|secret|auth", re.I)
@@ -194,8 +193,7 @@ class Session:
         self.probe = probe
         self.env = os.environ if env is None else env
         logs = Path(steam_logs) if steam_logs else steam_dir() / "logs"
-        self.process_log, self.controller_log, self.l3r3_log = Tail(logs / "gameprocess_log.txt"), \
-            Tail(logs / "controller.txt"), Tail(L3R3_LOG)
+        self.process_log, self.controller_log, self.l3r3_log = Tail(logs / "gameprocess_log.txt"), Tail(logs / "controller.txt"), Tail(L3R3_LOG)
         self.my_pids = {os.getpid(), os.getppid()}
         try:
             self.gameid = int(self.env.get("SteamGameId", "")) or None
@@ -233,24 +231,40 @@ class Session:
     def start(self):
         before = read_json(SESSION)
         if before and before.get("pid") != os.getpid() and not pid_alive(before.get("pid")):
-            text = (f"the session before ({before.get('game')}, {before.get('id')}) never finished: play.py was ended from "
-                    "outside before it could log the end, such as by Stop in Steam, a crash or a power off")
+            text = (
+                f"the session before ({before.get('game')}, {before.get('id')}) never finished: play.py was ended from "
+                "outside before it could log the end, such as by Stop in Steam, a crash or a power off"
+            )
             self.note(text)
             append(RESULTS, f"{stamp()} {before.get('game')} ({before.get('emulator')}): {text}")
         write_json(SESSION, {"id": self.id, "pid": os.getpid(), "game": self.game, "emulator": self.name, "since": time.time()})
         self.note(f"=== {self.game} in {self.name} ===")
         self.note(f"command: {self.exe} {' '.join(self.args)}")
-        self.note(f"play.py PID {os.getpid()}, parent PID {os.getppid()}"
-                  + (f" ({self.probe.process_name(os.getppid())})" if self.probe else "") + f", python {sys.executable}")
+        self.note(
+            f"play.py PID {os.getpid()}, parent PID {os.getppid()}"
+            + (f" ({self.probe.process_name(os.getppid())})" if self.probe else "")
+            + f", python {sys.executable}"
+        )
         self.note(f"working folder {os.getcwd()}")
         # Steam's device lists run to thousands of characters, so long values are cut. SDL_GAMECONTROLLER_IGNORE_DEVICES is
         # how Steam tells SDL programs like melonDS to leave the real pad to Steam Input and read only its virtual one
-        env = {k: ("(hidden)" if SECRET.search(k) else v if len(v) <= 120 else f"{v[:100]}... ({len(v)} characters)")
-               for k, v in self.env.items() if STEAM_ENV.match(k)}
-        self.note("Steam and SDL settings passed in: " + (json.dumps(env, sort_keys=True) if env else "none, so Steam didn't "
-                                                          "start this or the launch went through something that dropped them"))
-        self.note(f"{self.name} reads pads through " + ("SDL, so it only gets the controller through Steam Input's layout"
-                                                        if self.sdl() else "XInput, so it gets the controller on any layout"))
+        env = {
+            k: ("(hidden)" if SECRET.search(k) else v if len(v) <= 120 else f"{v[:100]}... ({len(v)} characters)")
+            for k, v in self.env.items()
+            if STEAM_ENV.match(k)
+        }
+        self.note(
+            "Steam and SDL settings passed in: "
+            + (json.dumps(env, sort_keys=True) if env else "none, so Steam didn't start this or the launch went through something that dropped them")
+        )
+        self.note(
+            f"{self.name} reads pads through "
+            + (
+                "SDL, so it only gets the controller through Steam Input's layout"
+                if self.sdl()
+                else "XInput, so it gets the controller on any layout"
+            )
+        )
         if self.gameid:
             self.note(f"Steam game id {self.gameid}, controller layout id {layout_id(self.gameid)}")
 
@@ -258,8 +272,10 @@ class Session:
         self.emu_pid = pid
         self.spawned = self.elapsed()
         write_json(SESSION, {**read_json(SESSION), "emulator_pid": pid})
-        self.note(f"{self.name} started as PID {pid}, {self.spawned:.1f}s after play.py"
-                  + (f" (the save sync before it took {self.sync_seconds:.1f}s)" if self.sync_seconds is not None else ""))
+        self.note(
+            f"{self.name} started as PID {pid}, {self.spawned:.1f}s after play.py"
+            + (f" (the save sync before it took {self.sync_seconds:.1f}s)" if self.sync_seconds is not None else "")
+        )
 
     # Steam goes back to the Desktop layout once the emulator closes, which is no issue
     def exited(self, code):
@@ -342,8 +358,11 @@ class Session:
             if self.samples % PAD_EVERY == 1:
                 pads = self.probe.pads()
                 if pads != self.pads:
-                    self.note("XInput controllers in slots " + (", ".join(str(p + 1) for p in pads) if pads else "none")
-                              if pads is not None else "XInput can't be read")
+                    self.note(
+                        "XInput controllers in slots " + (", ".join(str(p + 1) for p in pads) if pads else "none")
+                        if pads is not None
+                        else "XInput can't be read"
+                    )
                     self.pads = pads
         self.poll()
         self.check()
@@ -358,54 +377,96 @@ class Session:
 
     def check(self):
         sync = f" The save sync before the game took {self.sync_seconds:.0f}s." if self.sync_seconds else ""
-        if self.spawned is not None and self.tracked is None and "not_tracked" not in self.issues \
-                and self.elapsed() - self.spawned > TRACK_GRACE:
+        if self.spawned is not None and self.tracked is None and "not_tracked" not in self.issues and self.elapsed() - self.spawned > TRACK_GRACE:
             late = f"{self.name} started {self.spawned:.0f}s after Steam launched the game.{sync}"
             if self.sdl():
-                self.issue("not_tracked", f"Steam didn't attach to {self.name}, so the controller is on Steam's Desktop layout "
-                                          f"and may do nothing in the game. {late}",
-                           ["Close the game with L3 + R3 and start it again from Steam. Its saves are synced now, so it "
-                            "starts sooner, and Steam attached in the launches that started within about 11 s.",
-                            "If it happens again, look in play.log in %LOCALAPPDATA%\\htpc-suite for how long each step took."])
+                self.issue(
+                    "not_tracked",
+                    f"Steam didn't attach to {self.name}, so the controller is on Steam's Desktop layout and may do nothing in the game. {late}",
+                    [
+                        "Close the game with L3 + R3 and start it again from Steam. Its saves are synced now, so it "
+                        "starts sooner, and Steam attached in the launches that started within about 11 s.",
+                        "If it happens again, look in play.log in %LOCALAPPDATA%\\htpc-suite for how long each step took.",
+                    ],
+                )
             else:
-                self.issue("not_tracked", f"Steam didn't attach to {self.name}. It reads XInput, so the controller should "
-                                          f"still work. {late}", [], popup=False)
-        if self.spawned is not None and self.window_at is None and self.emulator_exit is None and "no_window" not in self.issues \
-                and self.elapsed() - self.spawned > NO_WINDOW:
-            self.issue("no_window", f"{self.name} started {NO_WINDOW}s ago but hasn't shown a window, so it may be stuck. L3 + R3 "
-                                    "can't close a program with no window.",
-                       ["Press the Steam button, then Stop (the X) on the game.",
-                        f"If you wait, HTPC Suite ends {self.name} itself {NO_WINDOW_END}s after it started.",
-                        f"Then start the game again. If it keeps happening, check {self.name}'s own log."])
+                self.issue(
+                    "not_tracked",
+                    f"Steam didn't attach to {self.name}. It reads XInput, so the controller should still work. {late}",
+                    [],
+                    popup=False,
+                )
+        if (
+            self.spawned is not None
+            and self.window_at is None
+            and self.emulator_exit is None
+            and "no_window" not in self.issues
+            and self.elapsed() - self.spawned > NO_WINDOW
+        ):
+            self.issue(
+                "no_window",
+                f"{self.name} started {NO_WINDOW}s ago but hasn't shown a window, so it may be stuck. L3 + R3 can't close a program with no window.",
+                [
+                    "Press the Steam button, then Stop (the X) on the game.",
+                    f"If you wait, HTPC Suite ends {self.name} itself {NO_WINDOW_END}s after it started.",
+                    f"Then start the game again. If it keeps happening, check {self.name}'s own log.",
+                ],
+            )
         # Steam gives the controller to the focused window only, so an emulator that never gets the focus never gets the pad.
         # A pad test on 4 November 2026 ran 80 s with a terminal in front and melonDS behind it, and no press reached it
-        if self.window_at is not None and self.focus_seen is None and "never_focused" not in self.issues \
-                and self.emulator_exit is None and self.elapsed() - self.window_at > FOCUS_GRACE:
-            self.issue("never_focused", f"{self.name} has been open {FOCUS_GRACE}s but never had the focus "
-                                        f"({self.focus_owner} has it), so Steam keeps the controller away from it.",
-                       [f"Press the Steam button and choose Resume game, or click {self.name}'s window.",
-                        "If it keeps happening, look in play.log for what had the focus."])
+        if (
+            self.window_at is not None
+            and self.focus_seen is None
+            and "never_focused" not in self.issues
+            and self.emulator_exit is None
+            and self.elapsed() - self.window_at > FOCUS_GRACE
+        ):
+            self.issue(
+                "never_focused",
+                f"{self.name} has been open {FOCUS_GRACE}s but never had the focus "
+                f"({self.focus_owner} has it), so Steam keeps the controller away from it.",
+                [
+                    f"Press the Steam button and choose Resume game, or click {self.name}'s window.",
+                    "If it keeps happening, look in play.log for what had the focus.",
+                ],
+            )
         if "desktop_layout" not in self.issues and any(app == DESKTOP and focused for _, app, focused in self.layouts):
             if self.sdl():
-                self.issue("desktop_layout", f"Steam put the controller on its Desktop layout while {self.name} had the "
-                                             "focus, so the game gets no controller input.",
-                           ["Close the game with L3 + R3 and start it again from Steam.",
-                            "If the controller works in the menus of Big Picture but never in this game, check the "
-                            "shortcut's controller settings in Steam: Steam Input should be on (Default or Enabled)."])
+                self.issue(
+                    "desktop_layout",
+                    f"Steam put the controller on its Desktop layout while {self.name} had the focus, so the game gets no controller input.",
+                    [
+                        "Close the game with L3 + R3 and start it again from Steam.",
+                        "If the controller works in the menus of Big Picture but never in this game, check the "
+                        "shortcut's controller settings in Steam: Steam Input should be on (Default or Enabled).",
+                    ],
+                )
             else:
-                self.issue("desktop_layout", f"Steam put the controller on its Desktop layout while {self.name} had the focus. "
-                                             "It reads XInput, so the game should still get input, but the sticks may "
-                                             "also move the mouse.", [], popup=False)
+                self.issue(
+                    "desktop_layout",
+                    f"Steam put the controller on its Desktop layout while {self.name} had the focus. "
+                    "It reads XInput, so the game should still get input, but the sticks may "
+                    "also move the mouse.",
+                    [],
+                    popup=False,
+                )
 
     def issue(self, kind, detail, steps, popup=True):
-        event = {"time": time.time(), "session": self.id, "kind": kind, "game": self.game, "emulator": self.name,
-                 "title": f"{TITLES.get(kind, 'Steam Input issue')}: {self.game}", "detail": detail, "steps": steps,
-                 "gameid": self.gameid,
-                 "popup": popup}
+        event = {
+            "time": time.time(),
+            "session": self.id,
+            "kind": kind,
+            "game": self.game,
+            "emulator": self.name,
+            "title": f"{TITLES.get(kind, 'Steam Input issue')}: {self.game}",
+            "detail": detail,
+            "steps": steps,
+            "gameid": self.gameid,
+            "popup": popup,
+        }
         self.issues[kind] = event
         self.note(f"ISSUE {kind}: {detail}")
-        append(RESULTS, f"{stamp()} {self.game} ({self.name}): ISSUE {kind}: {detail}"
-                        + "".join(f" Next {n}: {s}" for n, s in enumerate(steps, 1)))
+        append(RESULTS, f"{stamp()} {self.game} ({self.name}): ISSUE {kind}: {detail}" + "".join(f" Next {n}: {s}" for n, s in enumerate(steps, 1)))
         if popup:
             append(EVENTS, json.dumps(event))
 
@@ -414,12 +475,21 @@ class Session:
         self.exit_code = exit_code
         if failed:
             self.note(f"play.py failed: {failed}")
-        while_playing = [LAYOUTS.get(app, "the game's own" if self.gameid and app == layout_id(self.gameid) else f"app {app}'s")
-                         for _, app, focused in self.layouts if focused]
+        while_playing = [
+            LAYOUTS.get(app, "the game's own" if self.gameid and app == layout_id(self.gameid) else f"app {app}'s")
+            for _, app, focused in self.layouts
+            if focused
+        ]
         parts = [
             "ISSUE " + ", ".join(self.issues) if self.issues else "OK",
-            "attached to Steam " + (f"{self.tracked - self.spawned:.1f}s after starting" if self.tracked is not None
-                                   else "never" if self.spawned is not None else "(emulator never started)"),
+            "attached to Steam "
+            + (
+                f"{self.tracked - self.spawned:.1f}s after starting"
+                if self.tracked is not None
+                else "never"
+                if self.spawned is not None
+                else "(emulator never started)"
+            ),
             "layout while playing: " + (", ".join(dict.fromkeys(while_playing)) if while_playing else "no switch seen"),
             "sync before " + (f"{self.sync_seconds:.1f}s" if self.sync_seconds is not None else "skipped"),
             "emulator started " + (f"+{self.spawned:.1f}s" if self.spawned is not None else "never"),
@@ -471,10 +541,15 @@ def steam_in_front():
 
 # What an update banner says, made here so the tray and its tests share it
 def update_event(found):
-    return {"title": "HTPC Suite updates", "session": None,
-            "detail": f"Updates are ready for {', '.join(found)}.",
-            "steps": ["To install them, start Update HTPC Suite from your Steam library.",
-                      "On the desktop, Update now in the HTPC Suite tray menu does the same."]}
+    return {
+        "title": "HTPC Suite updates",
+        "session": None,
+        "detail": f"Updates are ready for {', '.join(found)}.",
+        "steps": [
+            "To install them, start Update HTPC Suite from your Steam library.",
+            "On the desktop, Update now in the HTPC Suite tray menu does the same.",
+        ],
+    }
 
 
 # Whether the game a popup is about is still open: its session file goes when play.py finishes, and a killed play.py
@@ -520,8 +595,7 @@ def shortcuts():
 
     acct = save_sync.steam_account()
     _, items = steam_games.read_shortcuts(steam_games.steam_root() / "userdata" / str(acct)) if acct else (None, {})
-    return {s.get("AppName", s.get("appname", "")): (vdf.unsigned(s["appid"]) << 32) | SHORTCUT_FLAG
-            for s in items.values() if "appid" in s}
+    return {s.get("AppName", s.get("appname", "")): (vdf.unsigned(s["appid"]) << 32) | SHORTCUT_FLAG for s in items.values() if "appid" in s}
 
 
 def find_game(query):
@@ -620,13 +694,18 @@ def test(query, delay=0.0, play=15.0, during=None):
     ok, pos = wait_for(PLAY_LOG, pos, r"=== finished", 120, lines)
     ended = None
     while time.monotonic() - closed_at < 60:
-        if any(STOPPED.match(steam_text(line)) and int(STOPPED.match(steam_text(line))[1]) == layout_id(gameid)
-               for line in new_lines(steam_dir() / "logs/gameprocess_log.txt", steam_pos)[0]):
+        if any(
+            STOPPED.match(steam_text(line)) and int(STOPPED.match(steam_text(line))[1]) == layout_id(gameid)
+            for line in new_lines(steam_dir() / "logs/gameprocess_log.txt", steam_pos)[0]
+        ):
             ended = time.monotonic() - closed_at
             break
         time.sleep(0.5)
     print("RESULT: " + (next((line.split("=== finished: ", 1)[1] for line in lines if "=== finished: " in line), "play.py didn't finish")))
-    print("RESULT: Steam ended the session " + (f"{ended:.1f}s after the emulator was closed" if ended is not None else "NOT within 60s of the emulator closing"))
+    print(
+        "RESULT: Steam ended the session "
+        + (f"{ended:.1f}s after the emulator was closed" if ended is not None else "NOT within 60s of the emulator closing")
+    )
     return 0 if ok and ended is not None else 1
 
 
@@ -640,8 +719,20 @@ def test(query, delay=0.0, play=15.0, during=None):
 # Pokemon White: "20,A,4,A,45,A" (two A presses into the intro, then a cutscene that A can't skip, then the title screen
 # animates by itself, and A there opens the Continue / New Game menu without choosing anything)
 PAD_SHOTS = SHARE / "pad-test"
-PAD_BUTTONS = {"A": "A", "B": "B", "X": "X", "Y": "Y", "START": "START", "BACK": "BACK", "UP": "DPAD_UP",
-               "DOWN": "DPAD_DOWN", "LEFT": "DPAD_LEFT", "RIGHT": "DPAD_RIGHT", "LB": "LEFT_SHOULDER", "RB": "RIGHT_SHOULDER"}
+PAD_BUTTONS = {
+    "A": "A",
+    "B": "B",
+    "X": "X",
+    "Y": "Y",
+    "START": "START",
+    "BACK": "BACK",
+    "UP": "DPAD_UP",
+    "DOWN": "DPAD_DOWN",
+    "LEFT": "DPAD_LEFT",
+    "RIGHT": "DPAD_RIGHT",
+    "LB": "LEFT_SHOULDER",
+    "RB": "RIGHT_SHOULDER",
+}
 
 
 def parse_steps(text):
@@ -680,7 +771,7 @@ class Screen:
             img = screen.grabWindow(0).toImage()
         img.save(str(path))
         small = img.scaled(160, 100, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_Grayscale8)
-        return bytes(small.constBits())[:160 * 100]
+        return bytes(small.constBits())[: 160 * 100]
 
 
 # How different two screens are, 0 (the same) to 255 (black against white), on average per pixel
@@ -776,12 +867,17 @@ def pad(query, steps_text):
     if "moved" not in result:
         print(f"RESULT: the steps didn't reach the check. Screenshots in {folder}")
     elif result.get("check_unfocused"):
-        print(f"RESULT: INCONCLUSIVE, the game didn't have the focus for the check, so nothing is proven either way. "
-              f"Keep the PC untouched while a pad test runs. Screenshots in {folder}")
+        print(
+            f"RESULT: INCONCLUSIVE, the game didn't have the focus for the check, so nothing is proven either way. "
+            f"Keep the PC untouched while a pad test runs. Screenshots in {folder}"
+        )
     else:
-        print(f"RESULT: the {result['button']} press changed the screen {result['moved']:.2f} against {result['idle']:.2f} "
-              f"by itself, " + ("a clear change" if ok else "too close to call from the numbers") +
-              f". Compare the before-check and check screenshots to decide: {folder}")
+        print(
+            f"RESULT: the {result['button']} press changed the screen {result['moved']:.2f} against {result['idle']:.2f} "
+            f"by itself, "
+            + ("a clear change" if ok else "too close to call from the numbers")
+            + f". Compare the before-check and check screenshots to decide: {folder}"
+        )
     if result.get("unfocused"):
         print(f"RESULT: {result['unfocused']} press(es) went out while the game didn't have the focus")
     return code if ok else 1
@@ -813,8 +909,7 @@ def main(argv):
         for n, g in sorted(shortcuts().items()):
             print(f"{g:>20}  {n}")
         return 0
-    print('usage: steam_input_check.py test "<game>" [--delay N] [--play S] | pad "<game>" "<steps>" | report [N] | shortcuts',
-          file=sys.stderr)
+    print('usage: steam_input_check.py test "<game>" [--delay N] [--play S] | pad "<game>" "<steps>" | report [N] | shortcuts', file=sys.stderr)
     return 2
 
 

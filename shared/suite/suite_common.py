@@ -71,8 +71,10 @@ def saved_path():
     import winreg
 
     parts = []
-    for root, key in ((winreg.HKEY_CURRENT_USER, "Environment"),
-                      (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+    for root, key in (
+        (winreg.HKEY_CURRENT_USER, "Environment"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+    ):
         try:
             with winreg.OpenKey(root, key) as k:
                 parts.append(os.path.expandvars(winreg.QueryValueEx(k, "Path")[0]))

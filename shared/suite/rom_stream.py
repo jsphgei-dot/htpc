@@ -133,7 +133,7 @@ def stream_game(args):
                 here = Path(os.path.normpath(here.parent / read_link(here)))
             mount = next((m for m in mounts if here.is_relative_to(m) and here != m), None)
             if mount:
-                return game_of(here.joinpath(*path.parts[i + 1:]).relative_to(mount).as_posix())
+                return game_of(here.joinpath(*path.parts[i + 1 :]).relative_to(mount).as_posix())
     return None
 
 
@@ -270,7 +270,7 @@ class Stream:
     # The folders and games one level under `rel` that finished copies provide, like 3DS ROMs under the top
     def kept_under(self, rel):
         prefix = rel + "/" if rel else ""
-        return {g.rel[len(prefix):].split("/")[0] for g in list(self.games.values()) if g.done and g.rel.startswith(prefix)}
+        return {g.rel[len(prefix) :].split("/")[0] for g in list(self.games.values()) if g.done and g.rel.startswith(prefix)}
 
     @staticmethod
     def attrs_of(st):
@@ -332,8 +332,10 @@ class Stream:
             st = os.statvfs(self.source)
         except OSError:
             st = os.statvfs(self.cache)
-        return {k: getattr(st, k) for k in ("f_bsize", "f_frsize", "f_blocks", "f_bfree", "f_bavail", "f_files", "f_ffree",
-                                            "f_favail", "f_flag", "f_namemax")}
+        return {
+            k: getattr(st, k)
+            for k in ("f_bsize", "f_frsize", "f_blocks", "f_bfree", "f_bavail", "f_files", "f_ffree", "f_favail", "f_flag", "f_namemax")
+        }
 
     # Files ------------------------------------------------------------------------------------------------------------
 
@@ -496,11 +498,25 @@ class Stream:
             if not g.started or g.kept:
                 continue
             total = sum(c.chunks for c in copies) or 1
-            games.append({"game": g.rel.split("/")[-1], "system": g.rel.split("/")[0], "open": g.opens > 0,
-                          "percent": round(100 * sum(c.chunks - c.left for c in copies) / total) if copies else 0,
-                          "copying": bool(copies)})
-        kept = [{"game": g.rel.split("/")[-1], "system": g.rel.split("/")[0], "size": sum(c.size for c in list(g.copies.values())),
-                 "last": g.last_close, "chosen": g.rel in self.pinned} for g in sorted((g for g in all_games if g.kept), key=lambda g: -g.last_close)]
+            games.append(
+                {
+                    "game": g.rel.split("/")[-1],
+                    "system": g.rel.split("/")[0],
+                    "open": g.opens > 0,
+                    "percent": round(100 * sum(c.chunks - c.left for c in copies) / total) if copies else 0,
+                    "copying": bool(copies),
+                }
+            )
+        kept = [
+            {
+                "game": g.rel.split("/")[-1],
+                "system": g.rel.split("/")[0],
+                "size": sum(c.size for c in list(g.copies.values())),
+                "last": g.last_close,
+                "chosen": g.rel in self.pinned,
+            }
+            for g in sorted((g for g in all_games if g.kept), key=lambda g: -g.last_close)
+        ]
         # What the copies take on disk now, counting the part of each unfinished copy already written
         used = sum(min(c.size, (c.chunks - c.left) * CHUNK) for g in all_games for c in list(g.copies.values()))
         return {"games": games, "kept": kept, "used": used, "limit": self.limit_bytes(), "time": time.time()}
@@ -546,8 +562,11 @@ class Stream:
     def tidy(self, now=None):
         now = now or time.time()
         with self.lock:
-            idle = [g for g in self.games.values() if not g.done and g.opens <= 0 and now - g.last_close > IDLE_SECONDS
-                    and not (g.copies and g.rel in self.pinned)]
+            idle = [
+                g
+                for g in self.games.values()
+                if not g.done and g.opens <= 0 and now - g.last_close > IDLE_SECONDS and not (g.copies and g.rel in self.pinned)
+            ]
             for g in idle:
                 del self.games[g.rel]
         for g in idle:
@@ -646,6 +665,7 @@ def mount(stream, where=MOUNT):
             except Exception as e:  # noqa: BLE001
                 log(f"{op} failed: {e!r}")
                 raise fuse.FuseOSError(errno.EIO)
+
         return call
 
     ops = type("HtpcStream", (fuse.Operations,), {op: guarded(op) for op in ("getattr", "readdir", "statfs", "open", "read", "release")})

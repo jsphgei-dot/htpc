@@ -19,17 +19,36 @@ STATE = SHARE / "play-split.json"
 # The save folders each emulator plays from, so only those sync before a game. Steam only counts an emulator as part of the
 # game when it starts soon after Steam starts play.py (11 s did, 30 s didn't), and Steam Input gives an emulator it doesn't
 # count its Desktop configuration, so the pad does nothing in it
-SAVE_SETS = {"melonds.exe": ("melonds",), "dolphin.exe": ("dolphin-gc", "dolphin-wii"), "pcsx2-qt.exe": ("pcsx2",),
-             "azahar.exe": ("azahar",), "cemu.exe": ("cemu",), "retroarch.exe": ("retroarch",)}
+SAVE_SETS = {
+    "melonds.exe": ("melonds",),
+    "dolphin.exe": ("dolphin-gc", "dolphin-wii"),
+    "pcsx2-qt.exe": ("pcsx2",),
+    "azahar.exe": ("azahar",),
+    "cemu.exe": ("cemu",),
+    "retroarch.exe": ("retroarch",),
+}
 
 
 # Per emulator: the fullscreen flags, the settings that split off the bottom screen, and how to tell that window apart
 def emulators(exe):
     return {
-        "melonds.exe": (["-f"], [(es.melonds_toml(exe), "toml", {
-            ("Instance0.Window0", "ScreenSizing"): "4", ("Instance0.Window0", "ScreenLayout"): "0",
-            ("Instance0.Window1", "Enabled"): "true", ("Instance0.Window1", "ScreenSizing"): "5",
-            ("Instance0.Window1", "ScreenLayout"): "0"})], lambda t: t.startswith("[w2]")),
+        "melonds.exe": (
+            ["-f"],
+            [
+                (
+                    es.melonds_toml(exe),
+                    "toml",
+                    {
+                        ("Instance0.Window0", "ScreenSizing"): "4",
+                        ("Instance0.Window0", "ScreenLayout"): "0",
+                        ("Instance0.Window1", "Enabled"): "true",
+                        ("Instance0.Window1", "ScreenSizing"): "5",
+                        ("Instance0.Window1", "ScreenLayout"): "0",
+                    },
+                )
+            ],
+            lambda t: t.startswith("[w2]"),
+        ),
         "azahar.exe": (["-f"], [(es.azahar_ini(), "qt", {("Layout", "layout_option"): "4"})], lambda t: t.endswith("Secondary Window")),
         "cemu.exe": (["-f"], "cemu", lambda t: t.startswith("GamePad View")),
         "dolphin.exe": (["-C", "Dolphin.Display.Fullscreen=True"], [], None),
@@ -85,8 +104,7 @@ def placement(rect, screen, framed=True):
     left, top, screen_width, screen_height = screen
     if rect == screen:
         return None
-    if (width >= screen_width and height >= screen_height) or \
-            (not framed and width >= screen_width * NEARLY and height >= screen_height * NEARLY):
+    if (width >= screen_width and height >= screen_height) or (not framed and width >= screen_width * NEARLY and height >= screen_height * NEARLY):
         return "cover", screen
     width, height = min(width, screen_width), min(height, screen_height)
     fitted = (min(max(x, left), left + screen_width - width), min(max(y, top), top + screen_height - height), width, height)
@@ -122,8 +140,7 @@ def settle(pids, skip, screen, stop, wait=120):
 def take_focus(pids, skip, stop, session, wait=180, tries=5):
     end = time.monotonic() + wait
     while not stop.is_set() and time.monotonic() < end:
-        main = next((h for h, title in screens.windows(pids)
-                     if not (skip and skip(title)) and not screens.minimized_or_maximized(h)), None)
+        main = next((h for h, title in screens.windows(pids) if not (skip and skip(title)) and not screens.minimized_or_maximized(h)), None)
         if main:
             break
         stop.wait(0.5)
@@ -157,8 +174,7 @@ def refocus(pids, skip, stop):
         elif screens.process_name(pid) in STEAM:
             from_steam = True
         elif from_steam:
-            main = next((h for h, title in screens.windows(pids)
-                         if not (skip and skip(title)) and not screens.minimized_or_maximized(h)), None)
+            main = next((h for h, title in screens.windows(pids) if not (skip and skip(title)) and not screens.minimized_or_maximized(h)), None)
             if main:
                 screens.bring_to_front(main)
             from_steam = False
@@ -212,8 +228,7 @@ def after_game(session, only):
     if save_sync.hand_off_after_game(only):
         session.note(f"the tray took the save sync after the game ({time.monotonic() - started:.1f}s), so Steam can end the session now")
     else:
-        session.note("the tray didn't take the save sync after the game, so it runs here and Steam shows the game as "
-                     "playing until it finishes")
+        session.note("the tray didn't take the save sync after the game, so it runs here and Steam shows the game as playing until it finishes")
         sync_saves(lambda: save_sync.after_game(only))
         session.note(f"save sync after the game took {time.monotonic() - started:.1f}s")
 
@@ -240,19 +255,25 @@ def missing_game(args):
 def run(exe, args, session):
     game = missing_game(args)
     if game:
-        session.issue("game_missing", f"The game file can't be reached, so it may be on a shared ROM folder that isn't "
-                                      f"connected right now: {game}",
-                      ["Check that the PC sharing the ROM folder is on and connected.",
-                       "In the HTPC Suite tray app, press Restart services, then start the game again."])
+        session.issue(
+            "game_missing",
+            f"The game file can't be reached, so it may be on a shared ROM folder that isn't connected right now: {game}",
+            [
+                "Check that the PC sharing the ROM folder is on and connected.",
+                "In the HTPC Suite tray app, press Restart services, then start the game again.",
+            ],
+        )
         return 1
     unsplit()
     started, report = time.monotonic(), []
     sync_saves(lambda: report.append(save_sync.before_game(os.getpid(), SAVE_SETS.get(Path(exe).name.lower()))))
     session.sync_seconds = time.monotonic() - started if save_sync.ON.exists() else None
     late = bool(report and report[0] and report[0].get("late"))
-    session.note("save sync before the game " + (f"took {session.sync_seconds:.1f}s" if session.sync_seconds is not None else "is off")
-                 + (f", stopped at its {save_sync.GAME_DEADLINE}s limit so Steam still attaches, and the rest syncs after the game"
-                    if late else ""))
+    session.note(
+        "save sync before the game "
+        + (f"took {session.sync_seconds:.1f}s" if session.sync_seconds is not None else "is off")
+        + (f", stopped at its {save_sync.GAME_DEADLINE}s limit so Steam still attaches, and the rest syncs after the game" if late else "")
+    )
     flags, files, match = emulators(exe)
     shown = screens.screens()
     two = match is not None and len(shown) > 1

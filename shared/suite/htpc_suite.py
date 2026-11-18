@@ -42,14 +42,20 @@ def cli_check():
         print("Every part that's on is up to date")
     try:
         count = core.suite_behind()
-        print(f"HTPC Suite is {count} change{'s' if count != 1 else ''} behind. To update it, run htpc-suite --update-suite" if count
-              else "HTPC Suite is up to date")
+        print(
+            f"HTPC Suite is {count} change{'s' if count != 1 else ''} behind. To update it, run htpc-suite --update-suite"
+            if count
+            else "HTPC Suite is up to date"
+        )
     except core.SuiteError as e:
         print(f"Couldn't check for HTPC Suite updates: {e}")
     try:
         kiosk = core.kiosk_behind()
-        print(f"The YouTube TV kiosk has an update ({kiosk}). To install it, run htpc-suite --update-suite" if kiosk
-              else "The YouTube TV kiosk is up to date")
+        print(
+            f"The YouTube TV kiosk has an update ({kiosk}). To install it, run htpc-suite --update-suite"
+            if kiosk
+            else "The YouTube TV kiosk is up to date"
+        )
     except core.SuiteError as e:
         print(f"Couldn't check for YouTube TV kiosk updates: {e}")
     return 0
@@ -124,14 +130,20 @@ def main():
     parser.add_argument("--enable", type=keys_arg, metavar="KEYS", help="install or turn on these parts (comma-separated)")
     parser.add_argument("--disable", type=keys_arg, metavar="KEYS", help="uninstall or turn off these parts (comma-separated)")
     parser.add_argument("--all", action="store_true", help="install and turn on every part for this platform")
-    parser.add_argument("--update", type=keys_arg, nargs="?", const=[], metavar="KEYS",
-                        help="update the parts that are on and out of date, or only the given ones, and keep Steam pointed at them")
+    parser.add_argument(
+        "--update",
+        type=keys_arg,
+        nargs="?",
+        const=[],
+        metavar="KEYS",
+        help="update the parts that are on and out of date, or only the given ones, and keep Steam pointed at them",
+    )
     parser.add_argument("--check", action="store_true", help="list parts with updates and check whether HTPC Suite itself has updates")
-    parser.add_argument("--update-suite", action="store_true",
-                        help="pull the newest HTPC Suite and YouTube TV kiosk into their checkouts and install them")
+    parser.add_argument(
+        "--update-suite", action="store_true", help="pull the newest HTPC Suite and YouTube TV kiosk into their checkouts and install them"
+    )
     parser.add_argument("--update-all", action="store_true", help="update the parts, then HTPC Suite and the YouTube TV kiosk")
-    parser.add_argument("--confirmed", action="store_true",
-                        help="allow changes to programs and files that were on this PC before HTPC Suite")
+    parser.add_argument("--confirmed", action="store_true", help="allow changes to programs and files that were on this PC before HTPC Suite")
     parser.add_argument("--params-stdin", action="store_true", help="read details like the share sign-in as JSON from stdin")
     parser.add_argument("--refresh-files", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key from stdin and save it")

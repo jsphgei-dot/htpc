@@ -9,12 +9,30 @@ import threading
 import time
 
 from PySide6.QtCore import QEvent, QLockFile, QObject, QPoint, QProcess, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygon,
-                           QShortcut)
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygon, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStyle, QSystemTrayIcon, QToolButton, QVBoxLayout,
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QStyle,
+    QSystemTrayIcon,
+    QToolButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -93,6 +111,7 @@ def app_icon():
             icon.addFile(str(png))
     return QApplication.style().standardIcon(QStyle.SP_ComputerIcon) if icon.isNull() else icon
 
+
 # The tray shows this instead of the controller while updates wait, drawn as an arrow in a circle without an icon theme
 @functools.cache
 def update_icon():
@@ -111,6 +130,7 @@ def update_icon():
     painter.drawPolygon(QPolygon([QPoint(15, 31), QPoint(49, 31), QPoint(32, 51)]))
     painter.end()
     return QIcon(pixmap)
+
 
 SCREEN_MARGIN = 2
 
@@ -172,8 +192,7 @@ class ScreenFit(QObject):
         # Windows draws the frame a pixel past what Qt counts, so a small margin keeps it clear of the taskbar
         area = screen.availableGeometry().adjusted(SCREEN_MARGIN, SCREEN_MARGIN, -SCREEN_MARGIN, -SCREEN_MARGIN)
         frame = widget.frameGeometry()
-        x, y, width, height = fit_rect((frame.x(), frame.y(), frame.width(), frame.height()),
-                                       (area.x(), area.y(), area.width(), area.height()))
+        x, y, width, height = fit_rect((frame.x(), frame.y(), frame.width(), frame.height()), (area.x(), area.y(), area.width(), area.height()))
         extra_width, extra_height = frame.width() - widget.width(), frame.height() - widget.height()
         if (width, height) != (frame.width(), frame.height()):
             # A window whose layout can't go that small still keeps its minimum, and is then kept to the top left
@@ -186,6 +205,7 @@ class ScreenFit(QObject):
 def tip(text):
     return "\n".join(textwrap.fill(line, TIP_CHARS) for line in text.splitlines())
 
+
 def add_captions(layout, c, indent=0):
     for text, style in ((c.description, ""), (c.note, "; font-style: italic")):
         if text:
@@ -194,6 +214,7 @@ def add_captions(layout, c, indent=0):
             label.setStyleSheet("color: palette(placeholder-text)" + style)
             label.setContentsMargins(indent, 0, 0, 0)
             layout.addWidget(label)
+
 
 # A spin box the scroll wheel only changes once it has been clicked so scrolling the window passes over it
 class WheelSafeSpinBox(QSpinBox):
@@ -231,9 +252,13 @@ class ScriptRow(QWidget):
             lower = QCheckBox("Lower laptop screen to 1024x768")
             lower.setObjectName(f"{c.key}-lower")
             lower.setChecked(not core.FULL_PANEL.exists())
-            lower.setToolTip(tip("While the laptop screen shows the bottom screen, it switches to 1024x768 so the bottom screen fills "
-                             "the picture sent to the phone, with less to send over the network. "
-                             "Clear it to keep the laptop screen at full resolution."))
+            lower.setToolTip(
+                tip(
+                    "While the laptop screen shows the bottom screen, it switches to 1024x768 so the bottom screen fills "
+                    "the picture sent to the phone, with less to send over the network. "
+                    "Clear it to keep the laptop screen at full resolution."
+                )
+            )
             lower.toggled.connect(self.lower_panel)
             self.extras.append(lower)
         self.sgdb = None
@@ -259,16 +284,16 @@ class ScriptRow(QWidget):
         if c.key == "steam-games":
             self.fill_art = QPushButton("Fill in missing art")
             self.fill_art.setObjectName(f"{c.key}-art")
-            self.fill_art.setToolTip(tip("Downloads SteamGridDB art for games that have none. Steam closes for a moment, "
-                                         "then reopens in Big Picture"))
+            self.fill_art.setToolTip(
+                tip("Downloads SteamGridDB art for games that have none. Steam closes for a moment, then reopens in Big Picture")
+            )
             self.extras.append(self.fill_art)
             import steam_games
 
             auto = QCheckBox("Find new games automatically")
             auto.setObjectName(f"{c.key}-auto")
             auto.setChecked(not steam_games.NO_AUTO_SCAN.exists())
-            auto.setToolTip(tip("Looks for new games on the shared folder every 15 minutes. "
-                                "Clear it to look only when you press Manual scan."))
+            auto.setToolTip(tip("Looks for new games on the shared folder every 15 minutes. Clear it to look only when you press Manual scan."))
             auto.toggled.connect(self.auto_scan)
             # The window connects this since the scan runs in the background and fills the add games button
             self.scan = QPushButton("Manual scan")
@@ -290,9 +315,14 @@ class ScriptRow(QWidget):
             limit.setAccessibleName("Cache limit in GB")
             limit.setValue(rom_stream.limit_gb())
             limit.setKeyboardTracking(False)
-            limit.setToolTip(tip("Saved as soon as you change it. The game cache uses the new limit within a few seconds "
-                             "and removes the games you played longest ago until the rest fit." if c.key == "rom-stream" else
-                             "Saved as soon as you change it. The games you keep together stay under this size."))
+            limit.setToolTip(
+                tip(
+                    "Saved as soon as you change it. The game cache uses the new limit within a few seconds "
+                    "and removes the games you played longest ago until the rest fit."
+                    if c.key == "rom-stream"
+                    else "Saved as soon as you change it. The games you keep together stay under this size."
+                )
+            )
             limit.valueChanged.connect(rom_stream.set_limit_gb)
             self.extras.append(limit)
             choose = QPushButton("Choose games to keep")
@@ -356,8 +386,10 @@ class ScriptRow(QWidget):
         if self.c.key == "rom-keep":
             # Written by each copy run rather than a running service, so it's never out of date for being old
             kept, copying = status.get("kept", []), status.get("games", [])
-            text = f"{len(kept)} game{'s' if len(kept) != 1 else ''} kept, {size_text(status.get('used', 0))} of " \
-                   f"{size_text(rom_stream.limit_gb() << 30)}"
+            text = (
+                f"{len(kept)} game{'s' if len(kept) != 1 else ''} kept, {size_text(status.get('used', 0))} of "
+                f"{size_text(rom_stream.limit_gb() << 30)}"
+            )
             if copying and time.time() - status.get("time", 0) <= CACHE_FRESH:
                 text += ". Copying " + ", ".join(f"{g['game']} ({g['percent']}%)" for g in copying)
             self.cache_used.setText(text)
@@ -370,8 +402,12 @@ class ScriptRow(QWidget):
             self.cache_used.setText(f"{size_text(status['used'])} of {size_text(status['limit'])} used")
 
     def clear_cache(self):
-        if confirm(self, "Clear the game cache?", "This deletes every game copy kept on this PC, including games you chose "
-                   "to keep. Games that are open keep their copies.", "Clear cache"):
+        if confirm(
+            self,
+            "Clear the game cache?",
+            "This deletes every game copy kept on this PC, including games you chose to keep. Games that are open keep their copies.",
+            "Clear cache",
+        ):
             rom_stream.CLEAR.touch()
 
     def lower_panel(self, on):
@@ -394,14 +430,16 @@ class ScriptRow(QWidget):
             return
         core.save_secret(core.SGDB_KEY.unless_exists, text)
         self.sgdb.setText("Change SteamGridDB key")
-        if confirm(self, "Download the missing art now?", "Steam closes for a moment while the art is added, then reopens in "
-                   "Big Picture.", "Download art"):
+        if confirm(
+            self, "Download the missing art now?", "Steam closes for a moment while the art is added, then reopens in Big Picture.", "Download art"
+        ):
             self.on_toggle(self.c, True, {})
 
     def change_password(self):
         text, ok = QInputDialog.getText(self, APP_NAME, core.VNC_PASSWORD.prompt, QLineEdit.Password)
         if ok and text:
             self.on_toggle(self.c, True, {core.VNC_PASSWORD.name: text})
+
 
 class ProgramRow(QWidget):
     def __init__(self, c, on_toggle):
@@ -433,6 +471,7 @@ class ProgramRow(QWidget):
             self.button.setText(("Update" if behind else "Installed") if installed else "Install")
         self.button.setEnabled((behind or not installed) and not busy)
         self.trash.setVisible(installed and not busy)
+
 
 # Brings results from the background check back to the window's thread
 class Probe(QObject):
@@ -490,8 +529,12 @@ class Window(QWidget):
         self.update_suite.hide()
         restart = QPushButton("Restart services")
         restart.setObjectName("restart-services")
-        restart.setToolTip(tip("Restarts the background services of the parts that are on and reconnects the shared "
-                               "ROM folder if its mount gave up. The game cache restarts once no game is open."))
+        restart.setToolTip(
+            tip(
+                "Restarts the background services of the parts that are on and reconnects the shared "
+                "ROM folder if its mount gave up. The game cache restarts once no game is open."
+            )
+        )
         restart.clicked.connect(self.restart_services)
         restart.setVisible(not core.WINDOWS)
         check = QPushButton("Check for updates")
@@ -611,17 +654,24 @@ class Window(QWidget):
             self.add_games.setText(f"Add {len(games)} new game{'s' if len(games) != 1 else ''} to Steam")
             self.add_games.setEnabled(True)
             if len(games) > self.pending_seen and self.tray.isVisible():
-                self.tray.showMessage(APP_NAME, f"New games in the shared folder: {', '.join(games[:3])}"
-                                      + (" and more" if len(games) > 3 else "") + ". Open HTPC Suite to add them to Steam.", app_icon())
+                self.tray.showMessage(
+                    APP_NAME,
+                    f"New games in the shared folder: {', '.join(games[:3])}"
+                    + (" and more" if len(games) > 3 else "")
+                    + ". Open HTPC Suite to add them to Steam.",
+                    app_icon(),
+                )
         elif fresh:
-            self.add_games.setText("Add the games to the new Steam account" if len(fresh) == 1
-                                   else f"Add the games to {len(fresh)} new Steam accounts")
+            self.add_games.setText(
+                "Add the games to the new Steam account" if len(fresh) == 1 else f"Add the games to {len(fresh)} new Steam accounts"
+            )
             self.add_games.setEnabled(True)
         if set(fresh) - self.accounts_seen and self.tray.isVisible():
             users = save_sync.steam_users()
             names = ", ".join(users.get(a, {}).get("name") or a for a in fresh)
-            self.tray.showMessage(APP_NAME, f"The Steam account {names} is new on this PC. Open HTPC Suite to add the games, "
-                                            "groups and art to it.", app_icon())
+            self.tray.showMessage(
+                APP_NAME, f"The Steam account {names} is new on this PC. Open HTPC Suite to add the games, groups and art to it.", app_icon()
+            )
         self.pending_seen = len(games)
         self.accounts_seen = set(fresh)
         self.add_games.setVisible(bool(games or fresh))
@@ -672,8 +722,11 @@ class Window(QWidget):
             # An update banner's news already went out as a notification from show_updates
             if self.tray.isVisible() and event.get("session"):
                 steps = event.get("steps") or []
-                self.tray.showMessage(event.get("title", "Steam Input issue"),
-                                      event.get("detail", "") + (f" Next: {steps[0]}" if steps else ""), QSystemTrayIcon.Warning)
+                self.tray.showMessage(
+                    event.get("title", "Steam Input issue"),
+                    event.get("detail", "") + (f" Next: {steps[0]}" if steps else ""),
+                    QSystemTrayIcon.Warning,
+                )
             if self.banner:
                 self.banner.close()
             self.banner = Banner(event)
@@ -727,8 +780,9 @@ class Window(QWidget):
         new = set(conflicts) - self.conflicts_seen
         if new and self.tray.isVisible():
             names = ", ".join(sorted(save_name(k) for k in new))
-            self.tray.showMessage(APP_NAME, f"Two PCs changed the same save: {names}. Both copies are kept until you "
-                                            "choose one in HTPC Suite.", QSystemTrayIcon.Warning)
+            self.tray.showMessage(
+                APP_NAME, f"Two PCs changed the same save: {names}. Both copies are kept until you choose one in HTPC Suite.", QSystemTrayIcon.Warning
+            )
         self.conflicts_seen = set(conflicts)
 
     def choose_saves(self):
@@ -742,8 +796,11 @@ class Window(QWidget):
         if steam_games.pending():
             self.pick_games()
         else:
-            self.write_shortcuts("Adding the games to the new Steam account...", "Games added to the new Steam account",
-                                 "Couldn't add the games to the new Steam account")
+            self.write_shortcuts(
+                "Adding the games to the new Steam account...",
+                "Games added to the new Steam account",
+                "Couldn't add the games to the new Steam account",
+            )
 
     # Offers the games without a Steam shortcut and adds only the ones picked, with their art
     def pick_games(self):
@@ -877,8 +934,11 @@ class Window(QWidget):
             del self.busy["restart-services"]
             error = bytes(proc.readAllStandardError()).decode(errors="replace").strip()
             said = bytes(proc.readAllStandardOutput()).decode(errors="replace").strip()
-            self.show_status(("Services restarted." if code == 0 else f"Couldn't restart every service: {error or proc.errorString()}")
-                             + (f" {said}." if said else "") + later)
+            self.show_status(
+                ("Services restarted." if code == 0 else f"Couldn't restart every service: {error or proc.errorString()}")
+                + (f" {said}." if said else "")
+                + later
+            )
             proc.deleteLater()
             self.refresh()
 
@@ -919,8 +979,7 @@ class Window(QWidget):
 
     def suite_updates(self):
         suite, kiosk = self.suite_behind, self.kiosk_behind
-        return ([f"HTPC Suite ({suite} new change{'s' if suite != 1 else ''})"] if suite else []) + \
-            ([f"YouTube TV kiosk ({kiosk})"] if kiosk else [])
+        return ([f"HTPC Suite ({suite} new change{'s' if suite != 1 else ''})"] if suite else []) + ([f"YouTube TV kiosk ({kiosk})"] if kiosk else [])
 
     def show_check(self, names, suite_error, kiosk_error):
         suite = self.suite_updates()
@@ -947,8 +1006,9 @@ class Window(QWidget):
         self.tray.setIcon(update_icon() if found else app_icon())
         self.tray.setToolTip(f"{APP_NAME}: updates available for {', '.join(found)}" if found else APP_NAME)
         if keys - self.notified and self.tray.isVisible():
-            self.tray.showMessage(APP_NAME, f"Updates are ready for {', '.join(found)}. To install them, right-click the tray icon "
-                                  "and select Update now.", app_icon())
+            self.tray.showMessage(
+                APP_NAME, f"Updates are ready for {', '.join(found)}. To install them, right-click the tray icon and select Update now.", app_icon()
+            )
         # The same news over Big Picture, which hides Windows notifications. check_game shows it once Steam is in front
         if keys - self.notified:
             self.update_banner_due = found
@@ -983,8 +1043,7 @@ class Window(QWidget):
         text = "\n".join(lines) if code == 0 else (lines[-1] if lines else f"Couldn't update: {proc.errorString()}")
         self.show_status(text)
         if self.tray.isVisible():
-            self.tray.showMessage(APP_NAME, text or "Everything is up to date",
-                                  app_icon() if code == 0 else QSystemTrayIcon.Warning)
+            self.tray.showMessage(APP_NAME, text or "Everything is up to date", app_icon() if code == 0 else QSystemTrayIcon.Warning)
         self.update_all.setEnabled(True)
         self.update_suite.setEnabled(True)
         proc.deleteLater()
@@ -1049,8 +1108,7 @@ class Window(QWidget):
             return
         change = core.existing_change(c, "enable" if enable else "disable")
         verb = "Uninstall" if not enable and c.program else "Turn on" if enable else "Turn off"
-        if (change or verb == "Uninstall") and not confirm(self, f"{verb} {c.name}?",
-                                                           change or "Your settings for it are kept.", verb):
+        if (change or verb == "Uninstall") and not confirm(self, f"{verb} {c.name}?", change or "Your settings for it are kept.", verb):
             self.show_state(c, self.states.get(c.key, False))
             return
         if params is None and enable and c.params:
@@ -1111,8 +1169,11 @@ class Window(QWidget):
         self.hide()
         if not self.told_tray:
             self.told_tray = True
-            self.tray.showMessage(APP_NAME, "HTPC Suite is still running in the system tray. On Windows, it might be under "
-                                  "Show hidden icons. To close it, select Quit.", app_icon())
+            self.tray.showMessage(
+                APP_NAME,
+                "HTPC Suite is still running in the system tray. On Windows, it might be under Show hidden icons. To close it, select Quit.",
+                app_icon(),
+            )
 
     def quit(self):
         self.quitting = True
@@ -1128,8 +1189,7 @@ def sync_summary(report):
         return "The shared folder is out of reach, so saves will sync once it is back"
     if report.get("errors"):
         return f"Save sync: {report['errors'][-1]}"
-    parts = [f"{len(report[k])} {word}" for k, word in (("pulled", "brought in"), ("pushed", "sent"),
-                                                         ("conflicts", "to choose")) if report.get(k)]
+    parts = [f"{len(report[k])} {word}" for k, word in (("pulled", "brought in"), ("pushed", "sent"), ("conflicts", "to choose")) if report.get(k)]
     return f"Saves: {', '.join(parts)}" if parts else "Saves are up to date"
 
 
@@ -1142,7 +1202,6 @@ def when(seconds):
     import datetime
 
     return datetime.datetime.fromtimestamp(seconds).strftime("%b %d, %I:%M %p").replace(" 0", " ")
-
 
 
 def size_text(size):
@@ -1167,8 +1226,10 @@ class AddGames(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Add games to Steam")
         layout = QVBoxLayout(self)
-        intro = QLabel("These games have no Steam shortcut. Tick the ones to add. Steam closes for a moment while their "
-                       "shortcuts and art go in, then reopens in Big Picture.")
+        intro = QLabel(
+            "These games have no Steam shortcut. Tick the ones to add. Steam closes for a moment while their "
+            "shortcuts and art go in, then reopens in Big Picture."
+        )
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.games = QListWidget()
@@ -1178,8 +1239,7 @@ class AddGames(QDialog):
             item.setData(Qt.UserRole, title)
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Checked if new or title in found else Qt.Unchecked)
-            item.setToolTip("New on the shared folder" if new else "In the game list but not in Steam, for example after "
-                            "you removed it there")
+            item.setToolTip("New on the shared folder" if new else "In the game list but not in Steam, for example after you removed it there")
             self.games.addItem(item)
         layout.addWidget(self.games, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -1204,10 +1264,13 @@ class KeepGames(QDialog):
         self.setWindowTitle("Choose games to keep")
         self.limit = rom_stream.limit_gb() << 30
         layout = QVBoxLayout(self)
-        intro = QLabel(f"Click the games that stay on this PC so they play without the network. They count toward the "
-                       f"{rom_stream.limit_gb()} GB cache limit, and recently played games share the rest." if not core.WINDOWS else
-                       f"Click the games that stay on this PC so they play without the network. They're copied as soon as "
-                       f"you save, up to {rom_stream.limit_gb()} GB together, and the rest play from the shared folder.")
+        intro = QLabel(
+            f"Click the games that stay on this PC so they play without the network. They count toward the "
+            f"{rom_stream.limit_gb()} GB cache limit, and recently played games share the rest."
+            if not core.WINDOWS
+            else f"Click the games that stay on this PC so they play without the network. They're copied as soon as "
+            f"you save, up to {rom_stream.limit_gb()} GB together, and the rest play from the shared folder."
+        )
         intro.setWordWrap(True)
         layout.addWidget(intro)
         status = rom_stream.read_json(rom_stream.STATUS)
@@ -1431,7 +1494,7 @@ class SyncLog(QDialog):
             return
         self.seen = stamp
         try:
-            lines = save_sync.LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-self.LINES:]
+            lines = save_sync.LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-self.LINES :]
         except OSError:
             lines = ["Save sync hasn't written anything yet"]
         bar = self.text.verticalScrollBar()
@@ -1448,9 +1511,11 @@ class SaveConflicts(QDialog):
         self.resize(560, 360)
         layout = QVBoxLayout(self)
         who = save_sync.status()["account_name"]
-        intro = QLabel((f"Saves for the Steam account {who}. " if who else "") +
-                       "This PC and another PC both changed these saves since they last synced. The copy you don't "
-                       "keep stays in the HTPC Suite save-backups folder for 30 days.")
+        intro = QLabel(
+            (f"Saves for the Steam account {who}. " if who else "")
+            + "This PC and another PC both changed these saves since they last synced. The copy you don't "
+            "keep stays in the HTPC Suite save-backups folder for 30 days."
+        )
         intro.setWordWrap(True)
         layout.addWidget(intro)
         body = QWidget()

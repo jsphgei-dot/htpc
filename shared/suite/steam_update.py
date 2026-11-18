@@ -50,8 +50,9 @@ def summary(code, lines, result=None):
 
 def run_update(out):
     cmd = [sys.executable, str(HERE / "htpc_suite.py"), "--update-all"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
-                            encoding="utf-8", errors="replace", **NO_WINDOW)
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", **NO_WINDOW
+    )
     lines = []
     for line in proc.stdout:
         line = line.rstrip()

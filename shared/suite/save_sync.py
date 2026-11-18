@@ -47,6 +47,7 @@ def log(text):
 
 # Save folders -----------------------------------------------------------------------------------------------------------
 
+
 def conf_value(path, key):
     try:
         text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
@@ -108,11 +109,22 @@ def linux_sets():
         ("dolphin-gc", dolphin / "GC", *DOLPHIN_GC),
         ("dolphin-wii", dolphin / "Wii", *DOLPHIN_WII),
         ("pcsx2", pcsx2_paths()[1], *PCSX2),
-        ("melonds", folder(conf_value(var / "net.kuribo64.melonDS/config/melonDS/melonDS.toml", "SaveFilePath"), HOME,
-                           str(HOME / "Emulation/saves/melonds/saves")), ["*.sav"], []),
+        (
+            "melonds",
+            folder(
+                conf_value(var / "net.kuribo64.melonDS/config/melonDS/melonDS.toml", "SaveFilePath"),
+                HOME,
+                str(HOME / "Emulation/saves/melonds/saves"),
+            ),
+            ["*.sav"],
+            [],
+        ),
         ("azahar", folder(conf_value(HOME / ".config/azahar-emu/qt-config.ini", "sdmc_directory"), azahar, "sdmc"), *AZAHAR),
-        ("cemu", folder(xml_value(HOME / ".config/Cemu/settings.xml", "mlc_path"), HOME, str(HOME / "Emulation/roms/wiiu/mlc01"))
-         / "usr/save", *CEMU),
+        (
+            "cemu",
+            folder(xml_value(HOME / ".config/Cemu/settings.xml", "mlc_path"), HOME, str(HOME / "Emulation/roms/wiiu/mlc01")) / "usr/save",
+            *CEMU,
+        ),
         ("retroarch", folder(conf_value(retroarch / "retroarch.cfg", "savefile_directory"), retroarch, "saves"), ["**"], []),
     ]
 
@@ -188,8 +200,11 @@ def steam_users():
     users = {}
     for sid, u in (data.get("users") or {}).items():
         if sid.isdigit() and isinstance(u, dict):
-            users[str(int(sid) - STEAM_ID_BASE)] = {"login": u.get("AccountName", ""), "name": u.get("PersonaName", ""),
-                                                     "recent": u.get("MostRecent") == "1"}
+            users[str(int(sid) - STEAM_ID_BASE)] = {
+                "login": u.get("AccountName", ""),
+                "name": u.get("PersonaName", ""),
+                "recent": u.get("MostRecent") == "1",
+            }
     return users
 
 
@@ -252,6 +267,7 @@ def write_owner(acct):
 
 
 # Sync -----------------------------------------------------------------------------------------------------------------
+
 
 class Offline(Exception):
     pass
@@ -464,8 +480,7 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
                 copy(remote[rel], account_dir(acct) / "conflicts" / key)
             except OSError as e:
                 raise Offline(str(e))
-            conflicts[key] = {"here": here, "shared": shared, "here_time": local[rel].stat().st_mtime,
-                              "shared_time": remote[rel].stat().st_mtime}
+            conflicts[key] = {"here": here, "shared": shared, "here_time": local[rel].stat().st_mtime, "shared_time": remote[rel].stat().st_mtime}
             note(report, "conflicts", label + key)
 
 
@@ -547,8 +562,9 @@ def sync(timeout=15, only=None):
         log("share unreachable, will retry")
     if not only:
         prune_backups()
-    counts = ", ".join(f"{len(report[k])} {NOTE_WORDS[k]}" + ("s" if k in ("conflicts", "errors") and len(report[k]) != 1 else "")
-                       for k in NOTE_WORDS if report[k])
+    counts = ", ".join(
+        f"{len(report[k])} {NOTE_WORDS[k]}" + ("s" if k in ("conflicts", "errors") and len(report[k]) != 1 else "") for k in NOTE_WORDS if report[k]
+    )
     log(f"sync finished in {time.monotonic() - started:.0f}s" + (f": {counts}" if counts else ", nothing changed"))
     return report
 
@@ -602,6 +618,7 @@ def run_locked(wait, timeout, only=None):
 
 # Games ----------------------------------------------------------------------------------------------------------------
 
+
 def pid_alive(pid):
     if not WINDOWS:
         try:
@@ -629,8 +646,7 @@ def emulator_running(names=EMULATORS):
         import io
         import subprocess
 
-        out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True,
-                             creationflags=subprocess.CREATE_NO_WINDOW).stdout
+        out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW).stdout
         programs = [row[0].lower() for row in csv.reader(io.StringIO(out)) if row]
     else:
         programs = []
@@ -671,8 +687,7 @@ def before_game(pid, only=None):
         return None
     _deadline = time.monotonic() + GAME_DEADLINE
     result = []
-    t = threading.Thread(target=lambda: result.append(run_locked(wait=GAME_LOCK_WAIT, timeout=GAME_SHARE_TIMEOUT, only=only)),
-                         daemon=True)
+    t = threading.Thread(target=lambda: result.append(run_locked(wait=GAME_LOCK_WAIT, timeout=GAME_SHARE_TIMEOUT, only=only)), daemon=True)
     t.start()
     t.join(GAME_WAIT)
     write_json(PLAYING, {"pid": pid, "since": time.time()})
@@ -722,6 +737,7 @@ def background():
 
 # Conflicts ------------------------------------------------------------------------------------------------------------
 
+
 # Keeping this machine's copy lets the next sync push it, and taking the shared copy puts the saved copy of it in place now
 def resolve(key, keep):
     acct = read_owner()
@@ -757,8 +773,14 @@ def status():
     acct = read_owner()
     state = load_state(acct) if acct else {"conflicts": {}}
     name = steam_users().get(acct, {}).get("name", "") if acct else ""
-    return {"on": ON.exists(), "account": acct, "account_name": name, "pending": state.get("pending", False),
-            "last_sync": state.get("last_sync"), "conflicts": state["conflicts"]}
+    return {
+        "on": ON.exists(),
+        "account": acct,
+        "account_name": name,
+        "pending": state.get("pending", False),
+        "last_sync": state.get("last_sync"),
+        "conflicts": state["conflicts"],
+    }
 
 
 def main(argv):
@@ -775,8 +797,17 @@ def main(argv):
         # No tray took it. Run it as its own user unit, since Steam's launcher keeps the game playing while anything it
         # started is still running
         if shutil.which("systemd-run"):
-            unit = ["systemd-run", "--user", "--collect", "--quiet", "--", sys.executable, os.path.abspath(__file__),
-                    "after-game", ",".join(only or [])]
+            unit = [
+                "systemd-run",
+                "--user",
+                "--collect",
+                "--quiet",
+                "--",
+                sys.executable,
+                os.path.abspath(__file__),
+                "after-game",
+                ",".join(only or []),
+            ]
             if subprocess.run(unit, capture_output=True).returncode == 0:
                 return 0
         report = after_game(only)
@@ -785,8 +816,14 @@ def main(argv):
     elif cmd == "sync":
         # Asked for by hand, from HTPC Suite or its panel in Steam, which a game in play would race for its own saves
         if playing() or emulator_running():
-            report = {"pushed": [], "pulled": [], "conflicts": [], "offline": False, "account": None,
-                      "errors": ["Close the game first, since its saves are open while it runs"]}
+            report = {
+                "pushed": [],
+                "pulled": [],
+                "conflicts": [],
+                "offline": False,
+                "account": None,
+                "errors": ["Close the game first, since its saves are open while it runs"],
+            }
         else:
             report = run_locked(wait=60, timeout=30)
     elif cmd == "status":

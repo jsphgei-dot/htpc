@@ -63,9 +63,9 @@ def disc_kind(path):
     with open(path, "rb") as f:
         head = f.read(0x80)
     base = 0x58 if head[:3] in (b"RVZ", b"WIA") else 0  # RVZ and WIA keep a copy of the disc header here
-    if head[base + 0x18:base + 0x1C] == b"\x5d\x1c\x9e\xa3":
+    if head[base + 0x18 : base + 0x1C] == b"\x5d\x1c\x9e\xa3":
         return "wii"
-    if head[base + 0x1C:base + 0x20] == b"\xc2\x33\x9f\x3d":
+    if head[base + 0x1C : base + 0x20] == b"\xc2\x33\x9f\x3d":
         return "gc"
     return None
 
@@ -167,7 +167,7 @@ def plan(conf, have=None):
         for rel, is_dir, unsure in candidates(conf["share"], rule):
             if rel in skipped:
                 continue
-            inner = rel[len(rule["folder"]) + 1:]
+            inner = rel[len(rule["folder"]) + 1 :]
             name = conf["renames"].get(rel) or default_name(rule, inner, is_dir)
             link = os.path.join(conf["roms"], *rule["system"].split("/"), name)
             # A game is its entry two levels into the share, as the keep picker counts it
@@ -246,6 +246,7 @@ def capture(conf):
     def by_target(links):
         def rel(t):
             return os.path.relpath(t, conf["share"] if t.startswith(conf["share"] + os.sep) else expand(STREAM))
+
         return {rel(t).replace(os.sep, "/"): os.path.basename(l) for l, t in links.items()}
 
     have = by_target(existing(conf))

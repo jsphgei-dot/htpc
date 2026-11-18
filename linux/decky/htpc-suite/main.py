@@ -23,16 +23,20 @@ POLL = 30
 def session_env():
     run = f"/run/user/{os.getuid()}"
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "LD_LIBRARY_PATH")}
-    env.update(HOME=HOME, PATH=f"{BIN}:/usr/local/bin:/usr/bin:/bin", XDG_RUNTIME_DIR=run,
-               DBUS_SESSION_BUS_ADDRESS=f"unix:path={run}/bus", DISPLAY=os.environ.get("DISPLAY", ":0"))
+    env.update(
+        HOME=HOME,
+        PATH=f"{BIN}:/usr/local/bin:/usr/bin:/bin",
+        XDG_RUNTIME_DIR=run,
+        DBUS_SESSION_BUS_ADDRESS=f"unix:path={run}/bus",
+        DISPLAY=os.environ.get("DISPLAY", ":0"),
+    )
     if os.path.exists(os.path.join(run, "wayland-0")):
         env["WAYLAND_DISPLAY"] = "wayland-0"
     return env
 
 
 async def run(*args, timeout=600):
-    proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-                                                env=session_env())
+    proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=session_env())
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except asyncio.TimeoutError:
@@ -67,8 +71,7 @@ class Plugin:
         stream = read_json("rom-stream-status.json")
         if stream and time.time() - stream.get("time", 0) > STREAM_FRESH:
             stream = None
-        return {"installed": True, "saves": saves, "stream": stream, "updates": read_json("updates.json"),
-                "phone": await self.phone()}
+        return {"installed": True, "saves": saves, "stream": stream, "updates": read_json("updates.json"), "phone": await self.phone()}
 
     async def phone(self):
         if not os.path.exists(BOTTOM):
@@ -106,8 +109,7 @@ class Plugin:
 
     async def update_now(self):
         code, out = await run(SUITE, "--update-all", timeout=3600)
-        return out or ("Everything is up to date" if code == 0
-                        else f"Couldn't update (exit code {code}). Try again from HTPC Suite on the desktop.")
+        return out or ("Everything is up to date" if code == 0 else f"Couldn't update (exit code {code}). Try again from HTPC Suite on the desktop.")
 
     # Toasts for save conflicts and updates the panel has not mentioned yet
     async def watch(self):

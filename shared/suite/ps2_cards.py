@@ -25,7 +25,7 @@ class Card:
     """Reads the files of a formatted PS2 memory card image, with or without the 16 error correction bytes per page"""
 
     def __init__(self, data):
-        if data[:len(MAGIC)] != MAGIC:
+        if data[: len(MAGIC)] != MAGIC:
             raise CardError("not a formatted card")
         self.data = data
         self.page_len, self.ppc = struct.unpack_from("<HH", data, 0x28)
@@ -49,7 +49,7 @@ class Card:
                 self.fat.append(f)
 
     def page(self, n):
-        return self.data[n * self.raw:n * self.raw + self.page_len]
+        return self.data[n * self.raw : n * self.raw + self.page_len]
 
     def cluster(self, n):
         if n >= self.clusters:
@@ -85,13 +85,18 @@ class Card:
     def entries(self, first, count):
         blob = self.read(first, count * 512)
         for i in range(count):
-            e = blob[i * 512:(i + 1) * 512]
+            e = blob[i * 512 : (i + 1) * 512]
             mode, length = struct.unpack_from("<HxxI", e, 0)
             name = e[0x40:0x60].split(b"\0")[0].decode("ascii", "replace")
             if name in (".", "..") or not mode & EXISTS:
                 continue
-            yield {"name": name, "dir": bool(mode & DIRECTORY), "length": length,
-                   "first": struct.unpack_from("<I", e, 0x10)[0], "modified": ps2_time(e[0x18:0x20])}
+            yield {
+                "name": name,
+                "dir": bool(mode & DIRECTORY),
+                "length": length,
+                "first": struct.unpack_from("<I", e, 0x10)[0],
+                "modified": ps2_time(e[0x18:0x20]),
+            }
 
     def root_entries(self):
         count = struct.unpack_from("<I", self.read(self.root, 512), 4)[0]

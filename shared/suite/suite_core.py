@@ -16,8 +16,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import restart
-from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS, download, fetch_json, installed_flatpaks, read_json,
-                          read_link, which, write_json)
+from suite_common import (
+    CONFIG,
+    HOME,
+    LOCALAPPDATA,
+    NO_WINDOW,
+    SHARE,
+    WINDOWS,
+    download,
+    fetch_json,
+    installed_flatpaks,
+    read_json,
+    read_link,
+    which,
+    write_json,
+)
 
 FILES = SHARE / "files"
 OWNED = SHARE / "owned"
@@ -59,10 +72,16 @@ SHARE_PARAMS = (
     Param("username", "User name"),
     Param("password", "Password", secret=True),
 )
-SGDB_KEY = Param("sgdb_key", "SteamGridDB API key (optional, get one at steamgriddb.com/profile/preferences/api)",
-                 secret=True, required=False, unless_exists=CONFIG / "steamgriddb.key")
-VNC_PASSWORD = Param("vnc_password", "Password for the VNC app on your phone (only the first 8 characters count)", secret=True,
-                     required=False, unless_exists=VNC_PASS)
+SGDB_KEY = Param(
+    "sgdb_key",
+    "SteamGridDB API key (optional, get one at steamgriddb.com/profile/preferences/api)",
+    secret=True,
+    required=False,
+    unless_exists=CONFIG / "steamgriddb.key",
+)
+VNC_PASSWORD = Param(
+    "vnc_password", "Password for the VNC app on your phone (only the first 8 characters count)", secret=True, required=False, unless_exists=VNC_PASS
+)
 
 
 # Settings style files are placed once, judged by ownership and put back straight away when switched off
@@ -154,9 +173,17 @@ SETTINGS_FILES = (
 )
 # The program each settings file belongs to, since a running emulator writes its settings back over a merge, and
 # every other one is RetroArch's
-SETTINGS_EMULATOR = {"Dolphin.ini": "dolphin-emu", "GCPadNew.ini": "dolphin-emu", "Hotkeys.ini": "dolphin-emu",
-                     "WiimoteNew.ini": "dolphin-emu", "melonDS.toml": "melonds", "PCSX2.ini": "pcsx2",
-                     "qt-config.ini": "azahar", "settings.xml": "cemu", "controller0.xml": "cemu"}
+SETTINGS_EMULATOR = {
+    "Dolphin.ini": "dolphin-emu",
+    "GCPadNew.ini": "dolphin-emu",
+    "Hotkeys.ini": "dolphin-emu",
+    "WiimoteNew.ini": "dolphin-emu",
+    "melonDS.toml": "melonds",
+    "PCSX2.ini": "pcsx2",
+    "qt-config.ini": "azahar",
+    "settings.xml": "cemu",
+    "controller0.xml": "cemu",
+}
 
 # Per user values that keep Game Bar and game capture from taking the Xbox button and Win+G
 # Windows still opens the Game Bar links on the Xbox button with Game Bar uninstalled, so they go to systray.exe, which quits at once
@@ -166,10 +193,14 @@ GAME_BAR_VALUES = (
     (r"Software\Microsoft\GameBar", "ShowStartupPanel", 0),
     (r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0),
     (r"System\GameConfigStore", "GameDVR_Enabled", 0),
-    *((path, name, value) for link in ("ms-gamingoverlay", "ms-gamebar") for path, name, value in (
-        (rf"Software\Classes\{link}", "URL Protocol", ""),
-        (rf"Software\Classes\{link}\shell\open\command", "", f'"{NO_OP}"'),
-    )),
+    *(
+        (path, name, value)
+        for link in ("ms-gamingoverlay", "ms-gamebar")
+        for path, name, value in (
+            (rf"Software\Classes\{link}", "URL Protocol", ""),
+            (rf"Software\Classes\{link}\shell\open\command", "", f'"{NO_OP}"'),
+        )
+    ),
 )
 # Plasma power settings on mains power that keep the TV from dimming and going dark when no keyboard or mouse is touched
 SCREEN_ON_VALUES = (
@@ -179,205 +210,331 @@ SCREEN_ON_VALUES = (
 
 COMPONENTS = [
     Component(
-        "steam", "Steam", "Big Picture mode is where you use the suite from the couch", "Programs",
-        Spec("steam"), winget("Valve.Steam"),
-        note="" if WINDOWS else "Comes with Bazzite. Fedora gets it from RPM Fusion and Linux Mint from its own packages. "
-             "Flatpak Steam can't see emulators outside its sandbox, so your controller layouts don't reach them. "
-             "Update replaces it with native Steam and moves your games and sign-in over.",
+        "steam",
+        "Steam",
+        "Big Picture mode is where you use the suite from the couch",
+        "Programs",
+        Spec("steam"),
+        winget("Valve.Steam"),
+        note=""
+        if WINDOWS
+        else "Comes with Bazzite. Fedora gets it from RPM Fusion and Linux Mint from its own packages. "
+        "Flatpak Steam can't see emulators outside its sandbox, so your controller layouts don't reach them. "
+        "Update replaces it with native Steam and moves your games and sign-in over.",
         tools=(("/usr/lib/udev/rules.d/60-steam-input.rules", "steam-devices"),),
     ),
     Component(
-        "decky-loader", "Decky Loader", "Plugin loader for Big Picture that the Panel in Steam runs in", "Programs",
+        "decky-loader",
+        "Decky Loader",
+        "Plugin loader for Big Picture that the Panel in Steam runs in",
+        "Programs",
         Spec("decky-loader", "homebrew/services/PluginLoader"),
         note="Linux only. Decky Loader's own scripts install and remove it.",
     ),
     Component(
-        "emudeck", "EmuDeck", "Emulator launchers and folders that the Linux game parts build on", "Programs",
-        Spec("emudeck", "https://api.github.com/repos/EmuDeck/emudeck-electron/releases/latest",
-             dest="Applications/EmuDeck.AppImage"),
+        "emudeck",
+        "EmuDeck",
+        "Emulator launchers and folders that the Linux game parts build on",
+        "Programs",
+        Spec("emudeck", "https://api.github.com/repos/EmuDeck/emudeck-electron/releases/latest", dest="Applications/EmuDeck.AppImage"),
         note="Linux only. Opens EmuDeck's own setup for you to click through. Select Internal storage and the Highest "
-             "integration, but close Steam ROM Manager without saving, since Steam game shortcuts adds the games. "
-             "Then turn on Emulator settings for the tuned configs.",
+        "integration, but close Steam ROM Manager without saving, since Steam game shortcuts adds the games. "
+        "Then turn on Emulator settings for the tuned configs.",
     ),
     Component(
-        "switchfin", "Switchfin", "Jellyfin client built for controllers", "Programs",
-        Spec("flatpak", "fun.dragonfly.switchfin"), winget("dragonflylee.switchfin"),
+        "switchfin",
+        "Switchfin",
+        "Jellyfin client built for controllers",
+        "Programs",
+        Spec("flatpak", "fun.dragonfly.switchfin"),
+        winget("dragonflylee.switchfin"),
     ),
     Component(
-        "retroarch", "RetroArch", "NES, SNES, N64 and Game Boy Advance cores", "Programs",
-        flatpak("org.libretro.RetroArch", *XWAYLAND), winget("Libretro.RetroArch"),
+        "retroarch",
+        "RetroArch",
+        "NES, SNES, N64 and Game Boy Advance cores",
+        "Programs",
+        flatpak("org.libretro.RetroArch", *XWAYLAND),
+        winget("Libretro.RetroArch"),
     ),
     # winget only has Dolphin 5.0 from 2016 and its download is gone, so Windows takes Dolphin's own releases
     Component(
-        "dolphin", "Dolphin", "GameCube and Wii", "Programs",
+        "dolphin",
+        "Dolphin",
+        "GameCube and Wii",
+        "Programs",
         flatpak("org.DolphinEmu.dolphin-emu"),
-        Spec("release", "https://dolphin-emu.org/update/latest/beta/", asset="Windows x64",
-             dest="{localappdata}/Programs/Dolphin-x64"),
+        Spec("release", "https://dolphin-emu.org/update/latest/beta/", asset="Windows x64", dest="{localappdata}/Programs/Dolphin-x64"),
     ),
     Component(
-        "melonds", "melonDS", "Nintendo DS", "Programs",
-        flatpak("net.kuribo64.melonDS", *XWAYLAND), winget("melonDS.melonDS"),
+        "melonds",
+        "melonDS",
+        "Nintendo DS",
+        "Programs",
+        flatpak("net.kuribo64.melonDS", *XWAYLAND),
+        winget("melonDS.melonDS"),
     ),
     Component(
-        "azahar", "Azahar", "Nintendo 3DS", "Programs",
+        "azahar",
+        "Azahar",
+        "Nintendo 3DS",
+        "Programs",
         flatpak("org.azahar_emu.Azahar", "--filesystem=xdg-config/azahar-emu", "--filesystem=xdg-data/azahar-emu", *XWAYLAND),
         winget("AzaharEmu.Azahar"),
     ),
     Component(
-        "pcsx2", "PCSX2", "PlayStation 2", "Programs",
-        flatpak("net.pcsx2.PCSX2", "--nofilesystem=xdg-config/PCSX2", *XWAYLAND), winget("PCSX2Team.PCSX2"),
+        "pcsx2",
+        "PCSX2",
+        "PlayStation 2",
+        "Programs",
+        flatpak("net.pcsx2.PCSX2", "--nofilesystem=xdg-config/PCSX2", *XWAYLAND),
+        winget("PCSX2Team.PCSX2"),
     ),
     Component(
-        "cemu", "Cemu", "Wii U", "Programs",
+        "cemu",
+        "Cemu",
+        "Wii U",
+        "Programs",
         flatpak("info.cemu.Cemu", "--filesystem=xdg-config/Cemu", "--filesystem=xdg-data/Cemu", "--filesystem=xdg-cache/Cemu", *XWAYLAND),
         winget("Cemu.Cemu"),
     ),
     Component(
-        "vigembus", "Virtual test controller", "A virtual Xbox 360 pad for automated controller tests through Steam Input "
-        "(steam_input_check.py pad)", "Programs",
-        None, winget("ViGEm.ViGEmBus"),
+        "vigembus",
+        "Virtual test controller",
+        "A virtual Xbox 360 pad for automated controller tests through Steam Input (steam_input_check.py pad)",
+        "Programs",
+        None,
+        winget("ViGEm.ViGEmBus"),
         note="Windows only. Installs the ViGEmBus driver, which asks for administrator rights and may want a restart. The "
-             "virtual pad only exists while a test runs, so games never see it otherwise.",
+        "virtual pad only exists while a test runs, so games never see it otherwise.",
     ),
     Component(
-        "rom-share", "Shared ROM folder", "Connects a network folder of game files (ROMs) at ~/Emulation/roms-share whenever "
-        "it's used", "Games",
-        Spec("rom-share-mount", params=SHARE_PARAMS), Spec("rom-share-link", params=SHARE_PARAMS),
+        "rom-share",
+        "Shared ROM folder",
+        "Connects a network folder of game files (ROMs) at ~/Emulation/roms-share whenever it's used",
+        "Games",
+        Spec("rom-share-mount", params=SHARE_PARAMS),
+        Spec("rom-share-link", params=SHARE_PARAMS),
         note="Asks for the server, share name and sign-in details" + (", and needs Developer Mode for the folder link" if WINDOWS else ""),
         tools=(("mount.cifs", "cifs-utils"),),
     ),
     Component(
-        "rom-links", "ROM library links", "Links games on the shared folder into the EmuDeck roms folders every 15 minutes", "Games",
+        "rom-links",
+        "ROM library links",
+        "Links games on the shared folder into the EmuDeck roms folders every 15 minutes",
+        "Games",
         Spec("user-unit", "rom-links.timer"),
         Spec("user-task", "HTPC ROM links", command='"{pythonw}" "{share}/rom_links.py"'),
         note="Rules live in ~/.config/htpc-suite/rom-links.toml" + (" and links need Developer Mode" if WINDOWS else ""),
     ),
     Component(
-        "steam-games", "Steam game shortcuts", "Adds every linked game to Steam with pinned titles and art", "Games",
-        Spec("steam-games", params=(SGDB_KEY,)), Spec("steam-games", params=(SGDB_KEY,)),
+        "steam-games",
+        "Steam game shortcuts",
+        "Adds every linked game to Steam with pinned titles and art",
+        "Games",
+        Spec("steam-games", params=(SGDB_KEY,)),
+        Spec("steam-games", params=(SGDB_KEY,)),
         note="Closes Steam while it adds the shortcuts. Downloading art needs a free SteamGridDB API key.",
     ),
     Component(
-        "rom-stream", "Game streaming cache", "Starts a game from the shared folder right away and copies it to this PC while "
-        "you play, so it then runs from disk and a dropped network doesn't stop it. Recent games stay copied up to the cache limit.", "Games",
+        "rom-stream",
+        "Game streaming cache",
+        "Starts a game from the shared folder right away and copies it to this PC while "
+        "you play, so it then runs from disk and a dropped network doesn't stop it. Recent games stay copied up to the cache limit.",
+        "Games",
         Spec("rom-stream", "htpc-stream.service"),
         note="Linux only. Games link through ~/Emulation/roms-stream, and a game is copied only when you actually play it, "
-             "never when an emulator lists your games. Close any running games before you turn it off.",
+        "never when an emulator lists your games. Close any running games before you turn it off.",
         tools=(("fusermount3", "fuse3"),),
     ),
     Component(
-        "rom-keep", "Keep games on this PC", "Copies the games you pick from the shared folder to this PC, so they play "
-        "without the network. The rest still play from the shared folder.", "Games",
-        None, Spec("rom-keep"),
+        "rom-keep",
+        "Keep games on this PC",
+        "Copies the games you pick from the shared folder to this PC, so they play without the network. The rest still play from the shared folder.",
+        "Games",
+        None,
+        Spec("rom-keep"),
         note="Windows only. A picked game is copied straight away, which needs the network for a while, and is copied again "
-             "if it changes on the shared folder. Copies go in ~/Emulation/roms-kept.",
+        "if it changes on the shared folder. Copies go in ~/Emulation/roms-kept.",
     ),
     Component(
-        "save-sync", "Save sync", "Keeps game saves the same on every PC through a Saves folder in the shared folder", "Games",
-        Spec("save-sync"), Spec("save-sync"),
+        "save-sync",
+        "Save sync",
+        "Keeps game saves the same on every PC through a Saves folder in the shared folder",
+        "Games",
+        Spec("save-sync"),
+        Spec("save-sync"),
         note="Works like Steam Cloud. Saves sync before and after each game and play from this PC, so a dropped network never "
-             "stops a game. When two PCs both change a save, HTPC Suite asks which one to keep. Save states stay on each PC.",
+        "stops a game. When two PCs both change a save, HTPC Suite asks which one to keep. Save states stay on each PC.",
     ),
     Component(
-        "emulator-settings", "Emulator settings", "Controller, display and path settings for the six emulators", "Games",
-        Spec("user-files", files=SETTINGS_FILES, settings=True), Spec("emulator-settings"),
-        note=("Sets Steam Input controllers as players 1 to 4 (1 and 2 on PS2), full screen and no first-run prompts. Only "
-              "those settings change, and turning it off restores what they were." if WINDOWS else
-              "Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so their flatpaks run"),
+        "emulator-settings",
+        "Emulator settings",
+        "Controller, display and path settings for the six emulators",
+        "Games",
+        Spec("user-files", files=SETTINGS_FILES, settings=True),
+        Spec("emulator-settings"),
+        note=(
+            "Sets Steam Input controllers as players 1 to 4 (1 and 2 on PS2), full screen and no first-run prompts. Only "
+            "those settings change, and turning it off restores what they were."
+            if WINDOWS
+            else "Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so their flatpaks run"
+        ),
     ),
     Component(
-        "window-rules", "Emulator window rules", "Puts games full screen on the TV, and DS, 3DS and GamePad bottom screens on the laptop panel", "Games",
+        "window-rules",
+        "Emulator window rules",
+        "Puts games full screen on the TV, and DS, 3DS and GamePad bottom screens on the laptop panel",
+        "Games",
         Spec("kwin-rules", ".config/kwinrulesrc", asset="htpc-window-rules.kwinrules"),
         note="KDE Plasma only. Expects the laptop panel to the right of the TV, starting at 1920,0.",
     ),
     Component(
-        "emudeck-couch", "EmuDeck couch fixes", "Keeps Steam controller layouts in emulators and runs the phone bottom screen", "Games",
+        "emudeck-couch",
+        "EmuDeck couch fixes",
+        "Keeps Steam controller layouts in emulators and runs the phone bottom screen",
+        "Games",
         Spec("emudeck-hook", ".config/EmuDeck/settings.sh", files=(("htpc-couch.sh", ".config/EmuDeck/htpc-couch.sh", 0o644),)),
         note=EMUDECK_NOTE,
     ),
     Component(
-        "motion", "Motion controls", "Passes the gyro of a Switch Pro, Joy-Con, DualShock 4 or DualSense pad to Azahar and Cemu", "Games",
-        Spec("motion", "htpc-motion.service", files=(("htpc-motion.service", ".config/systemd/user/htpc-motion.service", 0o644),),
-             reload=USER_RELOAD),
+        "motion",
+        "Motion controls",
+        "Passes the gyro of a Switch Pro, Joy-Con, DualShock 4 or DualSense pad to Azahar and Cemu",
+        "Games",
+        Spec(
+            "motion", "htpc-motion.service", files=(("htpc-motion.service", ".config/systemd/user/htpc-motion.service", 0o644),), reload=USER_RELOAD
+        ),
         note="Linux only. Downloads the evdevhook2 motion server and lets your account read controller motion sensors. "
-             "Controllers that pair as an Xbox controller have no motion, so pair them over Bluetooth in Switch mode.",
+        "Controllers that pair as an Xbox controller have no motion, so pair them over Bluetooth in Switch mode.",
     ),
     Component(
-        "phone-screen", "Phone bottom screen", "Shows the DS, 3DS and GamePad bottom screen on a phone over VNC (remote screen sharing)", "Games",
-        Spec("phone-screen", files=(
-            ("ds-bottom-screen", ".local/bin/ds-bottom-screen", 0o755),
-            ("ds-phone-vnc", ".local/bin/ds-phone-vnc", 0o755),
-            ("ds-phone-tap-relay", ".local/bin/ds-phone-tap-relay", 0o755),
-            ("ds-phone-adb", ".local/bin/ds-phone-adb", 0o755),
-            ("ds-phone-vnc.service", ".config/systemd/user/ds-phone-vnc.service", 0o644),
-            ("enabled", ".config/ds-bottom-screen/enabled", 0o644),
-        ), reload=USER_RELOAD, params=(VNC_PASSWORD,)),
+        "phone-screen",
+        "Phone bottom screen",
+        "Shows the DS, 3DS and GamePad bottom screen on a phone over VNC (remote screen sharing)",
+        "Games",
+        Spec(
+            "phone-screen",
+            files=(
+                ("ds-bottom-screen", ".local/bin/ds-bottom-screen", 0o755),
+                ("ds-phone-vnc", ".local/bin/ds-phone-vnc", 0o755),
+                ("ds-phone-tap-relay", ".local/bin/ds-phone-tap-relay", 0o755),
+                ("ds-phone-adb", ".local/bin/ds-phone-adb", 0o755),
+                ("ds-phone-vnc.service", ".config/systemd/user/ds-phone-vnc.service", 0o644),
+                ("enabled", ".config/ds-bottom-screen/enabled", 0o644),
+            ),
+            reload=USER_RELOAD,
+            params=(VNC_PASSWORD,),
+        ),
         note="KDE Plasma only. The first time, it creates the vnc-box distrobox and asks for a VNC password. "
-             "Without the laptop panel beside the TV, it uses a virtual screen from krfb.",
+        "Without the laptop panel beside the TV, it uses a virtual screen from krfb.",
         tools=(("distrobox", "distrobox"), ("xdotool", "xdotool"), ("krfb-virtualmonitor", "krfb")),
     ),
     Component(
-        "l3r3-quit", "L3 + R3 quit", "Pressing both sticks closes the focused window", "System",
+        "l3r3-quit",
+        "L3 + R3 quit",
+        "Pressing both sticks closes the focused window",
+        "System",
         Spec("user-unit", "l3r3-quit.service"),
         Spec("task", "L3R3 Quit", stamp=("l3r3-quit/l3r3-quit", "{localappdata}/Programs/l3r3-quit/source.sha256")),
     ),
     Component(
-        "steam-autostart", "Steam Big Picture at login", "Starts Steam straight into Big Picture", "System",
-        Spec("user-files", files=(("steam.desktop", ".config/autostart/steam.desktop", 0o644),)), Spec("run-key", "Steam"),
+        "steam-autostart",
+        "Steam Big Picture at login",
+        "Starts Steam straight into Big Picture",
+        "System",
+        Spec("user-files", files=(("steam.desktop", ".config/autostart/steam.desktop", 0o644),)),
+        Spec("run-key", "Steam"),
     ),
     Component(
-        "game-bar-off", "Xbox Game Bar off", "Leaves the controller's Xbox button to Steam instead of opening Game Bar", "System",
-        None, Spec("registry", files=GAME_BAR_VALUES),
-        note="Also stops the \"find an app to open ms-gamingoverlay\" prompt once Game Bar is uninstalled",
+        "game-bar-off",
+        "Xbox Game Bar off",
+        "Leaves the controller's Xbox button to Steam instead of opening Game Bar",
+        "System",
+        None,
+        Spec("registry", files=GAME_BAR_VALUES),
+        note='Also stops the "find an app to open ms-gamingoverlay" prompt once Game Bar is uninstalled',
     ),
     Component(
-        "remote-play-off", "Steam Remote Play off",
-        "Games always run on this PC, so Steam never offers to stream them from another PC instead", "System",
-        Spec("remote-play-off"), Spec("remote-play-off"),
+        "remote-play-off",
+        "Steam Remote Play off",
+        "Games always run on this PC, so Steam never offers to stream them from another PC instead",
+        "System",
+        Spec("remote-play-off"),
+        Spec("remote-play-off"),
         note="Applies to every Steam account here, including ones that log in later. Steam closes for a moment while it's "
-             "changed, and this PC can't be streamed to a phone or Steam Link while it's on",
+        "changed, and this PC can't be streamed to a phone or Steam Link while it's on",
     ),
     Component(
-        "screen-on", "Screen stays on", "Keeps the TV from dimming or turning off while the controller is the only thing in use",
-        "System", Spec("kde-config", files=SCREEN_ON_VALUES, reload=("systemctl", "--user", "restart", "plasma-powerdevil.service")),
+        "screen-on",
+        "Screen stays on",
+        "Keeps the TV from dimming or turning off while the controller is the only thing in use",
+        "System",
+        Spec("kde-config", files=SCREEN_ON_VALUES, reload=("systemctl", "--user", "restart", "plasma-powerdevil.service")),
         note="Linux only. Applies while the laptop is plugged in.",
     ),
     Component(
-        "youtube-tv-kiosk", "YouTube TV kiosk", "Lets the Steam shortcut open youtube.com/tv in Brave's kiosk mode", "System",
-        Spec("user-files", files=(
-            ("youtube-tv-kiosk.sh", ".local/bin/youtube-tv-kiosk.sh", 0o755),
-            ("youtube-tv-adlog", ".local/bin/youtube-tv-adlog", 0o755),
-            ("inject.js", ".local/bin/inject.js", 0o644),
-            ("sponsorblock-bridge.js", ".local/bin/sponsorblock-bridge.js", 0o644),
-            ("sponsorblock-background.js", ".local/bin/sponsorblock-background.js", 0o644),
-            ("youtube-tv.gamecontroller.amgp", "youtube-tv.gamecontroller.amgp", 0o644),
-            ("ublock-origin", ".var/app/com.brave.Browser/data/ublock-origin", 0o755),
-            ("youtube-tv-kiosk.desktop", ".local/share/applications/youtube-tv-kiosk.desktop", 0o644),
-        )),
+        "youtube-tv-kiosk",
+        "YouTube TV kiosk",
+        "Lets the Steam shortcut open youtube.com/tv in Brave's kiosk mode",
+        "System",
+        Spec(
+            "user-files",
+            files=(
+                ("youtube-tv-kiosk.sh", ".local/bin/youtube-tv-kiosk.sh", 0o755),
+                ("youtube-tv-adlog", ".local/bin/youtube-tv-adlog", 0o755),
+                ("inject.js", ".local/bin/inject.js", 0o644),
+                ("sponsorblock-bridge.js", ".local/bin/sponsorblock-bridge.js", 0o644),
+                ("sponsorblock-background.js", ".local/bin/sponsorblock-background.js", 0o644),
+                ("youtube-tv.gamecontroller.amgp", "youtube-tv.gamecontroller.amgp", 0o644),
+                ("ublock-origin", ".var/app/com.brave.Browser/data/ublock-origin", 0o755),
+                ("youtube-tv-kiosk.desktop", ".local/share/applications/youtube-tv-kiosk.desktop", 0o644),
+            ),
+        ),
         Spec("kiosk", files=(("youtube-tv-kiosk", "{localappdata}/Programs/youtube-tv-kiosk", 0o755),)),
         note="Needs Brave and AntiMicroX" + (", with Steam Input set to Forced Off for the shortcut" if WINDOWS else " from Flathub"),
         needs=("Brave.Brave", "AntiMicroX.antimicrox") if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
     ),
     Component(
-        "decky-panel", "Panel in Steam", "Save sync, the game cache, the phone bottom screen and updates in Big Picture's quick access menu", "System",
+        "decky-panel",
+        "Panel in Steam",
+        "Save sync, the game cache, the phone bottom screen and updates in Big Picture's quick access menu",
+        "System",
         Spec("decky-panel", "homebrew/plugins/htpc-suite"),
         note="Linux only. Needs Decky Loader, which restarts for a moment when you turn on or update the panel.",
     ),
     Component(
-        "autologin", "Autologin", "Signs you in to the desktop at startup", "System", Spec("autologin", "/etc/plasmalogin.conf"),
+        "autologin",
+        "Autologin",
+        "Signs you in to the desktop at startup",
+        "System",
+        Spec("autologin", "/etc/plasmalogin.conf"),
         note="Works with Plasma's login screen, SDDM and LightDM. GNOME's GDM is new and untested",
     ),
     Component(
-        "developer-mode", "Developer Mode", "Lets the suite make the shared ROM folder link and ROM library links", "System",
-        None, Spec("developer-mode", r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"),
+        "developer-mode",
+        "Developer Mode",
+        "Lets the suite make the shared ROM folder link and ROM library links",
+        "System",
+        None,
+        Spec("developer-mode", r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"),
     ),
     Component(
-        "usb-wake", "USB wake", "Lets USB devices wake this PC from sleep", "System",
-        Spec("system-unit", "usb-wake.service"), note=BIOS_NOTE,
+        "usb-wake",
+        "USB wake",
+        "Lets USB devices wake this PC from sleep",
+        "System",
+        Spec("system-unit", "usb-wake.service"),
+        note=BIOS_NOTE,
     ),
     Component(
-        "controller-wake", "Controller wake rule", "Lets the wired controller wake this PC from sleep", "System",
-        Spec("system-file", "/etc/udev/rules.d/99-controller-wakeup.rules"), Spec("elevated", CONTROLLERS), note=BIOS_NOTE,
+        "controller-wake",
+        "Controller wake rule",
+        "Lets the wired controller wake this PC from sleep",
+        "System",
+        Spec("system-file", "/etc/udev/rules.d/99-controller-wakeup.rules"),
+        Spec("elevated", CONTROLLERS),
+        note=BIOS_NOTE,
     ),
 ]
 
@@ -552,8 +709,7 @@ def _remove(path):
         try:
             path.rename(old)
         except OSError:
-            raise SuiteError(f"close any program running from {path} and try again, since Windows can't replace a running "
-                              "program")
+            raise SuiteError(f"close any program running from {path} and try again, since Windows can't replace a running program")
         shutil.rmtree(old, ignore_errors=True)
     else:
         path.unlink(missing_ok=True)
@@ -590,8 +746,7 @@ class UserFiles(Kind):
         if action == "enable":
             owned = _owned()
             if any(os.path.lexists(dest) and str(dest) not in owned for _, dest, _ in _files(c)):
-                return (f"{c.name} replaces files that are already on this PC. Your current files are kept, "
-                        f"with {BACKUP} added to their names.")
+                return f"{c.name} replaces files that are already on this PC. Your current files are kept, with {BACKUP} added to their names."
         return super().change(c, action)
 
     @staticmethod
@@ -688,8 +843,11 @@ def refresh_user_files():
             continue
         on = UserFiles.state(c) and not linked(c, owned)
         # A file a newer suite added to a part that is already on gets placed too
-        files = [(src, dest, mode) for src, dest, mode in _files(c)
-                 if src is not None and (str(dest) in owned or _same(src, dest) or on and not os.path.lexists(dest))]
+        files = [
+            (src, dest, mode)
+            for src, dest, mode in _files(c)
+            if src is not None and (str(dest) in owned or _same(src, dest) or on and not os.path.lexists(dest))
+        ]
         changed = any(not _same_tree(src, dest) for src, dest, _ in files)
         with restart.restarting(file_targets(c) if changed else []):
             for src, dest, mode in files:
@@ -741,8 +899,9 @@ def refresh_settings():
                 continue
             else:
                 try:
-                    merged = settings_merge.merge(src.name, base.read_text(encoding="utf-8-sig"),
-                                                  src.read_text(encoding="utf-8-sig"), dest.read_text(encoding="utf-8-sig"))
+                    merged = settings_merge.merge(
+                        src.name, base.read_text(encoding="utf-8-sig"), src.read_text(encoding="utf-8-sig"), dest.read_text(encoding="utf-8-sig")
+                    )
                 except (ValueError, SyntaxError) as e:
                     print(f"Couldn't bring this update's settings into {dest}: {e}", file=sys.stderr)
                     continue
@@ -892,8 +1051,7 @@ class Flatpak(Package):
     @classmethod
     def change(cls, c, action):
         if action == "update" and existed_before(c) and missing_overrides(c.spec):
-            return (f"{c.name} was installed before HTPC Suite. Updating it also gives it access to the folders and "
-                    "services HTPC Suite uses with it.")
+            return f"{c.name} was installed before HTPC Suite. Updating it also gives it access to the folders and services HTPC Suite uses with it."
         return super().change(c, action)
 
     @staticmethod
@@ -912,8 +1070,20 @@ class Flatpak(Package):
 class Winget(Package):
     @staticmethod
     def install(app, name):
-        check(["winget", "install", "--id", app, "-e", "--silent", "--accept-package-agreements",
-               "--accept-source-agreements", "--disable-interactivity"], f"installing {name}")
+        check(
+            [
+                "winget",
+                "install",
+                "--id",
+                app,
+                "-e",
+                "--silent",
+                "--accept-package-agreements",
+                "--accept-source-agreements",
+                "--disable-interactivity",
+            ],
+            f"installing {name}",
+        )
 
     @classmethod
     def enable(cls, c, params):
@@ -930,8 +1100,20 @@ class Winget(Package):
 
     @staticmethod
     def update(c):
-        check(["winget", "upgrade", "--id", c.spec.target, "-e", "--silent", "--accept-package-agreements",
-               "--accept-source-agreements", "--disable-interactivity"], f"updating {c.name}")
+        check(
+            [
+                "winget",
+                "upgrade",
+                "--id",
+                c.spec.target,
+                "-e",
+                "--silent",
+                "--accept-package-agreements",
+                "--accept-source-agreements",
+                "--disable-interactivity",
+            ],
+            f"updating {c.name}",
+        )
 
 
 def start_menu(name):
@@ -940,8 +1122,15 @@ def start_menu(name):
 
 def add_to_start_menu(name, target, args=""):
     lnk, exe, args = (str(v).replace("'", "''") for v in (start_menu(name), target, args))
-    check(["powershell", "-NoProfile", "-Command", f"$l = (New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}'); "
-           f"$l.TargetPath = '{exe}'; $l.Arguments = '{args}'; $l.Save()"], f"adding {name} to the Start menu")
+    check(
+        [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            f"$l = (New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}'); $l.TargetPath = '{exe}'; $l.Arguments = '{args}'; $l.Save()",
+        ],
+        f"adding {name} to the Start menu",
+    )
 
 
 # A program unpacked from its project's own latest release into one folder that keeps its path across updates
@@ -1097,8 +1286,14 @@ def through_elevator(args, stdin=None):
             return ask_elevator(args, stdin)
         except OSError:
             pass
-        starter = subprocess.Popen(["pkexec", HELPER, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        starter = subprocess.Popen(
+            ["pkexec", HELPER, "serve"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            start_new_session=True,
+        )
         ready = starter.stdout.readline().strip() == "ready"
         starter.stdout.close()
         if not ready:
@@ -1161,16 +1356,31 @@ def login_config():
     dm = Path(os.path.realpath("/etc/systemd/system/display-manager.service")).name.removesuffix(".service")
     dm = "gdm" if dm == "gdm3" else dm
     if dm not in ("plasmalogin", "sddm", "lightdm", "gdm"):
-        dm = ("plasmalogin" if Path("/etc/plasmalogin.conf").exists() else "lightdm" if Path("/etc/lightdm").is_dir()
-              else "sddm" if Path("/etc/sddm.conf.d").is_dir() or Path("/etc/sddm.conf").exists()
-              else "gdm" if Path("/etc/gdm").is_dir() or Path("/etc/gdm3").is_dir() else None)
+        dm = (
+            "plasmalogin"
+            if Path("/etc/plasmalogin.conf").exists()
+            else "lightdm"
+            if Path("/etc/lightdm").is_dir()
+            else "sddm"
+            if Path("/etc/sddm.conf.d").is_dir() or Path("/etc/sddm.conf").exists()
+            else "gdm"
+            if Path("/etc/gdm").is_dir() or Path("/etc/gdm3").is_dir()
+            else None
+        )
     if dm == "gdm":
-        gdm = ("/etc/gdm/custom.conf" if Path("/etc/gdm").is_dir() else
-               "/etc/gdm3/daemon.conf" if Path("/etc/gdm3/daemon.conf").exists() else "/etc/gdm3/custom.conf")
+        gdm = (
+            "/etc/gdm/custom.conf"
+            if Path("/etc/gdm").is_dir()
+            else "/etc/gdm3/daemon.conf"
+            if Path("/etc/gdm3/daemon.conf").exists()
+            else "/etc/gdm3/custom.conf"
+        )
         return gdm, "[daemon]", "AutomaticLogin"
-    return {"plasmalogin": ("/etc/plasmalogin.conf", "[Autologin]", "User"),
-            "sddm": ("/etc/sddm.conf.d/zz-htpc-suite-autologin.conf", "[Autologin]", "User"),
-            "lightdm": ("/etc/lightdm/lightdm.conf.d/90-htpc-suite-autologin.conf", "[Seat:*]", "autologin-user")}.get(dm)
+    return {
+        "plasmalogin": ("/etc/plasmalogin.conf", "[Autologin]", "User"),
+        "sddm": ("/etc/sddm.conf.d/zz-htpc-suite-autologin.conf", "[Autologin]", "User"),
+        "lightdm": ("/etc/lightdm/lightdm.conf.d/90-htpc-suite-autologin.conf", "[Seat:*]", "autologin-user"),
+    }.get(dm)
 
 
 class Autologin(SystemFile):
@@ -1300,8 +1510,10 @@ class KwinRules(Kind):
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w") as f:
             cp.write(f, space_around_delimiters=False)
-        for cmd in (["qdbus", "org.kde.KWin", "/KWin", "reconfigure"],
-                    ["dbus-send", "--session", "--type=method_call", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"]):
+        for cmd in (
+            ["qdbus", "org.kde.KWin", "/KWin", "reconfigure"],
+            ["dbus-send", "--session", "--type=method_call", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"],
+        ):
             if shutil.which(cmd[0]) and run(cmd).returncode == 0:
                 break
 
@@ -1476,8 +1688,10 @@ class RomShareLink(Kind):
             os.symlink(f"\\\\{server}\\{share}", ROM_SHARE_LINK, target_is_directory=True)
         except OSError as e:
             if getattr(e, "winerror", None) == 1314:
-                raise SuiteError("Windows only lets programs make folder links with Developer Mode on, so turn it on in "
-                                 "Settings > System > For developers and try again")
+                raise SuiteError(
+                    "Windows only lets programs make folder links with Developer Mode on, so turn it on in "
+                    "Settings > System > For developers and try again"
+                )
             raise SuiteError(f"making the folder link failed ({e})")
         try:
             check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share sign-in details")
@@ -1668,9 +1882,11 @@ class Steam(Elevated):
     @classmethod
     def change(cls, c, action):
         if action == "update" and cls.outdated([c]):
-            return ("Steam is installed as a Flatpak, which can't pass controller layouts to emulators. Updating replaces it "
-                    "with the Steam package for this Linux system, moves your games, sign-in and shortcuts to "
-                    "~/.local/share/Steam, and removes the Flatpak. Steam closes while this happens.")
+            return (
+                "Steam is installed as a Flatpak, which can't pass controller layouts to emulators. Updating replaces it "
+                "with the Steam package for this Linux system, moves your games, sign-in and shortcuts to "
+                "~/.local/share/Steam, and removes the Flatpak. Steam closes while this happens."
+            )
         return super().change(c, action)
 
     @staticmethod
@@ -1687,8 +1903,10 @@ class Steam(Elevated):
                     native.parent.mkdir(parents=True, exist_ok=True)
                     FLATPAK_STEAM_ROOT.rename(native)
                 except OSError as e:
-                    raise SuiteError(f"native Steam is installed, but your Steam folder couldn't move, so move "
-                                      f"{FLATPAK_STEAM_ROOT} to {native} yourself ({e.strerror})") from e
+                    raise SuiteError(
+                        f"native Steam is installed, but your Steam folder couldn't move, so move "
+                        f"{FLATPAK_STEAM_ROOT} to {native} yourself ({e.strerror})"
+                    ) from e
             repoint_shortcuts(native)
             exe = shutil.which("steam") or "steam"
             for desktop in (FILES / "steam-autostart/steam.desktop", HOME / ".config/autostart/steam.desktop"):
@@ -1707,8 +1925,11 @@ class EmuDeck(Kind):
         app = dest_path(c.spec.dest)
         if not app.exists():
             try:
-                url = next(a["browser_download_url"] for a in fetch_json(c.spec.target).get("assets", [])
-                           if a["name"].endswith(".AppImage") and "arm64" not in a["name"])
+                url = next(
+                    a["browser_download_url"]
+                    for a in fetch_json(c.spec.target).get("assets", [])
+                    if a["name"].endswith(".AppImage") and "arm64" not in a["name"]
+                )
                 download(url, app, 0o755)
             except (OSError, ValueError, KeyError, StopIteration) as e:
                 raise SuiteError(f"couldn't download EmuDeck ({e}), so check your network and try again")
@@ -1735,7 +1956,7 @@ class EmuDeck(Kind):
         shutil.rmtree(work, ignore_errors=True)
         entry = EmuDeck.launcher(c)
         entry.parent.mkdir(parents=True, exist_ok=True)
-        entry.write_text(f"[Desktop Entry]\nType=Application\nName=EmuDeck\nExec=\"{app}\"\nIcon=emudeck\nCategories=Game;\n")
+        entry.write_text(f'[Desktop Entry]\nType=Application\nName=EmuDeck\nExec="{app}"\nIcon=emudeck\nCategories=Game;\n')
 
     @staticmethod
     def disable(c):
@@ -1764,8 +1985,7 @@ class Kiosk(UserFiles):
         import steam_games
 
         antimicrox = steam_games.find_exe("antimicrox.exe")
-        add_to_start_menu(c.name, dest_path(c.spec.files[0][1]) / "youtube-tv-kiosk.exe",
-                          f'-AntiMicroX "{antimicrox}"' if antimicrox else "")
+        add_to_start_menu(c.name, dest_path(c.spec.files[0][1]) / "youtube-tv-kiosk.exe", f'-AntiMicroX "{antimicrox}"' if antimicrox else "")
 
     @classmethod
     def disable(cls, c):
@@ -1831,21 +2051,36 @@ def vnc_where():
 class PhoneScreen(UserFiles):
     @staticmethod
     def state(c):
-        return (UserFiles.state(c) and VNC_PASS.exists() and shutil.which("distrobox") is not None
-                and VNC_BOX in run(["distrobox", "list"]).stdout.split())
+        return (
+            UserFiles.state(c)
+            and VNC_PASS.exists()
+            and shutil.which("distrobox") is not None
+            and VNC_BOX in run(["distrobox", "list"]).stdout.split()
+        )
 
     @classmethod
     def enable(cls, c, params):
         if not shutil.which("distrobox"):
             raise SuiteError("the phone bottom screen needs distrobox, so install it and try again")
         if VNC_BOX not in run(["distrobox", "list"]).stdout.split():
-            check(["distrobox", "create", "--yes", "--name", VNC_BOX, "--image", "registry.fedoraproject.org/fedora:44",
-                   "--additional-packages", "x11vnc android-tools"], f"creating the {VNC_BOX} distrobox")
+            check(
+                [
+                    "distrobox",
+                    "create",
+                    "--yes",
+                    "--name",
+                    VNC_BOX,
+                    "--image",
+                    "registry.fedoraproject.org/fedora:44",
+                    "--additional-packages",
+                    "x11vnc android-tools",
+                ],
+                f"creating the {VNC_BOX} distrobox",
+            )
             (SHARE / "vnc-box-created").touch()
         if params.get("vnc_password"):
             VNC_PASS.parent.mkdir(parents=True, exist_ok=True)
-            check(["distrobox", "enter", VNC_BOX, "--", "x11vnc", "-storepasswd", params["vnc_password"], str(VNC_PASS)],
-                  "saving the VNC password")
+            check(["distrobox", "enter", VNC_BOX, "--", "x11vnc", "-storepasswd", params["vnc_password"], str(VNC_PASS)], "saving the VNC password")
             VNC_PASS.chmod(0o600)
             run(["systemctl", "--user", "try-restart", "ds-phone-vnc.service"])
         super().enable(c, params)
@@ -2085,8 +2320,7 @@ class KdeConfig(Kind):
         ledger = read_json(LEDGER)
         before = ledger.get("kde-config", {}).pop(c.key, {})
         write_json(LEDGER, ledger)
-        cls._write(c, [(file, groups, key, before.get("\t".join((file, *groups, key))))
-                       for file, groups, key, value in c.spec.files])
+        cls._write(c, [(file, groups, key, before.get("\t".join((file, *groups, key)))) for file, groups, key, value in c.spec.files])
 
 
 # The PS2 BIOS has to come from your own console, so a dump kept on the shared ROM folder is used where there is one
@@ -2301,8 +2535,20 @@ def update_needs(c, newer=None):
     newer = upgradable_winget() if newer is None else newer
     for app in c.needs:
         if app in newer:
-            check(["winget", "upgrade", "--id", app, "-e", "--silent", "--accept-package-agreements",
-                   "--accept-source-agreements", "--disable-interactivity"], f"updating {app}")
+            check(
+                [
+                    "winget",
+                    "upgrade",
+                    "--id",
+                    app,
+                    "-e",
+                    "--silent",
+                    "--accept-package-agreements",
+                    "--accept-source-agreements",
+                    "--disable-interactivity",
+                ],
+                f"updating {app}",
+            )
 
 
 # The open programs an update of a part changes: the program the part installs, and the programs it needs that have updates
@@ -2462,16 +2708,36 @@ def update_suite():
     UPDATE_RESULT.unlink(missing_ok=True)
     log = open(UPDATE_LOG, "w")
     if WINDOWS:
-        subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File",
-                          str(Path(src["repo"]) / "windows/install.ps1"), "-NoUpdate", "-FromTray"],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                         creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP)
+        subprocess.Popen(
+            [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+                str(Path(src["repo"]) / "windows/install.ps1"),
+                "-NoUpdate",
+                "-FromTray",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
     else:
         # Its own session keeps the installer going when it stops the tray app that started it
-        subprocess.Popen(["bash", str(Path(src["repo"]) / "linux/install.sh"), "--from-tray"],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-    what = ([f"{behind} new HTPC Suite change{'s' if behind != 1 else ''}"] if behind else []) + \
-        ([f"the YouTube TV kiosk ({kiosk})"] if kiosk else [])
+        subprocess.Popen(
+            ["bash", str(Path(src["repo"]) / "linux/install.sh"), "--from-tray"],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    what = ([f"{behind} new HTPC Suite change{'s' if behind != 1 else ''}"] if behind else []) + (
+        [f"the YouTube TV kiosk ({kiosk})"] if kiosk else []
+    )
     print(f"Installing {' and '.join(what)}, and HTPC Suite restarts in a moment")
     return True
 
@@ -2485,8 +2751,10 @@ def update(keys=None, confirmed=False):
     for key in sorted(kinds | needs):
         c = BY_KEY[key]
         if not confirmed and key in kinds and existing_change(c, "update"):
-            print(f"Skipped {c.name} because the update changes a program that was installed before HTPC Suite. "
-                  "Update it from HTPC Suite on the desktop.")
+            print(
+                f"Skipped {c.name} because the update changes a program that was installed before HTPC Suite. "
+                "Update it from HTPC Suite on the desktop."
+            )
             continue
         try:
             with restart.restarting(restart_targets(c, key in kinds, newer if key in needs else ())):

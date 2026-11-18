@@ -8,6 +8,7 @@ listens in parallel. Auto-detects any device with L3/R3 (BTN_THUMBL/BTN_THUMBR)
 capability and periodically rescans, so newly connected controllers are picked
 up automatically without editing this script.
 """
+
 import os
 import select
 import subprocess
@@ -25,8 +26,7 @@ RESCAN_INTERVAL = 5  # seconds
 # and other X11 desktops like Cinnamon get Alt+F4 sent with xdotool
 KWIN_CLOSE = (
     ["qdbus", "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component.invokeShortcut", "Window Close"],
-    ["busctl", "--user", "call", "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component",
-     "invokeShortcut", "s", "Window Close"],
+    ["busctl", "--user", "call", "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", "s", "Window Close"],
 )
 
 

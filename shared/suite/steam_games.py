@@ -21,8 +21,21 @@ from pathlib import Path
 
 import text_vdf
 import vdf
-from suite_common import (CONFIG, HOME, LOCALAPPDATA, NO_WINDOW, SHARE, WINDOWS, download, expand, installed_flatpaks, read_json,
-                          toml_string, which, write_json)
+from suite_common import (
+    CONFIG,
+    HOME,
+    LOCALAPPDATA,
+    NO_WINDOW,
+    SHARE,
+    WINDOWS,
+    download,
+    expand,
+    installed_flatpaks,
+    read_json,
+    toml_string,
+    which,
+    write_json,
+)
 
 MANIFEST = CONFIG / "steam-games.toml"
 # The list as HTPC Suite ships it, which the installers stage for this PC's own copy
@@ -34,15 +47,46 @@ PENDING = SHARE / "steam-games-pending.json"
 NO_AUTO_SCAN = SHARE / "steam-games-no-auto-scan"
 # A short hash of the key SteamGridDB last turned down, so the tray asks for a new key until the key changes
 REJECTED = SHARE / "steamgriddb-rejected"
-REJECTED_TEXT = ("SteamGridDB turned down the API key, so no new art was downloaded. Get a new key at "
-                 "steamgriddb.com/profile/preferences/api and add it in HTPC Suite")
-CONSOLES = {"nes": "NES", "snes": "SNES", "n64": "N64", "gba": "GBA", "gb": "Game Boy", "gbc": "Game Boy Color", "nds": "DS",
-            "n3ds": "3DS", "gc": "GameCube", "wii": "Wii", "wiiu": "Wii U", "ps2": "PS2", "psx": "PS1", "psp": "PSP", "switch": "Switch"}
+REJECTED_TEXT = (
+    "SteamGridDB turned down the API key, so no new art was downloaded. Get a new key at "
+    "steamgriddb.com/profile/preferences/api and add it in HTPC Suite"
+)
+CONSOLES = {
+    "nes": "NES",
+    "snes": "SNES",
+    "n64": "N64",
+    "gba": "GBA",
+    "gb": "Game Boy",
+    "gbc": "Game Boy Color",
+    "nds": "DS",
+    "n3ds": "3DS",
+    "gc": "GameCube",
+    "wii": "Wii",
+    "wiiu": "Wii U",
+    "ps2": "PS2",
+    "psx": "PS1",
+    "psp": "PSP",
+    "switch": "Switch",
+}
 BACKUP = SHARE / "steam-games-backup"
 # The Steam library collection each console's games go in
-COLLECTIONS = {"nes": "NES", "snes": "SNES", "n64": "Nintendo 64", "gb": "Game Boy", "gbc": "Game Boy Color", "gba": "Game Boy Advance",
-               "nds": "Nintendo DS", "n3ds": "Nintendo 3DS", "gc": "GameCube", "wii": "Wii", "wiiu": "Wii U", "switch": "Switch",
-               "psx": "PlayStation", "ps2": "PlayStation 2", "psp": "PSP"}
+COLLECTIONS = {
+    "nes": "NES",
+    "snes": "SNES",
+    "n64": "Nintendo 64",
+    "gb": "Game Boy",
+    "gbc": "Game Boy Color",
+    "gba": "Game Boy Advance",
+    "nds": "Nintendo DS",
+    "n3ds": "Nintendo 3DS",
+    "gc": "GameCube",
+    "wii": "Wii",
+    "wiiu": "Wii U",
+    "switch": "Switch",
+    "psx": "PlayStation",
+    "ps2": "PlayStation 2",
+    "psp": "PSP",
+}
 PLATFORM = "windows" if WINDOWS else "linux"
 SGDB = os.environ.get("HTPC_SUITE_SGDB", "https://www.steamgriddb.com/api/v2")
 ART = {
@@ -53,8 +97,14 @@ ART = {
     "icon": ("_icon", "icons", ""),
 }
 # winget's Links folders come first since portable programs keep the same path there across updates
-WINDOWS_DIRS = [str(LOCALAPPDATA / "Microsoft/WinGet/Links"), "C:/Program Files/WinGet/Links", "C:/RetroArch-Win64",
-                "C:/Program Files", "C:/Program Files (x86)", str(LOCALAPPDATA / "Programs")]
+WINDOWS_DIRS = [
+    str(LOCALAPPDATA / "Microsoft/WinGet/Links"),
+    "C:/Program Files/WinGet/Links",
+    "C:/RetroArch-Win64",
+    "C:/Program Files",
+    "C:/Program Files (x86)",
+    str(LOCALAPPDATA / "Programs"),
+]
 
 
 def steam_root():
@@ -194,10 +244,24 @@ def shortcut(item, spec, values, category):
 
 def new_entry(appid, w):
     return {
-        "appid": vdf.signed(appid), "appname": "", "exe": "", "StartDir": "", "icon": "",
-        "ShortcutPath": "", "LaunchOptions": "", "IsHidden": 0, "AllowDesktopConfig": 1, "AllowOverlay": 1,
-        "OpenVR": 0, "Devkit": 0, "DevkitGameID": "", "DevkitOverrideAppID": 0, "LastPlayTime": 0,
-        "FlatpakAppID": "", "sortas": "", "tags": {"0": w["category"]} if w["category"] else {},
+        "appid": vdf.signed(appid),
+        "appname": "",
+        "exe": "",
+        "StartDir": "",
+        "icon": "",
+        "ShortcutPath": "",
+        "LaunchOptions": "",
+        "IsHidden": 0,
+        "AllowDesktopConfig": 1,
+        "AllowOverlay": 1,
+        "OpenVR": 0,
+        "Devkit": 0,
+        "DevkitGameID": "",
+        "DevkitOverrideAppID": 0,
+        "LastPlayTime": 0,
+        "FlatpakAppID": "",
+        "sortas": "",
+        "tags": {"0": w["category"]} if w["category"] else {},
     }
 
 
@@ -298,8 +362,9 @@ class SteamClosed:
     def __exit__(self, *exc):
         if self.was_running:
             flags = {"creationflags": 0x00000008} if WINDOWS else {"start_new_session": True}
-            subprocess.Popen(steam_command() + ["-silent", "-bigpicture"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, **flags)
+            subprocess.Popen(
+                steam_command() + ["-silent", "-bigpicture"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags
+            )
 
 
 def api_key():
@@ -461,7 +526,7 @@ def place_layout(account, folder, record):
         configset = controller_configs(account) / f"configset_{f.stem}.vdf"
         current = configset.read_text(encoding="utf-8") if configset.exists() else '"controller_config"\n{\n}\n'
         if f'"{folder}"' not in current:
-            configset.write_text(current[:current.rstrip().rfind("}")] + configset_entry(folder) + "}\n", encoding="utf-8")
+            configset.write_text(current[: current.rstrip().rfind("}")] + configset_entry(folder) + "}\n", encoding="utf-8")
     placed = record.setdefault("layouts", {}).setdefault(account.name, [])
     if folder not in placed:
         placed.append(folder)
@@ -617,8 +682,11 @@ def place_collections(account, want, record):
         return not any(w.get("collection") for w in want.values())
     data = json.loads(path.read_text(encoding="utf-8"))
     where = {item[0]: i for i, item in enumerate(data)}
-    live = {item[0]: json.loads(item[1]["value"]) for item in data
-            if item[0].startswith("user-collections.") and not item[1].get("is_deleted") and item[1].get("value")}
+    live = {
+        item[0]: json.loads(item[1]["value"])
+        for item in data
+        if item[0].startswith("user-collections.") and not item[1].get("is_deleted") and item[1].get("value")
+    }
     by_name = {c["name"].upper(): key for key, c in live.items()}
     mine = record.setdefault("collections", {}).setdefault(account.name, {})
     groups = {}
@@ -648,8 +716,17 @@ def place_collections(account, want, record):
         changed = True
         coll.update(added=added, removed=removed)
         stamp = int(time.time())
-        entry = [key, {"key": key, "timestamp": stamp, "value": json.dumps(coll, separators=(",", ":")), "version": str(stamp),
-                       "conflictResolutionMethod": "custom", "strMethodId": "union-collections"}]
+        entry = [
+            key,
+            {
+                "key": key,
+                "timestamp": stamp,
+                "value": json.dumps(coll, separators=(",", ":")),
+                "version": str(stamp),
+                "conflictResolutionMethod": "custom",
+                "strMethodId": "union-collections",
+            },
+        ]
         if not added and key.startswith("user-collections.htpc-"):
             entry[1]["is_deleted"] = True
         if key in where:
@@ -737,7 +814,7 @@ def move_to_local_ids(account, shortcuts, want, record):
         entry = shortcuts[index[old]]
         entry["appid"] = vdf.signed(new)
         for name in names:
-            rest = name[len(str(old)):]
+            rest = name[len(str(old)) :]
             if name.startswith(str(old)) and not rest[:1].isdigit():
                 target = grid / f"{new}{rest}"
                 if not target.exists():
@@ -746,7 +823,7 @@ def move_to_local_ids(account, shortcuts, want, record):
         if entry.get(icon):
             folder, name = os.path.split(entry[icon])
             if name.startswith(f"{old}_"):
-                entry[icon] = os.path.join(folder, f"{new}{name[len(str(old)):]}")
+                entry[icon] = os.path.join(folder, f"{new}{name[len(str(old)) :]}")
         mine[str(new)] = mine.pop(str(old))
         for part in ("art", "steam_input"):
             kept = record.get(part, {}).get(account.name, {})
@@ -754,7 +831,7 @@ def move_to_local_ids(account, shortcuts, want, record):
                 kept[str(new)] = kept.pop(str(old))
         for placed in record.get("art", {}).get(account.name, {}).get(str(new), {}).values():
             if (placed.get("file") or "").startswith(str(old)):
-                placed["file"] = f"{new}{placed['file'][len(str(old)):]}"
+                placed["file"] = f"{new}{placed['file'][len(str(old)) :]}"
     # Steam keeps a shortcut's Steam Input choice under its unsigned id and its play time under its signed one
     path = account / "config/localconfig.vdf"
     if path.exists():
@@ -841,8 +918,14 @@ def apply(manifest, art=True, only=None):
                 place_layout(account, layout_folder(w["fields"]["appname"]), record)
             place_nintendo_pads(account, todo, record)
             # Collections take every game since a game left out would be taken out of its collection
-            missing = [what for what, done in (("collections", place_collections(account, want, record)),
-                                               ("Steam Input choices", place_steam_input(account, todo, record))) if not done]
+            missing = [
+                what
+                for what, done in (
+                    ("collections", place_collections(account, want, record)),
+                    ("Steam Input choices", place_steam_input(account, todo, record)),
+                )
+                if not done
+            ]
             if missing:
                 record.setdefault("unfinished", {})[account.name] = missing
                 print(f"Steam hasn't set up the {' and '.join(missing)} for Steam account {account.name} yet, so they're added later")
@@ -965,7 +1048,7 @@ def capture(manifest):
                     continue
                 path = on_exe.groupdict().get("rom") or on_options.groupdict().get("rom") or ""
                 if path.startswith(folder + os.sep):
-                    found = (name, path[len(folder) + 1:])
+                    found = (name, path[len(folder) + 1 :])
                     break
             pin = pins.get(appid, {})
             if found:
@@ -1005,8 +1088,13 @@ def new_games(manifest):
             if not title or exe is None:
                 continue
             taken.add(title.lower())
-            found.append((title, f"[[game]]\ntitle = {toml_string(title)}\nsystem = {toml_string(key)}\n"
-                                 f"rom = {toml_string(entry.name)}\nappid = {vdf.shortcut_id(exe, title)}\n"))
+            found.append(
+                (
+                    title,
+                    f"[[game]]\ntitle = {toml_string(title)}\nsystem = {toml_string(key)}\n"
+                    f"rom = {toml_string(entry.name)}\nappid = {vdf.shortcut_id(exe, title)}\n",
+                )
+            )
     return found
 
 
@@ -1026,8 +1114,7 @@ def missing(manifest=MANIFEST):
     have = [set(by_appid(read_shortcuts(a)[1])) for a in accounts() if done.get(a.name)]
     if not have:
         return []
-    out = [(w["fields"]["appname"], False) for appid, w in wanted(load_manifest(manifest)).items()
-           if any(appid not in ids for ids in have)]
+    out = [(w["fields"]["appname"], False) for appid, w in wanted(load_manifest(manifest)).items() if any(appid not in ids for ids in have)]
     return sorted(out + [(t, True) for t, _ in new_games(manifest)], key=lambda g: g[0].lower())
 
 

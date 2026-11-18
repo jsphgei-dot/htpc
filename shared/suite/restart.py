@@ -34,8 +34,7 @@ WINDOWS_EXES = {
     "Brave.Brave": ("brave.exe",),
     "AntiMicroX.antimicrox": ("antimicrox.exe",),
 }
-NAMES = {"com.brave.Browser": "Brave", "Brave.Brave": "Brave",
-         "io.github.antimicrox.antimicrox": "AntiMicroX", "AntiMicroX.antimicrox": "AntiMicroX"}
+NAMES = {"com.brave.Browser": "Brave", "Brave.Brave": "Brave", "io.github.antimicrox.antimicrox": "AntiMicroX", "AntiMicroX.antimicrox": "AntiMicroX"}
 
 
 # What an update changes: a flatpak app or a launcher script on Linux, or program names on Windows
@@ -103,13 +102,29 @@ def linux_table():
 
 
 def windows_table():
-    out = subprocess.run(["powershell", "-NoProfile", "-Command",
-                          "Get-CimInstance Win32_Process | Select-Object Name,ProcessId,ParentProcessId,CommandLine,"
-                          "ExecutablePath | ConvertTo-Json -Compress"], capture_output=True, text=True, **NO_WINDOW).stdout
+    out = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "Get-CimInstance Win32_Process | Select-Object Name,ProcessId,ParentProcessId,CommandLine,ExecutablePath | ConvertTo-Json -Compress",
+        ],
+        capture_output=True,
+        text=True,
+        **NO_WINDOW,
+    ).stdout
     rows = json.loads(out or "[]")
     rows = [rows] if isinstance(rows, dict) else rows
-    return {r["ProcessId"]: Proc(r["ProcessId"], r["ParentProcessId"], (r.get("Name") or "").lower(),
-                                 command=r.get("CommandLine") or "", path=r.get("ExecutablePath") or "") for r in rows}
+    return {
+        r["ProcessId"]: Proc(
+            r["ProcessId"],
+            r["ParentProcessId"],
+            (r.get("Name") or "").lower(),
+            command=r.get("CommandLine") or "",
+            path=r.get("ExecutablePath") or "",
+        )
+        for r in rows
+    }
 
 
 # The bwrap process of each flatpak app instance and the app it runs
@@ -203,11 +218,10 @@ def linux_origin(name, table, start, app):
         parent = chain[top + 1].pid if top + 1 < len(chain) else 0
         return Running(name, chain[top].pid, [], argv=p.argv[1:], env=environ(parent), cwd=cwd(p.pid))
     inner = table[start].argv
-    inner = inner[inner.index("--") + 1:] if "--" in inner else []
+    inner = inner[inner.index("--") + 1 :] if "--" in inner else []
     if not app or not inner:
         return None
-    return Running(name, start, [], argv=["flatpak", "run", f"--command={inner[0]}", app, *inner[1:]],
-                   env=environ(table[start].ppid), cwd=cwd(start))
+    return Running(name, start, [], argv=["flatpak", "run", f"--command={inner[0]}", app, *inner[1:]], env=environ(table[start].ppid), cwd=cwd(start))
 
 
 def find_linux(target, table, instances):
@@ -303,13 +317,19 @@ def start(r):
         if WINDOWS:
             os.startfile(url)
         else:
-            subprocess.Popen(steam_games.steam_command() + [url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+            subprocess.Popen(
+                steam_games.steam_command() + [url],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
     elif WINDOWS:
         subprocess.Popen(r.command, cwd=r.cwd, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
     else:
-        subprocess.Popen(r.argv, env=r.env, cwd=r.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen(
+            r.argv, env=r.env, cwd=r.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+        )
     print(f"Started {r.name} again")
 
 

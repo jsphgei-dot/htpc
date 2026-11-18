@@ -38,16 +38,28 @@ class RomLinks(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.share = self.tmp / "share"
         self.roms = self.tmp / "roms"
-        for rel in ("NDS ROMs/Kart/KART_01.nds", "NDS ROMs/DSi_Bios/b.nds", "Wii U ROMs/Game A [Game] [1]/title.tmd",
-                    "Wii U ROMs/Game A [Update] [2]/title.tmd", "GBA ROMs/Zelda.gba", "GBA ROMs/readme.txt"):
+        for rel in (
+            "NDS ROMs/Kart/KART_01.nds",
+            "NDS ROMs/DSi_Bios/b.nds",
+            "Wii U ROMs/Game A [Game] [1]/title.tmd",
+            "Wii U ROMs/Game A [Update] [2]/title.tmd",
+            "GBA ROMs/Zelda.gba",
+            "GBA ROMs/readme.txt",
+        ):
             touch(self.share / rel)
 
     def conf(self, **extra):
-        conf = {"share": str(self.share), "roms": str(self.roms), "skip": [], "renames": {}, "rule": [
-            {"folder": "NDS ROMs", "system": "nds", "match": ["*.nds"], "recursive": True, "name": "folder", "exclude": ["DSi_Bios"]},
-            {"folder": "Wii U ROMs", "system": "wiiu/roms", "dirs": "title.tmd", "match": ["*[[]Game]*"]},
-            {"folder": "GBA ROMs", "system": "gba", "match": ["*.gba"]},
-        ]}
+        conf = {
+            "share": str(self.share),
+            "roms": str(self.roms),
+            "skip": [],
+            "renames": {},
+            "rule": [
+                {"folder": "NDS ROMs", "system": "nds", "match": ["*.nds"], "recursive": True, "name": "folder", "exclude": ["DSi_Bios"]},
+                {"folder": "Wii U ROMs", "system": "wiiu/roms", "dirs": "title.tmd", "match": ["*[[]Game]*"]},
+                {"folder": "GBA ROMs", "system": "gba", "match": ["*.gba"]},
+            ],
+        }
         conf.update(extra)
         return conf
 
@@ -86,7 +98,7 @@ def disc(path, magic_at, magic, rvz=False):
     base = 0x58 if rvz else 0
     if rvz:
         head[:4] = b"RVZ\x01"
-    head[base + magic_at:base + magic_at + 4] = magic
+    head[base + magic_at : base + magic_at + 4] = magic
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(bytes(head))
 
@@ -115,8 +127,7 @@ class RomLinkGuesses(unittest.TestCase):
         conf = {"share": str(self.share), "roms": str(self.tmp / "roms"), "skip": [], "renames": {}, "rule": []}
         conf["rule"] = rom_links.guessed_rules(conf["share"], [])
         names = {os.path.relpath(l, conf["roms"]).replace(os.sep, "/") for l in rom_links.plan(conf)}
-        self.assertEqual(names, {"gc/Melee.iso", "gc/Pikmin.rvz", "gc/Unknown.iso", "wii/Wii Sports.iso", "wii/Galaxy.rvz",
-                                 "snes/Mario World.sfc"})
+        self.assertEqual(names, {"gc/Melee.iso", "gc/Pikmin.rvz", "gc/Unknown.iso", "wii/Wii Sports.iso", "wii/Galaxy.rvz", "snes/Mario World.sfc"})
 
     def test_a_disc_header_lost_to_the_network_keeps_the_game_where_it_was(self):
         conf = {"share": str(self.share), "roms": str(self.tmp / "roms"), "skip": [], "renames": {}, "rule": []}
@@ -190,21 +201,30 @@ appid = 2
 
     def test_open_steam_leaves_them_pending(self):
         pending = self.tmp / "pending.json"
-        with mock.patch.object(steam_games, "PENDING", pending), mock.patch.object(steam_games, "steam_running", return_value=True), \
-                mock.patch.object(steam_games, "apply") as apply:
+        with (
+            mock.patch.object(steam_games, "PENDING", pending),
+            mock.patch.object(steam_games, "steam_running", return_value=True),
+            mock.patch.object(steam_games, "apply") as apply,
+        ):
             self.assertEqual(steam_games.sync(str(self.manifest)), ["Luigi's Mansion (GameCube)"])
             apply.assert_not_called()
             self.assertEqual(steam_games.pending(), ["Luigi's Mansion (GameCube)"])
-        with mock.patch.object(steam_games, "PENDING", pending), mock.patch.object(steam_games, "steam_running", return_value=False), \
-                mock.patch.object(steam_games, "apply") as apply:
+        with (
+            mock.patch.object(steam_games, "PENDING", pending),
+            mock.patch.object(steam_games, "steam_running", return_value=False),
+            mock.patch.object(steam_games, "apply") as apply,
+        ):
             steam_games.sync(str(self.manifest))
             apply.assert_called_once()
 
     def test_automatic_detection_off_finds_nothing_by_itself(self):
         off = self.tmp / "no-auto-scan"
         touch(off)
-        with mock.patch.object(steam_games, "PENDING", self.tmp / "pending.json"), mock.patch.object(steam_games, "NO_AUTO_SCAN", off), \
-                mock.patch.object(steam_games, "steam_running", return_value=True):
+        with (
+            mock.patch.object(steam_games, "PENDING", self.tmp / "pending.json"),
+            mock.patch.object(steam_games, "NO_AUTO_SCAN", off),
+            mock.patch.object(steam_games, "steam_running", return_value=True),
+        ):
             self.assertEqual(steam_games.sync(str(self.manifest)), [])
             self.assertEqual(steam_games.sync(str(self.manifest), scan=True), ["Luigi's Mansion (GameCube)"])
 
@@ -214,9 +234,11 @@ appid = 2
         touch(self.tmp / "l/dolphin-emu.sh")
         self.manifest.write_text(self.manifest.read_text().replace('launchers = "/l"', f'launchers = "{self.tmp / "l"}"'))
         app = steam_games.local_id(1)
-        with mock.patch.object(steam_games, "RECORD", self.tmp / "record.json"), \
-                mock.patch.object(steam_games, "accounts", return_value=[account]), \
-                mock.patch.object(steam_games, "read_shortcuts", return_value=(None, {"0": {"appid": app}})):
+        with (
+            mock.patch.object(steam_games, "RECORD", self.tmp / "record.json"),
+            mock.patch.object(steam_games, "accounts", return_value=[account]),
+            mock.patch.object(steam_games, "read_shortcuts", return_value=(None, {"0": {"appid": app}})),
+        ):
             steam_games.write_json(steam_games.RECORD, {"shortcuts": {"5": {str(app): {"how": "added"}}}})
             self.assertEqual(steam_games.missing(str(self.manifest)), [("Luigi's Mansion (GameCube)", True), ("Super Smash Bros. Melee", False)])
             with mock.patch.object(steam_games, "apply") as apply:
@@ -230,24 +252,31 @@ class ShareHost(unittest.TestCase):
     def test_tailscale_name_wins_over_a_router_that_answers_every_name(self):
         import suite_core
 
-        with mock.patch.object(suite_core, "tailscale_peer", return_value="100.64.0.1"), \
-                mock.patch.object(suite_core.socket, "gethostbyname", return_value="192.168.1.1"), \
-                mock.patch.object(suite_core, "smb_open", side_effect=lambda a: a == "100.64.0.1"):
+        with (
+            mock.patch.object(suite_core, "tailscale_peer", return_value="100.64.0.1"),
+            mock.patch.object(suite_core.socket, "gethostbyname", return_value="192.168.1.1"),
+            mock.patch.object(suite_core, "smb_open", side_effect=lambda a: a == "100.64.0.1"),
+        ):
             self.assertEqual(suite_core.find_share_host("redacted"), "100.64.0.1")
 
     def test_sleeping_tailscale_device_still_wins(self):
         import suite_core
 
-        with mock.patch.object(suite_core, "tailscale_peer", return_value="100.64.0.1"), \
-                mock.patch.object(suite_core, "smb_open", return_value=False):
+        with (
+            mock.patch.object(suite_core, "tailscale_peer", return_value="100.64.0.1"),
+            mock.patch.object(suite_core, "smb_open", return_value=False),
+        ):
             self.assertEqual(suite_core.find_share_host("redacted"), "100.64.0.1")
 
     def test_unknown_server_keeps_its_name(self):
         import suite_core
 
-        with mock.patch.object(suite_core, "tailscale_peer", return_value=None), \
-                mock.patch.object(suite_core.socket, "gethostbyname", return_value="192.168.1.1"), \
-                mock.patch.object(suite_core, "smb_open", return_value=False), mock.patch.object(suite_core.shutil, "which", return_value=None):
+        with (
+            mock.patch.object(suite_core, "tailscale_peer", return_value=None),
+            mock.patch.object(suite_core.socket, "gethostbyname", return_value="192.168.1.1"),
+            mock.patch.object(suite_core, "smb_open", return_value=False),
+            mock.patch.object(suite_core.shutil, "which", return_value=None),
+        ):
             self.assertEqual(suite_core.find_share_host("fileserver"), "fileserver")
 
 
@@ -287,14 +316,22 @@ class FlatpakOverrides(unittest.TestCase):
         import suite_core
 
         tmp = Path(tempfile.mkdtemp())
-        release = {"assets": [{"name": "evdevhook2-v1-x86_64.AppImage", "browser_download_url": "app"},
-                              {"name": "evdevhook2-v1-x86_64.AppImage.sha256", "browser_download_url": "sum"}]}
+        release = {
+            "assets": [
+                {"name": "evdevhook2-v1-x86_64.AppImage", "browser_download_url": "app"},
+                {"name": "evdevhook2-v1-x86_64.AppImage.sha256", "browser_download_url": "sum"},
+            ]
+        }
 
         def fake_download(url, dest, mode=None):
             touch(Path(dest), "program" if url == "app" else "0" * 64 + "  evdevhook2-v1-x86_64.AppImage\n")
 
-        with mock.patch.object(suite_core, "SHARE", tmp), mock.patch.object(suite_core, "MOTION_SERVER", tmp / "evdevhook2.AppImage"), \
-                mock.patch.object(suite_core, "fetch_json", return_value=release), mock.patch.object(suite_core, "download", side_effect=fake_download):
+        with (
+            mock.patch.object(suite_core, "SHARE", tmp),
+            mock.patch.object(suite_core, "MOTION_SERVER", tmp / "evdevhook2.AppImage"),
+            mock.patch.object(suite_core, "fetch_json", return_value=release),
+            mock.patch.object(suite_core, "download", side_effect=fake_download),
+        ):
             with self.assertRaises(suite_core.SuiteError):
                 suite_core.fetch_motion_server()
             self.assertFalse((tmp / "evdevhook2.AppImage").exists())
@@ -308,8 +345,10 @@ class FlatpakOverrides(unittest.TestCase):
                 self.assertEqual(suite_core.Steam.outdated([steam]), {"steam"})
             with mock.patch.object(suite_core, "installed_flatpaks", return_value=set()):
                 self.assertEqual(suite_core.Steam.outdated([steam]), set())
-        with mock.patch.object(suite_core.shutil, "which", return_value="/usr/bin/rpm-ostree"), \
-                mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}):
+        with (
+            mock.patch.object(suite_core.shutil, "which", return_value="/usr/bin/rpm-ostree"),
+            mock.patch.object(suite_core, "installed_flatpaks", return_value={"com.valvesoftware.Steam"}),
+        ):
             self.assertEqual(suite_core.Steam.outdated([steam]), set())
 
     @unittest.skipIf(sys.platform == "win32", "Steam is a winget program on Windows, never a flatpak")
@@ -330,11 +369,13 @@ class FlatpakOverrides(unittest.TestCase):
         import suite_core
 
         steam = suite_core.BY_KEY["steam"]
-        with mock.patch.object(suite_core, "kinds_outdated", return_value={"steam"}), \
-                mock.patch.object(suite_core, "needs_outdated", return_value=set()), \
-                mock.patch.object(suite_core, "existing_change", return_value="changes Steam"), \
-                mock.patch.object(suite_core, "repoint_steam", return_value=[]), \
-                mock.patch.object(suite_core.Steam, "update") as update:
+        with (
+            mock.patch.object(suite_core, "kinds_outdated", return_value={"steam"}),
+            mock.patch.object(suite_core, "needs_outdated", return_value=set()),
+            mock.patch.object(suite_core, "existing_change", return_value="changes Steam"),
+            mock.patch.object(suite_core, "repoint_steam", return_value=[]),
+            mock.patch.object(suite_core.Steam, "update") as update,
+        ):
             suite_core.update()
             update.assert_not_called()
             suite_core.update(confirmed=True)
@@ -351,20 +392,25 @@ class FlatpakOverrides(unittest.TestCase):
         (flatpak_root / "userdata/1/config/shortcuts.vdf").write_bytes(b"\x01icon\x00" + str(old_icon).encode() + b"\x00\x08")
         touch(tmp / "files/steam-autostart/steam.desktop", "Exec=flatpak run com.valvesoftware.Steam steam://open/bigpicture\n")
         closed = mock.MagicMock()
-        with mock.patch.object(suite_core, "HOME", tmp), mock.patch.object(suite_core, "FILES", tmp / "files"), \
-                mock.patch.object(suite_core, "FLATPAK_STEAM_ROOT", flatpak_root), \
-                mock.patch.object(suite_core, "FLATPAK_STEAM_APP", tmp / ".var/app/com.valvesoftware.Steam"), \
-                mock.patch.object(suite_core, "elevate") as elevate, \
-                mock.patch.object(suite_core, "installed_flatpaks", return_value=set()), \
-                mock.patch.object(suite_core.shutil, "which", return_value="/usr/bin/steam"), \
-                mock.patch.dict(sys.modules, {"steam_games": mock.Mock(SteamClosed=closed)}):
+        with (
+            mock.patch.object(suite_core, "HOME", tmp),
+            mock.patch.object(suite_core, "FILES", tmp / "files"),
+            mock.patch.object(suite_core, "FLATPAK_STEAM_ROOT", flatpak_root),
+            mock.patch.object(suite_core, "FLATPAK_STEAM_APP", tmp / ".var/app/com.valvesoftware.Steam"),
+            mock.patch.object(suite_core, "elevate") as elevate,
+            mock.patch.object(suite_core, "installed_flatpaks", return_value=set()),
+            mock.patch.object(suite_core.shutil, "which", return_value="/usr/bin/steam"),
+            mock.patch.dict(sys.modules, {"steam_games": mock.Mock(SteamClosed=closed)}),
+        ):
             suite_core.Steam.update(suite_core.BY_KEY["steam"])
         elevate.assert_called_once_with(["enable", "steam"])
         closed.return_value.__enter__.assert_called_once()
         self.assertTrue((tmp / ".local/share/Steam/userdata/1/config/localconfig.vdf").exists())
         self.assertFalse(flatpak_root.exists())
-        self.assertEqual((tmp / ".local/share/Steam/userdata/1/config/shortcuts.vdf").read_bytes(),
-                         b"\x01icon\x00" + str(tmp / ".local/share/Steam/userdata/1/config/grid/7_icon.png").encode() + b"\x00\x08")
+        self.assertEqual(
+            (tmp / ".local/share/Steam/userdata/1/config/shortcuts.vdf").read_bytes(),
+            b"\x01icon\x00" + str(tmp / ".local/share/Steam/userdata/1/config/grid/7_icon.png").encode() + b"\x00\x08",
+        )
         self.assertEqual((tmp / "files/steam-autostart/steam.desktop").read_text(), "Exec=/usr/bin/steam steam://open/bigpicture\n")
 
     @unittest.skipIf(sys.platform == "win32", "distribution packages are Linux only")
@@ -372,8 +418,10 @@ class FlatpakOverrides(unittest.TestCase):
         import suite_core
 
         phone = suite_core.BY_KEY["phone-screen"]
-        with mock.patch.object(suite_core.shutil, "which", side_effect=lambda cmd, path=None: None if cmd == "distrobox" else cmd), \
-                mock.patch.object(suite_core, "elevate") as elevate:
+        with (
+            mock.patch.object(suite_core.shutil, "which", side_effect=lambda cmd, path=None: None if cmd == "distrobox" else cmd),
+            mock.patch.object(suite_core, "elevate") as elevate,
+        ):
             suite_core.install_needs(phone)
             self.assertEqual(suite_core.missing_tools(phone), ["distrobox"])
         elevate.assert_called_once_with(["packages", "distrobox"])
@@ -383,8 +431,10 @@ class FlatpakOverrides(unittest.TestCase):
         import suite_core
 
         phone = suite_core.BY_KEY["phone-screen"]
-        with mock.patch.object(suite_core.shutil, "which", return_value=None), \
-                mock.patch.object(suite_core, "all_states", return_value={phone.key: True}):
+        with (
+            mock.patch.object(suite_core.shutil, "which", return_value=None),
+            mock.patch.object(suite_core, "all_states", return_value={phone.key: True}),
+        ):
             self.assertEqual(suite_core.needs_outdated([phone]), {phone.key})
 
     def test_wayland_left_on_is_missing(self):
@@ -405,17 +455,21 @@ class WindowRules(unittest.TestCase):
         rc = tmp / "home/.config/kwinrulesrc"
         rc.parent.mkdir(parents=True)
         rc.write_text("[General]\ncount=2\nrules=mine,cemu-tv\n\n[mine]\nDescription=Mine\nwmclass=foo\n\n[cemu-tv]\nDescription=old\n")
-        with mock.patch.object(suite_core, "FILES", tmp / "files"), mock.patch.object(suite_core, "HOME", tmp / "home"), \
-                mock.patch.object(suite_core, "SETTINGS_BASE", tmp / "base"), \
-                mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")):
+        with (
+            mock.patch.object(suite_core, "FILES", tmp / "files"),
+            mock.patch.object(suite_core, "HOME", tmp / "home"),
+            mock.patch.object(suite_core, "SETTINGS_BASE", tmp / "base"),
+            mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")),
+        ):
             kind = suite_core.KwinRules
             self.assertFalse(kind.state(c))
             kind.enable(c, {})
             self.assertTrue(kind.state(c))
             self.assertTrue(Path(f"{rc}{suite_core.BACKUP}").exists())
             cp = kind._load(rc)
-            self.assertEqual(kind._rules(cp), ["melonds-bottom-screen", "azahar-bottom-screen", "melonds-fullscreen",
-                                               "cemu-gamepad-screen", "cemu-tv", "mine"])
+            self.assertEqual(
+                kind._rules(cp), ["melonds-bottom-screen", "azahar-bottom-screen", "melonds-fullscreen", "cemu-gamepad-screen", "cemu-tv", "mine"]
+            )
             self.assertEqual(cp["cemu-gamepad-screen"]["wmclass"], "Cemu")
             self.assertEqual(cp["General"]["count"], "6")
             kind.disable(c)
@@ -424,7 +478,6 @@ class WindowRules(unittest.TestCase):
             self.assertEqual(cp["mine"]["Description"], "Mine")
             self.assertFalse(cp.has_section("cemu-tv"))
             self.assertFalse(Path(f"{rc}{suite_core.BACKUP}").exists())
-
 
     def test_a_newer_suite_changes_only_rules_left_as_they_were(self):
         import suite_core
@@ -436,17 +489,19 @@ class WindowRules(unittest.TestCase):
         touch(staged, old)
         rc = tmp / "home/.config/kwinrulesrc"
         touch(rc, "[General]\ncount=1\nrules=mine\n\n[mine]\nDescription=Mine\n")
-        with mock.patch.object(suite_core, "FILES", tmp / "files"), mock.patch.object(suite_core, "HOME", tmp / "home"), \
-                mock.patch.object(suite_core, "SETTINGS_BASE", tmp / "base"), \
-                mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")):
+        with (
+            mock.patch.object(suite_core, "FILES", tmp / "files"),
+            mock.patch.object(suite_core, "HOME", tmp / "home"),
+            mock.patch.object(suite_core, "SETTINGS_BASE", tmp / "base"),
+            mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")),
+        ):
             kind = suite_core.KwinRules
             kind.enable(c, {})
             cp = kind._load(rc)
             cp["b"]["wmclass"] = "changed"
             with open(rc, "w") as f:
                 cp.write(f, space_around_delimiters=False)
-            staged.write_text("[new]\nDescription=New\n\n[a]\nDescription=A\nwmclass=a2\n\n"
-                              "[b]\nDescription=B\nwmclass=b2\n")
+            staged.write_text("[new]\nDescription=New\n\n[a]\nDescription=A\nwmclass=a2\n\n[b]\nDescription=B\nwmclass=b2\n")
             kind.refresh(c)
             cp = kind._load(rc)
             self.assertEqual(kind._rules(cp), ["new", "a", "b", "mine"])
@@ -466,9 +521,12 @@ class WindowRules(unittest.TestCase):
         touch(staged, "[a]\nDescription=A\n\n[b]\nDescription=B\n")
         rc = tmp / "home/.config/kwinrulesrc"
         touch(rc, "[General]\nOrder=a,mine,b\n\n[a]\nDescription=A\n\n[b]\nDescription=B\n\n[mine]\nDescription=Mine\n")
-        with mock.patch.object(suite_core, "FILES", tmp / "files"), mock.patch.object(suite_core, "HOME", tmp / "home"), \
-                mock.patch.object(suite_core, "SETTINGS_BASE", tmp / "base"), \
-                mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")):
+        with (
+            mock.patch.object(suite_core, "FILES", tmp / "files"),
+            mock.patch.object(suite_core, "HOME", tmp / "home"),
+            mock.patch.object(suite_core, "SETTINGS_BASE", tmp / "base"),
+            mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout="")),
+        ):
             kind = suite_core.KwinRules
             self.assertTrue(kind.state(c))
             kind.disable(c)
@@ -486,8 +544,9 @@ class SettingsMerge(unittest.TestCase):
         base = "[Core]\nA = 1\nB = 1\nGone = 1\n\n[Other]\nX = 1\n"
         new = "[Core]\nA = 2\nB = 2\nAdded = 1\n\n[Other]\nX = 1\n\n[Fresh]\nY = 1\n"
         live = "[Core]\nA=1\nB = 5\nGone = 1\nMine = 3\n\n[Other]\nX = 1\n"
-        self.assertEqual(settings_merge.merge("Dolphin.ini", base, new, live),
-                         "[Core]\nA = 2\nB = 5\nMine = 3\nAdded = 1\n\n[Other]\nX = 1\n\n[Fresh]\nY = 1\n")
+        self.assertEqual(
+            settings_merge.merge("Dolphin.ini", base, new, live), "[Core]\nA = 2\nB = 5\nMine = 3\nAdded = 1\n\n[Other]\nX = 1\n\n[Fresh]\nY = 1\n"
+        )
 
     def test_xml_takes_new_leaves_and_keeps_changed_ones(self):
         import settings_merge
@@ -505,10 +564,8 @@ class ShippedPins(unittest.TestCase):
     def test_art_download_follows_the_shipped_steamgriddb_game(self):
         tmp = Path(tempfile.mkdtemp())
         shipped, local = tmp / "shipped.toml", tmp / "local.toml"
-        touch(shipped, '[[app]]\ntitle = "Switchfin"\nappid = 1\nsgdb = 5\nart = { icon = 9 }\n\n'
-                                              '[[game]]\ntitle = "Mine"\nappid = 2\n')
-        touch(local, '[[app]]\ntitle = "Switchfin"\nappid = 1\nsgdb = 7\n\n'
-                                          '[[game]]\ntitle = "Mine"\nappid = 2\nsgdb = 3\n')
+        touch(shipped, '[[app]]\ntitle = "Switchfin"\nappid = 1\nsgdb = 5\nart = { icon = 9 }\n\n[[game]]\ntitle = "Mine"\nappid = 2\n')
+        touch(local, '[[app]]\ntitle = "Switchfin"\nappid = 1\nsgdb = 7\n\n[[game]]\ntitle = "Mine"\nappid = 2\nsgdb = 3\n')
         steam_games.follow_shipped(local, shipped)
         m = steam_games.load_manifest(local)
         self.assertEqual([(e["sgdb"], e.get("art")) for e in m["app"]], [(5, {"icon": 9})])
@@ -540,10 +597,13 @@ class SteamGames(unittest.TestCase):
         touch(tmp / "gc/A.iso")
         touch(tmp / "nds/B.nds")
         spec = lambda app: {steam_games.PLATFORM: {"exe": "flatpak", "options": f'run {app} "{{rom}}"', "flatpak": app}}
-        m = {"roms": str(tmp), "launchers": "", "app": [],
-             "systems": {"gc": spec("org.DolphinEmu.dolphin-emu"), "nds": spec("net.kuribo64.melonDS")},
-             "game": [{"title": "A", "system": "gc", "rom": "A.iso", "appid": 1},
-                      {"title": "B", "system": "nds", "rom": "B.nds", "appid": 2}]}
+        m = {
+            "roms": str(tmp),
+            "launchers": "",
+            "app": [],
+            "systems": {"gc": spec("org.DolphinEmu.dolphin-emu"), "nds": spec("net.kuribo64.melonDS")},
+            "game": [{"title": "A", "system": "gc", "rom": "A.iso", "appid": 1}, {"title": "B", "system": "nds", "rom": "B.nds", "appid": 2}],
+        }
         with mock.patch.object(steam_games, "installed_flatpaks", return_value={"net.kuribo64.melonDS"}):
             self.assertEqual(list(steam_games.wanted(m)), [steam_games.local_id(2)])
 
@@ -553,6 +613,7 @@ class SteamGames(unittest.TestCase):
 
     def test_running_program_folder_is_left_whole(self):
         import suite_core
+
         tmp = Path(tempfile.mkdtemp())
         touch(tmp / "kiosk/inject.js")
         touch(tmp / "kiosk/youtube-tv-kiosk.exe")
@@ -575,8 +636,10 @@ class SteamGames(unittest.TestCase):
         touch(tmp / "links/melonDS.exe")
         touch(tmp / "programs/melonDS/melonDS.exe")
         steam_games.find_exe.cache_clear()
-        with mock.patch.object(steam_games.shutil, "which", return_value=None), \
-                mock.patch.object(steam_games, "WINDOWS_DIRS", [str(tmp / "links"), str(tmp / "programs")]):
+        with (
+            mock.patch.object(steam_games.shutil, "which", return_value=None),
+            mock.patch.object(steam_games, "WINDOWS_DIRS", [str(tmp / "links"), str(tmp / "programs")]),
+        ):
             found = steam_games.find_exe("melonDS.exe")
         steam_games.find_exe.cache_clear()
         self.assertEqual(Path(found.replace("\\", "/")).parent, tmp / "links")
@@ -593,8 +656,12 @@ class SteamGames(unittest.TestCase):
         record = tmp / "record.json"
         record.write_text('{"shortcuts": {"123": {"2": {"how": "added"}}}}')
         moved = {2: {"fields": {"appname": "Melee", "exe": '"C:\\New\\Dolphin.exe"', "StartDir": "C:\\New", "LaunchOptions": "-b"}}}
-        with mock.patch.object(steam_games, "RECORD", record), mock.patch.object(steam_games, "accounts", return_value=[account]), \
-                mock.patch.object(steam_games, "load_manifest"), mock.patch.object(steam_games, "wanted", return_value=moved):
+        with (
+            mock.patch.object(steam_games, "RECORD", record),
+            mock.patch.object(steam_games, "accounts", return_value=[account]),
+            mock.patch.object(steam_games, "load_manifest"),
+            mock.patch.object(steam_games, "wanted", return_value=moved),
+        ):
             self.assertEqual(steam_games.stale(), ["Melee"])
             steam_games.write_shortcuts(account / "config/shortcuts.vdf", {"0": dict(old, **moved[2]["fields"])})
             self.assertEqual(steam_games.stale(), [])
@@ -603,21 +670,27 @@ class SteamGames(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         account = tmp / "userdata/123"
         configs = tmp / "steam/steamapps/common/Steam Controller Configs/123/config"
-        touch(tmp / "layouts/nintendo-pad/controller_switch_pro.vdf",
-              '"controller_mappings"\n{\n\t"title"\t\t"HTPC Suite Nintendo pad by position"\n\t"url"\t\t"autosave://x"\n}\n')
+        touch(
+            tmp / "layouts/nintendo-pad/controller_switch_pro.vdf",
+            '"controller_mappings"\n{\n\t"title"\t\t"HTPC Suite Nintendo pad by position"\n\t"url"\t\t"autosave://x"\n}\n',
+        )
         touch(configs / "kirby/controller_switch_pro.vdf", '"controller_mappings"\n{\n\t"title"\t\t"EmuDeck - Controller Hotkeys"\n}\n')
         touch(configs / "mine/controller_switch_pro.vdf", '"controller_mappings"\n{\n\t"title"\t\t"My layout"\n}\n')
-        before = ('"controller_config"\n{\n\t"emu game"\n\t{\n\t\t"template"\t\t"emudeck_controller_switch_pro.vdf"\n\t}\n'
-                  '\t"kirby"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n\t"mine"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n')
+        before = (
+            '"controller_config"\n{\n\t"emu game"\n\t{\n\t\t"template"\t\t"emudeck_controller_switch_pro.vdf"\n\t}\n'
+            '\t"kirby"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n\t"mine"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n'
+        )
         touch(configs / "configset_controller_switch_pro.vdf", before)
         game = lambda title: {"fields": {"appname": title}, "nintendo_pad": True}
-        want = {1: game("Emu Game"), 2: game("Kirby"), 3: game("Mine"), 4: game("Super Smash Bros. for 3DS"),
-                5: {"fields": {"appname": "Switchfin"}}}
+        want = {1: game("Emu Game"), 2: game("Kirby"), 3: game("Mine"), 4: game("Super Smash Bros. for 3DS"), 5: {"fields": {"appname": "Switchfin"}}}
         record = {}
         layouts = tmp / "layouts"
-        with mock.patch.object(steam_games, "LAYOUTS", layouts), \
-                mock.patch.object(steam_games, "NINTENDO_PAD", layouts / "nintendo-pad/controller_switch_pro.vdf"), \
-                mock.patch.object(steam_games, "BACKUP", tmp / "backup"), mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"):
+        with (
+            mock.patch.object(steam_games, "LAYOUTS", layouts),
+            mock.patch.object(steam_games, "NINTENDO_PAD", layouts / "nintendo-pad/controller_switch_pro.vdf"),
+            mock.patch.object(steam_games, "BACKUP", tmp / "backup"),
+            mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"),
+        ):
             steam_games.place_nintendo_pads(account, want, record)
             sets = steam_games.text_vdf.loads((configs / "configset_controller_switch_pro.vdf").read_text())["controller_config"]
             for key in ("emu game", "kirby", "super smash bros for 3ds"):
@@ -630,9 +703,12 @@ class SteamGames(unittest.TestCase):
             self.assertFalse((configs / "switchfin").exists())
             # A game keeping its own layout is noted, so an update never sees it as missing one
             self.assertEqual(record["nintendo_pads"]["123"]["mine"], {"kept": True})
-            with mock.patch.object(steam_games, "RECORD", tmp / "record.json"), \
-                    mock.patch.object(steam_games, "accounts", return_value=[account]), \
-                    mock.patch.object(steam_games, "load_manifest"), mock.patch.object(steam_games, "wanted", return_value=want):
+            with (
+                mock.patch.object(steam_games, "RECORD", tmp / "record.json"),
+                mock.patch.object(steam_games, "accounts", return_value=[account]),
+                mock.patch.object(steam_games, "load_manifest"),
+                mock.patch.object(steam_games, "wanted", return_value=want),
+            ):
                 steam_games.write_json(steam_games.RECORD, record)
                 self.assertFalse(steam_games.pads_missing())
             steam_games.place_nintendo_pads(account, want, record)
@@ -643,9 +719,11 @@ class SteamGames(unittest.TestCase):
             self.assertFalse((configs / "super smash bros for 3ds").exists())
 
     def test_steam_stays_open_while_a_game_is_open(self):
-        with mock.patch.object(steam_games, "steam_running", return_value=True), \
-                mock.patch.object(steam_games, "game_running", return_value=True), \
-                mock.patch.object(steam_games.subprocess, "run") as run:
+        with (
+            mock.patch.object(steam_games, "steam_running", return_value=True),
+            mock.patch.object(steam_games, "game_running", return_value=True),
+            mock.patch.object(steam_games.subprocess, "run") as run,
+        ):
             with self.assertRaises(RuntimeError):
                 with steam_games.SteamClosed():
                     self.fail("wrote with a game open")
@@ -655,8 +733,10 @@ class SteamGames(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         account = tmp / "userdata/123"
         configs = tmp / "steam/steamapps/common/Steam Controller Configs/123/config"
-        touch(tmp / "layouts/youtube-tv-kiosksh/controller_xboxone.vdf",
-              '"controller_mappings"\n{\n\t"url"\t\t"autosave:///home/x/controller_xboxone.vdf"\n}\n')
+        touch(
+            tmp / "layouts/youtube-tv-kiosksh/controller_xboxone.vdf",
+            '"controller_mappings"\n{\n\t"url"\t\t"autosave:///home/x/controller_xboxone.vdf"\n}\n',
+        )
         touch(configs / "configset_controller_xboxone.vdf", '"controller_config"\n{\n\t"440"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n')
         record = {}
         with mock.patch.object(steam_games, "LAYOUTS", tmp / "layouts"), mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"):
@@ -675,22 +755,33 @@ class SteamGames(unittest.TestCase):
             self.assertEqual(record["layouts"]["123"], [folder])
             steam_games.remove_layouts(account, record)
             self.assertFalse((configs / folder).exists())
-            self.assertEqual((configs / "configset_controller_xboxone.vdf").read_text(),
-                             '"controller_config"\n{\n\t"440"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n')
+            self.assertEqual(
+                (configs / "configset_controller_xboxone.vdf").read_text(), '"controller_config"\n{\n\t"440"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n'
+            )
 
     def test_games_go_in_console_collections(self):
         import json
+
         account = Path(tempfile.mkdtemp()) / "123"
         store = account / "config/cloudstorage/cloud-storage-namespace-1.json"
-        mine = {"key": "user-collections.uc-mine", "timestamp": 1, "version": "3", "conflictResolutionMethod": "custom",
-                "strMethodId": "union-collections", "value": json.dumps({"id": "uc-mine", "name": "gamecube", "added": [440], "removed": []})}
+        mine = {
+            "key": "user-collections.uc-mine",
+            "timestamp": 1,
+            "version": "3",
+            "conflictResolutionMethod": "custom",
+            "strMethodId": "union-collections",
+            "value": json.dumps({"id": "uc-mine", "name": "gamecube", "added": [440], "removed": []}),
+        }
         touch(store, json.dumps([["user-collections.uc-mine", mine], ["sc-version", {"key": "sc-version", "value": "6"}]]))
         (account / "config/cloudstorage/cloud-storage-namespaces.json").write_text('[[1,"27"],[3,"0"]]')
         want = {3001: {"collection": "Nintendo 3DS"}, 3002: {"collection": "Nintendo 3DS"}, 4001: {"collection": "GameCube"}, 5: {}}
 
         def collections():
-            return {k: dict(json.loads(e["value"]), deleted=e.get("is_deleted", False))
-                    for k, e in json.loads(store.read_text()) if k.startswith("user-collections.")}
+            return {
+                k: dict(json.loads(e["value"]), deleted=e.get("is_deleted", False))
+                for k, e in json.loads(store.read_text())
+                if k.startswith("user-collections.")
+            }
 
         record = {}
         steam_games.place_collections(account, want, record)
@@ -733,6 +824,7 @@ class SteamGames(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "Windows keeps the manifest's ids")
     def test_shortcuts_move_to_this_machines_ids_with_their_art_play_time_and_records(self):
         import text_vdf
+
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         account = tmp / "steam/userdata/111"
@@ -741,19 +833,31 @@ class SteamGames(unittest.TestCase):
         grid = account / "config/grid"
         for name in (f"{old}p.png", f"{old}_hero.jpg", f"{old}_icon.png", f"{old}.json", f"{old}1p.png"):
             touch(grid / name, name)
-        touch(account / "config/localconfig.vdf", text_vdf.dumps({"UserLocalConfigStore": {"apps": {
-            str(old): {"UseSteamControllerConfig": "0"}, str(vdf.signed(old)): {"Playtime": "75"}}}}))
-        shortcuts = {"0": dict(steam_games.new_entry(old, {"category": ""}), appname="youtube-tv-kiosk", LastPlayTime=99,
-                               icon=str(grid / f"{old}_icon.png")),
-                     "1": dict(steam_games.new_entry(other, {"category": ""}), appname="Not the suite's")}
-        want = {new: {"manifest_id": old, "fields": {"appname": "youtube-tv-kiosk"}},
-                steam_games.local_id(other): {"manifest_id": other, "fields": {"appname": "Not the suite's"}}}
-        record = {"shortcuts": {"111": {str(old): {"how": "kept", "before": {}}}},
-                  "art": {"111": {str(old): {"tall": {"file": f"{old}p.png", "pin": None, "game": 5}}}},
-                  "steam_input": {"111": {str(old): None}}}
-        with mock.patch.object(steam_games, "RECORD", tmp / "record.json"), \
-                mock.patch.object(steam_games, "accounts", return_value=[account]), \
-                mock.patch.object(steam_games, "wanted", return_value=want), mock.patch.object(steam_games, "load_manifest"):
+        touch(
+            account / "config/localconfig.vdf",
+            text_vdf.dumps(
+                {"UserLocalConfigStore": {"apps": {str(old): {"UseSteamControllerConfig": "0"}, str(vdf.signed(old)): {"Playtime": "75"}}}}
+            ),
+        )
+        shortcuts = {
+            "0": dict(steam_games.new_entry(old, {"category": ""}), appname="youtube-tv-kiosk", LastPlayTime=99, icon=str(grid / f"{old}_icon.png")),
+            "1": dict(steam_games.new_entry(other, {"category": ""}), appname="Not the suite's"),
+        }
+        want = {
+            new: {"manifest_id": old, "fields": {"appname": "youtube-tv-kiosk"}},
+            steam_games.local_id(other): {"manifest_id": other, "fields": {"appname": "Not the suite's"}},
+        }
+        record = {
+            "shortcuts": {"111": {str(old): {"how": "kept", "before": {}}}},
+            "art": {"111": {str(old): {"tall": {"file": f"{old}p.png", "pin": None, "game": 5}}}},
+            "steam_input": {"111": {str(old): None}},
+        }
+        with (
+            mock.patch.object(steam_games, "RECORD", tmp / "record.json"),
+            mock.patch.object(steam_games, "accounts", return_value=[account]),
+            mock.patch.object(steam_games, "wanted", return_value=want),
+            mock.patch.object(steam_games, "load_manifest"),
+        ):
             steam_games.write_json(tmp / "record.json", record)
             touch(account / "config/shortcuts.vdf", "")
             steam_games.write_shortcuts(account / "config/shortcuts.vdf", shortcuts)
@@ -765,8 +869,9 @@ class SteamGames(unittest.TestCase):
         self.assertEqual(moved["icon"], str(grid / f"{new}_icon.png"))
         # A shortcut the suite doesn't own keeps its id
         self.assertEqual(vdf.unsigned(shortcuts["1"]["appid"]), other)
-        self.assertEqual(sorted(p.name for p in grid.iterdir()),
-                         sorted([f"{new}p.png", f"{new}_hero.jpg", f"{new}_icon.png", f"{new}.json", f"{old}1p.png"]))
+        self.assertEqual(
+            sorted(p.name for p in grid.iterdir()), sorted([f"{new}p.png", f"{new}_hero.jpg", f"{new}_icon.png", f"{new}.json", f"{old}1p.png"])
+        )
         apps = text_vdf.loads((account / "config/localconfig.vdf").read_text())["UserLocalConfigStore"]["apps"]
         self.assertEqual(apps, {str(new): {"UseSteamControllerConfig": "0"}, str(vdf.signed(new)): {"Playtime": "75"}})
         self.assertEqual(list(record["shortcuts"]["111"]), [str(new)])
@@ -780,8 +885,10 @@ class SteamGames(unittest.TestCase):
         account = tmp / "userdata/111"
         stray, mine_too, new = 4001983925, 4001983926, steam_games.local_id(2404586707)
         touch(account / "config/grid" / f"{stray}p.png")
-        shortcuts = {"0": dict(steam_games.new_entry(stray, {"category": ""}), appname="Wipeout 3", LastPlayTime=7),
-                     "1": dict(steam_games.new_entry(mine_too, {"category": ""}), appname="ATM10")}
+        shortcuts = {
+            "0": dict(steam_games.new_entry(stray, {"category": ""}), appname="Wipeout 3", LastPlayTime=7),
+            "1": dict(steam_games.new_entry(mine_too, {"category": ""}), appname="ATM10"),
+        }
         want = {new: {"manifest_id": 2404586707, "fields": {"appname": "Wipeout 3"}}}
         record = {"shortcuts": {"111": {str(stray): {"how": "added"}}}}
         self.assertEqual(steam_games.move_to_local_ids(account, shortcuts, want, record), 1)
@@ -793,26 +900,41 @@ class SteamGames(unittest.TestCase):
 
     def test_a_steam_account_new_here_gets_the_shortcuts_groups_and_art_of_the_first(self):
         import json
+
         tmp = Path(tempfile.mkdtemp())
         first, second = tmp / "steam/userdata/111", tmp / "steam/userdata/222"
         for account in (first, second):
             touch(account / "config/cloudstorage/cloud-storage-namespace-1.json", "[]")
         touch(first / "config/localconfig.vdf", '"UserLocalConfigStore"\n{\n}\n')
-        want = {7: {"fields": {"appname": "Melee", "exe": '"C:\\D\\Dolphin.exe"'}, "category": "GameCube", "collection": "GameCube",
-                    "steam_input": "2", "art": {}, "sgdb": 99}}
+        want = {
+            7: {
+                "fields": {"appname": "Melee", "exe": '"C:\\D\\Dolphin.exe"'},
+                "category": "GameCube",
+                "collection": "GameCube",
+                "steam_input": "2",
+                "art": {},
+                "sgdb": 99,
+            }
+        }
         record = tmp / "record.json"
-        with mock.patch.object(steam_games, "RECORD", record), mock.patch.object(steam_games, "PENDING", tmp / "pending.json"), \
-                mock.patch.object(steam_games, "BACKUP", tmp / "backup"), mock.patch.object(steam_games, "LAYOUTS", tmp / "layouts"), \
-                mock.patch.object(steam_games, "NINTENDO_PAD", tmp / "layouts/none.vdf"), \
-                mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"), \
-                mock.patch.object(steam_games, "accounts", return_value=[first]), \
-                mock.patch.object(steam_games, "load_manifest"), mock.patch.object(steam_games, "wanted", return_value=want), \
-                mock.patch.object(steam_games, "follow_shipped"), mock.patch.object(steam_games, "api_key", return_value="k"), \
-                mock.patch.object(steam_games, "resolve", return_value={7: 99}), \
-                mock.patch.object(steam_games, "art_url", return_value=(5, "https://x/a.png")), \
-                mock.patch.object(steam_games, "download", side_effect=lambda url, dest, timeout: touch(dest, "art")), \
-                mock.patch.object(steam_games, "add_new_games", return_value=[]), \
-                mock.patch.object(steam_games, "steam_running", return_value=False):
+        with (
+            mock.patch.object(steam_games, "RECORD", record),
+            mock.patch.object(steam_games, "PENDING", tmp / "pending.json"),
+            mock.patch.object(steam_games, "BACKUP", tmp / "backup"),
+            mock.patch.object(steam_games, "LAYOUTS", tmp / "layouts"),
+            mock.patch.object(steam_games, "NINTENDO_PAD", tmp / "layouts/none.vdf"),
+            mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"),
+            mock.patch.object(steam_games, "accounts", return_value=[first]),
+            mock.patch.object(steam_games, "load_manifest"),
+            mock.patch.object(steam_games, "wanted", return_value=want),
+            mock.patch.object(steam_games, "follow_shipped"),
+            mock.patch.object(steam_games, "api_key", return_value="k"),
+            mock.patch.object(steam_games, "resolve", return_value={7: 99}),
+            mock.patch.object(steam_games, "art_url", return_value=(5, "https://x/a.png")),
+            mock.patch.object(steam_games, "download", side_effect=lambda url, dest, timeout: touch(dest, "art")),
+            mock.patch.object(steam_games, "add_new_games", return_value=[]),
+            mock.patch.object(steam_games, "steam_running", return_value=False),
+        ):
             steam_games.apply("m")
             self.assertEqual(steam_games.new_accounts(), [])
             with mock.patch.object(steam_games, "accounts", return_value=[first, second]):
@@ -838,11 +960,14 @@ class SteamGames(unittest.TestCase):
 
     def test_a_turned_down_key_costs_only_the_art_until_the_key_changes(self):
         import urllib.error
+
         tmp = Path(tempfile.mkdtemp())
         account = tmp / "steam/userdata/111"
         (account / "config").mkdir(parents=True)
-        want = {7: {"fields": {"appname": "Melee"}, "category": "", "art": {}, "sgdb": None},
-                8: {"fields": {"appname": "Pikmin"}, "category": "", "art": {}, "sgdb": None}}
+        want = {
+            7: {"fields": {"appname": "Melee"}, "category": "", "art": {}, "sgdb": None},
+            8: {"fields": {"appname": "Pikmin"}, "category": "", "art": {}, "sgdb": None},
+        }
         key = ["old"]
         calls = []
 
@@ -852,16 +977,22 @@ class SteamGames(unittest.TestCase):
                 return steam_games.sgdb_get("search/autocomplete/x", k)
             return [{"id": 99, "name": term}]
 
-        with mock.patch.object(steam_games, "RECORD", tmp / "record.json"), mock.patch.object(steam_games, "REJECTED", tmp / "rejected"), \
-                mock.patch.object(steam_games, "LAYOUTS", tmp / "layouts"), mock.patch.object(steam_games, "NINTENDO_PAD", tmp / "none.vdf"), \
-                mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"), \
-                mock.patch.object(steam_games, "accounts", return_value=[account]), \
-                mock.patch.object(steam_games, "load_manifest"), mock.patch.object(steam_games, "wanted", return_value=want), \
-                mock.patch.object(steam_games, "follow_shipped"), mock.patch.object(steam_games, "pin_games") as pin, \
-                mock.patch.object(steam_games, "api_key", side_effect=lambda: key[0]), \
-                mock.patch.object(steam_games, "steam_running", return_value=False), \
-                mock.patch.object(steam_games.urllib.request, "urlopen", side_effect=urllib.error.HTTPError("https://x", 401, "", {}, None)), \
-                mock.patch.object(steam_games, "sgdb_search", side_effect=search):
+        with (
+            mock.patch.object(steam_games, "RECORD", tmp / "record.json"),
+            mock.patch.object(steam_games, "REJECTED", tmp / "rejected"),
+            mock.patch.object(steam_games, "LAYOUTS", tmp / "layouts"),
+            mock.patch.object(steam_games, "NINTENDO_PAD", tmp / "none.vdf"),
+            mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"),
+            mock.patch.object(steam_games, "accounts", return_value=[account]),
+            mock.patch.object(steam_games, "load_manifest"),
+            mock.patch.object(steam_games, "wanted", return_value=want),
+            mock.patch.object(steam_games, "follow_shipped"),
+            mock.patch.object(steam_games, "pin_games") as pin,
+            mock.patch.object(steam_games, "api_key", side_effect=lambda: key[0]),
+            mock.patch.object(steam_games, "steam_running", return_value=False),
+            mock.patch.object(steam_games.urllib.request, "urlopen", side_effect=urllib.error.HTTPError("https://x", 401, "", {}, None)),
+            mock.patch.object(steam_games, "sgdb_search", side_effect=search),
+        ):
             self.assertFalse(steam_games.key_rejected())
             with self.assertRaises(steam_games.KeyRejected):
                 steam_games.sgdb_get("search/autocomplete/x", "old")
@@ -895,12 +1026,16 @@ class LoginConfig(unittest.TestCase):
         def only(*dirs):
             return lambda p: str(p) in dirs
 
-        with mock.patch.object(suite_core.os.path, "realpath", return_value="/usr/lib/systemd/system/gdm.service"), \
-                mock.patch.object(suite_core.Path, "is_dir", autospec=True, side_effect=only("/etc/gdm")):
+        with (
+            mock.patch.object(suite_core.os.path, "realpath", return_value="/usr/lib/systemd/system/gdm.service"),
+            mock.patch.object(suite_core.Path, "is_dir", autospec=True, side_effect=only("/etc/gdm")),
+        ):
             self.assertEqual(suite_core.login_config(), ("/etc/gdm/custom.conf", "[daemon]", "AutomaticLogin"))
-        with mock.patch.object(suite_core.os.path, "realpath", return_value="/usr/lib/systemd/system/gdm3.service"), \
-                mock.patch.object(suite_core.Path, "is_dir", autospec=True, side_effect=only("/etc/gdm3")), \
-                mock.patch.object(suite_core.Path, "exists", autospec=True, side_effect=only("/etc/gdm3/daemon.conf")):
+        with (
+            mock.patch.object(suite_core.os.path, "realpath", return_value="/usr/lib/systemd/system/gdm3.service"),
+            mock.patch.object(suite_core.Path, "is_dir", autospec=True, side_effect=only("/etc/gdm3")),
+            mock.patch.object(suite_core.Path, "exists", autospec=True, side_effect=only("/etc/gdm3/daemon.conf")),
+        ):
             self.assertEqual(suite_core.login_config(), ("/etc/gdm3/daemon.conf", "[daemon]", "AutomaticLogin"))
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("awk"), "needs bash and awk")
@@ -940,14 +1075,15 @@ class TestRegister(unittest.TestCase):
     def section(register, title):
         start = register.index(f"## {title}\n")
         end = register.find("\n## ", start + 1)
-        return register[start:end if end != -1 else None]
+        return register[start : end if end != -1 else None]
 
     def test_every_part_has_a_coverage_matrix_row(self):
         import suite_core
 
         register = (HERE.parent.parent / "TESTING.md").read_text(encoding="utf-8")
-        rows = "\n".join(line.split("|")[1] for line in self.section(register, "Coverage matrix").splitlines()
-                         if line.startswith("| ") and line.count("|") > 2)
+        rows = "\n".join(
+            line.split("|")[1] for line in self.section(register, "Coverage matrix").splitlines() if line.startswith("| ") and line.count("|") > 2
+        )
         missing = [c.key for c in suite_core.COMPONENTS if f"`{c.key}`" not in rows]
         self.assertEqual(missing, [], "add a coverage matrix row for each new part to TESTING.md")
 
@@ -955,8 +1091,7 @@ class TestRegister(unittest.TestCase):
     def test_failed_runs_name_a_listed_bug(self):
         register = (HERE.parent.parent / "TESTING.md").read_text(encoding="utf-8")
         listed = set(re.findall(r"^\| `(BUG-\d+)` \|", self.section(register, "Bugs"), re.M))
-        runs = [line for line in register.splitlines()
-                if re.match(r"^\| [^|]+ \| `[A-Z0-9]+-\d+` \|", line)]
+        runs = [line for line in register.splitlines() if re.match(r"^\| [^|]+ \| `[A-Z0-9]+-\d+` \|", line)]
         self.assertTrue(runs, "no run rows found, so the runs table layout changed")
         unnamed = [line for line in runs if "| Fail |" in line and not re.search(r"BUG-\d+", line)]
         self.assertEqual(unnamed, [], "a failed run in TESTING.md names no bug")
@@ -966,8 +1101,7 @@ class TestRegister(unittest.TestCase):
 
 class WindowsComponents(unittest.TestCase):
     def load_as(self, platform):
-        with mock.patch.object(sys, "platform", platform), \
-                mock.patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True):
+        with mock.patch.object(sys, "platform", platform), mock.patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True):
             import suite_common
             import suite_core
 
@@ -1004,11 +1138,15 @@ class WindowsComponents(unittest.TestCase):
 
     def test_old_winget_programs_are_found(self):
         core = self.load_as("win32")
-        table = "Name      Id                 Version  Available Source\n" \
-                "RetroArch Libretro.RetroArch 1.19     1.21      winget\n" \
-                "Cemu      Cemu.Cemu.Beta     2.4      2.6       winget\n"
-        with mock.patch.object(core.shutil, "which", return_value="winget"), \
-                mock.patch.object(core, "run", return_value=mock.Mock(returncode=0, stdout=table)):
+        table = (
+            "Name      Id                 Version  Available Source\n"
+            "RetroArch Libretro.RetroArch 1.19     1.21      winget\n"
+            "Cemu      Cemu.Cemu.Beta     2.4      2.6       winget\n"
+        )
+        with (
+            mock.patch.object(core.shutil, "which", return_value="winget"),
+            mock.patch.object(core, "run", return_value=mock.Mock(returncode=0, stdout=table)),
+        ):
             self.assertEqual(core.Winget.outdated([core.BY_KEY["retroarch"], core.BY_KEY["cemu"], core.BY_KEY["pcsx2"]]), {"retroarch"})
 
     def test_release_programs_follow_their_latest_release(self):
@@ -1045,8 +1183,11 @@ class WindowsComponents(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         c = core.BY_KEY["l3r3-quit"]
         touch(tmp / "files" / c.spec.stamp[0] / "A.cs", "one")
-        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "LOCALAPPDATA", tmp), \
-                mock.patch.object(core.Task, "state", return_value=True):
+        with (
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "LOCALAPPDATA", tmp),
+            mock.patch.object(core.Task, "state", return_value=True),
+        ):
             self.assertEqual(core.Task.outdated([c]), {"l3r3-quit"})
             touch(core.dest_path(c.spec.stamp[1]), core.source_digest(tmp / "files" / c.spec.stamp[0]))
             self.assertEqual(core.Task.outdated([c]), set())
@@ -1056,8 +1197,11 @@ class WindowsComponents(unittest.TestCase):
     def test_untouched_configs_follow_the_shipped_copy(self):
         core = self.load_as("win32")
         tmp = Path(tempfile.mkdtemp())
-        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "CONFIG", tmp / "config"), \
-                mock.patch.object(core, "LEDGER", tmp / "ledger.json"):
+        with (
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "CONFIG", tmp / "config"),
+            mock.patch.object(core, "LEDGER", tmp / "ledger.json"),
+        ):
             touch(tmp / "files/config/a.toml", "v1")
             touch(tmp / "files/config/b.toml", "v1")
             core.place_configs()
@@ -1070,10 +1214,15 @@ class WindowsComponents(unittest.TestCase):
 
     def test_update_repoints_steam_after_a_move(self):
         core = self.load_as("win32")
-        with mock.patch.object(core, "kinds_outdated", return_value={"retroarch"}), \
-                mock.patch.object(core, "needs_outdated", return_value=set()), mock.patch.object(core.Winget, "update") as upgrade, \
-                mock.patch.object(core, "existing_change", return_value=False), mock.patch.object(core, "is_enabled", return_value=True), \
-                mock.patch.object(steam_games, "stale", return_value=["Melee"]), mock.patch.object(steam_games, "apply") as apply:
+        with (
+            mock.patch.object(core, "kinds_outdated", return_value={"retroarch"}),
+            mock.patch.object(core, "needs_outdated", return_value=set()),
+            mock.patch.object(core.Winget, "update") as upgrade,
+            mock.patch.object(core, "existing_change", return_value=False),
+            mock.patch.object(core, "is_enabled", return_value=True),
+            mock.patch.object(steam_games, "stale", return_value=["Melee"]),
+            mock.patch.object(steam_games, "apply") as apply,
+        ):
             self.assertEqual(core.update(), [])
             upgrade.assert_called_once_with(core.BY_KEY["retroarch"])
             apply.assert_called_once_with(str(steam_games.MANIFEST), art=False)
@@ -1083,17 +1232,22 @@ class WindowsComponents(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         no_privilege = type("NoPrivilege", (OSError,), {"winerror": 1314})()
         params = {"server": "fileserver", "share": "ROMs", "username": "couch", "password": "pw"}
-        with mock.patch.object(core, "ROM_SHARE_LINK", tmp / "roms-share"), mock.patch.object(core, "check") as check, \
-                mock.patch.object(core.os, "symlink", side_effect=no_privilege):
+        with (
+            mock.patch.object(core, "ROM_SHARE_LINK", tmp / "roms-share"),
+            mock.patch.object(core, "check") as check,
+            mock.patch.object(core.os, "symlink", side_effect=no_privilege),
+        ):
             with self.assertRaisesRegex(core.SuiteError, "Developer Mode"):
                 core.RomShareLink.enable(core.BY_KEY["rom-share"], params)
             check.assert_not_called()
 
     def test_switching_the_share_off_forgets_its_login(self):
         core = self.load_as("win32")
-        with mock.patch.object(core, "ROM_SHARE_LINK", mock.Mock(is_symlink=lambda: True)), \
-                mock.patch.object(core.os, "readlink", return_value="\\\\?\\UNC\\fileserver\\ROMs"), \
-                mock.patch.object(core, "run") as run:
+        with (
+            mock.patch.object(core, "ROM_SHARE_LINK", mock.Mock(is_symlink=lambda: True)),
+            mock.patch.object(core.os, "readlink", return_value="\\\\?\\UNC\\fileserver\\ROMs"),
+            mock.patch.object(core, "run") as run,
+        ):
             self.assertTrue(core.RomShareLink.state(core.BY_KEY["rom-share"]))
             core.RomShareLink.disable(core.BY_KEY["rom-share"])
             run.assert_called_once_with(["cmdkey", "/delete:fileserver"])
@@ -1135,17 +1289,24 @@ class WindowsComponents(unittest.TestCase):
 class ManifestMerge(unittest.TestCase):
     def test_new_version_merges_with_suite_edits(self):
         import suite_core
-        base = ('roms = "~/Emulation/roms"\n\n[systems.gc]\ncategory = "GameCube"\n\n'
-                '[[app]]\ntitle = "kiosk.sh"\nappid = 1\nwindows = { exe = "k.exe" }\n\n'
-                '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n')
-        mine = ('roms = "D:/roms"\n\n[systems.gc]\ncategory = "GameCube"\n\n'
-                '[[app]]\ntitle = "kiosk.sh"\nappid = 1\nwindows = { exe = "k.exe" }\nsgdb = 9\n\n'
-                '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n\n'
-                '[[game]]\ntitle = "Found on the share"\nsystem = "gc"\nappid = 3\n')
-        new = ('roms = "~/Emulation/roms"\n\n[systems.gc]\ncategory = "GameCube"\nfolder = "gc"\n\n'
-               '[[app]]\ntitle = "kiosk"\nappid = 1\nwindows = { exe = "k.exe", options = "-A" }\n\n'
-               '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n\n'
-               '[[game]]\ntitle = "New in the repo"\nsystem = "gc"\nappid = 4\n')
+
+        base = (
+            'roms = "~/Emulation/roms"\n\n[systems.gc]\ncategory = "GameCube"\n\n'
+            '[[app]]\ntitle = "kiosk.sh"\nappid = 1\nwindows = { exe = "k.exe" }\n\n'
+            '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n'
+        )
+        mine = (
+            'roms = "D:/roms"\n\n[systems.gc]\ncategory = "GameCube"\n\n'
+            '[[app]]\ntitle = "kiosk.sh"\nappid = 1\nwindows = { exe = "k.exe" }\nsgdb = 9\n\n'
+            '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n\n'
+            '[[game]]\ntitle = "Found on the share"\nsystem = "gc"\nappid = 3\n'
+        )
+        new = (
+            'roms = "~/Emulation/roms"\n\n[systems.gc]\ncategory = "GameCube"\nfolder = "gc"\n\n'
+            '[[app]]\ntitle = "kiosk"\nappid = 1\nwindows = { exe = "k.exe", options = "-A" }\n\n'
+            '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n\n'
+            '[[game]]\ntitle = "New in the repo"\nsystem = "gc"\nappid = 4\n'
+        )
         merged = suite_core.merge_toml(base, mine, new)
         self.assertIn('roms = "D:/roms"', merged)
         self.assertIn('[systems.gc]\ncategory = "GameCube"\nfolder = "gc"', merged)
@@ -1161,6 +1322,7 @@ class GameBarOff(unittest.TestCase):
     def test_values_are_set_and_put_back(self):
         import winreg
         import suite_core
+
         path = r"Software\htpc-suite-test"
         values = ((path, "Kept", 0), (path, "New", 0))
         c = suite_core.Component("t", "T", "", "System", None, suite_core.Spec("registry", files=values))
@@ -1181,6 +1343,7 @@ class GameBarOff(unittest.TestCase):
     def test_link_handler_strings_are_set_and_their_new_keys_removed(self):
         import winreg
         import suite_core
+
         path = r"Software\htpc-suite-test"
         values = ((path, "URL Protocol", ""), (path + r"\shell\open\command", "", '"C:\\x.exe"'))
         c = suite_core.Component("t", "T", "", "System", None, suite_core.Spec("registry", files=values))
@@ -1207,6 +1370,7 @@ class GameBarOff(unittest.TestCase):
 class ScreenFit(unittest.TestCase):
     def test_a_frame_shrinks_and_moves_inside_the_usable_area(self):
         import suite_gui
+
         area = (0, 0, 1280, 680)
         self.assertEqual(suite_gui.fit_rect((100, 50, 520, 760), area), (100, 0, 520, 680))
         self.assertEqual(suite_gui.fit_rect((1000, 600, 520, 300), area), (760, 380, 520, 300))
@@ -1217,6 +1381,7 @@ class ScreenFit(unittest.TestCase):
     def test_a_window_bigger_than_the_screen_opens_inside_it(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         import suite_gui
+
         app = suite_gui.QApplication.instance() or suite_gui.QApplication([])
         fit = suite_gui.ScreenFit(app)
         area = app.primaryScreen().availableGeometry()
@@ -1237,19 +1402,26 @@ class RomKeep(unittest.TestCase):
     def setUp(self):
         import rom_keep
         import rom_stream
+
         self.rk, self.rs = rom_keep, rom_stream
         self.tmp = Path(tempfile.mkdtemp())
         self.share, self.kept = self.tmp / "share", self.tmp / "kept"
         touch(self.share / "GC ROMs/Melee.iso", "melee")
         touch(self.share / "WiiU ROMs/Zelda [Game]/code/app.rpx", "code")
         touch(self.share / "WiiU ROMs/Zelda [Game]/meta/meta.xml", "meta")
-        self.patches = [mock.patch.object(rom_keep, "KEPT", self.kept), mock.patch.object(rom_keep, "RECORD", self.kept / ".rec.json"),
-                        mock.patch.object(rom_keep, "PARTIAL", self.kept / ".partial"), mock.patch.object(rom_keep, "ON", self.tmp / "on"),
-                        mock.patch.object(rom_keep, "LOCK", self.tmp / "lock"), mock.patch.object(rom_stream, "SOURCE", self.share),
-                        mock.patch.object(rom_stream, "CHOSEN", self.tmp / "chosen.json"),
-                        mock.patch.object(rom_stream, "SETTINGS", self.tmp / "settings.json"),
-                        mock.patch.object(rom_stream, "STATUS", self.tmp / "status.json"), mock.patch.object(rom_stream, "RESERVE", 0),
-                        mock.patch.object(rom_stream, "LOG", self.tmp / "log")]
+        self.patches = [
+            mock.patch.object(rom_keep, "KEPT", self.kept),
+            mock.patch.object(rom_keep, "RECORD", self.kept / ".rec.json"),
+            mock.patch.object(rom_keep, "PARTIAL", self.kept / ".partial"),
+            mock.patch.object(rom_keep, "ON", self.tmp / "on"),
+            mock.patch.object(rom_keep, "LOCK", self.tmp / "lock"),
+            mock.patch.object(rom_stream, "SOURCE", self.share),
+            mock.patch.object(rom_stream, "CHOSEN", self.tmp / "chosen.json"),
+            mock.patch.object(rom_stream, "SETTINGS", self.tmp / "settings.json"),
+            mock.patch.object(rom_stream, "STATUS", self.tmp / "status.json"),
+            mock.patch.object(rom_stream, "RESERVE", 0),
+            mock.patch.object(rom_stream, "LOG", self.tmp / "log"),
+        ]
         for p in self.patches:
             p.start()
         (self.tmp / "on").touch()
@@ -1268,12 +1440,18 @@ class RomKeep(unittest.TestCase):
         status = self.rs.read_json(self.rs.STATUS)
         self.assertEqual(sorted(k["game"] for k in status["kept"]), ["Melee.iso", "Zelda [Game]"])
 
-        conf = {"share": str(self.share), "roms": str(self.tmp / "roms"), "kept_dir": str(self.kept), "kept": self.rk.ready(),
-                "skip": [], "renames": {}, "rule": [{"folder": "GC ROMs", "system": "gc", "match": ["*.iso"]}]}
+        conf = {
+            "share": str(self.share),
+            "roms": str(self.tmp / "roms"),
+            "kept_dir": str(self.kept),
+            "kept": self.rk.ready(),
+            "skip": [],
+            "renames": {},
+            "rule": [{"folder": "GC ROMs", "system": "gc", "match": ["*.iso"]}],
+        }
         links = rom_links.plan(conf)
         self.assertEqual(links[str(self.tmp / "roms/gc/Melee.iso")], str(self.kept / "GC ROMs/Melee.iso"))
-        self.assertEqual(rom_links.plan(dict(conf, kept=set()))[str(self.tmp / "roms/gc/Melee.iso")],
-                         str(self.share / "GC ROMs/Melee.iso"))
+        self.assertEqual(rom_links.plan(dict(conf, kept=set()))[str(self.tmp / "roms/gc/Melee.iso")], str(self.share / "GC ROMs/Melee.iso"))
 
         # A game changed on the share is copied again
         touch(self.share / "GC ROMs/Melee.iso", "melee v2")
@@ -1302,9 +1480,12 @@ class RomKeep(unittest.TestCase):
 class ReadLink(unittest.TestCase):
     def test_windows_link_prefixes_come_off(self):
         import suite_common
-        for raw, plain in (("\\\\?\\C:\\Users\\x\\roms-share\\GC ROMs\\a.iso", "C:\\Users\\x\\roms-share\\GC ROMs\\a.iso"),
-                           ("\\\\?\\UNC\\100.64.0.1\\ROMs", "\\\\100.64.0.1\\ROMs"),
-                           ("/home/x/Emulation/roms-share/a.iso", "/home/x/Emulation/roms-share/a.iso")):
+
+        for raw, plain in (
+            ("\\\\?\\C:\\Users\\x\\roms-share\\GC ROMs\\a.iso", "C:\\Users\\x\\roms-share\\GC ROMs\\a.iso"),
+            ("\\\\?\\UNC\\100.64.0.1\\ROMs", "\\\\100.64.0.1\\ROMs"),
+            ("/home/x/Emulation/roms-share/a.iso", "/home/x/Emulation/roms-share/a.iso"),
+        ):
             with mock.patch.object(suite_common.os, "readlink", return_value=raw):
                 self.assertEqual(suite_common.read_link("link"), plain)
 
@@ -1313,6 +1494,7 @@ class ReadLink(unittest.TestCase):
 class GameWindows(unittest.TestCase):
     def test_fullscreen_snaps_to_the_main_screen_and_a_stray_window_moves_back_in(self):
         import play
+
         screen = (0, 0, 1360, 768)
         self.assertIsNone(play.placement(screen, screen))
         # melonDS went fullscreen from a screen sized window it had saved at 352,89
@@ -1329,6 +1511,7 @@ class GameWindows(unittest.TestCase):
 
     def test_a_game_that_is_missing_or_hangs_is_reported(self):
         import play
+
         game = str(Path.home() / "Emulation" / "roms" / "snes" / "Kirby.sfc")
         args = ["-L", "core.dll", game]
         with mock.patch.object(play.os.path, "exists", return_value=True):
@@ -1342,6 +1525,7 @@ class GameWindows(unittest.TestCase):
     def test_windows_are_watched_until_they_stay_put(self):
         import threading
         import play
+
         rects = {1: (352, 89, 1360, 768), 2: (5, 5, 300, 200), 3: (2000, 0, 800, 600)}
         moves = []
 
@@ -1349,21 +1533,25 @@ class GameWindows(unittest.TestCase):
             def act(hwnd, rect):
                 moves.append((how, hwnd, rect))
                 rects[hwnd] = rect
+
             return act
 
-        with mock.patch.object(play.screens, "windows", return_value=[(1, "melonDS"), (2, "dialog"), (3, "[w2] bottom")]), \
-                mock.patch.object(play.screens, "window_rect", side_effect=lambda h: rects[h]), \
-                mock.patch.object(play.screens, "minimized_or_maximized", return_value=False), \
-                mock.patch.object(play.screens, "framed", return_value=True), \
-                mock.patch.object(play.screens, "cover", side_effect=place("cover")), \
-                mock.patch.object(play.screens, "move", side_effect=place("move")), \
-                mock.patch.object(play.time, "sleep"):
+        with (
+            mock.patch.object(play.screens, "windows", return_value=[(1, "melonDS"), (2, "dialog"), (3, "[w2] bottom")]),
+            mock.patch.object(play.screens, "window_rect", side_effect=lambda h: rects[h]),
+            mock.patch.object(play.screens, "minimized_or_maximized", return_value=False),
+            mock.patch.object(play.screens, "framed", return_value=True),
+            mock.patch.object(play.screens, "cover", side_effect=place("cover")),
+            mock.patch.object(play.screens, "move", side_effect=place("move")),
+            mock.patch.object(play.time, "sleep"),
+        ):
             play.settle({7}, lambda t: t.startswith("[w2]"), (0, 0, 1360, 768), threading.Event())
         self.assertEqual(moves, [("cover", 1, (0, 0, 1360, 768))])
 
     def test_leaving_steam_brings_the_emulator_back_but_steam_and_the_emulator_keep_the_focus(self):
         import threading
         import play
+
         stop = threading.Event()
         # Each check sees the next active window: the game, Steam's menu, Steam still, then the desktop after Resume game
         seen = iter([(1, 7), (50, 100), (50, 100), (60, 200), (1, 7), (60, 200)])
@@ -1377,12 +1565,14 @@ class GameWindows(unittest.TestCase):
                 stop.set()
                 return 1, 7
 
-        with mock.patch.object(play.screens, "foreground", side_effect=foreground), \
-                mock.patch.object(play.screens, "process_name", side_effect=lambda pid: names.get(pid, "")), \
-                mock.patch.object(play.screens, "windows", return_value=[(2, "[w2] bottom"), (1, "melonDS")]), \
-                mock.patch.object(play.screens, "minimized_or_maximized", return_value=False), \
-                mock.patch.object(play.screens, "bring_to_front", side_effect=fronted.append), \
-                mock.patch.object(stop, "wait"):
+        with (
+            mock.patch.object(play.screens, "foreground", side_effect=foreground),
+            mock.patch.object(play.screens, "process_name", side_effect=lambda pid: names.get(pid, "")),
+            mock.patch.object(play.screens, "windows", return_value=[(2, "[w2] bottom"), (1, "melonDS")]),
+            mock.patch.object(play.screens, "minimized_or_maximized", return_value=False),
+            mock.patch.object(play.screens, "bring_to_front", side_effect=fronted.append),
+            mock.patch.object(stop, "wait"),
+        ):
             play.refocus({7}, lambda t: t.startswith("[w2]"), stop)
         # Only once, after Steam: the desktop taking the focus straight from the game is left alone
         self.assertEqual(fronted, [1])
@@ -1392,6 +1582,7 @@ class GameWindows(unittest.TestCase):
 class RemotePlayOff(unittest.TestCase):
     def test_every_account_is_switched_off_a_new_one_shows_as_an_update_and_off_puts_each_back(self):
         import suite_core
+
         tmp = Path(tempfile.mkdtemp())
         on = '"UserLocalConfigStore"\n{\n\t"streaming_v2"\n\t{\n\t\t"EnableStreaming"\t\t"1"\n\t\t"DefaultAudioDevice"\t\t"x"\n\t}\n}\n'
         bare = '"UserLocalConfigStore"\n{\n\t"apps"\n\t{\n\t}\n}\n'
@@ -1406,9 +1597,11 @@ class RemotePlayOff(unittest.TestCase):
         def value(account):
             return kind.streaming(account / "config/localconfig.vdf")[1].get("EnableStreaming")
 
-        with mock.patch.object(suite_core, "LEDGER", tmp / "ledger.json"), \
-                mock.patch.object(steam_games, "accounts", side_effect=lambda: accounts), \
-                mock.patch.object(steam_games, "steam_running", return_value=False):
+        with (
+            mock.patch.object(suite_core, "LEDGER", tmp / "ledger.json"),
+            mock.patch.object(steam_games, "accounts", side_effect=lambda: accounts),
+            mock.patch.object(steam_games, "steam_running", return_value=False),
+        ):
             self.assertFalse(kind.state(c))
             kind.enable(c, {})
             self.assertTrue(kind.state(c))
@@ -1428,14 +1621,12 @@ class RemotePlayOff(unittest.TestCase):
 class ScreenOn(unittest.TestCase):
     def test_values_are_set_and_put_back(self):
         import suite_core
+
         home = Path(tempfile.mkdtemp())
-        values = (("htpc-suite-testrc", ("AC", "Display"), "Kept", "false"),
-                  ("htpc-suite-testrc", ("AC", "Display"), "New", "false"))
+        values = (("htpc-suite-testrc", ("AC", "Display"), "Kept", "false"), ("htpc-suite-testrc", ("AC", "Display"), "New", "false"))
         c = suite_core.Component("t", "T", "", "System", suite_core.Spec("kde-config", files=values))
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(home)}), \
-                mock.patch.object(suite_core, "LEDGER", home / "ledger.json"):
-            suite_core.run(["kwriteconfig6", "--file", "htpc-suite-testrc", "--group", "AC", "--group", "Display",
-                            "--key", "Kept", "true"])
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(home)}), mock.patch.object(suite_core, "LEDGER", home / "ledger.json"):
+            suite_core.run(["kwriteconfig6", "--file", "htpc-suite-testrc", "--group", "AC", "--group", "Display", "--key", "Kept", "true"])
             self.assertFalse(suite_core.KdeConfig.state(c))
             suite_core.KdeConfig.enable(c, {})
             self.assertTrue(suite_core.KdeConfig.state(c))
@@ -1448,14 +1639,17 @@ class ScreenOn(unittest.TestCase):
 class ScreenOnWithoutKde(unittest.TestCase):
     def test_reads_as_off_and_changes_explain_why(self):
         import suite_core
+
         home = Path(tempfile.mkdtemp())
         values = (("htpc-suite-testrc", ("AC", "Display"), "New", "false"),)
         c = suite_core.Component("t", "T", "", "System", suite_core.Spec("kde-config", files=values))
         ledger = {"kde-config": {"t": {"htpc-suite-testrc\tAC\tDisplay\tNew": "true"}}}
         (home / "ledger.json").write_text(json.dumps(ledger))
-        with mock.patch.object(suite_core.shutil, "which", return_value=None), \
-                mock.patch.object(suite_core, "run", side_effect=AssertionError("ran a KDE tool")), \
-                mock.patch.object(suite_core, "LEDGER", home / "ledger.json"):
+        with (
+            mock.patch.object(suite_core.shutil, "which", return_value=None),
+            mock.patch.object(suite_core, "run", side_effect=AssertionError("ran a KDE tool")),
+            mock.patch.object(suite_core, "LEDGER", home / "ledger.json"),
+        ):
             self.assertFalse(suite_core.KdeConfig.state(c))
             with self.assertRaisesRegex(suite_core.SuiteError, "KDE Plasma"):
                 suite_core.KdeConfig.enable(c, {})
@@ -1467,6 +1661,7 @@ class ScreenOnWithoutKde(unittest.TestCase):
 class EmulatorSettings(unittest.TestCase):
     def setUp(self):
         import emulator_settings
+
         self.es = emulator_settings
         self.tmp = Path(tempfile.mkdtemp())
 
@@ -1484,8 +1679,9 @@ class EmulatorSettings(unittest.TestCase):
 
     def test_ini_keys_change_and_come_back(self):
         text = "[Core]\nSIDevice0 = 6\nCPUThread = True\n[Display]\nFullscreen = False\n"
-        changed = self.roundtrip("Dolphin.ini", "ini", text, {("Core", "SIDevice1"): "6", ("Display", "Fullscreen"): "True",
-                                                               ("Interface", "ConfirmStop"): "False"})
+        changed = self.roundtrip(
+            "Dolphin.ini", "ini", text, {("Core", "SIDevice1"): "6", ("Display", "Fullscreen"): "True", ("Interface", "ConfirmStop"): "False"}
+        )
         self.assertIn("[Core]\nSIDevice0 = 6\nCPUThread = True\nSIDevice1 = 6\n", changed)
         self.assertIn("Fullscreen = True", changed)
         self.assertTrue(changed.endswith("[Interface]\nConfirmStop = False\n"))
@@ -1506,8 +1702,12 @@ class EmulatorSettings(unittest.TestCase):
                 self.assertTrue(self.es.missing(find))
 
     def test_retroarch_values_are_quoted(self):
-        changed = self.roundtrip("retroarch.cfg", "cfg", 'video_fullscreen = "false"\nmenu_driver = "ozone"\n',
-                                 {(None, "video_fullscreen"): "true", (None, "input_max_users"): "4"})
+        changed = self.roundtrip(
+            "retroarch.cfg",
+            "cfg",
+            'video_fullscreen = "false"\nmenu_driver = "ozone"\n',
+            {(None, "video_fullscreen"): "true", (None, "input_max_users"): "4"},
+        )
         self.assertEqual(changed, 'video_fullscreen = "true"\nmenu_driver = "ozone"\ninput_max_users = "4"\n')
 
     def test_new_file_is_removed_again(self):
@@ -1535,9 +1735,11 @@ class EmulatorSettings(unittest.TestCase):
         touch(self.tmp / "home/Emulation/roms/nds/Kart.sav", "beside link")
         touch(self.tmp / "kept/NDS ROMs/Zelda.sav", "beside copy")
         touch(self.tmp / "saves/Kart.sav", "already moved")
-        with mock.patch.object(self.es, "HOME", self.tmp / "home"), \
-                mock.patch.object(self.es, "MELONDS_SAVES", self.tmp / "saves"), \
-                mock.patch("rom_keep.KEPT", self.tmp / "kept"):
+        with (
+            mock.patch.object(self.es, "HOME", self.tmp / "home"),
+            mock.patch.object(self.es, "MELONDS_SAVES", self.tmp / "saves"),
+            mock.patch("rom_keep.KEPT", self.tmp / "kept"),
+        ):
             wanted = self.es.melonds_files(exe)[0][2]
             self.es.copy_melonds_saves()
         self.assertEqual(wanted[("Instance0", "SaveFilePath")], f'"{(self.tmp / "saves").as_posix()}"')
@@ -1571,16 +1773,21 @@ class EmulatorSettings(unittest.TestCase):
 
     def test_text_vdf_round_trip(self):
         import text_vdf
-        text = '"UserLocalConfigStore"\n{\n\t"apps"\n\t{\n\t\t"440"\n\t\t{\n\t\t\t"UseSteamControllerConfig"\t\t"2"\n\t\t}\n\t}\n' \
-               '\t"path"\t\t"C:\\\\x \\"y\\""\n}\n'
+
+        text = (
+            '"UserLocalConfigStore"\n{\n\t"apps"\n\t{\n\t\t"440"\n\t\t{\n\t\t\t"UseSteamControllerConfig"\t\t"2"\n\t\t}\n\t}\n'
+            '\t"path"\t\t"C:\\\\x \\"y\\""\n}\n'
+        )
         data = text_vdf.loads(text)
         self.assertEqual(data["UserLocalConfigStore"]["path"], 'C:\\x "y"')
         self.assertEqual(text_vdf.dumps(data), text)
 
     def test_games_start_through_play_with_steam_input(self):
         account = self.tmp / "123"
-        touch(account / "config/localconfig.vdf", '"UserLocalConfigStore"\n{\n\t"apps"\n\t{\n\t\t"7"\n\t\t{\n'
-                                                  '\t\t\t"UseSteamControllerConfig"\t\t"1"\n\t\t}\n\t}\n}\n')
+        touch(
+            account / "config/localconfig.vdf",
+            '"UserLocalConfigStore"\n{\n\t"apps"\n\t{\n\t\t"7"\n\t\t{\n\t\t\t"UseSteamControllerConfig"\t\t"1"\n\t\t}\n\t}\n}\n',
+        )
         original = (account / "config/localconfig.vdf").read_text()
         fields = {"exe": '"C:\\Azahar\\azahar.exe"', "LaunchOptions": '"C:\\r\\a.cci"'}
         steam_games.through_play(fields)
@@ -1589,6 +1796,7 @@ class EmulatorSettings(unittest.TestCase):
         record = {}
         steam_games.place_steam_input(account, {7: {"steam_input": "2"}, 8: {"steam_input": "0"}, 9: {}}, record)
         import text_vdf
+
         apps = text_vdf.loads((account / "config/localconfig.vdf").read_text())["UserLocalConfigStore"]["apps"]
         self.assertEqual((apps["7"]["UseSteamControllerConfig"], apps["8"]["UseSteamControllerConfig"]), ("2", "0"))
         self.assertNotIn("9", apps)
@@ -1601,6 +1809,7 @@ class EmulatorSettings(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "play.py drives Windows windows")
     def test_play_adds_fullscreen_once(self):
         import play
+
         flags, files, match = play.emulators("C:\\Cemu\\Cemu.exe")
         self.assertEqual(flags, ["-f"])
         self.assertTrue(match("GamePad View - FPS: 60.00"))
@@ -1632,30 +1841,39 @@ class Updates(unittest.TestCase):
 
     def test_flatpak_updates_remember_their_installation(self):
         core = self.core
-        with mock.patch.object(core.shutil, "which", return_value="flatpak"), \
-                mock.patch.object(core, "run", side_effect=self.remote_ls("com.brave.Browser\n", "net.pcsx2.PCSX2\n")), \
-                mock.patch.object(core, "missing_overrides", return_value=[]), \
-                mock.patch.object(core, "installed_flatpaks", return_value={"net.pcsx2.PCSX2"}):
+        with (
+            mock.patch.object(core.shutil, "which", return_value="flatpak"),
+            mock.patch.object(core, "run", side_effect=self.remote_ls("com.brave.Browser\n", "net.pcsx2.PCSX2\n")),
+            mock.patch.object(core, "missing_overrides", return_value=[]),
+            mock.patch.object(core, "installed_flatpaks", return_value={"net.pcsx2.PCSX2"}),
+        ):
             self.assertEqual(core.flatpak_updates(), {"com.brave.Browser": "--user", "net.pcsx2.PCSX2": "--system"})
             self.assertEqual(core.Flatpak.outdated([core.BY_KEY["pcsx2"], core.BY_KEY["cemu"]]), {"pcsx2"})
 
     def test_kiosk_is_behind_when_brave_has_an_update(self):
         core = self.core
         kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        with mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}), \
-                mock.patch.object(core, "all_states", return_value={kiosk.key: True}):
+        with (
+            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}),
+            mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
+        ):
             self.assertEqual(core.needs_outdated([kiosk]), {kiosk.key})
-        with mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}), \
-                mock.patch.object(core, "all_states", return_value={kiosk.key: False}):
+        with (
+            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}),
+            mock.patch.object(core, "all_states", return_value={kiosk.key: False}),
+        ):
             self.assertEqual(core.needs_outdated([kiosk]), set())
 
     def test_switching_the_kiosk_on_installs_what_it_needs(self):
         core = self.core
         kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        with mock.patch.object(core, "is_enabled", side_effect=[False, True]), mock.patch.object(core, "remember"), \
-                mock.patch.object(core.UserFiles, "enable"), \
-                mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}), \
-                mock.patch.object(core.Flatpak, "install") as install:
+        with (
+            mock.patch.object(core, "is_enabled", side_effect=[False, True]),
+            mock.patch.object(core, "remember"),
+            mock.patch.object(core.UserFiles, "enable"),
+            mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}),
+            mock.patch.object(core.Flatpak, "install") as install,
+        ):
             core.set_state(kiosk, True)
         install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox")
 
@@ -1665,9 +1883,13 @@ class Updates(unittest.TestCase):
         kiosk = core.BY_KEY["youtube-tv-kiosk"]
         for name, _, _ in kiosk.spec.files[:1] + kiosk.spec.files[-1:]:
             touch(tmp / "files" / kiosk.key / name)
-        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
-                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "AVAILABLE", [kiosk]), \
-                mock.patch.object(core, "SCRIPTS", [kiosk]):
+        with (
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "OWNED", tmp / "owned"),
+            mock.patch.object(core, "AVAILABLE", [kiosk]),
+            mock.patch.object(core, "SCRIPTS", [kiosk]),
+        ):
             entry = core.dest_path(kiosk.spec.files[-1][1])
             core.refresh_user_files()
             self.assertFalse(entry.exists())
@@ -1683,9 +1905,13 @@ class Updates(unittest.TestCase):
         for name, _, _ in kiosk.spec.files[:1] + kiosk.spec.files[-1:]:
             touch(tmp / "files" / kiosk.key / name)
         touch(tmp / "checkout/youtube-tv-kiosk.sh")
-        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
-                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "AVAILABLE", [kiosk]), \
-                mock.patch.object(core, "SCRIPTS", [kiosk]):
+        with (
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "OWNED", tmp / "owned"),
+            mock.patch.object(core, "AVAILABLE", [kiosk]),
+            mock.patch.object(core, "SCRIPTS", [kiosk]),
+        ):
             script = core.dest_path(kiosk.spec.files[0][1])
             script.parent.mkdir(parents=True, exist_ok=True)
             script.symlink_to(tmp / "checkout/youtube-tv-kiosk.sh")
@@ -1700,10 +1926,15 @@ class Updates(unittest.TestCase):
         name, rel, _ = part.spec.files[0]
         src = tmp / "files" / part.key / name
         touch(src, "[Core]\nA = 1\nB = 1\n")
-        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
-                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "SETTINGS_BASE", tmp / "base"), \
-                mock.patch.object(core, "AVAILABLE", [part]), mock.patch.object(core, "SCRIPTS", [part]), \
-                mock.patch("save_sync.emulator_running", return_value=False) as running:
+        with (
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "OWNED", tmp / "owned"),
+            mock.patch.object(core, "SETTINGS_BASE", tmp / "base"),
+            mock.patch.object(core, "AVAILABLE", [part]),
+            mock.patch.object(core, "SCRIPTS", [part]),
+            mock.patch("save_sync.emulator_running", return_value=False) as running,
+        ):
             core.UserFiles.enable(part, {})
             dest = core.dest_path(rel)
             dest.write_text("[Core]\nA = 1\nB = 7\n")
@@ -1724,10 +1955,15 @@ class Updates(unittest.TestCase):
         part = core.BY_KEY["emulator-settings"]
         (first, first_rel, _), (added, added_rel, _) = part.spec.files[0], part.spec.files[1]
         touch(tmp / "files" / part.key / first, "[Core]\nA = 1\n")
-        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
-                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "SETTINGS_BASE", tmp / "base"), \
-                mock.patch.object(core, "AVAILABLE", [part]), mock.patch.object(core, "SCRIPTS", [part]), \
-                mock.patch("save_sync.emulator_running", return_value=False) as running:
+        with (
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "OWNED", tmp / "owned"),
+            mock.patch.object(core, "SETTINGS_BASE", tmp / "base"),
+            mock.patch.object(core, "AVAILABLE", [part]),
+            mock.patch.object(core, "SCRIPTS", [part]),
+            mock.patch("save_sync.emulator_running", return_value=False) as running,
+        ):
             core.UserFiles.enable(part, {})
             dest = core.dest_path(added_rel)
             touch(dest, "[Old]\nB = 1\n")
@@ -1758,8 +1994,11 @@ class Updates(unittest.TestCase):
     def test_retroarch_install_brings_back_its_bezels(self):
         core = self.core
         retroarch = core.BY_KEY["retroarch"]
-        with mock.patch.object(core.Flatpak, "install"), mock.patch.object(core, "apply_overrides"), \
-                mock.patch.object(core, "restore_overlays") as restore:
+        with (
+            mock.patch.object(core.Flatpak, "install"),
+            mock.patch.object(core, "apply_overrides"),
+            mock.patch.object(core, "restore_overlays") as restore,
+        ):
             core.Flatpak.enable(retroarch, {})
         restore.assert_called_once_with()
 
@@ -1767,8 +2006,11 @@ class Updates(unittest.TestCase):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
         emudeck = core.BY_KEY["emudeck"]
-        with mock.patch.object(core, "HOME", tmp), mock.patch.object(core, "AVAILABLE", [emudeck]), \
-                mock.patch.object(core.EmuDeck, "add_launcher") as add:
+        with (
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "AVAILABLE", [emudeck]),
+            mock.patch.object(core.EmuDeck, "add_launcher") as add,
+        ):
             core.place_launchers()
             add.assert_not_called()
             touch(tmp / ".config/EmuDeck/settings.sh")
@@ -1781,13 +2023,15 @@ class Updates(unittest.TestCase):
     def test_update_takes_needed_flatpaks_from_their_installation(self):
         core = self.core
         kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        with mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--system"}), \
-                mock.patch.object(core, "all_states", return_value={kiosk.key: True}), \
-                mock.patch.object(core, "kinds_outdated", return_value=set()), \
-                mock.patch.object(core, "repoint_steam", return_value=[]), mock.patch.object(core, "check") as check:
+        with (
+            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--system"}),
+            mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
+            mock.patch.object(core, "kinds_outdated", return_value=set()),
+            mock.patch.object(core, "repoint_steam", return_value=[]),
+            mock.patch.object(core, "check") as check,
+        ):
             self.assertEqual(core.update([kiosk.key]), [])
-        check.assert_called_once_with(["flatpak", "update", "--system", "-y", "--noninteractive", "com.brave.Browser"],
-                                      "updating com.brave.Browser")
+        check.assert_called_once_with(["flatpak", "update", "--system", "-y", "--noninteractive", "com.brave.Browser"], "updating com.brave.Browser")
 
     def test_kiosk_checkout_counts_commits_it_is_behind(self):
         core = self.core
@@ -1823,9 +2067,12 @@ class Updates(unittest.TestCase):
 
     def test_nothing_new_starts_no_installer(self):
         core = self.core
-        with mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}), \
-                mock.patch.object(core, "suite_behind", return_value=0), mock.patch.object(core, "kiosk_behind", return_value=""), \
-                mock.patch.object(core.subprocess, "Popen") as popen:
+        with (
+            mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}),
+            mock.patch.object(core, "suite_behind", return_value=0),
+            mock.patch.object(core, "kiosk_behind", return_value=""),
+            mock.patch.object(core.subprocess, "Popen") as popen,
+        ):
             self.assertFalse(core.update_suite())
         popen.assert_not_called()
 
@@ -1833,12 +2080,17 @@ class Updates(unittest.TestCase):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
         (tmp / "kiosk-source.json").write_text('{"repo": "/k", "commit": "abc"}')
-        with mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}), \
-                mock.patch.object(core, "suite_behind", return_value=0), mock.patch.object(core, "kiosk_behind", return_value="1 new change"), \
-                mock.patch.object(core, "KIOSK_SOURCE", tmp / "kiosk-source.json"), mock.patch.object(core, "UPDATE_LOG", tmp / "log"), \
-                mock.patch.object(core, "UPDATE_RESULT", tmp / "result"), \
-                mock.patch.object(core, "git", return_value=mock.Mock(stdout="")), \
-                mock.patch.object(core, "fast_forward") as ff, mock.patch.object(core.subprocess, "Popen") as popen:
+        with (
+            mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}),
+            mock.patch.object(core, "suite_behind", return_value=0),
+            mock.patch.object(core, "kiosk_behind", return_value="1 new change"),
+            mock.patch.object(core, "KIOSK_SOURCE", tmp / "kiosk-source.json"),
+            mock.patch.object(core, "UPDATE_LOG", tmp / "log"),
+            mock.patch.object(core, "UPDATE_RESULT", tmp / "result"),
+            mock.patch.object(core, "git", return_value=mock.Mock(stdout="")),
+            mock.patch.object(core, "fast_forward") as ff,
+            mock.patch.object(core.subprocess, "Popen") as popen,
+        ):
             self.assertTrue(core.update_suite())
         ff.assert_called_once_with("/k")
         self.assertEqual(popen.call_args.args[0], ["bash", str(Path("/h/linux/install.sh")), "--from-tray"])
@@ -1875,10 +2127,14 @@ class Updates(unittest.TestCase):
 
     def test_uncommitted_changes_stop_the_update(self):
         core = self.core
-        with mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}), \
-                mock.patch.object(core, "suite_behind", return_value=1), mock.patch.object(core, "kiosk_behind", return_value=""), \
-                mock.patch.object(core, "git", return_value=mock.Mock(stdout=" M README\n")), \
-                mock.patch.object(core, "fast_forward") as ff, mock.patch.object(core.subprocess, "Popen") as popen:
+        with (
+            mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}),
+            mock.patch.object(core, "suite_behind", return_value=1),
+            mock.patch.object(core, "kiosk_behind", return_value=""),
+            mock.patch.object(core, "git", return_value=mock.Mock(stdout=" M README\n")),
+            mock.patch.object(core, "fast_forward") as ff,
+            mock.patch.object(core.subprocess, "Popen") as popen,
+        ):
             self.assertRaisesRegex(core.SuiteError, "uncommitted", core.update_suite)
         ff.assert_not_called()
         popen.assert_not_called()
@@ -1893,9 +2149,11 @@ class SaveSync(unittest.TestCase):
         self.remote = self.tmp / "share/Saves"
         self.remote.mkdir(parents=True)
         self.account = {}
-        self.patches = [mock.patch.object(save_sync, "REMOTE", self.remote),
-                        mock.patch.object(save_sync, "reachable", return_value=True),
-                        mock.patch.object(save_sync, "LOG", self.tmp / "log")]
+        self.patches = [
+            mock.patch.object(save_sync, "REMOTE", self.remote),
+            mock.patch.object(save_sync, "reachable", return_value=True),
+            mock.patch.object(save_sync, "LOG", self.tmp / "log"),
+        ]
         for p in self.patches:
             p.start()
 
@@ -1906,12 +2164,15 @@ class SaveSync(unittest.TestCase):
     # Runs one step as the named machine, each with its own saves folder, sync state and logged in Steam account
     def on(self, machine, fn, *args, sets=None):
         base = self.tmp / machine
-        sets = sets or [("melonds", base / "saves", ["*.sav"], []),
-                        ("azahar", base / "sdmc", ["Nintendo 3DS/*/*/title/*/*/data/**"], [])]
-        with mock.patch.object(self.ss, "SYNC", base / "sync"), mock.patch.object(self.ss, "BACKUPS", base / "backups"), \
-                mock.patch.object(self.ss, "save_sets", return_value=sets), mock.patch.object(self.ss, "steam_users", return_value={}), \
-                mock.patch.object(self.ss, "steam_account", return_value=self.account.get(machine, "100")), \
-                mock.patch.object(self.ss, "convert_cards"):
+        sets = sets or [("melonds", base / "saves", ["*.sav"], []), ("azahar", base / "sdmc", ["Nintendo 3DS/*/*/title/*/*/data/**"], [])]
+        with (
+            mock.patch.object(self.ss, "SYNC", base / "sync"),
+            mock.patch.object(self.ss, "BACKUPS", base / "backups"),
+            mock.patch.object(self.ss, "save_sets", return_value=sets),
+            mock.patch.object(self.ss, "steam_users", return_value={}),
+            mock.patch.object(self.ss, "steam_account", return_value=self.account.get(machine, "100")),
+            mock.patch.object(self.ss, "convert_cards"),
+        ):
             return fn(*args)
 
     def save(self, machine, name, text):
@@ -1932,8 +2193,7 @@ class SaveSync(unittest.TestCase):
             real_copy(src, dest)
 
         clock = iter(range(0, 1000, 11))
-        with mock.patch.object(self.ss, "copy", side_effect=copy), \
-                mock.patch.object(self.ss.time, "monotonic", side_effect=lambda: next(clock)):
+        with mock.patch.object(self.ss, "copy", side_effect=copy), mock.patch.object(self.ss.time, "monotonic", side_effect=lambda: next(clock)):
             self.on("a", self.ss.sync)
         self.assertIn("sent melonds/Kart.sav", seen[1])
         log = (self.tmp / "log").read_text()
@@ -1958,8 +2218,11 @@ class SaveSync(unittest.TestCase):
 
     def test_a_sync_by_hand_waits_for_the_game_to_close(self):
         out = io.StringIO()
-        with mock.patch.object(self.ss, "emulator_running", return_value=True), \
-                mock.patch.object(self.ss, "run_locked") as run, contextlib.redirect_stdout(out):
+        with (
+            mock.patch.object(self.ss, "emulator_running", return_value=True),
+            mock.patch.object(self.ss, "run_locked") as run,
+            contextlib.redirect_stdout(out),
+        ):
             self.assertEqual(self.ss.main(["sync"]), 0)
         run.assert_not_called()
         self.assertIn("Close the game first", json.loads(out.getvalue())["errors"][0])
@@ -1972,8 +2235,10 @@ class SaveSync(unittest.TestCase):
         self.assertEqual(report["pushed"], [])
         self.assertFalse((self.remote / "100/melonds/Kart.sav").exists())
         # The sync after the game clears the deadline first, so it does what the one before left
-        with mock.patch.object(self.ss, "_deadline", time.monotonic() - 1), mock.patch.object(self.ss, "run_locked",
-                                                                                                side_effect=lambda **kw: self.on("laptop", self.ss.sync)):
+        with (
+            mock.patch.object(self.ss, "_deadline", time.monotonic() - 1),
+            mock.patch.object(self.ss, "run_locked", side_effect=lambda **kw: self.on("laptop", self.ss.sync)),
+        ):
             with mock.patch.object(self.ss, "ON", self.tmp / "on"):
                 (self.tmp / "on").write_text("")
                 self.assertEqual(self.ss.after_game()["pushed"], ["melonds/Kart.sav"])
@@ -2056,9 +2321,12 @@ class SaveSync(unittest.TestCase):
         self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["azahar/Nintendo 3DS/0/0/title/00040000/00126300/data/00000001/main"])
 
     def test_background_sync_waits_while_a_game_runs(self):
-        with mock.patch.object(self.ss, "ON", self.tmp / "on"), mock.patch.object(self.ss, "PLAYING", self.tmp / "playing"), \
-                mock.patch.object(self.ss, "run_locked", return_value={}) as run, \
-                mock.patch.object(self.ss, "emulator_running", return_value=False):
+        with (
+            mock.patch.object(self.ss, "ON", self.tmp / "on"),
+            mock.patch.object(self.ss, "PLAYING", self.tmp / "playing"),
+            mock.patch.object(self.ss, "run_locked", return_value={}) as run,
+            mock.patch.object(self.ss, "emulator_running", return_value=False),
+        ):
             (self.tmp / "on").touch()
             self.ss.write_json(self.tmp / "playing", {"pid": os.getpid(), "since": __import__("time").time()})
             self.assertIsNone(self.ss.background())
@@ -2176,7 +2444,7 @@ def ps2_card(content=b"x" * 1500, name=b"BASLUS-20326-SET0001"):
     data = bytearray(b"\xff" * clusters * ppc * page)
 
     def cluster(n, blob):
-        data[n * 1024:n * 1024 + len(blob)] = blob
+        data[n * 1024 : n * 1024 + len(blob)] = blob
 
     sb = bytearray(1024)
     sb[0:28] = b"Sony PS2 Memory Card Format "
@@ -2196,7 +2464,7 @@ def ps2_card(content=b"x" * 1500, name=b"BASLUS-20326-SET0001"):
         e[8:16] = when
         struct.pack_into("<I", e, 0x10, first)
         e[0x18:0x20] = when
-        e[0x40:0x40 + len(nm)] = nm
+        e[0x40 : 0x40 + len(nm)] = nm
         return bytes(e)
 
     root = entry(0x8427, 3, 0, b".") + entry(0x8427, 0, 0, b"..") + entry(0x8427, 3, 2, name)
@@ -2236,7 +2504,7 @@ class Ps2Cards(unittest.TestCase):
     def test_a_card_it_cannot_read_is_left_alone(self):
         card = self.tmp / "Mcd001.ps2"
         broken = bytearray(ps2_card())
-        broken[5 * 1024:6 * 1024 + 1024] = b"\0" * 2048
+        broken[5 * 1024 : 6 * 1024 + 1024] = b"\0" * 2048
         broken[4 * 1024 * 0 + 0x30 + 1] = 0x7F
         card.write_bytes(bytes(broken))
         with self.assertRaises(self.pc.CardError):
@@ -2254,8 +2522,7 @@ class Ps2Cards(unittest.TestCase):
 
     def test_the_cards_pcsx2_uses_come_from_its_slots(self):
         ini = self.tmp / "PCSX2.ini"
-        ini.write_text("[MemoryCards]\nSlot1_Enable = true\nSlot1_Filename = Mcd001.ps2\nSlot2_Enable = false\n"
-                       "Slot2_Filename = Mcd002.ps2\n")
+        ini.write_text("[MemoryCards]\nSlot1_Enable = true\nSlot1_Filename = Mcd001.ps2\nSlot2_Enable = false\nSlot2_Filename = Mcd002.ps2\n")
         self.assertEqual(self.pc.slot_cards(ini, self.tmp), [self.tmp / "Mcd001.ps2"])
 
     def test_slots_the_ini_leaves_out_use_the_pcsx2_default_cards(self):
@@ -2277,8 +2544,14 @@ class RomStream(unittest.TestCase):
         touch(self.tmp / "share/GC ROMs/Melee.iso")
         (self.tmp / "share/GC ROMs/Melee.iso").write_bytes(self.data)
         self.st = rom_stream.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
-        self.log = mock.patch.multiple(rom_stream, LOG=self.tmp / "log", CHOSEN=self.tmp / "keep.json", STATUS=self.tmp / "status.json",
-                                       CLEAR=self.tmp / "clear", RESTART=self.tmp / "restart")
+        self.log = mock.patch.multiple(
+            rom_stream,
+            LOG=self.tmp / "log",
+            CHOSEN=self.tmp / "keep.json",
+            STATUS=self.tmp / "status.json",
+            CLEAR=self.tmp / "clear",
+            RESTART=self.tmp / "restart",
+        )
         self.log.start()
 
     def tearDown(self):
@@ -2367,8 +2640,10 @@ class RomStream(unittest.TestCase):
         st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
         games = ["GC ROMs/Gone.iso", "GC ROMs/Pikmin.iso", "GC ROMs/Mario.iso"]
         real = st.download
-        with mock.patch.object(self.rs.threading.Thread, "start", lambda t: t.run()), \
-                mock.patch.object(st, "download", side_effect=lambda g: real(g) if g.rel != games[1] else os.pwrite(-1, b"", 0)):
+        with (
+            mock.patch.object(self.rs.threading.Thread, "start", lambda t: t.run()),
+            mock.patch.object(st, "download", side_effect=lambda g: real(g) if g.rel != games[1] else os.pwrite(-1, b"", 0)),
+        ):
             st.keep_chosen(games, 0)
         self.assertFalse(st.games["GC ROMs/Gone.iso"].done)
         self.assertNotIn("GC ROMs/Pikmin.iso", st.games)
@@ -2416,18 +2691,29 @@ class RomStream(unittest.TestCase):
         for name in ("Melee.iso", "Pikmin.iso", "Mario.iso"):
             (roms / name).symlink_to(self.rs.MOUNT / "GC ROMs" / name)
         account = self.tmp / "userdata/1"
-        touch(account / "config/localconfig.vdf",
-              '"UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" { '
-              '"-10" { "Playtime" "5" } "-20" { "Playtime" "90" } } } } } }')
-        shortcuts = {str(i): {"appid": a, "AppName": name[:-4], "LaunchOptions": f'dolphin -e "{roms / name}"'}
-                     for i, (a, name) in enumerate(((-10, "Melee.iso"), (-20, "Pikmin.iso"), (-30, "Mario.iso")))}
+        touch(
+            account / "config/localconfig.vdf",
+            '"UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" { "-10" { "Playtime" "5" } "-20" { "Playtime" "90" } } } } } }',
+        )
+        shortcuts = {
+            str(i): {"appid": a, "AppName": name[:-4], "LaunchOptions": f'dolphin -e "{roms / name}"'}
+            for i, (a, name) in enumerate(((-10, "Melee.iso"), (-20, "Pikmin.iso"), (-30, "Mario.iso")))
+        }
         import steam_games
 
-        with mock.patch.object(steam_games, "accounts", return_value=[account]), \
-                mock.patch.object(steam_games, "read_shortcuts", return_value=(None, shortcuts)):
+        with (
+            mock.patch.object(steam_games, "accounts", return_value=[account]),
+            mock.patch.object(steam_games, "read_shortcuts", return_value=(None, shortcuts)),
+        ):
             touch(account / "config/grid/4294967276p.png")
-            self.assertEqual(self.rs.steam_games_played(), [("GC ROMs/Pikmin.iso", 90, "Pikmin", account / "config/grid/4294967276p.png"),
-                                                            ("GC ROMs/Melee.iso", 5, "Melee", None), ("GC ROMs/Mario.iso", 0, "Mario", None)])
+            self.assertEqual(
+                self.rs.steam_games_played(),
+                [
+                    ("GC ROMs/Pikmin.iso", 90, "Pikmin", account / "config/grid/4294967276p.png"),
+                    ("GC ROMs/Melee.iso", 5, "Melee", None),
+                    ("GC ROMs/Mario.iso", 0, "Mario", None),
+                ],
+            )
 
     def test_steam_playtime_is_found_under_a_linked_home(self):
         # Fedora Atomic links /home to var/home, so the path to the ROM link starts with another link
@@ -2437,12 +2723,13 @@ class RomStream(unittest.TestCase):
         (roms / "Pikmin.iso").symlink_to(self.rs.MOUNT / "GC ROMs/Pikmin.iso")
         account = self.tmp / "userdata/1"
         touch(account / "config/localconfig.vdf", '"UserLocalConfigStore" { }')
-        shortcuts = {"0": {"appid": -20, "appname": "Pikmin",
-                           "LaunchOptions": f'dolphin -e "{self.tmp / "home/roms/gc/Pikmin.iso"}"'}}
+        shortcuts = {"0": {"appid": -20, "appname": "Pikmin", "LaunchOptions": f'dolphin -e "{self.tmp / "home/roms/gc/Pikmin.iso"}"'}}
         import steam_games
 
-        with mock.patch.object(steam_games, "accounts", return_value=[account]), \
-                mock.patch.object(steam_games, "read_shortcuts", return_value=(None, shortcuts)):
+        with (
+            mock.patch.object(steam_games, "accounts", return_value=[account]),
+            mock.patch.object(steam_games, "read_shortcuts", return_value=(None, shortcuts)),
+        ):
             self.assertEqual(self.rs.steam_games_played(), [("GC ROMs/Pikmin.iso", 0, "Pikmin", None)])
 
     def test_kept_copies_come_back_after_a_restart_unless_the_game_changed(self):
@@ -2544,8 +2831,13 @@ class RomLinksThroughTheCache(unittest.TestCase):
     def test_links_move_to_the_mirror_and_back(self):
         tmp = Path(tempfile.mkdtemp())
         touch(tmp / "share/GBA ROMs/Zelda.gba")
-        conf = {"share": str(tmp / "share"), "roms": str(tmp / "roms"), "skip": [], "renames": {},
-                "rule": [{"folder": "GBA ROMs", "system": "gba", "match": ["*.gba"]}]}
+        conf = {
+            "share": str(tmp / "share"),
+            "roms": str(tmp / "roms"),
+            "skip": [],
+            "renames": {},
+            "rule": [{"folder": "GBA ROMs", "system": "gba", "match": ["*.gba"]}],
+        }
         link = tmp / "roms/gba/Zelda.gba"
         with mock.patch.object(rom_links, "STREAM", str(tmp / "stream")):
             rom_links.apply(dict(conf, via=conf["share"]))
@@ -2586,9 +2878,17 @@ class SteamInputCheck(unittest.TestCase):
         self.logs.mkdir()
         for name in ("gameprocess_log.txt", "controller.txt"):
             (self.logs / name).write_text("[2026-11-04 12:00:00] old line from before the game\n")
-        self.patches = [mock.patch.object(sic, n, self.tmp / f) for n, f in
-                        (("PLAY_LOG", "play.log"), ("RESULTS", "steam-input.log"), ("EVENTS", "events.jsonl"),
-                         ("SESSION", "session.json"), ("L3R3_LOG", "l3r3.log"), ("TEST", "test.json"))]
+        self.patches = [
+            mock.patch.object(sic, n, self.tmp / f)
+            for n, f in (
+                ("PLAY_LOG", "play.log"),
+                ("RESULTS", "steam-input.log"),
+                ("EVENTS", "events.jsonl"),
+                ("SESSION", "session.json"),
+                ("L3R3_LOG", "l3r3.log"),
+                ("TEST", "test.json"),
+            )
+        ]
         for p in self.patches:
             p.start()
         self.now = 0.0
@@ -2620,8 +2920,7 @@ class SteamInputCheck(unittest.TestCase):
         self.assertEqual(self.sic.layout_id(self.WHITE), -2081197235)
         self.assertEqual(self.sic.layout_id(self.KART), -223872435)
         self.assertEqual(self.sic.layout_id(440), 440)
-        self.assertEqual(self.sic.game_name([r"C:\roms\wiiu\roms\Kirby 64 The Crystal Shards/title.tmd", "-f"]),
-                         "Kirby 64 The Crystal Shards")
+        self.assertEqual(self.sic.game_name([r"C:\roms\wiiu\roms\Kirby 64 The Crystal Shards/title.tmd", "-f"]), "Kirby 64 The Crystal Shards")
 
     def test_pokemon_white_not_attached_desktop_layout(self):
         s = self.session("melonDS.exe", r"C:\roms\nds\Pokemon White.nds")
@@ -2659,8 +2958,7 @@ class SteamInputCheck(unittest.TestCase):
         self.assertEqual(s.issues, {})
         self.assertEqual(self.events(), [])
         s.finish(0)
-        self.assertIn("OK; attached to Steam 1.0s after starting; layout while playing: the game's own",
-                      (self.tmp / "steam-input.log").read_text())
+        self.assertIn("OK; attached to Steam 1.0s after starting; layout while playing: the game's own", (self.tmp / "steam-input.log").read_text())
 
     def test_cemu_not_attached_is_logged_without_popup(self):
         s = self.session("Cemu.exe", r"C:\roms\wiiu\roms\Kirby 64 The Crystal Shards/title.tmd")
@@ -2735,8 +3033,7 @@ class SteamInputCheck(unittest.TestCase):
             import screens
 
             for name, front in (("steamwebhelper.exe", True), ("steam.exe", True), ("melonds.exe", False), ("", False)):
-                with mock.patch.object(screens, "foreground", return_value=(1, 2)), \
-                        mock.patch.object(screens, "process_name", return_value=name):
+                with mock.patch.object(screens, "foreground", return_value=(1, 2)), mock.patch.object(screens, "process_name", return_value=name):
                     self.assertEqual(self.sic.steam_in_front(), front, name)
         else:
             self.assertFalse(self.sic.steam_in_front())
@@ -2749,8 +3046,10 @@ class SteamInputCheck(unittest.TestCase):
         self.assertFalse(self.sic.session_running(s.id))
 
     def test_pad_steps(self):
-        self.assertEqual(self.sic.parse_steps("20, a,4,A ,45,down"),
-                         [("wait", 20.0), ("press", "A"), ("wait", 4.0), ("press", "A"), ("wait", 45.0), ("press", "DOWN")])
+        self.assertEqual(
+            self.sic.parse_steps("20, a,4,A ,45,down"),
+            [("wait", 20.0), ("press", "A"), ("wait", 4.0), ("press", "A"), ("wait", 45.0), ("press", "DOWN")],
+        )
         with self.assertRaises(SystemExit):
             self.sic.parse_steps("A,jump")
         # Waits alone are a look only run, for seeing a game's screens before choosing any press
@@ -2814,8 +3113,7 @@ class InstallLists(unittest.TestCase):
         self.assertNotIn("linux", app)
         self.assertEqual(steam_update.summary(0, ["melonDS updated"]), "Updates installed")
         # The live run on 4 November 2026 said "Updates installed" with nothing to update
-        self.assertEqual(steam_update.summary(0, ["HTPC Suite and the YouTube TV kiosk are up to date"]),
-                         "Everything is already up to date")
+        self.assertEqual(steam_update.summary(0, ["HTPC Suite and the YouTube TV kiosk are up to date"]), "Everything is already up to date")
         self.assertIn("need the desktop", steam_update.summary(0, ["Cemu updated", "Skipped PCSX2 because ..."]))
         self.assertIn("need the desktop", steam_update.summary(0, ["Skipped PCSX2 because ..."]))
         self.assertEqual(steam_update.summary(1, ["Couldn't update Cemu"]), "Couldn't update Cemu")
@@ -2828,9 +3126,11 @@ class AfterGameHandOff(unittest.TestCase):
 
         self.ss = save_sync
         self.tmp = Path(tempfile.mkdtemp())
-        self.patches = [mock.patch.object(save_sync, "ON", self.tmp / "on"),
-                        mock.patch.object(save_sync, "PLAYING", self.tmp / "playing"),
-                        mock.patch.object(save_sync, "AFTER_GAME_REQUEST", self.tmp / "request")]
+        self.patches = [
+            mock.patch.object(save_sync, "ON", self.tmp / "on"),
+            mock.patch.object(save_sync, "PLAYING", self.tmp / "playing"),
+            mock.patch.object(save_sync, "AFTER_GAME_REQUEST", self.tmp / "request"),
+        ]
         for p in self.patches:
             p.start()
         (self.tmp / "on").write_text("")
@@ -2865,8 +3165,11 @@ class AfterGameHandOff(unittest.TestCase):
         self.assertFalse((self.tmp / "request").exists())
 
     def test_hand_off_command_ends_when_the_tray_takes_it(self):
-        with mock.patch.object(self.ss, "hand_off_after_game", return_value=True) as hand, \
-                mock.patch.object(self.ss, "after_game") as here, mock.patch.object(self.ss.subprocess, "run") as run:
+        with (
+            mock.patch.object(self.ss, "hand_off_after_game", return_value=True) as hand,
+            mock.patch.object(self.ss, "after_game") as here,
+            mock.patch.object(self.ss.subprocess, "run") as run,
+        ):
             self.assertEqual(self.ss.main(["hand-off", "retroarch"]), 0)
         hand.assert_called_once_with(["retroarch"])
         here.assert_not_called()
@@ -2875,10 +3178,12 @@ class AfterGameHandOff(unittest.TestCase):
     # Steam's launcher keeps a game playing while anything it started runs, so without a tray the sync leaves its tree
     def test_hand_off_command_runs_as_its_own_unit_without_a_tray(self):
         done = subprocess.CompletedProcess([], 0)
-        with mock.patch.object(self.ss, "hand_off_after_game", return_value=False), \
-                mock.patch.object(self.ss.shutil, "which", return_value="/usr/bin/systemd-run"), \
-                mock.patch.object(self.ss, "after_game") as here, \
-                mock.patch.object(self.ss.subprocess, "run", return_value=done) as run:
+        with (
+            mock.patch.object(self.ss, "hand_off_after_game", return_value=False),
+            mock.patch.object(self.ss.shutil, "which", return_value="/usr/bin/systemd-run"),
+            mock.patch.object(self.ss, "after_game") as here,
+            mock.patch.object(self.ss.subprocess, "run", return_value=done) as run,
+        ):
             self.assertEqual(self.ss.main(["hand-off", "dolphin-gc,dolphin-wii"]), 0)
         cmd = run.call_args[0][0]
         self.assertEqual(cmd[:4], ["systemd-run", "--user", "--collect", "--quiet"])
@@ -2892,9 +3197,11 @@ class AfterGameHandOff(unittest.TestCase):
         self.assertEqual(before.call_args_list, [mock.call(123, ["retroarch"]), mock.call(123, None)])
 
     def test_hand_off_command_syncs_here_when_no_unit_can_start(self):
-        with mock.patch.object(self.ss, "hand_off_after_game", return_value=False), \
-                mock.patch.object(self.ss.shutil, "which", return_value=None), \
-                mock.patch.object(self.ss, "after_game", return_value=None) as here:
+        with (
+            mock.patch.object(self.ss, "hand_off_after_game", return_value=False),
+            mock.patch.object(self.ss.shutil, "which", return_value=None),
+            mock.patch.object(self.ss, "after_game", return_value=None) as here,
+        ):
             self.assertEqual(self.ss.main(["hand-off"]), 0)
         here.assert_called_once_with(None)
 
@@ -2916,7 +3223,8 @@ class Restarts(unittest.TestCase):
             50: P(50, 1, "flatpak-portal"),
             100: P(100, 1, "steam" if steam else "plasmashell"),
             200: P(200, 100, "reaper", ["/steam/reaper", "SteamLaunch", "AppId=2499359185", "--", self.KIOSK])
-            if steam else P(200, 100, "kioskstarter", ["/usr/bin/kioskstarter"]),
+            if steam
+            else P(200, 100, "kioskstarter", ["/usr/bin/kioskstarter"]),
             300: P(300, 200, "systemd-inhibit", ["systemd-inhibit", "--what=idle:sleep", self.KIOSK]),
             301: P(301, 300, "bash", ["bash", self.KIOSK]),
             400: P(400, 301, "bwrap", ["bwrap", "--args", "81", "--", "brave", "--kiosk"]),
@@ -2929,15 +3237,16 @@ class Restarts(unittest.TestCase):
             700: P(700, 1, "bwrap", ["bwrap", "--args", "70", "--", "brave", "--incognito"]),
             701: P(701, 700, "brave", ["/app/brave/brave"]),
         }
-        instances = [(400, "com.brave.Browser"), (500, "io.github.antimicrox.antimicrox"), (600, "com.brave.Browser"),
-                     (700, "com.brave.Browser")]
+        instances = [(400, "com.brave.Browser"), (500, "io.github.antimicrox.antimicrox"), (600, "com.brave.Browser"), (700, "com.brave.Browser")]
         return table, instances
 
     def setUp(self):
-        patches = [mock.patch.object(restart, "LAUNCHERS", Path("/home/u/.local/bin")),
-                   mock.patch.object(restart, "environ", side_effect=lambda pid: {"FROM": str(pid)}),
-                   mock.patch.object(restart, "cwd", return_value="/home/u"),
-                   mock.patch.object(restart.os.path, "realpath", side_effect=lambda p: p)]
+        patches = [
+            mock.patch.object(restart, "LAUNCHERS", Path("/home/u/.local/bin")),
+            mock.patch.object(restart, "environ", side_effect=lambda pid: {"FROM": str(pid)}),
+            mock.patch.object(restart, "cwd", return_value="/home/u"),
+            mock.patch.object(restart.os.path, "realpath", side_effect=lambda p: p),
+        ]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -2963,7 +3272,7 @@ class Restarts(unittest.TestCase):
 
     def test_a_desktop_started_kiosk_runs_its_launcher_again_above_the_wrapper(self):
         table, instances = self.kiosk_table(steam=False)
-        r, = restart.find_linux(restart.Target("kiosk", script=self.KIOSK), table, instances)
+        (r,) = restart.find_linux(restart.Target("kiosk", script=self.KIOSK), table, instances)
         self.assertEqual((r.root, r.game, r.argv), (300, 0, [self.KIOSK]))
         # The environment of what started systemd-inhibit, so the launcher wraps itself again
         self.assertEqual(r.env, {"FROM": "200"})
@@ -2992,9 +3301,12 @@ class Restarts(unittest.TestCase):
     def order(self, windows, closes=True):
         steps = []
         r = restart.Running("kiosk", 1, [2])
-        with mock.patch.object(restart, "WINDOWS", windows), mock.patch.object(restart, "find", return_value=[r]), \
-                mock.patch.object(restart, "close", side_effect=lambda f: steps.append("close") or (f if closes else [])), \
-                mock.patch.object(restart, "start", side_effect=lambda r: steps.append("start")):
+        with (
+            mock.patch.object(restart, "WINDOWS", windows),
+            mock.patch.object(restart, "find", return_value=[r]),
+            mock.patch.object(restart, "close", side_effect=lambda f: steps.append("close") or (f if closes else [])),
+            mock.patch.object(restart, "start", side_effect=lambda r: steps.append("start")),
+        ):
             with restart.restarting([restart.kiosk_target()]):
                 steps.append("update")
         return steps
@@ -3014,8 +3326,12 @@ class Restarts(unittest.TestCase):
 
     def test_a_program_that_stays_open_is_left_running(self):
         r = restart.Running("kiosk", 1, [2])
-        with mock.patch.object(restart, "WINDOWS", False), mock.patch.object(restart.os, "kill") as kill, \
-                mock.patch.object(restart, "alive", return_value=True), contextlib.redirect_stdout(io.StringIO()):
+        with (
+            mock.patch.object(restart, "WINDOWS", False),
+            mock.patch.object(restart.os, "kill") as kill,
+            mock.patch.object(restart, "alive", return_value=True),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
             self.assertEqual(restart.close([r], wait=0), [])
         kill.assert_called_once_with(2, restart.signal.SIGTERM)
 
@@ -3026,10 +3342,8 @@ class UpdateRestarts(unittest.TestCase):
     def test_updates_restart_the_programs_they_change(self):
         core = self.core
         kiosk, retroarch = core.BY_KEY["youtube-tv-kiosk"], core.BY_KEY["retroarch"]
-        self.assertEqual(core.restart_targets(retroarch, True, set()),
-                         [restart.Target("RetroArch", flatpak="org.libretro.RetroArch")])
-        self.assertEqual(core.restart_targets(kiosk, False, {"com.brave.Browser"}),
-                         [restart.Target("Brave", flatpak="com.brave.Browser")])
+        self.assertEqual(core.restart_targets(retroarch, True, set()), [restart.Target("RetroArch", flatpak="org.libretro.RetroArch")])
+        self.assertEqual(core.restart_targets(kiosk, False, {"com.brave.Browser"}), [restart.Target("Brave", flatpak="com.brave.Browser")])
         self.assertEqual(core.restart_targets(kiosk, True, set()), [])
 
     def test_the_kiosk_restarts_only_when_its_files_change(self):
@@ -3039,10 +3353,14 @@ class UpdateRestarts(unittest.TestCase):
         name, rel, _ = kiosk.spec.files[0]
         touch(tmp / "files" / kiosk.key / name, "new")
         targets = []
-        with mock.patch.object(core, "FILES", tmp / "files"), mock.patch.object(core, "HOME", tmp), \
-                mock.patch.object(core, "OWNED", tmp / "owned"), mock.patch.object(core, "AVAILABLE", [kiosk]), \
-                mock.patch.object(core, "SCRIPTS", [kiosk]), \
-                mock.patch.object(core.restart, "restarting", side_effect=lambda t: targets.append(t) or contextlib.nullcontext()):
+        with (
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "OWNED", tmp / "owned"),
+            mock.patch.object(core, "AVAILABLE", [kiosk]),
+            mock.patch.object(core, "SCRIPTS", [kiosk]),
+            mock.patch.object(core.restart, "restarting", side_effect=lambda t: targets.append(t) or contextlib.nullcontext()),
+        ):
             touch(core.dest_path(rel), "old")
             touch(tmp / "owned", f"{core.dest_path(rel)}\n")
             core.refresh_user_files()
@@ -3138,6 +3456,7 @@ class ElevatorClient(unittest.TestCase):
             starter.stdout = io.StringIO(said)
             starter.wait.return_value = code
             return starter
+
         return popen
 
     def setup_paths(self):
@@ -3152,8 +3471,11 @@ class ElevatorClient(unittest.TestCase):
     def test_one_password_covers_every_action(self):
         core = self.core
         tmp, sock, helper = self.setup_paths()
-        with mock.patch.object(core, "ELEVATOR", str(sock)), mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"), \
-                mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper)):
+        with (
+            mock.patch.object(core, "ELEVATOR", str(sock)),
+            mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"),
+            mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper)),
+        ):
             first = core.through_elevator(["enable", "usb-wake"])
             second = core.through_elevator(["enable", "autologin"])
         self.assertEqual((first.returncode, first.stdout), (0, "args enable usb-wake\n"))
@@ -3163,17 +3485,23 @@ class ElevatorClient(unittest.TestCase):
     def test_a_cancelled_prompt_changes_nothing(self):
         core = self.core
         tmp, sock, helper = self.setup_paths()
-        with mock.patch.object(core, "ELEVATOR", str(sock)), mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"), \
-                mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper, said="", code=126)):
+        with (
+            mock.patch.object(core, "ELEVATOR", str(sock)),
+            mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"),
+            mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper, said="", code=126)),
+        ):
             with self.assertRaises(core.SuiteError):
                 core.through_elevator(["enable", "usb-wake"])
 
     def test_a_helper_from_before_the_elevator_still_works(self):
         core = self.core
         tmp, sock, helper = self.setup_paths()
-        with mock.patch.object(core, "ELEVATOR", str(sock)), mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"), \
-                mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper, said="", code=2)), \
-                mock.patch.object(core, "run", return_value=mock.Mock(returncode=0)) as run:
+        with (
+            mock.patch.object(core, "ELEVATOR", str(sock)),
+            mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"),
+            mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper, said="", code=2)),
+            mock.patch.object(core, "run", return_value=mock.Mock(returncode=0)) as run,
+        ):
             core.through_elevator(["enable", "usb-wake"], "x")
         run.assert_called_once_with(["pkexec", core.HELPER, "enable", "usb-wake"], input="x")
 

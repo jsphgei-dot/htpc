@@ -109,16 +109,17 @@ def restore_file(path, saved):
     lines = text.splitlines()
     for section in saved.get("sections", []):
         span = _section_span(lines, section)
-        if span and not any(line.strip() for line in lines[span[0]:span[1]]):
+        if span and not any(line.strip() for line in lines[span[0] : span[1]]):
             start = span[0] - 1
             if start > 0 and not lines[start - 1].strip():
                 start -= 1
-            del lines[start:span[1]]
+            del lines[start : span[1]]
     text = "\n".join(lines) + "\n" if lines else ""
     path.write_text(text, encoding="utf-8")
 
 
 # Dolphin --------------------------------------------------------------------------------------------------------------
+
 
 def dolphin_dir():
     import winreg
@@ -138,12 +139,29 @@ def dolphin_dir():
 def gc_pad(n):
     pad = f"XInput/{n}/Gamepad"
     keys = {
-        "Device": pad, "Buttons/A": "`Button A`", "Buttons/B": "`Button B`", "Buttons/X": "`Button X`", "Buttons/Y": "`Button Y`",
-        "Buttons/Z": "`Shoulder R`", "Buttons/Start": "Start",
-        "Main Stick/Up": "`Left Y+`", "Main Stick/Down": "`Left Y-`", "Main Stick/Left": "`Left X-`", "Main Stick/Right": "`Left X+`",
-        "C-Stick/Up": "`Right Y+`", "C-Stick/Down": "`Right Y-`", "C-Stick/Left": "`Right X-`", "C-Stick/Right": "`Right X+`",
-        "Triggers/L": "`Trigger L`", "Triggers/R": "`Trigger R`", "Triggers/L-Analog": "`Trigger L`", "Triggers/R-Analog": "`Trigger R`",
-        "D-Pad/Up": "`Pad N`", "D-Pad/Down": "`Pad S`", "D-Pad/Left": "`Pad W`", "D-Pad/Right": "`Pad E`",
+        "Device": pad,
+        "Buttons/A": "`Button A`",
+        "Buttons/B": "`Button B`",
+        "Buttons/X": "`Button X`",
+        "Buttons/Y": "`Button Y`",
+        "Buttons/Z": "`Shoulder R`",
+        "Buttons/Start": "Start",
+        "Main Stick/Up": "`Left Y+`",
+        "Main Stick/Down": "`Left Y-`",
+        "Main Stick/Left": "`Left X-`",
+        "Main Stick/Right": "`Left X+`",
+        "C-Stick/Up": "`Right Y+`",
+        "C-Stick/Down": "`Right Y-`",
+        "C-Stick/Left": "`Right X-`",
+        "C-Stick/Right": "`Right X+`",
+        "Triggers/L": "`Trigger L`",
+        "Triggers/R": "`Trigger R`",
+        "Triggers/L-Analog": "`Trigger L`",
+        "Triggers/R-Analog": "`Trigger R`",
+        "D-Pad/Up": "`Pad N`",
+        "D-Pad/Down": "`Pad S`",
+        "D-Pad/Left": "`Pad W`",
+        "D-Pad/Right": "`Pad E`",
         "Rumble/Motor": "`Motor L` | `Motor R`",
     }
     return {(f"GCPad{n + 1}", k): v for k, v in keys.items()}
@@ -152,14 +170,33 @@ def gc_pad(n):
 # Wii games get a Wii Remote with Nunchuk on each pad, the layout most Wii games expect
 def wiimote(n):
     keys = {
-        "Device": f"XInput/{n}/Gamepad", "Source": "1", "Extension": "Nunchuk",
-        "Buttons/A": "`Button A`", "Buttons/B": "`Trigger R`", "Buttons/1": "`Button X`", "Buttons/2": "`Button Y`",
-        "Buttons/-": "Back", "Buttons/+": "Start", "Buttons/Home": "`Thumb R`",
-        "D-Pad/Up": "`Pad N`", "D-Pad/Down": "`Pad S`", "D-Pad/Left": "`Pad W`", "D-Pad/Right": "`Pad E`",
-        "Shake/X": "`Button B`", "Shake/Y": "`Button B`", "Shake/Z": "`Button B`",
-        "IR/Up": "`Right Y+`", "IR/Down": "`Right Y-`", "IR/Left": "`Right X-`", "IR/Right": "`Right X+`",
-        "Nunchuk/Stick/Up": "`Left Y+`", "Nunchuk/Stick/Down": "`Left Y-`", "Nunchuk/Stick/Left": "`Left X-`",
-        "Nunchuk/Stick/Right": "`Left X+`", "Nunchuk/Buttons/C": "`Shoulder L`", "Nunchuk/Buttons/Z": "`Trigger L`",
+        "Device": f"XInput/{n}/Gamepad",
+        "Source": "1",
+        "Extension": "Nunchuk",
+        "Buttons/A": "`Button A`",
+        "Buttons/B": "`Trigger R`",
+        "Buttons/1": "`Button X`",
+        "Buttons/2": "`Button Y`",
+        "Buttons/-": "Back",
+        "Buttons/+": "Start",
+        "Buttons/Home": "`Thumb R`",
+        "D-Pad/Up": "`Pad N`",
+        "D-Pad/Down": "`Pad S`",
+        "D-Pad/Left": "`Pad W`",
+        "D-Pad/Right": "`Pad E`",
+        "Shake/X": "`Button B`",
+        "Shake/Y": "`Button B`",
+        "Shake/Z": "`Button B`",
+        "IR/Up": "`Right Y+`",
+        "IR/Down": "`Right Y-`",
+        "IR/Left": "`Right X-`",
+        "IR/Right": "`Right X+`",
+        "Nunchuk/Stick/Up": "`Left Y+`",
+        "Nunchuk/Stick/Down": "`Left Y-`",
+        "Nunchuk/Stick/Left": "`Left X-`",
+        "Nunchuk/Stick/Right": "`Left X+`",
+        "Nunchuk/Buttons/C": "`Shoulder L`",
+        "Nunchuk/Buttons/Z": "`Trigger L`",
         "Rumble/Motor": "`Motor L`",
     }
     return {(f"Wiimote{n + 1}", k): v for k, v in keys.items()}
@@ -170,19 +207,30 @@ def dolphin_files():
     main = {("Core", f"SIDevice{n}"): "6" for n in range(4)}
     # Memory card slot A is a GCI folder (8), one save file per game, so save sync and the game lock work per game
     main[("Core", "SlotA")] = "8"
-    main.update({("Display", "Fullscreen"): "True", ("Interface", "ConfirmStop"): "False",
-                 ("Analytics", "PermissionAsked"): "True", ("Analytics", "Enabled"): "False"})
+    main.update(
+        {
+            ("Display", "Fullscreen"): "True",
+            ("Interface", "ConfirmStop"): "False",
+            ("Analytics", "PermissionAsked"): "True",
+            ("Analytics", "Enabled"): "False",
+        }
+    )
     pads, motes = {}, {}
     for n in range(4):
         pads.update(gc_pad(n))
         motes.update(wiimote(n))
     # Hybrid ubershaders compile shaders in the background instead of pausing the game each time a new effect shows up
     gfx = {("Settings", "ShaderCompilationMode"): "2", ("Settings", "WaitForShadersBeforeStarting"): "True"}
-    return [(config / "Dolphin.ini", "ini", main), (config / "GCPadNew.ini", "ini", pads), (config / "WiimoteNew.ini", "ini", motes),
-            (config / "GFX.ini", "ini", gfx)]
+    return [
+        (config / "Dolphin.ini", "ini", main),
+        (config / "GCPadNew.ini", "ini", pads),
+        (config / "WiimoteNew.ini", "ini", motes),
+        (config / "GFX.ini", "ini", gfx),
+    ]
 
 
 # PCSX2 ----------------------------------------------------------------------------------------------------------------
+
 
 def pcsx2_dir():
     exe_dir = Path(r"C:\Program Files\PCSX2")
@@ -194,23 +242,49 @@ def pcsx2_dir():
 def ps2_pad(n):
     x = f"XInput-{n}/"
     keys = {
-        "Type": "DualShock2", "Up": "DPadUp", "Right": "DPadRight", "Down": "DPadDown", "Left": "DPadLeft",
-        "Triangle": "Y", "Circle": "B", "Cross": "A", "Square": "X", "Select": "Back", "Start": "Start",
-        "L1": "LeftShoulder", "L2": "+LeftTrigger", "R1": "RightShoulder", "R2": "+RightTrigger", "L3": "LeftStick", "R3": "RightStick",
-        "LUp": "-LeftY", "LRight": "+LeftX", "LDown": "+LeftY", "LLeft": "-LeftX",
-        "RUp": "-RightY", "RRight": "+RightX", "RDown": "+RightY", "RLeft": "-RightX",
-        "LargeMotor": "LargeMotor", "SmallMotor": "SmallMotor",
+        "Type": "DualShock2",
+        "Up": "DPadUp",
+        "Right": "DPadRight",
+        "Down": "DPadDown",
+        "Left": "DPadLeft",
+        "Triangle": "Y",
+        "Circle": "B",
+        "Cross": "A",
+        "Square": "X",
+        "Select": "Back",
+        "Start": "Start",
+        "L1": "LeftShoulder",
+        "L2": "+LeftTrigger",
+        "R1": "RightShoulder",
+        "R2": "+RightTrigger",
+        "L3": "LeftStick",
+        "R3": "RightStick",
+        "LUp": "-LeftY",
+        "LRight": "+LeftX",
+        "LDown": "+LeftY",
+        "LLeft": "-LeftX",
+        "RUp": "-RightY",
+        "RRight": "+RightX",
+        "RDown": "+RightY",
+        "RLeft": "-RightX",
+        "LargeMotor": "LargeMotor",
+        "SmallMotor": "SmallMotor",
     }
     return {(f"Pad{n + 1}", k): (v if k == "Type" else x + v) for k, v in keys.items()}
 
 
 # Two players, since players 3 and 4 need the multitap that some games trip over
 def pcsx2_files(bios=None):
-    wanted = {("InputSources", "XInput"): "true", ("InputSources", "SDL"): "false",
-              # Without its settings version PCSX2 asks to reset everything to defaults
-              ("UI", "SettingsVersion"): "1",
-              ("UI", "SetupWizardIncomplete"): "false", ("UI", "StartFullscreen"): "true", ("UI", "HideMouseCursor"): "true",
-              ("UI", "ConfirmShutdown"): "false"}
+    wanted = {
+        ("InputSources", "XInput"): "true",
+        ("InputSources", "SDL"): "false",
+        # Without its settings version PCSX2 asks to reset everything to defaults
+        ("UI", "SettingsVersion"): "1",
+        ("UI", "SetupWizardIncomplete"): "false",
+        ("UI", "StartFullscreen"): "true",
+        ("UI", "HideMouseCursor"): "true",
+        ("UI", "ConfirmShutdown"): "false",
+    }
     if bios:
         wanted[("Folders", "Bios")] = str(bios)
     for n in range(2):
@@ -221,8 +295,20 @@ def pcsx2_files(bios=None):
 # melonDS --------------------------------------------------------------------------------------------------------------
 
 # melonDS reads raw SDL joysticks: a button index, a hat (0x100 | dir) and an axis direction can share one value
-MELONDS_PAD = {"A": 1, "B": 0, "X": 3, "Y": 2, "L": 4, "R": 5, "Select": 6, "Start": 7,
-               "Up": 0x01110101, "Down": 0x01010104, "Left": 0x00110108, "Right": 0x00010102}
+MELONDS_PAD = {
+    "A": 1,
+    "B": 0,
+    "X": 3,
+    "Y": 2,
+    "L": 4,
+    "R": 5,
+    "Select": 6,
+    "Start": 7,
+    "Up": 0x01110101,
+    "Down": 0x01010104,
+    "Left": 0x00110108,
+    "Right": 0x00010102,
+}
 
 
 # The official Windows build keeps its config next to the exe, so the real file behind winget's link is used
@@ -259,11 +345,23 @@ def copy_melonds_saves():
 # Azahar ---------------------------------------------------------------------------------------------------------------
 
 AZAHAR_PAD = {
-    "button_a": "button:1", "button_b": "button:0", "button_x": "button:3", "button_y": "button:2",
-    "button_up": "button:11", "button_down": "button:12", "button_left": "button:13", "button_right": "button:14",
-    "button_l": "button:9", "button_r": "button:10", "button_start": "button:6", "button_select": "button:4", "button_home": "button:5",
-    "button_zl": "axis:4,direction:+,threshold:0.5", "button_zr": "axis:5,direction:+,threshold:0.5",
-    "circle_pad": "axis_x:0,axis_y:1,deadzone:0.1", "c_stick": "axis_x:2,axis_y:3,deadzone:0.1",
+    "button_a": "button:1",
+    "button_b": "button:0",
+    "button_x": "button:3",
+    "button_y": "button:2",
+    "button_up": "button:11",
+    "button_down": "button:12",
+    "button_left": "button:13",
+    "button_right": "button:14",
+    "button_l": "button:9",
+    "button_r": "button:10",
+    "button_start": "button:6",
+    "button_select": "button:4",
+    "button_home": "button:5",
+    "button_zl": "axis:4,direction:+,threshold:0.5",
+    "button_zr": "axis:5,direction:+,threshold:0.5",
+    "circle_pad": "axis_x:0,axis_y:1,deadzone:0.1",
+    "c_stick": "axis_x:2,axis_y:3,deadzone:0.1",
 }
 
 
@@ -275,12 +373,20 @@ def azahar_ini():
 # guid 0 and port 0 mean the first controller of any kind, which is Steam Input's first pad
 def azahar_files():
     wanted = {("Controls", f"profiles\\1\\{k}"): f'"engine:sdl,api:controller,guid:0,port:0,{v}"' for k, v in AZAHAR_PAD.items()}
-    wanted.update({("UI", "fullscreen"): "true", ("UI", "confirmClose"): "false", ("UI", "check_for_update_on_start"): "false",
-                   ("UI", "hideInactiveMouse"): "true", ("UI", "firstStart"): "false"})
+    wanted.update(
+        {
+            ("UI", "fullscreen"): "true",
+            ("UI", "confirmClose"): "false",
+            ("UI", "check_for_update_on_start"): "false",
+            ("UI", "hideInactiveMouse"): "true",
+            ("UI", "firstStart"): "false",
+        }
+    )
     return [(azahar_ini(), "qt", wanted)]
 
 
 # Cemu -----------------------------------------------------------------------------------------------------------------
+
 
 def cemu_dir(exe):
     folder = Path(os.path.realpath(exe)).parent
@@ -300,9 +406,11 @@ def cemu_profile(n):
     mapping = dict(CEMU_FACE)
     mapping.update({first + i: code for i, code in enumerate(CEMU_REST)})
     entries = "".join(f"   <entry><mapping>{m}</mapping><button>{b}</button></entry>\n" for m, b in sorted(mapping.items()))
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<emulated_controller>\n'
-            f" <type>{kind}</type>\n <controller>\n  <api>XInput</api>\n  <uuid>{n}</uuid>\n  <display_name>Controller {n + 1}</display_name>\n"
-            f"  <mappings>\n{entries}  </mappings>\n </controller>\n</emulated_controller>\n")
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<emulated_controller>\n'
+        f" <type>{kind}</type>\n <controller>\n  <api>XInput</api>\n  <uuid>{n}</uuid>\n  <display_name>Controller {n + 1}</display_name>\n"
+        f"  <mappings>\n{entries}  </mappings>\n </controller>\n</emulated_controller>\n"
+    )
 
 
 CEMU_SETTINGS = {"fullscreen": "true", "check_update": "false", "vk_warning": "true", "gp_download": "true", "fullscreen_menubar": "false"}
@@ -337,8 +445,9 @@ def patch_cemu(exe, record):
         text = xml_set(text, tag, value)
     # Cemu reads a settings.xml without an audio device as no device at all, so a new one names the default
     if "<TVDevice>" not in text and saved["created"]:
-        text = text.replace("</content>", "    <Audio>\n        <TVDevice>default</TVDevice>\n        <TVVolume>50</TVVolume>\n"
-                                          "    </Audio>\n</content>", 1)
+        text = text.replace(
+            "</content>", "    <Audio>\n        <TVDevice>default</TVDevice>\n        <TVVolume>50</TVVolume>\n    </Audio>\n</content>", 1
+        )
     folder.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     for n in range(4):
@@ -377,8 +486,14 @@ RETROARCH = Path(r"C:\RetroArch-Win64")
 
 # Its own autoconfig maps every XInput pad, so it only needs fullscreen and a controller way back to its menu
 def retroarch_files():
-    wanted = {(None, "video_fullscreen"): "true", (None, "input_joypad_driver"): "xinput", (None, "input_autodetect_enable"): "true",
-              (None, "input_max_users"): "4", (None, "input_menu_toggle_gamepad_combo"): "4", (None, "pause_on_disconnect"): "true"}
+    wanted = {
+        (None, "video_fullscreen"): "true",
+        (None, "input_joypad_driver"): "xinput",
+        (None, "input_autodetect_enable"): "true",
+        (None, "input_max_users"): "4",
+        (None, "input_menu_toggle_gamepad_combo"): "4",
+        (None, "pause_on_disconnect"): "true",
+    }
     cfg = RETROARCH / "retroarch.cfg"
     if not cfg.exists() and (APPDATA / "RetroArch/retroarch.cfg").exists():
         cfg = APPDATA / "RetroArch/retroarch.cfg"
@@ -430,8 +545,7 @@ def wanted_stamp():
 # Emulators installed since the settings were applied still need theirs, and so does every one after a suite update
 def missing(find_exe):
     record = read_json(RECORD)
-    return record.get("on", False) and bool(set(installed(find_exe)) - set(record.get("emulators", []))
-                                            or record.get("stamp") != wanted_stamp())
+    return record.get("on", False) and bool(set(installed(find_exe)) - set(record.get("emulators", [])) or record.get("stamp") != wanted_stamp())
 
 
 # Emulators that aren't installed are skipped, and each one is set up the next time this runs after it is

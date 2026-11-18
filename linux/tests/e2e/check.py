@@ -190,7 +190,7 @@ def kwin_rules():
     for key in ("Order=", "rules="):
         for line in lines:
             if line.startswith(key):
-                return line[len(key):].split(",")
+                return line[len(key) :].split(",")
     return []
 
 
@@ -316,10 +316,15 @@ def write(path, text, mode=0o644):
 
 def seed_steam():
     entries = {
-        "0": {"appid": vdf.signed(MY_GAME), "appname": "My Game", "exe": '"/usr/bin/true"', "StartDir": "/usr/bin/",
-              "LaunchOptions": "", "tags": {}},
-        "1": {"appid": vdf.signed(WIPEOUT), "appname": "Wipeout 3", "exe": OLD_WIPEOUT_EXE, "StartDir": "/old",
-              "LaunchOptions": "", "tags": {"0": "Nintendo 3DS - Azahar (Standalone)"}},
+        "0": {"appid": vdf.signed(MY_GAME), "appname": "My Game", "exe": '"/usr/bin/true"', "StartDir": "/usr/bin/", "LaunchOptions": "", "tags": {}},
+        "1": {
+            "appid": vdf.signed(WIPEOUT),
+            "appname": "Wipeout 3",
+            "exe": OLD_WIPEOUT_EXE,
+            "StartDir": "/old",
+            "LaunchOptions": "",
+            "tags": {"0": "Nintendo 3DS - Azahar (Standalone)"},
+        },
     }
     STEAM_USER.mkdir(parents=True, exist_ok=True)
     (STEAM_USER / "shortcuts.vdf").write_bytes(vdf.dumps({"shortcuts": entries}))
@@ -352,14 +357,20 @@ def phase_install():
     auto = (HOME / ".config/autostart/htpc-suite.desktop").read_text()
     check(f"Exec={BIN} --hidden" in auto, "tray app autostarts hidden at login")
     check((HOME / ".local/share/applications/htpc-suite.desktop").exists(), "app menu entry installed")
-    check("%h/.local/bin/l3r3-quit.py" in (HOME / ".config/systemd/user/l3r3-quit.service").read_text(), "user unit uses the home of whoever installs it")
+    check(
+        "%h/.local/bin/l3r3-quit.py" in (HOME / ".config/systemd/user/l3r3-quit.service").read_text(),
+        "user unit uses the home of whoever installs it",
+    )
     rule = run("sudo", "cat", "/etc/polkit-1/rules.d/49-htpc-suite.rules").stdout
     check(f'subject.user == "{USER}"' in rule, "polkit rule scoped to this user")
     helper = run("stat", "-c", "%U %a", "/usr/local/libexec/htpc-suite-helper").stdout.split()
     check(helper == ["root", "755"], "helper is root owned and not writable by the user")
 
     staged = SHARE / "files/youtube-tv-kiosk"
-    check((staged / "youtube-tv-kiosk.sh").read_bytes() == (KIOSK_SRC / "linux/youtube-tv-kiosk.sh").read_bytes(), "kiosk staged from the sibling checkout")
+    check(
+        (staged / "youtube-tv-kiosk.sh").read_bytes() == (KIOSK_SRC / "linux/youtube-tv-kiosk.sh").read_bytes(),
+        "kiosk staged from the sibling checkout",
+    )
     check((staged / "inject.js").read_bytes() == (KIOSK_SRC / "shared/inject.js").read_bytes(), "kiosk page script staged")
     check((staged / "youtube-tv-adlog").exists(), "kiosk log reader staged")
     check((staged / "ublock-origin/manifest.json").exists(), "uBlock Origin downloaded from the kiosk release")
@@ -369,12 +380,25 @@ def phase_install():
     for name in ("rom-links.toml", "steam-games.toml"):
         check((CONFIG / name).read_bytes() == (SUITE_SRC / name).read_bytes(), f"{name} placed for editing")
 
-    for key in ("l3r3-quit", "autologin", "usb-wake", "controller-wake", "window-rules",
-                "rom-links", "steam-games", "emulator-settings", "emudeck-couch", "phone-screen"):
+    for key in (
+        "l3r3-quit",
+        "autologin",
+        "usb-wake",
+        "controller-wake",
+        "window-rules",
+        "rom-links",
+        "steam-games",
+        "emulator-settings",
+        "emudeck-couch",
+        "phone-screen",
+    ):
         check(not system_state(key), f"{key} stays off after install")
     check(system_state("rom-share"), "an existing fstab share mount shows the shared folder as on")
     check_share_guard("an existing fstab share")
-    check(not flatpak_installed("fun.dragonfly.switchfin") and not flatpak_installed("org.DolphinEmu.dolphin-emu"), "no programs installed without asking")
+    check(
+        not flatpak_installed("fun.dragonfly.switchfin") and not flatpak_installed("org.DolphinEmu.dolphin-emu"),
+        "no programs installed without asking",
+    )
     check(STEAM_AUTOSTART.read_text() == MY_STEAM, "existing Steam autostart left alone")
     check(KIOSK.is_symlink() and DEV_KIOSK.read_text() == "# dev checkout\n", "existing kiosk symlink left alone")
     check(CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.exists(), "existing emulator settings and AppImages left alone")
@@ -406,14 +430,14 @@ def check_share_guard(what):
     check(f"PKEXEC_UID={os.getuid()}" in service, f"{what} reconnect service knows whose share it is ({service.strip()})")
     run("sudo", "systemctl", "start", "htpc-share-heal.service")
     log = run("sudo", "journalctl", "-u", "htpc-share-heal.service", "-n", "20", "--no-pager").stdout
-    check("cannot tell which user" not in log and "no such user" not in log,
-          f"{what} reconnect service finds the user's share")
+    check("cannot tell which user" not in log and "no such user" not in log, f"{what} reconnect service finds the user's share")
     if not works:
-        check(f"{name}.automount" in out.stderr, f"{what} is started again after its automount stopped "
-                                                 "(the container can't run automounts)")
+        check(f"{name}.automount" in out.stderr, f"{what} is started again after its automount stopped (the container can't run automounts)")
         return
-    check(out.returncode == 0 and "Reconnected" in out.stdout and state == "active",
-          f"{what} comes back after its automount stopped ({out.returncode} {state} {out.stderr.strip()})")
+    check(
+        out.returncode == 0 and "Reconnected" in out.stdout and state == "active",
+        f"{what} comes back after its automount stopped ({out.returncode} {state} {out.stderr.strip()})",
+    )
     out = run("sudo", "/usr/local/libexec/htpc-suite-helper", "heal-share")
     check(out.returncode == 0 and not out.stdout.strip(), f"{what} is left alone while it works")
 
@@ -473,7 +497,10 @@ def phase_cli():
     start_api()
     out = run("bash", str(SRC / "install.sh"), "--list")
     print(out.stdout)
-    check(out.returncode == 0 and re.search(r"off\s+dolphin", out.stdout) and re.search(r"on\s+retroarch", out.stdout), "installer lists every part with its state")
+    check(
+        out.returncode == 0 and re.search(r"off\s+dolphin", out.stdout) and re.search(r"on\s+retroarch", out.stdout),
+        "installer lists every part with its state",
+    )
 
     out = installer("--enable", "dolphin,melonds,retroarch,emulator-settings,emudeck-couch,phone-screen", "--sgdb-key", "testkey", "--confirmed")
     check(out.returncode == 0, "installer switches on parts by name")
@@ -496,7 +523,10 @@ def phase_cli():
     check_steam_panel()
 
     out = installer("--disable", "emulator-settings", "--confirmed")
-    check(out.returncode == 0 and CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage", "switching emulator settings off puts the old files back")
+    check(
+        out.returncode == 0 and CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage",
+        "switching emulator settings off puts the old files back",
+    )
     installer("--enable", "emulator-settings", "--confirmed")
     check(system_state("emulator-settings"), "emulator settings back on")
 
@@ -505,7 +535,10 @@ def phase_cli():
     unit = Path("/etc/systemd/system") / share_unit()
     mount = Path(f"{unit}.mount").read_text()
     check("What=//fileserver/ROMs" in mount and f"Where={WHERE}" in mount, "mount unit points at the share")
-    check(f"uid={os.getuid()}" in mount and "credentials=/etc/htpc-suite/rom-share.cred" in mount, "mount is owned by this user and keeps the login apart")
+    check(
+        f"uid={os.getuid()}" in mount and "credentials=/etc/htpc-suite/rom-share.cred" in mount,
+        "mount is owned by this user and keeps the login apart",
+    )
     cred = run("sudo", "stat", "-c", "%U %a", "/etc/htpc-suite/rom-share.cred").stdout.split()
     check(cred == ["root", "600"], "share login is only readable by root")
     check("password=secret" in run("sudo", "cat", "/etc/htpc-suite/rom-share.cred").stdout, "share login saved")
@@ -548,12 +581,18 @@ def phase_cli():
     check("-shutdown" in calls and "-silent -bigpicture" in calls, "Steam closed for the write and started again in Big Picture")
     found = shortcuts()
     check(found[MY_GAME]["appname"] == "My Game", "a shortcut the suite does not manage is kept")
-    check(found[WIPEOUT]["exe"] == f'"{HOME}/.local/bin/htpc-emu"'
-          and found[WIPEOUT]["LaunchOptions"] == f'org.azahar_emu.Azahar "{ROMS}/n3ds/Wipeout 3.cci"', "an existing shortcut is brought in line with the manifest")
+    check(
+        found[WIPEOUT]["exe"] == f'"{HOME}/.local/bin/htpc-emu"'
+        and found[WIPEOUT]["LaunchOptions"] == f'org.azahar_emu.Azahar "{ROMS}/n3ds/Wipeout 3.cci"',
+        "an existing shortcut is brought in line with the manifest",
+    )
     check(found[SMASH]["appname"] == "Super Smash Bros. for Nintendo 3DS", "a linked game gets its pinned title")
     check(found[SMASH]["tags"] == {"0": "Nintendo 3DS - Azahar (Standalone)"}, "new shortcut sorted into its system")
     check(not any("Mario Kart 64" in s["exe"] for s in found.values()), "no shortcut for a game that is not linked")
-    check(re.search(r'title = "Super Smash Bros. for Nintendo 3DS"[^\[]*sgdb = 999', (CONFIG / "steam-games.toml").read_text()), "an unpinned game gets its SteamGridDB match written to the manifest")
+    check(
+        re.search(r'title = "Super Smash Bros. for Nintendo 3DS"[^\[]*sgdb = 999', (CONFIG / "steam-games.toml").read_text()),
+        "an unpinned game gets its SteamGridDB match written to the manifest",
+    )
     check((GRID / f"{WIPEOUT}p.png").read_text() == "OLD", "art already in Steam is kept")
     check((GRID / f"{WIPEOUT}_hero.jpg").read_text() == "file art-51971.jpg", "pinned art downloaded")
     check((GRID / f"{SMASH}p.png").read_text() == "file art-9991.png", "matched game gets top art")
@@ -562,7 +601,10 @@ def phase_cli():
     found = shortcuts()
     check(out.returncode == 0 and SMASH not in found, "switching shortcuts off removes the ones it added")
     check(found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE and found[MY_GAME]["appname"] == "My Game", "switching shortcuts off restores the ones it changed")
-    check(not (GRID / f"{SMASH}p.png").exists() and (GRID / f"{WIPEOUT}p.png").read_text() == "OLD", "switching shortcuts off removes its art and keeps the old art")
+    check(
+        not (GRID / f"{SMASH}p.png").exists() and (GRID / f"{WIPEOUT}p.png").read_text() == "OLD",
+        "switching shortcuts off removes its art and keeps the old art",
+    )
     out = installer("--enable", "steam-games", "--confirmed")
     check(out.returncode == 0 and system_state("steam-games"), "Steam game shortcuts back on")
 
@@ -648,12 +690,17 @@ def drive_window():
     check((UBLOCK / "manifest.json").exists(), "uBlock Origin placed for Brave")
     check((HOME / "youtube-tv.gamecontroller.amgp").exists(), "kiosk controller profile placed")
     check(DEV_KIOSK.read_text() == "# dev checkout\n", "the symlinked dev checkout was never written through")
-    check(flatpak_installed("com.brave.Browser") and flatpak_installed("io.github.antimicrox.antimicrox"),
-          "switching the kiosk on installs Brave and AntiMicroX")
+    check(
+        flatpak_installed("com.brave.Browser") and flatpak_installed("io.github.antimicrox.antimicrox"),
+        "switching the kiosk on installs Brave and AntiMicroX",
+    )
 
     click("window-rules", True)
-    check(kwin_rules()[:5] == ["melonds-bottom-screen", "azahar-bottom-screen", "melonds-fullscreen", "cemu-gamepad-screen", "cemu-tv"]
-          and kwin_rules()[-1] == "mine", "window rules merged ahead of an existing rule")
+    check(
+        kwin_rules()[:5] == ["melonds-bottom-screen", "azahar-bottom-screen", "melonds-fullscreen", "cemu-gamepad-screen", "cemu-tv"]
+        and kwin_rules()[-1] == "mine",
+        "window rules merged ahead of an existing rule",
+    )
     click("window-rules", False)
     check(kwin_rules() == ["mine"] and "Description=Mine" in KWINRULES.read_text(), "switching window rules off keeps the existing rule")
     click("window-rules", True)
@@ -671,15 +718,20 @@ def drive_window():
     win.rows["rom-share"].box.click()
     settle()
     check(not system_state("rom-share") and not win.rows["rom-share"].box.isChecked(), "cancelling the share details leaves the shared folder off")
-    suite_gui.ask_params = lambda parent, c: asked.append(c.key) or {"server": "fileserver", "share": "ROMs", "username": "tester", "password": "secret"}
+    suite_gui.ask_params = lambda parent, c: (
+        asked.append(c.key) or {"server": "fileserver", "share": "ROMs", "username": "tester", "password": "secret"}
+    )
     click("rom-share", True)
     check(asked == ["rom-share"], "window asks for the share details")
 
     where = win.rows["phone-screen"].where
-    check(system_state("phone-screen") and where.isVisibleTo(win) and ":5902" in where.text(), "phone bottom screen row shows where the phone connects")
+    check(
+        system_state("phone-screen") and where.isVisibleTo(win) and ":5902" in where.text(), "phone bottom screen row shows where the phone connects"
+    )
 
     # Sync all saves runs a full sync, says how it went and opens the chooser when saves conflict
     import save_sync
+
     fake = HOME / "fake-save-sync.py"
     write(fake, 'print(\'{"pulled": ["melonds/a.sav"], "pushed": [], "conflicts": ["melonds/b.sav"], "errors": [], "offline": false}\')\n')
     conflict = {"melonds/b.sav": {"here_time": 1, "shared_time": 2}}
@@ -692,8 +744,10 @@ def drive_window():
     win.choose_saves = lambda: chosen.append(True)
     win.rows["save-sync"].sync_now.click()
     settle()
-    check("1 brought in" in win.status.text() and chosen and win.rows["save-sync"].sync_now.isEnabled(),
-          "Sync all saves reports the sync and opens the save chooser for conflicts")
+    check(
+        "1 brought in" in win.status.text() and chosen and win.rows["save-sync"].sync_now.isEnabled(),
+        "Sync all saves reports the sync and opens the save chooser for conflicts",
+    )
     suite_gui.SAVE_SYNC, save_sync.playing, save_sync.emulator_running, save_sync.status = saved
     del win.choose_saves
 
@@ -702,7 +756,10 @@ def drive_window():
     row.button.click()
     settle()
     check(flatpak_installed("fun.dragonfly.switchfin"), "install button installs Switchfin")
-    check("install --user -y --noninteractive flathub fun.dragonfly.switchfin" in (HOME / ".flatpak-calls").read_text(), "Switchfin installs per user without root")
+    check(
+        "install --user -y --noninteractive flathub fun.dragonfly.switchfin" in (HOME / ".flatpak-calls").read_text(),
+        "Switchfin installs per user without root",
+    )
     check(row.button.text() == "Installed" and not row.button.isEnabled(), "install button greys out once installed")
     check(row.trash.isVisibleTo(win), "trash icon appears once installed")
     check(win.rows["dolphin"].button.text() == "Installed", "programs installed from the installer show as installed")
@@ -807,7 +864,10 @@ def phase_uninstall():
     check(DEV_KIOSK.read_text() == "# dev checkout\n", "dev checkout untouched")
     check(kwin_rules() == ["mine"] and not Path(f"{KWINRULES}{BAK}").exists(), "window rules taken out and the existing rule kept")
     check(not UBLOCK.exists(), "uBlock Origin copy removed")
-    check(not flatpak_installed("fun.dragonfly.switchfin") and not flatpak_installed("org.DolphinEmu.dolphin-emu"), "programs the suite installed are removed")
+    check(
+        not flatpak_installed("fun.dragonfly.switchfin") and not flatpak_installed("org.DolphinEmu.dolphin-emu"),
+        "programs the suite installed are removed",
+    )
     check(flatpak_installed("org.libretro.RetroArch"), "a program that was already installed is kept")
     check(CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage", "emulator settings and AppImages put back")
     check(EMUDECK.read_text() == "emudeck=1\n" and not (HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "EmuDeck settings put back")
