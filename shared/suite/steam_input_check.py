@@ -49,7 +49,8 @@ FOCUS_GRACE = 30
 NO_WINDOW = 45
 NO_WINDOW_END = 120
 # Popup titles. Anything not listed is about the controller, so it's a Steam Input issue
-TITLES = {"no_window": "Game stuck starting", "never_focused": "Game behind another window"}
+TITLES = {"no_window": "Game stuck starting", "never_focused": "Game behind another window",
+          "game_missing": "Couldn't start"}
 PAD_EVERY = 5
 STEAM_ENV = re.compile(r"^(steam|sdl_)", re.I)
 SECRET = re.compile(r"token|key|pass|secret|auth", re.I)

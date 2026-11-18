@@ -5,7 +5,7 @@ couch="$HOME/.config/EmuDeck/htpc-couch.sh"
 
 EVENTS="$HOME/.local/share/htpc-suite/steam-input-events.jsonl"
 # Steam only gives a game its controller layout when the emulator starts within about 11 s, so the wait stays short
-WAIT_STEPS=16
+WAIT_SECONDS=8
 
 # The game is the last argument in the Emulation folder, which links into the shared folder for most games
 game=""
@@ -19,17 +19,29 @@ json() {
     printf '"%s"' "$s"
 }
 
+# Looks for the game with a time limit, so a share that hangs instead of failing counts as missing
+exists() {
+    timeout -k 1 2 stat -- "$1" >/dev/null 2>&1
+}
+
 # A game on the shared folder is missing while the share is down. The reconnect unit brings back a share mount that
 # gave up, and the game gets a few seconds to appear before the launch is called off with a message instead of a silent
 # exit. It never asks for a password, since a prompt over Big Picture would have no keyboard to answer it
-if [ -n "$game" ] && [ ! -e "$game" ]; then
+found=1
+if [ -n "$game" ] && ! exists "$game"; then
     systemctl start --no-ask-password htpc-share-heal.service >/dev/null 2>&1
-    for _ in $(seq "$WAIT_STEPS"); do
-        [ -e "$game" ] && break
+    found=""
+    end=$((SECONDS + WAIT_SECONDS))
+    while [ "$SECONDS" -lt "$end" ]; do
+        exists "$game" && found=1 && break
         sleep 0.5
     done
+    # Repeats the sync before the game once the share is back
+    if [ -n "$found" ] && [ -n "${htpc_save_sync:-}" ]; then
+        "$HOME/.local/bin/htpc-save-sync" before-game "$$" "${htpc_save_sets:-}" >/dev/null 2>&1
+    fi
 fi
-if [ -n "$game" ] && [ ! -e "$game" ]; then
+if [ -z "$found" ]; then
     name=$(basename "$game")
     name=${name%.*}
     if [ -L "$game" ]; then

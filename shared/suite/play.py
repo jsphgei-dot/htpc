@@ -222,7 +222,29 @@ def after_game(session, only):
 # on 4 November 2026, and one made at once but kept paused for 47 s wasn't, though the overlay loaded into it), and an
 # emulator it hasn't attached to gets the Desktop layout, so the pad does nothing in melonDS. So the save sync before a
 # game has to be quick (see save_sync.before_game)
+GAME_LOOK = 8
+
+
+# The game file, when it's in the Emulation folder and can't be reached within GAME_LOOK seconds, or None
+def missing_game(args):
+    game = next((a for a in reversed(args) if Path(a).is_relative_to(Path.home() / "Emulation")), None)
+    if not game:
+        return None
+    found = []
+    t = threading.Thread(target=lambda: found.append(os.path.exists(game)), daemon=True)
+    t.start()
+    t.join(GAME_LOOK)
+    return None if found and found[0] else game
+
+
 def run(exe, args, session):
+    game = missing_game(args)
+    if game:
+        session.issue("game_missing", f"The game file can't be reached, so it may be on a shared ROM folder that isn't "
+                                      f"connected right now: {game}",
+                      ["Check that the PC sharing the ROM folder is on and connected.",
+                       "In the HTPC Suite tray app, press Restart services, then start the game again."])
+        return 1
     unsplit()
     started, report = time.monotonic(), []
     sync_saves(lambda: report.append(save_sync.before_game(os.getpid(), SAVE_SETS.get(Path(exe).name.lower()))))

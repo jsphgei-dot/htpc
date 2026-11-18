@@ -1327,6 +1327,18 @@ class GameWindows(unittest.TestCase):
         # A second screen to the left keeps its own coordinates
         self.assertEqual(play.placement((-1900, 0, 1920, 1080), (-1920, 0, 1920, 1080)), ("cover", (-1920, 0, 1920, 1080)))
 
+    def test_a_game_that_is_missing_or_hangs_is_reported(self):
+        import play
+        game = str(Path.home() / "Emulation" / "roms" / "snes" / "Kirby.sfc")
+        args = ["-L", "core.dll", game]
+        with mock.patch.object(play.os.path, "exists", return_value=True):
+            self.assertIsNone(play.missing_game(args))
+        with mock.patch.object(play.os.path, "exists", return_value=False):
+            self.assertEqual(play.missing_game(args), game)
+        with mock.patch.object(play, "GAME_LOOK", 0.3), mock.patch.object(play.os.path, "exists", lambda p: time.sleep(2)):
+            self.assertEqual(play.missing_game(args), game)
+        self.assertIsNone(play.missing_game([r"C:\roms\Kirby.sfc"]))
+
     def test_windows_are_watched_until_they_stay_put(self):
         import threading
         import play
