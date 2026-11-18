@@ -278,9 +278,12 @@ class Tray:
         self.menu.AboutToShow(0)
         _, (_, _, children) = self.menu.GetLayout(0, -1, [])
         found = {}
-        for cid, props, _ in children:
+        # Part toggles sit in one submenu per group
+        while children:
+            cid, props, sub = children.pop()
             label = str(props.get("label", "")).replace("_", "").replace("&", "")
             found[label] = (int(cid), props)
+            children.extend(sub)
         return found
 
     def checked(self, name):
@@ -652,7 +655,7 @@ def phase_gui():
 
 
 def drive_window():
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtWidgets import QApplication
 
     sys.path.insert(0, str(SHARE))
     import suite_gui
