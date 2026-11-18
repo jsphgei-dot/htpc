@@ -11,7 +11,6 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1636,8 +1635,9 @@ class RunKey(Kind):
 
     @classmethod
     def enable(cls, c, params):
-        import steam_games
         import winreg
+
+        import steam_games
 
         ledger = read_json(LEDGER)
         ledger.setdefault("run-key", {}).setdefault(c.spec.target, cls.read(c.spec.target))
@@ -2464,7 +2464,7 @@ def _keys(lines):
 
 # Three way merge: keys changed in yours win, everything else follows the new version
 def merge_block(base, mine, new):
-    b, m, n = _keys(base), _keys(mine), _keys(new)
+    b, m = _keys(base), _keys(mine)
     out, done = [], set()
     for line in new:
         k = re.match(r"([A-Za-z0-9_.-]+)\s*=", line)

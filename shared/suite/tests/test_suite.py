@@ -23,7 +23,6 @@ import rom_links  # noqa: E402
 import steam_games  # noqa: E402
 import vdf  # noqa: E402
 
-
 # Tests never look for, close or start the programs really running on this PC
 restart.find = lambda targets: []
 
@@ -1321,6 +1320,7 @@ class ManifestMerge(unittest.TestCase):
 class GameBarOff(unittest.TestCase):
     def test_values_are_set_and_put_back(self):
         import winreg
+
         import suite_core
 
         path = r"Software\htpc-suite-test"
@@ -1342,6 +1342,7 @@ class GameBarOff(unittest.TestCase):
 
     def test_link_handler_strings_are_set_and_their_new_keys_removed(self):
         import winreg
+
         import suite_core
 
         path = r"Software\htpc-suite-test"
@@ -1524,6 +1525,7 @@ class GameWindows(unittest.TestCase):
 
     def test_windows_are_watched_until_they_stay_put(self):
         import threading
+
         import play
 
         rects = {1: (352, 89, 1360, 768), 2: (5, 5, 300, 200), 3: (2000, 0, 800, 600)}
@@ -1550,6 +1552,7 @@ class GameWindows(unittest.TestCase):
 
     def test_leaving_steam_brings_the_emulator_back_but_steam_and_the_emulator_keep_the_focus(self):
         import threading
+
         import play
 
         stop = threading.Event()
@@ -1953,7 +1956,7 @@ class Updates(unittest.TestCase):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
         part = core.BY_KEY["emulator-settings"]
-        (first, first_rel, _), (added, added_rel, _) = part.spec.files[0], part.spec.files[1]
+        (first, _, _), (added, added_rel, _) = part.spec.files[0], part.spec.files[1]
         touch(tmp / "files" / part.key / first, "[Core]\nA = 1\n")
         with (
             mock.patch.object(core, "FILES", tmp / "files"),

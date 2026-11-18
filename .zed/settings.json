@@ -1,0 +1,14 @@
+// Project settings for Zed so its default tools agree with how this repo is written
+{
+  // Zed reads every .rules file as Markdown by default but these are polkit JavaScript and udev rules
+  "file_types": {
+    "JavaScript": ["**/suite/49-htpc-suite.rules"],
+    "Plain Text": ["**/udev/*.rules"]
+  },
+  "languages": {
+    // Prettier would rewrite the star bullets and table padding in the docs
+    "Markdown": {
+      "prettier": { "allowed": false }
+    }
+  }
+}

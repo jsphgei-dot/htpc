@@ -1,0 +1,4 @@
+{
+  "extraPaths": ["shared/suite"],
+  "exclude": ["shared/suite/mfusepy.py", "dist", "**/node_modules", "**/__pycache__", "**/.*"]
+}
