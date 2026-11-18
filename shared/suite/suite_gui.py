@@ -542,11 +542,16 @@ class Window(QWidget):
         self.conflicts_action.setVisible(False)
         self.menu.addAction(self.conflicts_action)
         self.menu.addSeparator()
-        for c in core.SCRIPTS:
-            action = QAction(c.name, self.menu, checkable=True)
-            action.triggered.connect(lambda checked, c=c: self.toggle(c, checked))
-            self.menu.addAction(action)
-            self.tray_actions[c.key] = action
+        for group in core.GROUPS:
+            parts = [c for c in core.SCRIPTS if c.group == group]
+            if not parts:
+                continue
+            submenu = self.menu.addMenu(group)
+            for c in parts:
+                action = QAction(c.name, submenu, checkable=True)
+                action.triggered.connect(lambda checked, c=c: self.toggle(c, checked))
+                submenu.addAction(action)
+                self.tray_actions[c.key] = action
         self.menu.addSeparator()
         self.menu.addAction("Show", lambda: self.show_window())
         self.menu.addAction("Check for updates", lambda: self.check_updates())
