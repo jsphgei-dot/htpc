@@ -541,8 +541,6 @@ class Window(QWidget):
         self.conflicts_action.triggered.connect(self.choose_saves)
         self.conflicts_action.setVisible(False)
         self.menu.addAction(self.conflicts_action)
-        self.menu.addAction("Show", lambda: self.show_window())
-        self.menu.addAction("Check for updates", lambda: self.check_updates())
         self.menu.addSeparator()
         for c in core.SCRIPTS:
             action = QAction(c.name, self.menu, checkable=True)
@@ -550,6 +548,8 @@ class Window(QWidget):
             self.menu.addAction(action)
             self.tray_actions[c.key] = action
         self.menu.addSeparator()
+        self.menu.addAction("Show", lambda: self.show_window())
+        self.menu.addAction("Check for updates", lambda: self.check_updates())
         self.menu.addAction("Quit", self.quit)
         self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip(APP_NAME)
