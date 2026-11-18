@@ -28,13 +28,18 @@ trap 'stop_adb; kill $relay' EXIT
 while true; do
     wid=$(find_bottom)
     if [ -z "$wid" ]; then sleep 2; continue; fi
-    # fullscreen on the bottom screen (laptop panel or virtual screen); window rules only catch titles set at startup
-    DISPLAY=:0 XAUTHORITY="$auth" xdotool windowstate --remove FULLSCREEN "$wid" 2>/dev/null
-    sleep 0.5
-    DISPLAY=:0 XAUTHORITY="$auth" xdotool windowmove "$wid" 1920 0 2>/dev/null
-    sleep 0.5
-    DISPLAY=:0 XAUTHORITY="$auth" xdotool windowstate --add FULLSCREEN "$wid" 2>/dev/null
-    sleep 1
+    # fullscreen on the bottom screen (laptop panel or virtual screen); window rules only catch titles set at startup.
+    # Azahar puts its secondary window back where it last was just after showing it, so repeat until the move holds
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        DISPLAY=:0 XAUTHORITY="$auth" xdotool windowstate --remove FULLSCREEN "$wid" 2>/dev/null
+        sleep 0.5
+        DISPLAY=:0 XAUTHORITY="$auth" xdotool windowmove "$wid" 1920 0 2>/dev/null
+        sleep 0.5
+        DISPLAY=:0 XAUTHORITY="$auth" xdotool windowstate --add FULLSCREEN "$wid" 2>/dev/null
+        sleep 1
+        eval "$(DISPLAY=:0 XAUTHORITY="$auth" xdotool getwindowgeometry --shell "$wid" 2>/dev/null)"
+        [ "${X:-}" = 1920 ] && [ "${Y:-}" = 0 ] && break
+    done
     # melonDS keeps its 30px menu bar even fullscreen, so send only the game area below it
     clip=()
     case "$(DISPLAY=:0 XAUTHORITY="$auth" xdotool getwindowname "$wid" 2>/dev/null)" in
