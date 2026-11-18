@@ -120,7 +120,7 @@ def default_name(rule, rel, is_dir):
         return TAGS.sub("", parts[-1]).strip()
     if rule.get("name") == "folder" and len(parts) > 1:
         return parts[0] + PurePosixPath(rel).suffix
-    return parts[-1]
+    return PurePosixPath(rel).name
 
 
 # Yields the share relative path of every game a rule finds, whether that game is a folder,
@@ -287,7 +287,7 @@ def main():
             conf["kept"] = rom_keep.ready()
         apply(conf, args.dry_run)
         if keep:
-            rom_keep.drop()
+            rom_keep.drop()  # pyright: ignore[reportPossiblyUnboundVariable]
         if not args.dry_run and not args.roms:
             if sys.platform != "win32":
                 copy_ps2_bios(conf["share"])

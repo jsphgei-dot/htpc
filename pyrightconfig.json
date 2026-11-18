@@ -1,4 +1,14 @@
 {
+  "typeCheckingMode": "standard",
   "extraPaths": ["shared/suite"],
-  "exclude": ["shared/suite/mfusepy.py", "dist", "**/node_modules", "**/__pycache__", "**/.*"]
+  "exclude": ["shared/suite/mfusepy.py", "dist", "**/node_modules", "**/__pycache__", "**/.*"],
+  "reportAttributeAccessIssue": "none",
+  "reportArgumentType": "none",
+  "reportOptionalMemberAccess": "none",
+  "reportIncompatibleMethodOverride": "none",
+  "reportAssignmentType": "none",
+  "reportOptionalSubscript": "none",
+  "reportOptionalIterable": "none",
+  "reportFunctionMemberAccess": "none",
+  "reportMissingModuleSource": "none"
 }

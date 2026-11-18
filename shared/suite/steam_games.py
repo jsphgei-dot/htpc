@@ -18,6 +18,7 @@ import urllib.parse
 import urllib.request
 import zlib
 from pathlib import Path
+from typing import Any
 
 import text_vdf
 import vdf
@@ -361,7 +362,7 @@ class SteamClosed:
 
     def __exit__(self, *exc):
         if self.was_running:
-            flags = {"creationflags": 0x00000008} if WINDOWS else {"start_new_session": True}
+            flags: dict[str, Any] = {"creationflags": 0x00000008} if WINDOWS else {"start_new_session": True}
             subprocess.Popen(
                 steam_command() + ["-silent", "-bigpicture"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags
             )

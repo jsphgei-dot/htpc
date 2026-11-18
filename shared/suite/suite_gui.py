@@ -76,16 +76,18 @@ BANNER_MS = 30000
 # BANNER_MS, when the game it's about closes, or on a click
 class Banner(QWidget):
     def __init__(self, event):
-        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
+        super().__init__(
+            None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
         self.session = event.get("session")
-        self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setStyleSheet("QWidget { background: #2b1a00; color: white; } QLabel#title { color: #ffb74d; font-weight: bold; }")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 14, 20, 14)
         title = QLabel(event.get("title", "Steam Input issue"))
         title.setObjectName("title")
-        title.setFont(QFont(title.font().family(), 14, QFont.Bold))
+        title.setFont(QFont(title.font().family(), 14, QFont.Weight.Bold))
         layout.addWidget(title)
         lines = [event.get("detail", "")] + [f"{n}. {s}" for n, s in enumerate(event.get("steps", []), 1)]
         text = QLabel("\n".join(lines))
@@ -109,7 +111,7 @@ def app_icon():
         icon = QIcon()
         for png in sorted(ICONS.glob("controller-*.png")):
             icon.addFile(str(png))
-    return QApplication.style().standardIcon(QStyle.SP_ComputerIcon) if icon.isNull() else icon
+    return QApplication.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon) if icon.isNull() else icon
 
 
 # The tray shows this instead of the controller while updates wait, drawn as an arrow in a circle without an icon theme
@@ -119,10 +121,10 @@ def update_icon():
     if not icon.isNull():
         return icon
     pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.transparent)
+    pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setPen(Qt.NoPen)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor("#2e7d32"))
     painter.drawEllipse(2, 2, 60, 60)
     painter.setBrush(QColor("white"))
@@ -162,10 +164,10 @@ class ScreenFit(QObject):
 
     @staticmethod
     def fits(widget):
-        return widget.isWidgetType() and widget.isWindow() and widget.windowType() in (Qt.Window, Qt.Dialog)
+        return widget.isWidgetType() and widget.isWindow() and widget.windowType() in (Qt.WindowType.Window, Qt.WindowType.Dialog)
 
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.Show and self.fits(obj):
+        if event.type() == QEvent.Type.Show and self.fits(obj):
             handle = obj.windowHandle()
             if handle is not None and id(handle) not in self.watched:
                 self.watched.add(id(handle))
@@ -220,7 +222,7 @@ def add_captions(layout, c, indent=0):
 class WheelSafeSpinBox(QSpinBox):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     def wheelEvent(self, event):
         if self.hasFocus():
@@ -359,7 +361,7 @@ class ScriptRow(QWidget):
             self.where = QLabel()
             self.where.setObjectName(f"{c.key}-where")
             self.where.setWordWrap(True)
-            self.where.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            self.where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self.where.setContentsMargins(26, 0, 0, 0)
             layout.addWidget(self.where)
 
@@ -425,7 +427,7 @@ class ScriptRow(QWidget):
             steam_games.NO_AUTO_SCAN.touch()
 
     def change_sgdb_key(self):
-        text, ok = QInputDialog.getText(self, APP_NAME, core.SGDB_KEY.prompt.replace(" (optional, ", " ("), QLineEdit.Password)
+        text, ok = QInputDialog.getText(self, APP_NAME, core.SGDB_KEY.prompt.replace(" (optional, ", " ("), QLineEdit.EchoMode.Password)
         if not ok or not text.strip():
             return
         core.save_secret(core.SGDB_KEY.unless_exists, text)
@@ -436,7 +438,7 @@ class ScriptRow(QWidget):
             self.on_toggle(self.c, True, {})
 
     def change_password(self):
-        text, ok = QInputDialog.getText(self, APP_NAME, core.VNC_PASSWORD.prompt, QLineEdit.Password)
+        text, ok = QInputDialog.getText(self, APP_NAME, core.VNC_PASSWORD.prompt, QLineEdit.EchoMode.Password)
         if ok and text:
             self.on_toggle(self.c, True, {core.VNC_PASSWORD.name: text})
 
@@ -451,7 +453,7 @@ class ProgramRow(QWidget):
         self.button.clicked.connect(lambda: on_toggle(c, True))
         self.trash = QToolButton()
         self.trash.setObjectName(f"{c.key}-uninstall")
-        self.trash.setIcon(QIcon.fromTheme("user-trash", QApplication.style().standardIcon(QStyle.SP_TrashIcon)))
+        self.trash.setIcon(QIcon.fromTheme("user-trash", QApplication.style().standardIcon(QStyle.StandardPixmap.SP_TrashIcon)))
         self.trash.setToolTip(f"Uninstall {c.name}")
         self.trash.clicked.connect(lambda: on_toggle(c, False))
         text = QVBoxLayout()
@@ -677,7 +679,7 @@ class Window(QWidget):
         self.add_games.setVisible(bool(games or fresh))
         rejected = steam_games.key_rejected()
         if rejected and not self.key_rejected_seen and self.tray.isVisible():
-            self.tray.showMessage(APP_NAME, steam_games.REJECTED_TEXT + ".", QSystemTrayIcon.Warning)
+            self.tray.showMessage(APP_NAME, steam_games.REJECTED_TEXT + ".", QSystemTrayIcon.MessageIcon.Warning)
         self.key_rejected_seen = rejected
         self.check_conflicts()
 
@@ -725,7 +727,7 @@ class Window(QWidget):
                 self.tray.showMessage(
                     event.get("title", "Steam Input issue"),
                     event.get("detail", "") + (f" Next: {steps[0]}" if steps else ""),
-                    QSystemTrayIcon.Warning,
+                    QSystemTrayIcon.MessageIcon.Warning,
                 )
             if self.banner:
                 self.banner.close()
@@ -781,12 +783,14 @@ class Window(QWidget):
         if new and self.tray.isVisible():
             names = ", ".join(sorted(save_name(k) for k in new))
             self.tray.showMessage(
-                APP_NAME, f"Two PCs changed the same save: {names}. Both copies are kept until you choose one in HTPC Suite.", QSystemTrayIcon.Warning
+                APP_NAME,
+                f"Two PCs changed the same save: {names}. Both copies are kept until you choose one in HTPC Suite.",
+                QSystemTrayIcon.MessageIcon.Warning,
             )
         self.conflicts_seen = set(conflicts)
 
     def choose_saves(self):
-        if SaveConflicts(self).exec() == QDialog.Accepted:
+        if SaveConflicts(self).exec() == QDialog.DialogCode.Accepted:
             self.check_conflicts()
             self.sync_saves()
 
@@ -815,7 +819,7 @@ class Window(QWidget):
             self.show_status("Every game already has a Steam shortcut")
             return
         picker = AddGames(self, games, set(steam_games.pending()))
-        titles = picker.checked() if picker.exec() == QDialog.Accepted else []
+        titles = picker.checked() if picker.exec() == QDialog.DialogCode.Accepted else []
         if titles:
             n = f"{len(titles)} game{'s' if len(titles) != 1 else ''}"
             self.write_shortcuts(f"Adding {n} to Steam...", f"{n} added to Steam", "Couldn't add the games to Steam", ["add", *titles])
@@ -824,7 +828,7 @@ class Window(QWidget):
         if "scan" in self.busy:
             return
         proc = QProcess(self)
-        proc.setProcessChannelMode(QProcess.MergedChannels)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy["scan"] = proc
         self.rows["steam-games"].scan.setEnabled(False)
         self.follow(proc, "Looking for new games...")
@@ -852,7 +856,7 @@ class Window(QWidget):
         if "shortcuts" in self.busy:
             return
         proc = QProcess(self)
-        proc.setProcessChannelMode(QProcess.MergedChannels)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy["shortcuts"] = proc
         self.add_games.setEnabled(False)
         self.rows["steam-games"].fill_art.setEnabled(False)
@@ -1024,7 +1028,7 @@ class Window(QWidget):
         if self.updating() or not confirm_updates(self, sorted(self.behind)):
             return
         proc = QProcess(self)
-        proc.setProcessChannelMode(QProcess.MergedChannels)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy["update-all"] = proc
         self.update_now.setEnabled(False)
         self.update_all.setEnabled(False)
@@ -1043,7 +1047,7 @@ class Window(QWidget):
         text = "\n".join(lines) if code == 0 else (lines[-1] if lines else f"Couldn't update: {proc.errorString()}")
         self.show_status(text)
         if self.tray.isVisible():
-            self.tray.showMessage(APP_NAME, text or "Everything is up to date", app_icon() if code == 0 else QSystemTrayIcon.Warning)
+            self.tray.showMessage(APP_NAME, text or "Everything is up to date", app_icon() if code == 0 else QSystemTrayIcon.MessageIcon.Warning)
         self.update_all.setEnabled(True)
         self.update_suite.setEnabled(True)
         proc.deleteLater()
@@ -1053,7 +1057,7 @@ class Window(QWidget):
         if self.updating():
             return
         proc = QProcess(self)
-        proc.setProcessChannelMode(QProcess.MergedChannels)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy["suite"] = proc
         self.update_suite.setEnabled(False)
         self.show_status("Updating HTPC Suite...")
@@ -1075,7 +1079,7 @@ class Window(QWidget):
         if self.updating() or not keys or not confirm_updates(self, keys):
             return
         proc = QProcess(self)
-        proc.setProcessChannelMode(QProcess.MergedChannels)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy["update"] = proc
         self.update_all.setEnabled(False)
         self.show_status(f"Updating {', '.join(core.BY_KEY[k].name for k in keys)}...")
@@ -1117,7 +1121,7 @@ class Window(QWidget):
                 self.show_state(c, self.states.get(c.key, False))
                 return
         proc = QProcess(self)
-        proc.setProcessChannelMode(QProcess.MergedChannels)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy[c.key] = proc
         self.show_state(c, enable)
         verbs = ("Installing", "Uninstalling") if c.program else ("Turning on", "Turning off")
@@ -1155,9 +1159,9 @@ class Window(QWidget):
 
     # Windows sends a click and then a double click for one double click, so a double click only ever opens the window
     def tray_activated(self, reason):
-        if reason == QSystemTrayIcon.Trigger:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self.hide() if self.isVisible() else self.show_window()
-        elif reason == QSystemTrayIcon.DoubleClick:
+        elif reason == QSystemTrayIcon.ActivationReason.DoubleClick:
             self.show_window()
 
     def closeEvent(self, event):
@@ -1236,14 +1240,14 @@ class AddGames(QDialog):
         self.games.setObjectName("add-games")
         for title, new in games:
             item = QListWidgetItem(title + (" (new)" if new else ""))
-            item.setData(Qt.UserRole, title)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if new or title in found else Qt.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, title)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if new or title in found else Qt.CheckState.Unchecked)
             item.setToolTip("New on the shared folder" if new else "In the game list but not in Steam, for example after you removed it there")
             self.games.addItem(item)
         layout.addWidget(self.games, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("Add to Steam")
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Add to Steam")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -1251,7 +1255,7 @@ class AddGames(QDialog):
 
     def checked(self):
         items = (self.games.item(i) for i in range(self.games.count()))
-        return [item.data(Qt.UserRole) for item in items if item.checkState() == Qt.Checked]
+        return [item.data(Qt.ItemDataRole.UserRole) for item in items if item.checkState() == Qt.CheckState.Checked]
 
 
 # Streamed games as tiles, where the ones picked stay on this PC, most played first
@@ -1280,15 +1284,15 @@ class KeepGames(QDialog):
         self.sizes = dict(kept)
         self.tiles = QListWidget()
         self.tiles.setObjectName("keep-games")
-        self.tiles.setViewMode(QListWidget.IconMode)
+        self.tiles.setViewMode(QListWidget.ViewMode.IconMode)
         self.tiles.setIconSize(TILE)
         self.tiles.setGridSize(TILE_CELL)
-        self.tiles.setResizeMode(QListWidget.Adjust)
-        self.tiles.setMovement(QListWidget.Static)
+        self.tiles.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.tiles.setMovement(QListWidget.Movement.Static)
         self.tiles.setWordWrap(True)
-        self.tiles.setSelectionMode(QListWidget.NoSelection)
+        self.tiles.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.tiles.itemClicked.connect(self.flip)
-        QShortcut(QKeySequence(Qt.Key_Space), self.tiles, lambda: self.flip(self.tiles.currentItem()))
+        QShortcut(QKeySequence(Qt.Key.Key_Space), self.tiles, lambda: self.flip(self.tiles.currentItem()))
         self.items, self.names, self.art = {}, {}, {}
         files = []
         for rel, minutes, name, art in rom_stream.steam_games_played():
@@ -1299,16 +1303,16 @@ class KeepGames(QDialog):
             else:
                 where = "Plays from the shared folder" if core.WINDOWS else "Streams from the network"
             item = QListWidgetItem()
-            item.setData(Qt.UserRole, rel)
+            item.setData(Qt.ItemDataRole.UserRole, rel)
             item.setToolTip(f"{name}\n{playtime_text(minutes)}\n{where}")
-            item.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
             self.tiles.addItem(item)
             self.items[rel], self.names[rel] = item, name
             self.art[rel] = None
             self.draw(rel)
             if art:
                 files.append((rel, art))
-        bar = self.tiles.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        bar = self.tiles.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
         # Five tiles across at least, unless the screen itself is narrower
         screen = (parent.screen() if parent else None) or QApplication.primaryScreen()
         room = screen.availableGeometry().width() - 60 if screen else 1 << 20
@@ -1318,7 +1322,7 @@ class KeepGames(QDialog):
         self.total = QLabel()
         self.total.setObjectName("keep-total")
         layout.addWidget(self.total)
-        self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         self.buttons.accepted.connect(self.save)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
@@ -1352,7 +1356,7 @@ class KeepGames(QDialog):
                 return
             image = QImage(str(path))
             if not image.isNull():
-                self.drawn.emit(rel, image.scaled(TILE, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                self.drawn.emit(rel, image.scaled(TILE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
 
     def show_art(self, rel, image):
         self.art[rel] = QPixmap.fromImage(image)
@@ -1370,9 +1374,9 @@ class KeepGames(QDialog):
         size = "..." if rel not in self.sizes else "Unknown" if size is None else size_text(size)
         item.setText("\n".join(self.name_lines(self.names[rel]) + [size]))
         tile = QPixmap(TILE)
-        tile.fill(Qt.transparent)
+        tile.fill(Qt.GlobalColor.transparent)
         p = QPainter(tile)
-        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
         art = self.art[rel]
         if art:
             p.drawPixmap((TILE.width() - art.width()) // 2, (TILE.height() - art.height()) // 2, art)
@@ -1382,14 +1386,14 @@ class KeepGames(QDialog):
             accent = self.palette().highlight().color()
             p.setPen(QPen(accent, 6))
             p.drawRect(tile.rect().adjusted(3, 3, -3, -3))
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(accent)
             p.drawEllipse(TILE.width() - 34, 8, 26, 26)
             p.setPen(QPen(self.palette().highlightedText().color(), 3))
             p.drawPolyline(QPolygon([QPoint(TILE.width() - 28, 21), QPoint(TILE.width() - 23, 27), QPoint(TILE.width() - 14, 15)]))
         p.end()
         item.setIcon(QIcon(tile))
-        item.setData(Qt.AccessibleTextRole, f"{self.names[rel]}, {'kept' if rel in self.chosen else 'not kept'}")
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, f"{self.names[rel]}, {'kept' if rel in self.chosen else 'not kept'}")
 
     # The name in at most two lines that fit under the art, so the size always shows below it
     def name_lines(self, name):
@@ -1402,12 +1406,12 @@ class KeepGames(QDialog):
                 lines.append(word)
         if len(lines) > 2:
             lines = [lines[0], " ".join(lines[1:])]
-        return [fm.elidedText(line, Qt.ElideRight, width) for line in lines]
+        return [fm.elidedText(line, Qt.TextElideMode.ElideRight, width) for line in lines]
 
     def flip(self, item):
         if item is None:
             return
-        rel = item.data(Qt.UserRole)
+        rel = item.data(Qt.ItemDataRole.UserRole)
         self.chosen ^= {rel}
         self.draw(rel)
         self.update_total()
@@ -1425,7 +1429,7 @@ class KeepGames(QDialog):
         if over:
             text += ". Unpick some games or raise the cache limit to save"
         self.total.setText(text)
-        self.buttons.button(QDialogButtonBox.Save).setEnabled(not over)
+        self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(not over)
 
     def save(self):
         # Chosen games the list does not show stay chosen
@@ -1457,7 +1461,7 @@ class SyncLog(QDialog):
         layout = QVBoxLayout(self)
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
-        self.text.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.text.setFont(QFont("Consolas" if sys.platform == "win32" else "monospace"))
         layout.addWidget(self.text, 1)
         buttons = QHBoxLayout()
@@ -1566,10 +1570,10 @@ class SaveConflicts(QDialog):
 
 # Asks before a change with a button named for the action and Cancel as the default
 def confirm(parent, title, text, verb):
-    box = QMessageBox(QMessageBox.Warning, APP_NAME, title, parent=parent)
+    box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME, title, parent=parent)
     box.setInformativeText(text)
-    go = box.addButton(verb, QMessageBox.AcceptRole)
-    box.setDefaultButton(box.addButton(QMessageBox.Cancel))
+    go = box.addButton(verb, QMessageBox.ButtonRole.AcceptRole)
+    box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
     box.exec()
     return box.clickedButton() is go
 
@@ -1589,15 +1593,15 @@ def ask_params(parent, c):
         edit = QLineEdit()
         edit.setObjectName(p.name)
         if p.secret:
-            edit.setEchoMode(QLineEdit.Password)
+            edit.setEchoMode(QLineEdit.EchoMode.Password)
         form.addRow(p.prompt, edit)
         edits[p.name] = edit
-    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-    buttons.button(QDialogButtonBox.Ok).setText("Turn on")
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Turn on")
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
-    if dialog.exec() != QDialog.Accepted:
+    if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return {f: e.text() for f, e in edits.items()}
 

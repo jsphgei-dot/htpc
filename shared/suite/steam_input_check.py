@@ -770,7 +770,9 @@ class Screen:
         else:
             img = screen.grabWindow(0).toImage()
         img.save(str(path))
-        small = img.scaled(160, 100, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_Grayscale8)
+        small = img.scaled(160, 100, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).convertToFormat(
+            QImage.Format.Format_Grayscale8
+        )
         return bytes(small.constBits())[: 160 * 100]
 
 
@@ -782,7 +784,7 @@ def change(a, b):
 def pad(query, steps_text):
     steps = parse_steps(steps_text)
     try:
-        import vgamepad as vg
+        import vgamepad as vg  # pyright: ignore[reportMissingImports]
 
         gamepad = vg.VX360Gamepad()
     except Exception as e:  # noqa: BLE001

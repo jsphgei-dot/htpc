@@ -163,7 +163,8 @@ def glob_regex(glob):
         if glob.startswith("**", i):
             out, i = out + ".*", i + 2
         else:
-            out += {"*": "[^/]*", "?": "[^/]"}.get(glob[i], re.escape(glob[i]))
+            ch = glob[i]
+            out += {"*": "[^/]*", "?": "[^/]"}.get(ch) or re.escape(ch)
             i += 1
     return re.compile(out + r"\Z")
 
