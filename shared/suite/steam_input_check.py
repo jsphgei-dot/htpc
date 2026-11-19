@@ -29,6 +29,12 @@ RESULTS = SHARE / "steam-input.log"
 EVENTS = SHARE / "steam-input-events.jsonl"
 SESSION = SHARE / "play-session.json"
 L3R3_LOG = LOCALAPPDATA / "l3r3-quit" / "l3r3-quit.log"
+# The YouTube TV kiosk keeps its own error log and the tray shows each new error as a banner
+KIOSK_ERRORS = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "youtube-tv-kiosk" / "errors.jsonl"
+KIOSK_STEPS = [
+    "In the HTPC Suite tray app, press Update now or switch the YouTube TV kiosk off and on again.",
+    "Then start YouTube TV again.",
+]
 LOG_BYTES = 2_000_000
 
 DESKTOP = 413080
@@ -504,16 +510,17 @@ class Session:
 
 
 # Issues written after pos, and where the next look starts. Only whole lines count, since play.py may be mid write
-def read_events(pos):
+def read_events(pos, path=None):
+    path = path or EVENTS
     try:
-        size = EVENTS.stat().st_size
+        size = path.stat().st_size
     except OSError:
         return [], 0
     if size < pos:
         pos = 0
     if size == pos:
         return [], pos
-    with open(EVENTS, "rb") as f:
+    with open(path, "rb") as f:
         f.seek(pos)
         data = f.read(size - pos)
     end = data.rfind(b"\n") + 1
@@ -524,6 +531,21 @@ def read_events(pos):
         except ValueError:
             continue
     return events, pos + end
+
+
+# New kiosk errors as tray events with the suite's steps for fixing the kiosk
+def kiosk_events(pos):
+    errors, pos = read_events(pos, KIOSK_ERRORS)
+    return [
+        {
+            "time": e.get("time"),
+            "session": None,
+            "title": e.get("title", "YouTube TV couldn't start"),
+            "detail": e.get("detail", ""),
+            "steps": KIOSK_STEPS,
+        }
+        for e in errors
+    ], pos
 
 
 # Steam (Big Picture or its desktop window) has the focus. Windows notifications don't show over Big Picture, so the tray
@@ -559,9 +581,9 @@ def session_running(session_id):
     return bool(current) and current.get("id") == session_id and pid_alive(current.get("pid"))
 
 
-def events_end():
+def events_end(path=None):
     try:
-        return EVENTS.stat().st_size
+        return (path or EVENTS).stat().st_size
     except OSError:
         return 0
 

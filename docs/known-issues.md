@@ -57,7 +57,7 @@ In `%LOCALAPPDATA%\htpc-suite`:
 
 * `play.log`: every step of every launch, with the seconds since Steam started it: the save sync time, when the emulator started, when Steam attached to it, each controller layout Steam switched to and what had the focus then, window changes, L3 + R3 presses, the exit and the handoff.
 * `steam-input.log`: one line per launch (`OK` or `ISSUE ...`) with the timings, and a line for each issue with its next steps. A launch whose `play.py` was killed before finishing is reported at the next launch.
-* `steam-input-events.jsonl`: the issues the tray shows. The tray shows a notification and a banner over the game that never takes the focus. The banner goes after 30 s, when the game closes, or on a click.
+* `steam-input-events.jsonl`: the issues the tray shows. The tray shows a notification and a banner over the game that never takes the focus. The banner says "Press any button to continue" and goes on any controller press, a click, after 30 s, or when the game closes. On Linux the YouTube TV kiosk's errors go to its own `~/.local/state/youtube-tv-kiosk/errors.jsonl`, and the tray shows them the same way. **Where things are** in the suite window lists every log with its path.
 
 To test a launch from a terminal, with Steam open: `python steam_input_check.py test "Pokemon White"` starts the shortcut, closes the emulator the way L3 + R3 does and prints the timeline and result. Add `--delay 20` to start the emulator 20 s late on purpose. `python steam_input_check.py report` lists the last results.
 

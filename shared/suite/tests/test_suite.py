@@ -1368,6 +1368,85 @@ class GameBarOff(unittest.TestCase):
 
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
+@unittest.skipIf(sys.platform == "win32", "evdev is Linux only")
+class BannerPadPresses(unittest.TestCase):
+    def test_a_button_or_dpad_press_counts_and_a_release_or_stick_does_not(self):
+        import types
+
+        import suite_gui
+
+        ecodes = types.SimpleNamespace(EV_KEY=1, EV_ABS=3, ABS_HAT0X=16, ABS_HAT0Y=17)
+        event = types.SimpleNamespace
+
+        class Pad:
+            def __init__(self, *batches):
+                self.batches = list(batches)
+
+            def read(self):
+                batch = self.batches.pop(0)
+                if isinstance(batch, Exception):
+                    raise batch
+                return batch
+
+        pads = suite_gui.PadPresses.__new__(suite_gui.PadPresses)
+        pads.evdev = types.SimpleNamespace(ecodes=ecodes)
+        gone = Pad(OSError("unplugged"))
+        pads.devices = [
+            Pad(
+                [event(type=1, code=304, value=0), event(type=3, code=0, value=-20000)],
+                BlockingIOError(),
+                [event(type=3, code=17, value=1)],
+                [event(type=1, code=304, value=1)],
+            ),
+            gone,
+        ]
+        pads.buttons = {}
+        self.assertFalse(pads.pressed())
+        self.assertNotIn(gone, pads.devices)
+        self.assertFalse(pads.pressed())
+        self.assertTrue(pads.pressed())
+        self.assertTrue(pads.pressed())
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
+class WhereThingsAre(unittest.TestCase):
+    def test_every_listed_path_is_named_once_and_the_kiosk_error_log_is_there_on_linux(self):
+        import suite_gui
+
+        with mock.patch.object(suite_gui.core, "read_json", return_value={}):
+            paths = suite_gui.important_paths()
+        names = [name for _, name, _ in paths]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertNotIn("Suite git checkout", names, "a checkout with no source record is left out")
+        self.assertIn("Popup history", names)
+        if sys.platform != "win32":
+            self.assertIn(("Errors", "YouTube TV kiosk error log", suite_gui.steam_input_check.KIOSK_ERRORS), paths)
+
+    def test_paths_show_as_links_while_ctrl_is_held_and_open_only_on_ctrl_click(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+        from PySide6.QtCore import QEvent
+        from PySide6.QtGui import QKeyEvent
+
+        app = suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        window = suite_gui.SuitePaths(None)
+        label = window.links[0][0]
+        ctrl, none = suite_gui.Qt.KeyboardModifier.ControlModifier, suite_gui.Qt.KeyboardModifier.NoModifier
+        self.assertIn("text-decoration: none", label.text())
+        app.sendEvent(window, QKeyEvent(QEvent.Type.KeyPress, suite_gui.Qt.Key.Key_Control, ctrl))
+        self.assertIn("text-decoration: underline", label.text())
+        app.sendEvent(window, QKeyEvent(QEvent.Type.KeyRelease, suite_gui.Qt.Key.Key_Control, none))
+        self.assertIn("text-decoration: none", label.text())
+        opened = []
+        with mock.patch.object(suite_gui.QDesktopServices, "openUrl", side_effect=opened.append):
+            for held in (none, ctrl):
+                with mock.patch.object(suite_gui.QApplication, "keyboardModifiers", return_value=held):
+                    label.linkActivated.emit("file:///tmp")
+        self.assertEqual([u.toString() for u in opened], ["file:///tmp"])
+        window.close()
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
 class ScreenFit(unittest.TestCase):
     def test_a_frame_shrinks_and_moves_inside_the_usable_area(self):
         import suite_gui
@@ -3032,6 +3111,26 @@ class SteamInputCheck(unittest.TestCase):
         with open(self.sic.EVENTS, "a") as f:
             f.write("}\n")
         self.assertEqual([e["kind"] for e in self.sic.read_events(pos)[0]], ["b"])
+
+    def test_a_kiosk_error_becomes_a_banner_with_the_suite_steps(self):
+        log = self.tmp / "kiosk" / "errors.jsonl"
+        log.parent.mkdir()
+        log.write_text('{"time": 5, "title": "YouTube TV couldn\'t start", "detail": "AntiMicroX isn\'t installed."}\n')
+        with mock.patch.object(self.sic, "KIOSK_ERRORS", log):
+            events, pos = self.sic.kiosk_events(0)
+            self.assertEqual(self.sic.kiosk_events(pos)[0], [])
+        self.assertEqual(
+            events,
+            [
+                {
+                    "time": 5,
+                    "session": None,
+                    "title": "YouTube TV couldn't start",
+                    "detail": "AntiMicroX isn't installed.",
+                    "steps": self.sic.KIOSK_STEPS,
+                }
+            ],
+        )
 
     def test_stuck_emulator_with_no_window(self):
         s = self.session("azahar.exe", r"C:\roms\n3ds\Super Mario 3D Land.3ds")

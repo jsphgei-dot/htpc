@@ -1,5 +1,6 @@
 # Tray icon and window for the htpc suite that run the htpc-suite command for every change
 import functools
+import html
 import json
 import os
 import signal
@@ -7,6 +8,7 @@ import sys
 import textwrap
 import threading
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QEvent, QLockFile, QObject, QPoint, QProcess, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygon, QShortcut
@@ -72,8 +74,73 @@ GAME_CHECK_MS = 2000
 BANNER_MS = 30000
 
 
+# Reads the controllers directly since the banner never has the focus, through evdev on Linux and XInput on Windows
+class PadPresses:
+    def __init__(self):
+        self.devices, self.buttons = [], {}
+        if core.WINDOWS:
+            import ctypes
+
+            try:
+                self.xinput = ctypes.windll.xinput1_4
+            except OSError:
+                return
+            self.state = (ctypes.c_byte * 16)()
+            self.buttons = {n: b for n in range(4) if (b := self.read_slot(n)) is not None}
+            return
+        try:
+            import evdev
+        except ImportError:
+            return
+        self.evdev = evdev
+        for path in evdev.list_devices():
+            try:
+                dev = evdev.InputDevice(path)
+            except OSError:
+                continue
+            if evdev.ecodes.BTN_SOUTH in dev.capabilities().get(evdev.ecodes.EV_KEY, []):
+                self.devices.append(dev)
+            else:
+                dev.close()
+
+    def found(self):
+        return bool(self.devices or self.buttons)
+
+    def read_slot(self, n):
+        if self.xinput.XInputGetState(n, self.state) != 0:
+            return None
+        return int.from_bytes(bytes(self.state[4:6]), "little")
+
+    # True when a button or D-pad direction went down since the last look
+    def pressed(self):
+        if core.WINDOWS:
+            hit = False
+            for n, before in list(self.buttons.items()):
+                now = self.read_slot(n)
+                hit = hit or bool(now and now & ~before)
+                self.buttons[n] = before if now is None else now
+            return hit
+        ecodes, hit = self.evdev.ecodes, False
+        for dev in list(self.devices):
+            try:
+                for e in dev.read():
+                    key = e.type == ecodes.EV_KEY and e.value == 1
+                    hat = e.type == ecodes.EV_ABS and e.code in (ecodes.ABS_HAT0X, ecodes.ABS_HAT0Y) and e.value != 0
+                    hit = hit or key or hat
+            except BlockingIOError:
+                pass
+            except OSError:
+                self.devices.remove(dev)
+        return hit
+
+    def close(self):
+        for dev in self.devices:
+            dev.close()
+        self.devices = []
+
+
 # A Steam Input issue shown over the game. It never takes the focus, so the game keeps the controller. It goes after
-# BANNER_MS, when the game it's about closes, or on a click
+# BANNER_MS, when the game it's about closes, on a controller press or on a click
 class Banner(QWidget):
     def __init__(self, event):
         super().__init__(
@@ -82,7 +149,9 @@ class Banner(QWidget):
         self.session = event.get("session")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setStyleSheet("QWidget { background: #2b1a00; color: white; } QLabel#title { color: #ffb74d; font-weight: bold; }")
+        self.setStyleSheet(
+            "QWidget { background: #2b1a00; color: white; } QLabel#title { color: #ffb74d; font-weight: bold; } QLabel#hint { color: #bdbdbd; }"
+        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 14, 20, 14)
         title = QLabel(event.get("title", "Steam Input issue"))
@@ -94,6 +163,16 @@ class Banner(QWidget):
         text.setWordWrap(True)
         text.setFont(QFont(text.font().family(), 11))
         layout.addWidget(text)
+        self.pads = PadPresses()
+        hint = QLabel("Press any button to continue" if self.pads.found() else "Click to close")
+        hint.setObjectName("hint")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hint.setFont(QFont(hint.font().family(), 10))
+        layout.addWidget(hint)
+        if self.pads.found():
+            poll = QTimer(self)
+            poll.timeout.connect(lambda: self.pads.pressed() and self.close())
+            poll.start(100)
         screen = QApplication.primaryScreen().availableGeometry()
         self.setFixedWidth(min(900, screen.width() - 40))
         self.adjustSize()
@@ -102,6 +181,10 @@ class Banner(QWidget):
 
     def mousePressEvent(self, _event):
         self.close()
+
+    def closeEvent(self, event):
+        self.pads.close()
+        super().closeEvent(event)
 
 
 @functools.cache
@@ -542,6 +625,10 @@ class Window(QWidget):
         check = QPushButton("Check for updates")
         check.setObjectName("check-updates")
         check.clicked.connect(lambda: self.check_updates())
+        where = QPushButton("Where things are")
+        where.setObjectName("where-things-are")
+        where.setToolTip(tip("Lists the folders and logs the suite uses, with a button to open each one"))
+        where.clicked.connect(lambda: SuitePaths.open(self))
         quit_button = QPushButton("Quit")
         quit_button.clicked.connect(self.quit)
 
@@ -571,6 +658,7 @@ class Window(QWidget):
         buttons = QHBoxLayout()
         buttons.addWidget(restart)
         buttons.addWidget(check)
+        buttons.addWidget(where)
         buttons.addStretch()
         buttons.addWidget(quit_button)
         layout.addLayout(buttons)
@@ -618,6 +706,7 @@ class Window(QWidget):
         QTimer.singleShot(PENDING_CHECK_MS, self.sync_saves)
         # Issues from before the tray started were already logged, so only new ones are shown
         self.events_pos = steam_input_check.events_end()
+        self.kiosk_pos = steam_input_check.events_end(steam_input_check.KIOSK_ERRORS)
         self.banner = None
         self.update_banner_due = None
         self.game_timer = QTimer(self)
@@ -716,6 +805,8 @@ class Window(QWidget):
         if self.banner and self.banner.session and not steam_input_check.session_running(self.banner.session):
             self.banner.close()
         events, self.events_pos = steam_input_check.read_events(self.events_pos)
+        kiosk, self.kiosk_pos = steam_input_check.kiosk_events(self.kiosk_pos)
+        events += kiosk
         # An update banner never covers a game, so it waits until Steam is in front with nothing playing
         if self.update_banner_due and not self.banner and steam_input_check.steam_in_front() and not save_sync.playing():
             events.append(steam_input_check.update_event(self.update_banner_due))
@@ -1438,6 +1529,149 @@ class KeepGames(QDialog):
             # The ROM link run copies the new picks and moves their links now, instead of on its next 15 minute turn
             QProcess.startDetached(PYTHON, [ROM_LINKS])
         self.accept()
+
+
+# The folders and logs worth knowing about as group, name and path, for this platform
+def important_paths():
+    home, windows = core.HOME, core.WINDOWS
+    suite_repo = core.read_json(core.SOURCE).get("repo")
+    kiosk_repo = core.read_json(core.KIOSK_SOURCE).get("repo")
+    paths = [
+        ("HTPC Suite", "Installed suite, its state and logs", core.SHARE),
+        ("HTPC Suite", "Settings", core.CONFIG),
+        ("HTPC Suite", "Suite git checkout", Path(suite_repo) if suite_repo else None),
+        ("HTPC Suite", "Suite update log", core.UPDATE_LOG),
+        ("Errors", "Popup history", steam_input_check.EVENTS),
+        ("Errors", "Save sync log", save_sync.LOG),
+    ]
+    if windows:
+        paths += [
+            ("Errors", "Game launch log", steam_input_check.PLAY_LOG),
+            ("Errors", "Steam Input log", steam_input_check.RESULTS),
+            ("Errors", "L3 + R3 quit log", steam_input_check.L3R3_LOG),
+        ]
+    else:
+        paths += [
+            ("Errors", "YouTube TV kiosk error log", steam_input_check.KIOSK_ERRORS),
+            ("Errors", "Game cache log", rom_stream.LOG),
+        ]
+    paths += [
+        ("Games and saves", "Shared ROM folder", core.ROM_SHARE_LINK),
+        ("Games and saves", "Shared saves", save_sync.REMOTE),
+        ("Games and saves", "Save backups", save_sync.BACKUPS),
+        ("Games and saves", "ROM link rules", core.CONFIG / "rom-links.toml"),
+    ]
+    if not windows:
+        paths.append(("Games and saves", "Game cache", rom_stream.CACHE))
+    paths += [
+        (
+            "YouTube TV kiosk",
+            "Kiosk files",
+            core.LOCALAPPDATA / "Programs" / "youtube-tv-kiosk" if windows else home / ".local" / "bin" / "youtube-tv-kiosk.sh",
+        ),
+        ("YouTube TV kiosk", "Kiosk git checkout", Path(kiosk_repo) if kiosk_repo else None),
+    ]
+    if not windows:
+        paths.append(("YouTube TV kiosk", "Controller profile", home / "youtube-tv.gamecontroller.amgp"))
+    return [(group, name, path) for group, name, path in paths if path is not None]
+
+
+# A path link opens only on Ctrl+click so a plain click can still select the text to copy
+def open_on_ctrl(url):
+    if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier:
+        QDesktopServices.openUrl(QUrl(url))
+
+
+# Each path can be selected and copied, and Open shows the folder, or the folder holding a file
+class SuitePaths(QDialog):
+    window = None
+
+    # Built again on every open so a log made since the last look no longer reads as not there yet
+    @classmethod
+    def open(cls, parent):
+        if cls.window is not None:
+            cls.window.deleteLater()
+        cls.window = cls(parent.window())
+        cls.window.show()
+        cls.window.raise_()
+        cls.window.activateWindow()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Where things are")
+        self.links = []
+        self.resize(820, 560)
+        body = QWidget()
+        grid = QFormLayout(body)
+        group = None
+        for heading, name, path in important_paths():
+            if heading != group:
+                group = heading
+                label = QLabel(heading)
+                font = QFont(label.font())
+                font.setBold(True)
+                label.setFont(font)
+                grid.addRow(label)
+            row = QHBoxLayout()
+            # A look inside the shared ROM folder hangs while its server is out of reach so those paths are not checked
+            remote = path == core.ROM_SHARE_LINK or core.ROM_SHARE_LINK in path.parents
+            if remote:
+                note, folder, target = " (network share, not checked)", path, path
+            else:
+                there = path.exists()
+                note = "" if there else " (not there yet)"
+                folder = path if path.is_dir() else path.parent
+                target = path if there else folder
+            url = QUrl.fromLocalFile(str(target)).toString()
+            shown = QLabel()
+            self.links.append((shown, url, str(path), note))
+            shown.setToolTip(f"Ctrl+click to open {target}")
+            shown.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse)
+            shown.setWordWrap(True)
+            shown.linkActivated.connect(open_on_ctrl)
+            row.addWidget(shown, 1)
+            open_button = QPushButton("Open")
+            open_button.setToolTip(f"Opens {folder}")
+            open_button.setEnabled(remote or folder.exists())
+            open_button.clicked.connect(lambda _=False, f=folder: QDesktopServices.openUrl(QUrl.fromLocalFile(str(f))))
+            row.addWidget(open_button)
+            grid.addRow(name, row)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(body)
+        layout = QVBoxLayout(self)
+        layout.addWidget(scroll, 1)
+        close = QPushButton("Close")
+        close.clicked.connect(self.hide)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+
+        self.show_links(False)
+
+    # Paths read as plain text and show as links while Ctrl is held
+    def show_links(self, on):
+        color = self.palette().link().color().name() if on else self.palette().windowText().color().name()
+        line = "underline" if on else "none"
+        for label, url, path, note in self.links:
+            label.setText(f'<a href="{html.escape(url)}" style="color: {color}; text-decoration: {line}">{html.escape(path)}</a>{note}')
+            label.setCursor(Qt.CursorShape.PointingHandCursor if on else Qt.CursorShape.IBeamCursor)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Control:
+            self.show_links(True)
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event):
+        if event.key() == Qt.Key.Key_Control:
+            self.show_links(False)
+        super().keyReleaseEvent(event)
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
+            self.show_links(False)
+        super().changeEvent(event)
 
 
 # One row per save both machines changed, with when each copy was last written
