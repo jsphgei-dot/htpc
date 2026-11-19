@@ -31,6 +31,8 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 
 ## The stack
 
+How the reference laptop is set up. Not all of it comes from HTPC Suite. See [which projects the suite ships](#repos).
+
 ```
  Controller (Xbox / 8BitDo)  ·  phone: KDE Connect + HeliBoard
             │
@@ -76,22 +78,49 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 
 | Repo | What it is |
 |---|---|
-| [`htpc`](https://github.com/jsphgei-dot/htpc) (this repo) | The stack: docs, configs, the L3 + R3 helpers |
-| [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk) | The YouTube TV kiosk for Linux and Windows |
+| [`htpc`](https://github.com/jsphgei-dot/htpc) (this repo) | HTPC Suite (the tray app, its installer and every part), plus the docs and configs of the reference laptop |
+| [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk) | The YouTube TV kiosk for Linux and Windows. HTPC Suite installs it as its YouTube TV kiosk part |
 
-**Upstream projects the stack is built on:**
+**Upstream projects, and which ones HTPC Suite ships:**
 
-| Layer | Project |
+HTPC Suite installs only what a part you switch on needs, and nothing until you switch it on. Everything else in [the stack](#the-stack) above is how the reference laptop is set up, not something the suite installs.
+
+*Installed by the suite* when you switch on the part named:
+
+| Project | Part | Platform |
+|---|---|---|
+| [Steam](https://store.steampowered.com) | Steam | Linux (Fedora, Mint), Windows. Bazzite already has it |
+| [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) | Decky Loader | Linux |
+| [EmuDeck](https://github.com/dragoonDorise/EmuDeck) | EmuDeck (opens EmuDeck's own setup) | Linux |
+| [RetroArch](https://github.com/libretro/RetroArch), [Dolphin](https://github.com/dolphin-emu/dolphin), [melonDS](https://github.com/melonDS-emu/melonDS), [PCSX2](https://github.com/PCSX2/pcsx2), [Cemu](https://github.com/cemu-project/Cemu) | One part each | Linux (Flatpak), Windows (winget, Dolphin's beta release) |
+| [Azahar](https://github.com/azahar-emu/azahar) | Azahar | Linux (Flatpak, then a patched build), Windows (winget) |
+| [Switchfin](https://github.com/dragonflylee/switchfin) | Switchfin | Linux, Windows |
+| [Brave](https://github.com/brave/brave-browser), [AntiMicroX](https://github.com/AntiMicroX/antimicrox) | YouTube TV kiosk | Linux, Windows |
+| [uBlock Origin](https://github.com/gorhill/uBlock), [SponsorBlock](https://github.com/ajayyy/SponsorBlock) | YouTube TV kiosk (inside the kiosk browser) | Linux, Windows |
+| [evdevhook2](https://github.com/v1993/evdevhook2) | Motion controls | Linux |
+| x11vnc (in its own distrobox), krfb's virtual screen | Phone bottom screen | Linux |
+| [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Virtual test controller | Windows |
+| [python-evdev](https://github.com/gvalkov/python-evdev) | The installer, for L3 + R3 quit and controller input | Linux (Fedora, Mint). Bazzite already has it |
+
+*Used by the suite, but you set these up yourself:*
+
+| Project | What for |
 |---|---|
-| OS | [Bazzite](https://github.com/ublue-os/bazzite) |
-| Big Picture add ons | [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader), [EmuDecky](https://github.com/EmuDeck/EmuDecky) |
-| Games | [Prism Launcher](https://github.com/PrismLauncher/PrismLauncher) (Minecraft) |
-| Emulation | [EmuDeck](https://github.com/dragoonDorise/EmuDeck), [RetroArch](https://github.com/libretro/RetroArch), [Dolphin](https://github.com/dolphin-emu/dolphin), [melonDS](https://github.com/melonDS-emu/melonDS), [Azahar](https://github.com/azahar-emu/azahar), [PCSX2](https://github.com/PCSX2/pcsx2), [Cemu](https://github.com/cemu-project/Cemu), [SteamGridDB](https://www.steamgriddb.com) (art) |
-| Video | [Switchfin](https://github.com/dragonflylee/switchfin), [Jellyfin MPV Shim](https://github.com/jellyfin/jellyfin-mpv-shim) |
-| Kiosk browser and blocking | [Brave](https://github.com/brave/brave-browser), [uBlock Origin](https://github.com/gorhill/uBlock), [SponsorBlock](https://github.com/ajayyy/SponsorBlock) |
-| Controller input | [AntiMicroX](https://github.com/AntiMicroX/antimicrox), [python-evdev](https://github.com/gvalkov/python-evdev) (used by the Linux L3 + R3 helper) |
-| Phone as remote | [KDE Connect](https://invent.kde.org/network/kdeconnect-kde) (KDE GitLab), [HeliBoard](https://github.com/HeliBorg/HeliBoard) |
-| Remote access | [Tailscale](https://github.com/tailscale/tailscale) |
+| Flatpak with [Flathub](https://flathub.org) | Where the Linux emulators and apps come from |
+| [distrobox](https://github.com/89luca89/distrobox) | Phone bottom screen |
+| [Tailscale](https://github.com/tailscale/tailscale) | Optional. Reaching the shared ROM folder by device name from any network |
+| [SteamGridDB](https://www.steamgriddb.com) | Art for Steam game shortcuts. Needs your own API key |
+| [GitHub CLI](https://cli.github.com) (`gh`) | Downloading the private kiosk release and the patched Azahar build |
+
+*On the reference laptop only, not shipped by the suite:*
+
+| Project | What it does there |
+|---|---|
+| [Bazzite](https://github.com/ublue-os/bazzite) | The OS |
+| [EmuDecky](https://github.com/EmuDeck/EmuDecky) | EmuDeck's Decky plugin |
+| [Prism Launcher](https://github.com/PrismLauncher/PrismLauncher) | Minecraft |
+| [Jellyfin MPV Shim](https://github.com/jellyfin/jellyfin-mpv-shim) | Casting video from Jellyfin |
+| [KDE Connect](https://invent.kde.org/network/kdeconnect-kde) (KDE GitLab), [HeliBoard](https://github.com/HeliBorg/HeliBoard) | The phone as a remote and keyboard. The HeliBoard layout is in `shared/`, but nothing installs it |
 
 ## Repo layout
 
