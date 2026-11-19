@@ -4,6 +4,8 @@ The software stack that turns a portable laptop into a couch gaming and media ma
 
 It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE) and Linux Mint 22 (Cinnamon), and there's a [Windows version](docs/windows.md) of the stack.
 
+**What's coming:** the [roadmap](ROADMAP.md) shows what's being worked on now, what's next and what's planned for later, plus recently shipped features. It's kept up to date as development goes on.
+
 **Installing it:** download `htpc-suite-setup.run` (built with `linux/build-installer.sh`), make it executable and open it. It installs the HTPC Suite tray app and opens its window, where each part is one tick box; parts that need details (like the shared ROM folder's login) ask for them in a small form. Everything starts off, so nothing changes until you tick it. From a checkout, `linux/install.sh` does the same.
 
 **Hardware, briefly:** an Acer Aspire 5 A515-44-R2SA laptop (Ryzen 7 4700U, Radeon Vega graphics with no AV1 hardware decode) connected over HDMI, with a wired PowerA Xbox Series X controller as the main controller. It's a laptop, not a dedicated HTPC. It moves between setups, so the display varies. See [Displays](docs/boot-to-couch.md#displays).
@@ -58,6 +60,7 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 
 | Doc | Covers |
 |---|---|
+| [Roadmap](ROADMAP.md) | What's being worked on now, next and later, what each feature adds or replaces, and what shipped recently |
 | [Boot to couch](docs/boot-to-couch.md) | OS, autologin, Big Picture on startup, wake from suspend, displays, audio, updates |
 | [Apps](docs/apps.md) | Everything launchable from Big Picture, and how each is wired in |
 | [Input](docs/input.md) | Controllers, Steam Input vs AntiMicroX, the L3 + R3 quit helper, phone as remote and as the DS bottom screen |
