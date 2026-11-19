@@ -1409,6 +1409,27 @@ class BannerPadPresses(unittest.TestCase):
 
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
+class BannerOverFullscreen(unittest.TestCase):
+    def test_kde_wayland_runs_the_banner_as_its_own_x11_process(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        with mock.patch.object(suite_gui.core, "WINDOWS", False), mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1", "DISPLAY": ":0"}):
+            self.assertTrue(suite_gui.separate_banner())
+        with mock.patch.object(suite_gui.core, "WINDOWS", False), mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": ""}):
+            self.assertFalse(suite_gui.separate_banner())
+        event = {"title": "t", "detail": "d", "steps": [], "session": "s1"}
+        banner = suite_gui.BannerProcess(event)
+        self.assertEqual(banner.session, "s1")
+        with mock.patch.object(banner.proc, "start") as start:
+            banner.show()
+        program, args = start.call_args.args
+        self.assertEqual(args[1:], ["--banner", json.dumps(event)])
+        self.assertTrue(args[0].endswith("suite_gui.py"))
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
 class WhereThingsAre(unittest.TestCase):
     def test_every_listed_path_is_named_once_and_the_kiosk_error_log_is_there_on_linux(self):
         import suite_gui

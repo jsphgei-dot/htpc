@@ -143,9 +143,9 @@ class PadPresses:
 # BANNER_MS, when the game it's about closes, on a controller press or on a click
 class Banner(QWidget):
     def __init__(self, event):
-        super().__init__(
-            None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
-        )
+        flags = Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+        # An X11 window the window manager leaves alone sits above a fullscreen game and never takes its focus
+        super().__init__(None, flags if core.WINDOWS else flags | Qt.WindowType.X11BypassWindowManagerHint)
         self.session = event.get("session")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -185,6 +185,36 @@ class Banner(QWidget):
     def closeEvent(self, event):
         self.pads.close()
         super().closeEvent(event)
+
+
+# KDE on Wayland keeps an active fullscreen window above all others so there the banner runs as its own X11 process
+def separate_banner():
+    return not core.WINDOWS and bool(os.environ.get("WAYLAND_DISPLAY")) and bool(os.environ.get("DISPLAY"))
+
+
+class BannerProcess(QObject):
+    def __init__(self, event):
+        super().__init__()
+        self.session = event.get("session")
+        self.args = [os.path.abspath(__file__), "--banner", json.dumps(event)]
+        self.proc = QProcess(self)
+        self.proc.finished.connect(lambda *_: self.deleteLater())
+        self.proc.errorOccurred.connect(lambda error: error == QProcess.ProcessError.FailedToStart and self.deleteLater())
+
+    def show(self):
+        self.proc.start(PYTHON, self.args)
+
+    def close(self):
+        self.proc.terminate()
+
+
+def banner_main(event):
+    os.environ["QT_QPA_PLATFORM"] = "xcb"
+    app = QApplication([])
+    banner = Banner(event)
+    banner.destroyed.connect(app.quit)
+    banner.show()
+    return app.exec()
 
 
 @functools.cache
@@ -822,7 +852,7 @@ class Window(QWidget):
                 )
             if self.banner:
                 self.banner.close()
-            self.banner = Banner(event)
+            self.banner = BannerProcess(event) if separate_banner() else Banner(event)
             self.banner.destroyed.connect(lambda *_, b=self.banner: setattr(self, "banner", None) if self.banner is b else None)
             self.banner.show()
 
@@ -1891,3 +1921,7 @@ def run(hidden):
     if not hidden or not window.tray_available:
         window.show()
     return app.exec()
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--banner"]:
+    sys.exit(banner_main(json.loads(sys.argv[2])))
