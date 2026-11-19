@@ -1886,6 +1886,17 @@ class Updates(unittest.TestCase):
             core.update_needs(kiosk)
         install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox")
 
+    def test_the_suite_places_every_extension_file_the_kiosk_launcher_copies(self):
+        launcher = Path(__file__).resolve().parents[4] / "youtube-tv-kiosk" / "linux" / "youtube-tv-kiosk.sh"
+        if not launcher.exists():
+            self.skipTest("no youtube-tv-kiosk checkout next to this repo")
+        needed = set(re.search(r"\nfor file in ([^;]+); do\n", launcher.read_text()).group(1).split())
+        placed = {src for src, _, _ in self.core.BY_KEY["youtube-tv-kiosk"].spec.files}
+        install = (Path(__file__).resolve().parents[3] / "linux" / "install.sh").read_text()
+        copied = set(re.search(r"\n    for f in ([^;]+); do\n", install).group(1).split())
+        self.assertLessEqual(needed, placed)
+        self.assertLessEqual(needed, copied)
+
     def test_switching_the_kiosk_on_installs_what_it_needs(self):
         core = self.core
         kiosk = core.BY_KEY["youtube-tv-kiosk"]

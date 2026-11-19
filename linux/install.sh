@@ -255,9 +255,9 @@ stage_kiosk() {
     fi
     cp "$scripts/youtube-tv-kiosk.sh" "$scripts/youtube-tv.gamecontroller.amgp" "$js" "$dest.new/"
     render "$here/youtube-tv-kiosk.desktop" > "$dest.new/youtube-tv-kiosk.desktop"
-    # SponsorBlock lookups run in the extension since the 2026-10-23 kiosk fix; older releases have no such files
+    # Copies the extension files that this kiosk version ships and skips any it lacks
     local f
-    for f in sponsorblock-bridge.js sponsorblock-background.js; do
+    for f in sponsorblock-bridge.js sponsorblock-background.js client-hints.js client-hints-rules.json; do
         if [ -f "$(dirname "$js")/$f" ]; then cp "$(dirname "$js")/$f" "$dest.new/"; fi
     done
     if [ -f "$scripts/youtube-tv-adlog" ]; then cp "$scripts/youtube-tv-adlog" "$dest.new/"; fi

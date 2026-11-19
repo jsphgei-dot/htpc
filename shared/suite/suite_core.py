@@ -485,6 +485,8 @@ COMPONENTS = [
                 ("inject.js", ".local/bin/inject.js", 0o644),
                 ("sponsorblock-bridge.js", ".local/bin/sponsorblock-bridge.js", 0o644),
                 ("sponsorblock-background.js", ".local/bin/sponsorblock-background.js", 0o644),
+                ("client-hints.js", ".local/bin/client-hints.js", 0o644),
+                ("client-hints-rules.json", ".local/bin/client-hints-rules.json", 0o644),
                 ("youtube-tv.gamecontroller.amgp", "youtube-tv.gamecontroller.amgp", 0o644),
                 ("ublock-origin", ".var/app/com.brave.Browser/data/ublock-origin", 0o755),
                 ("youtube-tv-kiosk.desktop", ".local/share/applications/youtube-tv-kiosk.desktop", 0o644),
