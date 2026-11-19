@@ -1857,15 +1857,34 @@ class Updates(unittest.TestCase):
         core = self.core
         kiosk = core.BY_KEY["youtube-tv-kiosk"]
         with (
+            mock.patch.object(core, "installed_packages", return_value=set(kiosk.needs)),
             mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}),
             mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
         ):
             self.assertEqual(core.needs_outdated([kiosk]), {kiosk.key})
         with (
+            mock.patch.object(core, "installed_packages", return_value=set(kiosk.needs)),
             mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}),
             mock.patch.object(core, "all_states", return_value={kiosk.key: False}),
         ):
             self.assertEqual(core.needs_outdated([kiosk]), set())
+
+    def test_kiosk_that_is_on_without_antimicrox_is_behind_and_the_update_installs_it(self):
+        core = self.core
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        with (
+            mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}),
+            mock.patch.object(core, "flatpak_updates", return_value={}),
+            mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
+        ):
+            self.assertEqual(core.needs_outdated([kiosk]), {kiosk.key})
+        with (
+            mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}),
+            mock.patch.object(core, "flatpak_updates", return_value={}),
+            mock.patch.object(core.Flatpak, "install") as install,
+        ):
+            core.update_needs(kiosk)
+        install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox")
 
     def test_switching_the_kiosk_on_installs_what_it_needs(self):
         core = self.core
@@ -2027,6 +2046,7 @@ class Updates(unittest.TestCase):
         core = self.core
         kiosk = core.BY_KEY["youtube-tv-kiosk"]
         with (
+            mock.patch.object(core, "installed_packages", return_value=set(kiosk.needs)),
             mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--system"}),
             mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
             mock.patch.object(core, "kinds_outdated", return_value=set()),

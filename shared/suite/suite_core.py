@@ -661,8 +661,8 @@ def set_state(c, enable, params=None, before=None):
         raise SuiteError("the change didn't take effect, so try again")
 
 
-def missing_needs(c):
-    return sorted(set(c.needs) - installed_packages()) if c.needs else []
+def missing_needs(c, installed=None):
+    return sorted(set(c.needs) - (installed_packages() if installed is None else installed)) if c.needs else []
 
 
 # A command on the path or in sbin or a file a package places like udev rules
@@ -2510,11 +2510,12 @@ def kinds_outdated(components=None):
     return out
 
 
-# A switched on part also counts as behind when a program it needs, like Brave for the kiosk, has an update
+# A switched on part also counts as behind when a program it needs, like Brave for the kiosk, has an update or is missing
 def needs_outdated(components=None):
     components = components or AVAILABLE
     with_needs = [c for c in components if c.needs]
-    lacking = [c for c in components if missing_tools(c)]
+    installed = installed_packages() if with_needs else set()
+    lacking = [c for c in components if missing_tools(c) or missing_needs(c, installed)]
     if not with_needs and not lacking:
         return set()
     newer = (upgradable_winget() if WINDOWS else set(flatpak_updates())) if with_needs else set()
@@ -2528,9 +2529,9 @@ def newer_packages():
 
 
 def update_needs(c, newer=None):
+    install_needs(c)
     if not WINDOWS:
         update_flatpaks(c.needs)
-        install_tools(c)
         return
     newer = upgradable_winget() if newer is None else newer
     for app in c.needs:
