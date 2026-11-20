@@ -37,7 +37,7 @@ Run it as your normal user. It asks for sudo for the system files, and paths are
 
 The YouTube TV kiosk comes from the [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk) checkout next to this repo (`../youtube-tv-kiosk`) when there is one, otherwise from its latest release. uBlock Origin is only in the release zip. The repo is private, so downloading it needs `gh auth login` or `--kiosk-zip`. Without either, the installer warns and the kiosk runs without uBlock Origin.
 
-Steam controller layouts are not installed, since they need your Steam account. On Bazzite, PySide6 goes into a venv under `~/.local/share/htpc-suite/` so nothing is layered. On plain Fedora it comes from `dnf`.
+Steam controller layouts are not installed, since they need your Steam account. The suite runs on its own Python: a pinned standalone CPython (`RUNTIME_PY` in `install.sh`) in `~/.local/share/htpc-suite/runtime/`, with PySide6 and evdev from `shared/requirements.txt`. The download and every package are checked against pinned hashes. The tray app, the `htpc-*` commands and L3 + R3 quit use it, so an OS update that moves `/usr/bin/python3` to a new version (Bazzite 45 went from 3.14 to 3.15) can't take their packages away. Changing the pins installs a new runtime next to the old one, and old ones are removed once nothing runs on them. The root helper stays on the system Python, since root must never run a program from a folder the user can write to. If the download fails, the last runtime is kept, and without one the installer falls back to the system Python (a venv on Bazzite, `dnf` on plain Fedora).
 
 ## HTPC Suite tray app
 

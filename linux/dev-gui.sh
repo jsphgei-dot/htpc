@@ -4,8 +4,9 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-python=python3
-[ -x "$HOME/.local/share/htpc-suite/venv/bin/python3" ] && python=$HOME/.local/share/htpc-suite/venv/bin/python3
+# The same Python the installed tray app runs on, which is the suite's own runtime unless the install fell back
+python=$(sed -n 's/^exec "\([^"]*\)".*/\1/p' "$HOME/.local/bin/htpc-suite" 2>/dev/null)
+[ -x "${python:-}" ] || python=python3
 
 # The installed tray app holds the single copy lock so it stops first
 restart=0

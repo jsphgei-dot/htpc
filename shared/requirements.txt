@@ -1,0 +1,15 @@
+# Every third party package the suite's programs import, pinned with hashes so every PC installs the same files
+# Linux installs these into the suite's own Python (install_runtime in linux/install.sh) and Windows into its venv
+# (windows/install.ps1). A unit test (Requirements in tests/test_suite.py) fails when the code imports a package that
+# is not listed here or when a package listed here is no longer imported. Each hash is one platform's wheel
+# Only the Qt modules the suite uses (QtCore, QtGui, QtNetwork, QtWidgets) are in PySide6 Essentials, so Addons are left out
+pyside6-essentials==6.12.0 \
+    --hash=sha256:16f4b5e41daf49235ae048458243da9efe5f3d8040f9cc5aa454ce69893d3bd9 \
+    --hash=sha256:c9a95102aa23c1f86516a30d5a9be37552d324eee7e567eb7508973f1218cb42
+shiboken6==6.12.0 \
+    --hash=sha256:3bde565bb0890044b5c7f63808adddede5abc241e9395a2bfed61919884d6240 \
+    --hash=sha256:a1906cb8116869178c64b6bab52623bbc8b4ceed7b30bfc3c9aa0f6e67f6438e
+# The evdev module built ahead of time, since the plain evdev package only ships source that would need a compiler.
+# The wheel is for Python 3.14, the version of the suite's own Python on Linux
+evdev-binary==2.0.0 ; sys_platform == "linux" \
+    --hash=sha256:21a10b2d2f16f087693817f5d51c87b196ff2777d7d7ec9565b8763eeecaa3f8

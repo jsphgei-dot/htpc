@@ -59,10 +59,11 @@ wait_boot() {
     exit 1
 }
 
-# Where the distribution has no PySide6 package the suite runs from its own environment, so the checks do too
+# The checks run on the same Python as the installed suite, which is its own runtime unless the install fell back
 check() {
-    local py=python3
-    if as_tester test -x /home/tester/.local/share/htpc-suite/venv/bin/python3; then py=/home/tester/.local/share/htpc-suite/venv/bin/python3; fi
+    local py
+    py=$(as_tester sed -n 's/^exec "\([^"]*\)".*/\1/p' /home/tester/.local/bin/htpc-suite 2>/dev/null || true)
+    if [ -z "$py" ]; then py=python3; fi
     as_tester "$py" /src/linux/tests/e2e/check.py "$@"
 }
 

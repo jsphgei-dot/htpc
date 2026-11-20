@@ -29,6 +29,14 @@ AZAHAR_REPO=jsphgei-dot/azahar-htpc
 AZAHAR_APP=org.azahar_emu.Azahar
 # The built Steam panel for Decky Loader, staged root owned so the helper never copies user files into Decky
 DECKY_FILES=(plugin.json package.json main.py dist/index.js)
+# The suite's own Python, so an OS update that moves the system Python to a new version can't take PySide6 or evdev away
+# Changing the version, the build or shared/requirements.txt installs a new runtime next to the old one
+RUNTIMES=$SHARE/runtime
+RUNTIME_PY=3.14.10
+RUNTIME_BUILD=20261110
+RUNTIME_SHA256=c2ff2e97422f5d3896a16e0317fd212ba977bbf2688d93a6f7a03d817506bd30
+RUNTIME_URL=https://github.com/astral-sh/python-build-standalone/releases/download/$RUNTIME_BUILD/cpython-$RUNTIME_PY+$RUNTIME_BUILD-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+RUNTIME_CHECK='import tomllib, ctypes, tkinter, PySide6.QtWidgets, PySide6.QtNetwork, evdev'
 
 usage() {
     cat <<EOF
@@ -66,7 +74,8 @@ die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 render() {
     sed -e "s#@HOME@#$HOME#g" \
-        -e "s#@BIN@#$BIN#g" "$1"
+        -e "s#@BIN@#$BIN#g" \
+        -e "s#@PYTHON@#${python:-/usr/bin/python3}#g" "$1"
 }
 
 # Copies SRC to DEST with MODE through render
@@ -150,7 +159,72 @@ steam_command() {
     fi
 }
 
+# The runtime folder for the pinned Python and packages, named so any change to them gets a new folder
+runtime_dir() {
+    echo "$RUNTIMES/cpython-$RUNTIME_PY+$RUNTIME_BUILD-$(sha256sum < "$shared/requirements.txt" | cut -c1-12)"
+}
+
+runtime_works() { [ -x "$1/bin/python3" ] && "$1/bin/python3" -I -c "$RUNTIME_CHECK" 2>/dev/null; }
+
+# Downloads the pinned standalone CPython, checks its hash and installs the hashed packages into it
+# Prints its python3, or fails so pick_python can fall back
+install_runtime() {
+    [ "$(uname -m)" = x86_64 ] || return 1
+    local dest part
+    dest=$(runtime_dir)
+    if runtime_works "$dest"; then
+        echo "$dest/bin/python3"
+        return 0
+    fi
+    say "Installing the suite's own Python $RUNTIME_PY with PySide6 and evdev" >&2
+    mkdir -p "$RUNTIMES"
+    rm -rf "$RUNTIMES"/.partial-*
+    # Built inside the runtimes folder so the finished runtime moves into place without a copy
+    part=$(mktemp -d "$RUNTIMES/.partial-XXXXXX")
+    if curl -fsSL --retry 3 --connect-timeout 20 "$RUNTIME_URL" -o "$part/python.tar.gz" &&
+        echo "$RUNTIME_SHA256  $part/python.tar.gz" | sha256sum -c --quiet - >&2 &&
+        tar -xzf "$part/python.tar.gz" -C "$part" &&
+        "$part/python/bin/python3" -I -m pip install --quiet --disable-pip-version-check --no-warn-script-location \
+            --only-binary=:all: --require-hashes -r "$shared/requirements.txt" >&2 &&
+        runtime_works "$part/python"; then
+        rm -rf "$dest"
+        mv "$part/python" "$dest"
+        rm -rf "$part"
+        echo "$dest/bin/python3"
+        return 0
+    fi
+    rm -rf "$part"
+    warn "could not install the suite's own Python from $RUNTIME_URL"
+    return 1
+}
+
+# Removes runtimes other than KEEP that no running program uses, such as the game cache, which restarts on its own later
+prune_runtimes() {
+    local keep=$1 d exe busy
+    for d in "$RUNTIMES"/cpython-*; do
+        [ -d "$d" ] && [ "$d" != "$keep" ] || continue
+        busy=0
+        for exe in /proc/[0-9]*/exe; do
+            case "$(readlink "$exe" 2>/dev/null)" in "$d"/*) busy=1 && break ;; esac
+        done
+        if [ "$busy" = 0 ]; then rm -rf "$d"; fi
+    done
+}
+
 pick_python() {
+    if install_runtime; then
+        return 0
+    fi
+    # A runtime from an earlier install still beats the system Python, for example when this update runs offline
+    local d
+    for d in $(ls -1d "$RUNTIMES"/cpython-* 2>/dev/null | sort -rV); do
+        if runtime_works "$d"; then
+            warn "keeping the suite's Python from the last install"
+            echo "$d/bin/python3"
+            return 0
+        fi
+    done
+    warn "using the system Python, so an OS update that changes its version can break the tray app"
     if [ -x "$SHARE/venv/bin/python3" ]; then
         "$SHARE/venv/bin/python3" -c 'import PySide6' 2>/dev/null || "$SHARE/venv/bin/pip" install --quiet PySide6 >&2
         echo "$SHARE/venv/bin/python3"
@@ -404,8 +478,8 @@ install_suite() {
     command -v python3 >/dev/null || die "python3 is missing"
     python3 -c 'import tomllib' 2>/dev/null || die "python3 is older than 3.11"
     if [ "$from_tray" = 0 ]; then install_packages; fi
-    python3 -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 quit will not run"
     python=$(pick_python)
+    "$python" -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 quit will not run"
 
     say "Staging the opt in parts"
     # Settings staged before the suite kept a copy to merge against, so the refresh can merge into files people changed
@@ -514,6 +588,8 @@ install_suite() {
     if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
         setsid -f "$BIN/htpc-suite" --hidden >/dev/null 2>&1
     fi
+    # After the restarts above, so the tray app and L3 + R3 quit no longer hold an old runtime
+    case "$python" in "$RUNTIMES"/*) prune_runtimes "${python%/bin/python3}" ;; esac
     if [ "$failed" = 1 ]; then
         warn "some parts could not be changed, see above"
     elif [ "$first" = 1 ] && [ -z "$enable$rom_share" ] && [ "$all" = 0 ]; then

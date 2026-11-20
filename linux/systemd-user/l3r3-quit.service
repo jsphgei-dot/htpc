@@ -4,7 +4,7 @@ After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 %h/.local/bin/l3r3-quit.py
+ExecStart=@PYTHON@ %h/.local/bin/l3r3-quit.py
 Restart=always
 RestartSec=2
 

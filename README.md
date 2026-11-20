@@ -14,7 +14,7 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 
 **Linux**
 * Bazzite (the main target), plain Fedora with KDE Plasma, or Linux Mint 22 with Cinnamon, plus Flatpak with Flathub. Steam comes with Bazzite, and the suite's Programs list installs it on Fedora (from RPM Fusion) and Mint
-* Python 3.11 or newer. PySide6 is used if it's there, otherwise the installer puts it in its own environment
+* Python 3.11 or newer to run the installer. On Linux (x86_64) the suite then runs on its own Python 3.14 with PySide6 and evdev, which the installer downloads (about 120 MB, 365 MB installed) so an OS update can't break the tray app. Where that download fails, it uses the system Python and a PySide6 environment as before
 * `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
 * A git clone of this repo, so the tray app can tell when the suite has an update (the single file installer can't)
 * Autologin works with Plasma's login screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 quit closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
@@ -101,6 +101,7 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | x11vnc (in its own distrobox), krfb's virtual screen | Phone bottom screen | Linux |
 | [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Virtual test controller | Windows |
 | [python-evdev](https://github.com/gvalkov/python-evdev) | The installer, for L3 + R3 quit and controller input | Linux (Fedora, Mint). Bazzite already has it |
+| [python-build-standalone](https://github.com/astral-sh/python-build-standalone), [PySide6](https://doc.qt.io/qtforpython-6/), [evdev-binary](https://pypi.org/project/evdev-binary/) | The suite's own Python, always installed | Linux (x86_64) |
 
 *Used by the suite, but you set these up yourself:*
 
