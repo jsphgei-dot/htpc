@@ -1017,6 +1017,7 @@ class SteamGames(unittest.TestCase):
             self.assertIn(g["system"], m["systems"])
 
 
+@unittest.skipIf(sys.platform == "win32", "desktop autologin and its root helper are Linux only")
 class LoginConfig(unittest.TestCase):
     def test_gdm_autologin_goes_in_its_daemon_section(self):
         import suite_core
@@ -1739,6 +1740,7 @@ class ScreenOn(unittest.TestCase):
 
 
 # BUG-7: listing the parts crashed on any PC without KDE Plasma
+@unittest.skipIf(sys.platform == "win32", "KDE settings are Linux only")
 class ScreenOnWithoutKde(unittest.TestCase):
     def test_reads_as_off_and_changes_explain_why(self):
         import suite_core
@@ -3560,6 +3562,7 @@ class Restarts(unittest.TestCase):
         self.assertEqual(own.argv, ["flatpak", "run", "--command=brave", "com.brave.Browser", "--incognito"])
         self.assertEqual((own.close, own.env), ([701], {"FROM": "1"}))
 
+    @unittest.skipIf(sys.platform == "win32", "reads Linux process trees")
     def test_a_desktop_started_kiosk_runs_its_launcher_again_above_the_wrapper(self):
         table, instances = self.kiosk_table(steam=False)
         (r,) = restart.find_linux(restart.Target("kiosk", script=self.KIOSK), table, instances)
@@ -3629,6 +3632,7 @@ class Restarts(unittest.TestCase):
 class UpdateRestarts(unittest.TestCase):
     setUp, tearDown = Updates.setUp, Updates.tearDown
 
+    @unittest.skipIf(sys.platform == "win32", "Linux restarts Flatpaks, Windows restarts programs by exe")
     def test_updates_restart_the_programs_they_change(self):
         core = self.core
         kiosk, retroarch = core.BY_KEY["youtube-tv-kiosk"], core.BY_KEY["retroarch"]
