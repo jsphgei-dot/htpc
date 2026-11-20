@@ -1,6 +1,6 @@
 # HTPC Suite Roadmap
 
-Updated 18 November 2026
+Updated 20 November 2026
 
 These are current plans, not promises. Items may change, move or be dropped, and nothing here has a delivery date. For planned items, the technologies listed are the current design and may change.
 
@@ -27,6 +27,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 
 | Feature | Horizon | Platform | Adds | Replaces or changes |
 |---|---|---|---|---|
+| **A suite that leaves your PC as it was**<br>Installing the suite never changes the rest of the PC for good. | Next | Linux, Windows | The suite's own copies of the emulators, Brave and AntiMicroX, next to any you already have<br>Windows: portable builds under the suite's folder<br>Linux: a separate Flatpak installation or portable builds<br>A clean PC test that installs, uses and uninstalls the suite and finds nothing left over | Stops installing, updating and adding overrides to programs you already had<br>Uninstall puts back everything the suite changed outside its own folders |
 | **Couch settings that leave your desktop alone**<br>Emulators launched from Steam use their own settings. | Now | Linux, Windows | A separate settings profile for each emulator, set with `XDG_CONFIG_HOME` inside its Flatpak sandbox<br>Windows: each emulator's portable or user folder option | Phases out writing the suite's settings into your own emulator configs<br>Switching it off deletes the profile instead of restoring old values |
 | **Consistent saves on every PC**<br>One game's save keeps one name everywhere. | Now | Linux, Windows | One save name on the share for each game, whatever folder layout a PC uses<br>The same save layout set on every PC | Save sync stops copying each emulator's save paths as they are |
 
