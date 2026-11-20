@@ -761,7 +761,8 @@ class Window(QWidget):
         if result:
             self.show_status(result)
             if self.tray.isVisible():
-                self.tray.showMessage(APP_NAME, result, app_icon())
+                failed = "couldn't" in result.lower() or "could not" in result.lower()
+                self.tray.showMessage(APP_NAME, result, QSystemTrayIcon.MessageIcon.Warning if failed else app_icon())
         if "shortcuts" in self.busy:
             return
         import steam_games
@@ -1165,7 +1166,9 @@ class Window(QWidget):
             return
         del self.busy["update-all"]
         lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
-        text = "\n".join(lines) if code == 0 else (lines[-1] if lines else f"Couldn't update: {proc.errorString()}")
+        # Every part that failed, since the last line is often the installer starting, which hid the failures before it
+        problems = [l for l in lines if l.startswith("Couldn't")]
+        text = "\n".join(lines) if code == 0 else ("\n".join(problems) or (lines[-1] if lines else f"Couldn't update: {proc.errorString()}"))
         self.show_status(text)
         if self.tray.isVisible():
             self.tray.showMessage(APP_NAME, text or "Everything is up to date", app_icon() if code == 0 else QSystemTrayIcon.MessageIcon.Warning)

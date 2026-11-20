@@ -26,6 +26,24 @@ import vdf  # noqa: E402
 # Tests never look for, close or start the programs really running on this PC
 restart.find = lambda targets: []
 
+# Platform parity. A test that covers a fix or guard on one platform is marked @parity("<feature>", "linux") and the
+# test of the same guard on the other platform @parity("<feature>", "windows"). Parity fails while a Linux feature has
+# no Windows test, unless LINUX_ONLY names it with the reason it can't apply there.
+# Marks register when the module loads, so the check works on either platform even when the marked tests skip
+PARITY = {}
+LINUX_ONLY = {}
+
+
+def parity(feature, platform):
+    if platform not in ("linux", "windows"):
+        raise ValueError(f"parity platform must be linux or windows, not {platform}")
+
+    def mark(obj):
+        PARITY.setdefault(feature, set()).add(platform)
+        return obj
+
+    return mark
+
 
 def touch(path, text="x"):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -3798,6 +3816,252 @@ class ElevatorClient(unittest.TestCase):
         ):
             core.through_elevator(["enable", "usb-wake"], "x")
         run.assert_called_once_with(["pkexec", core.HELPER, "enable", "usb-wake"], input="x")
+
+
+class Parity(unittest.TestCase):
+    def test_every_linux_fix_has_a_windows_match(self):
+        missing = sorted(f for f, platforms in PARITY.items() if platforms == {"linux"} and f not in LINUX_ONLY)
+        self.assertEqual(missing, [], "Linux fixes with no Windows test. Bring them over or add them to LINUX_ONLY")
+
+    def test_linux_only_entries_are_real(self):
+        stale = sorted(f for f in LINUX_ONLY if PARITY.get(f) != {"linux"})
+        self.assertEqual(stale, [], "LINUX_ONLY names features that are unmarked or already have a Windows test")
+        self.assertTrue(all(LINUX_ONLY.values()), "every LINUX_ONLY entry needs its reason")
+
+
+class FakeDist:
+    def __init__(self, name, version, root, files=()):
+        self.metadata = {"Name": name}
+        self.version = version
+        self.files = [FakeFile(root, f) for f in files]
+
+
+class FakeFile:
+    def __init__(self, root, rel):
+        self.path = Path(root) / rel
+        self.suffix = self.path.suffix
+
+    def __str__(self):
+        return str(self.path)
+
+    def locate(self):
+        return self.path
+
+
+# Uninstalling an old PySide6 wheel deleted PySide6\__init__.py from the pinned Essentials wheel, the version check
+# still matched, and the tray app never opened again ("DLL load failed while importing QtCore"). install.ps1 now also
+# runs it on every new environment before using it
+class RequirementsMatch(unittest.TestCase):
+    def setUp(self):
+        path = HERE.parent.parent / "windows" / "suite" / "requirements_match.py"
+        spec = importlib.util.spec_from_file_location("requirements_match", path)
+        self.match = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.match)
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.req = self.tmp / "requirements.txt"
+        self.req.write_text("pyside6-essentials==6.12.0 \\\n    --hash=sha256:x\nshiboken6==6.12.0 \\\n    --hash=sha256:y\n")
+        touch(self.tmp / "PySide6" / "__init__.py")
+        touch(self.tmp / "shiboken6" / "__init__.py")
+
+    def run_with(self, *dists):
+        with mock.patch.object(self.match.importlib.metadata, "distributions", return_value=list(dists)):
+            return self.match.main(str(self.req)), self.match.extra_pyside(self.match.pinned(str(self.req)))
+
+    def pinned(self):
+        return (
+            FakeDist("PySide6_Essentials", "6.12.0", self.tmp, ["PySide6/__init__.py", "PySide6/QtCore.pyc"]),
+            FakeDist("shiboken6", "6.12.0", self.tmp, ["shiboken6/__init__.py"]),
+        )
+
+    def test_a_complete_pinned_install_matches(self):
+        self.assertEqual(self.run_with(*self.pinned()), (1, []))
+
+    def test_a_missing_package_file_forces_a_reinstall(self):
+        (self.tmp / "PySide6" / "__init__.py").unlink()
+        self.assertEqual(self.run_with(*self.pinned())[0], 0)
+
+    def test_every_unpinned_pyside6_wheel_is_listed_for_removal(self):
+        extra = (FakeDist("PySide6_Pdf", "6.12.0.140", self.tmp), FakeDist("PySide6_WebEngine", "6.12.0.140", self.tmp))
+        self.assertEqual(self.run_with(*self.pinned(), *extra), (0, ["pyside6-pdf", "pyside6-webengine"]))
+
+
+def installer(platform):
+    path = HERE.parent.parent / ("linux/install.sh" if platform == "linux" else "windows/install.ps1")
+    return path.read_text(encoding="utf-8")
+
+
+def ps_function(script, name):
+    match = re.search(rf"(?ms)^function {name}\b.*?^}}", script)
+    if not match:
+        raise AssertionError(f"install.ps1 has no function {name}")
+    return match.group(0)
+
+
+# The safeguards linux/install.sh has for the suite's Python, each checked on both platforms
+@parity("own-pinned-python", "linux")
+@parity("build-aside-then-swap", "linux")
+@parity("keep-last-working-python", "linux")
+@parity("prune-old-runtimes", "linux")
+class LinuxRuntimeSafeguards(unittest.TestCase):
+    def test_a_hash_checked_standalone_python(self):
+        script = installer("linux")
+        self.assertRegex(script, r"(?m)^RUNTIME_SHA256=[0-9a-f]{64}$")
+        self.assertIn("sha256sum -c", script)
+
+    def test_the_runtime_is_used_only_after_the_import_check(self):
+        script = installer("linux")
+        check = re.search(r"(?m)^RUNTIME_CHECK='([^']*)'", script)
+        self.assertIn("PySide6.QtWidgets", check.group(1))
+        self.assertRegex(script, r'runtime_works "\$part/python"; then\s+rm -rf "\$dest"')
+
+    def test_an_offline_update_keeps_the_last_runtime_that_works(self):
+        self.assertIn("keeping the suite's Python from the last install", installer("linux"))
+
+    def test_runtimes_in_use_are_kept(self):
+        self.assertIn("prune_runtimes()", installer("linux"))
+
+
+@parity("own-pinned-python", "windows")
+@parity("build-aside-then-swap", "windows")
+@parity("keep-last-working-python", "windows")
+@parity("prune-old-runtimes", "windows")
+class WindowsRuntimeSafeguards(unittest.TestCase):
+    def setUp(self):
+        self.script = installer("windows")
+
+    def test_the_same_pinned_python_as_linux_with_its_own_hash(self):
+        linux = installer("linux")
+        for name, ps in (("RUNTIME_PY", "RuntimePy"), ("RUNTIME_BUILD", "RuntimeBuild")):
+            self.assertEqual(re.search(rf"(?m)^{name}=(\S+)$", linux).group(1), re.search(rf"(?m)^\${ps} = '([^']+)'$", self.script).group(1))
+        self.assertRegex(self.script, r"(?m)^\$RuntimeSha256 = '[0-9a-f]{64}'$")
+        self.assertIn("-ne $RuntimeSha256", ps_function(self.script, "Get-RuntimeBase"))
+
+    def test_the_import_check_matches_linux_without_evdev(self):
+        linux = re.search(r"(?m)^RUNTIME_CHECK='([^']*)'", installer("linux")).group(1)
+        windows = re.search(r"(?m)^\$RuntimeCheck = '([^']*)'", self.script).group(1)
+        wanted = {m.strip() for m in linux.replace("import ", "").split(",")} - {"evdev"}
+        got = {m.strip() for m in windows.split(";")[0].replace("import ", "").split(",")}
+        self.assertEqual(wanted, got)
+
+    def test_a_new_environment_is_used_only_after_it_passes_the_checks(self):
+        body = ps_function(self.script, "New-SuiteEnv")
+        self.assertLess(body.index("Test-SuiteEnv $part -Pins"), body.index("Move-Item -LiteralPath $part"))
+        self.assertNotIn("--force-reinstall", self.script)
+        self.assertNotIn("pip uninstall", self.script)
+
+    def test_venv_stays_a_stable_path_for_shortcuts(self):
+        self.assertIn("New-Item -ItemType Junction -Path $Venv", ps_function(self.script, "Use-SuiteEnv"))
+        self.assertIn("[IO.Directory]::Delete($Venv)", ps_function(self.script, "Uninstall-Suite"))
+        import steam_games
+
+        self.assertEqual(steam_games.PYTHONW.relative_to(steam_games.SHARE).as_posix(), "venv/Scripts/pythonw.exe")
+
+    def test_an_offline_update_keeps_the_last_environment_that_works(self):
+        body = ps_function(self.script, "Select-SuiteEnv")
+        self.assertLess(body.index("Get-RuntimeBase"), body.index("Test-SuiteEnv $dir"))
+        self.assertLess(body.index("Test-SuiteEnv $dir"), body.index("Get-BasePython"))
+
+    def test_windows_powershell_drops_the_module_folders_of_powershell_7(self):
+        guard = self.script.index("$env:PSModulePath =")
+        self.assertLess(guard, self.script.index("function "))
+        pattern = re.search(r"-notmatch '([^']+)'", self.script[guard:]).group(1)
+        paths = {
+            r"C:\Users\x\Documents\PowerShell\Modules": False,
+            r"C:\Program Files\PowerShell\Modules": False,
+            r"C:\Program Files\PowerShell\7\Modules": False,
+            r"c:\program files\windowsapps\microsoft.powershell_7.7.0.0_x64__8wekyb3d8bbwe\Modules": False,
+            r"C:\Users\x\Documents\WindowsPowerShell\Modules": True,
+            r"C:\Program Files\WindowsPowerShell\Modules": True,
+            r"C:\WINDOWS\system32\WindowsPowerShell\v1.0\Modules": True,
+        }
+        for path, kept in paths.items():
+            self.assertEqual(not re.search(pattern.replace("(?i)", ""), path, re.I), kept, path)
+
+    def test_folders_in_use_are_kept(self):
+        self.assertIn("Move-Item -LiteralPath $Dir -Destination $doomed -ErrorAction Stop", ps_function(self.script, "Remove-Unused"))
+        self.assertIn("Remove-OldRuntimes @(", self.script)
+
+
+# A tray app that can't start used to vanish with no console and no message, on either platform
+@parity("tray-crash-report", "linux")
+@parity("tray-crash-report", "windows")
+class TrayCrashReport(unittest.TestCase):
+    def test_a_tray_that_cannot_start_logs_and_reports_it(self):
+        import htpc_suite
+
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        broken = mock.Mock(run=mock.Mock(side_effect=ImportError("DLL load failed while importing QtCore")))
+        with (
+            mock.patch.dict(sys.modules, {"suite_gui": broken}),
+            mock.patch.object(htpc_suite, "TRAY_CRASH_LOG", tmp / "tray-crash.log"),
+            mock.patch.object(htpc_suite, "report_crash") as report,
+        ):
+            self.assertEqual(htpc_suite.start_tray(True), 1)
+        self.assertIn("DLL load failed", (tmp / "tray-crash.log").read_text(encoding="utf-8"))
+        self.assertIn("DLL load failed", report.call_args.args[0])
+
+
+# On 20 November 2026 winget export left out Brave, so the kiosk looked behind on every check, its update ran
+# winget install, which failed as already installed, and the installer's "HTPC Suite updated" hid that failure
+class KioskUpdateReporting(unittest.TestCase):
+    load_as = WindowsComponents.load_as
+    tearDown = WindowsComponents.tearDown
+
+    def test_a_need_winget_export_leaves_out_counts_when_winget_list_finds_it(self):
+        core = self.load_as("win32")
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        listed = lambda cmd, **kw: mock.Mock(returncode=0 if "Brave.Brave" in cmd else -1978335212)  # noqa: E731
+        with mock.patch.object(core.shutil, "which", return_value="winget"), mock.patch.object(core, "run", side_effect=listed):
+            self.assertEqual(core.missing_needs(kiosk, {"AntiMicroX.antimicrox"}), [])
+            self.assertEqual(core.missing_needs(kiosk, set()), ["AntiMicroX.antimicrox"])
+
+    def test_installing_a_program_that_is_already_current_is_not_a_failure(self):
+        core = self.load_as("win32")
+        with mock.patch.object(core, "run", return_value=mock.Mock(returncode=-1978335189, stdout="", stderr="")):
+            core.Winget.install("Brave.Brave", "Brave")
+        with mock.patch.object(core, "run", return_value=mock.Mock(returncode=1, stdout="boom", stderr="")):
+            with self.assertRaises(core.SuiteError):
+                core.Winget.install("Brave.Brave", "Brave")
+
+    def test_part_failures_reach_the_restarted_tray(self):
+        core = self.load_as("linux")
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        with mock.patch.object(core, "UPDATE_RESULT", tmp / "r"), mock.patch.object(core, "UPDATE_PROBLEMS", tmp / "p"):
+            core.save_update_problems(["YouTube TV kiosk: installing Brave.Brave failed"])
+            (tmp / "r").write_text("HTPC Suite updated\n")
+            self.assertEqual(core.take_update_result(), "Couldn't update YouTube TV kiosk: installing Brave.Brave failed\nHTPC Suite updated")
+            (tmp / "r").write_text("HTPC Suite updated\n")
+            self.assertEqual(core.take_update_result(), "HTPC Suite updated")
+
+    def test_update_all_clears_problems_when_no_installer_runs(self):
+        core = self.load_as("linux")
+        import htpc_suite
+
+        saved = []
+        with (
+            mock.patch.object(htpc_suite, "core", core),
+            mock.patch.object(core, "update", return_value=["Cemu: boom"]),
+            mock.patch.object(core, "update_suite", return_value=False),
+            mock.patch.object(core, "save_update_problems", side_effect=saved.append),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(htpc_suite.cli_update_all(True), 1)
+        self.assertEqual(saved, [["Cemu: boom"], []])
+
+    def test_steam_update_keeps_part_failures_next_to_the_installer_result(self):
+        import steam_update
+
+        lines = ["Couldn't update YouTube TV kiosk: x", "Installing the YouTube TV kiosk, and HTPC Suite restarts in a moment"]
+        self.assertEqual(steam_update.summary(1, lines, "HTPC Suite updated"), "Couldn't update YouTube TV kiosk: x\nHTPC Suite updated")
+        self.assertEqual(steam_update.summary(0, [], "HTPC Suite updated"), "HTPC Suite updated")
+
+    def test_the_installer_reports_a_kiosk_it_could_not_get(self):
+        script = (HERE.parent.parent / "windows" / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn("$script:Notes += \"Couldn't download the YouTube TV kiosk", script)
+        self.assertIn("@($script:Notes) + 'HTPC Suite updated'", script)
 
 
 if __name__ == "__main__":

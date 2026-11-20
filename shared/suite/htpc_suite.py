@@ -78,9 +78,13 @@ def cli_update_all(confirmed):
     problems = core.update(confirmed=confirmed)
     for p in problems:
         print(f"Couldn't update {p}", file=sys.stderr)
+    # The installer restarts the tray, which shows its result, so it carries these too or they would be lost
+    core.save_update_problems(problems)
     try:
-        core.update_suite()
+        if not core.update_suite():
+            core.save_update_problems([])
     except (core.SuiteError, OSError) as e:
+        core.save_update_problems([])
         print(f"Couldn't update HTPC Suite: {e}", file=sys.stderr)
         problems.append(str(e))
     return 1 if problems else 0
@@ -185,9 +189,44 @@ def main():
     if enable or args.disable:
         codes = [cli_switch(keys, on, args.params_stdin, args.confirmed) for keys, on in ((enable, True), (args.disable, False)) if keys]
         return max(codes)
-    import suite_gui
+    return start_tray(args.hidden)
 
-    return suite_gui.run(args.hidden)
+
+TRAY_CRASH_LOG = core.SHARE / "tray-crash.log"
+
+
+# pythonw and autostart have no console, so a tray app that can't start (a broken PySide6 on 20 November 2026) used to
+# vanish without a word. The traceback goes to a log and a popup that needs no Qt says where it is
+def start_tray(hidden):
+    try:
+        import suite_gui
+
+        return suite_gui.run(hidden)
+    except Exception:  # noqa: BLE001 anything that stops the tray must be reported, whatever it is
+        import time
+        import traceback
+
+        text = traceback.format_exc()
+        try:
+            with open(TRAY_CRASH_LOG, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}\n{text}\n")
+        except OSError:
+            pass
+        report_crash(f"{APP_NAME} couldn't start: {text.strip().splitlines()[-1]}\n\nDetails are in {TRAY_CRASH_LOG}")
+        return 1
+
+
+def report_crash(message):
+    print(message, file=sys.stderr)
+    try:
+        if core.WINDOWS:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, message, APP_NAME, 0x10)
+        elif core.shutil.which("notify-send"):
+            core.run(["notify-send", "--urgency=critical", APP_NAME, message])
+    except Exception:  # noqa: BLE001 the log already has it, so a popup that fails changes nothing
+        pass
 
 
 if __name__ == "__main__":

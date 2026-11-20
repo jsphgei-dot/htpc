@@ -36,11 +36,12 @@ def write_log(text):
 
 # The last line the update printed that says how it went, for the big line at the end
 def summary(code, lines, result=None):
+    problems = [l for l in lines if l.startswith("Couldn't")]
+    # A part that failed before the installer ran still failed, even when the installer then says it updated
     if result:
-        return result
+        return "\n".join(problems + [result]) if code != 0 and problems else result
     if code != 0:
-        problems = [l for l in lines if l.startswith("Couldn't")]
-        return problems[-1] if problems else "The update didn't finish. Try Update now from HTPC Suite on the desktop."
+        return "\n".join(problems) if problems else "The update didn't finish. Try Update now from HTPC Suite on the desktop."
     skipped = ", and some need the desktop (see above)" if any(l.startswith("Skipped") for l in lines) else ""
     # Each part suite_core.update installs prints "<name> updated"; with none, nothing changed
     if not any(l.endswith(" updated") for l in lines):

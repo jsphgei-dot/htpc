@@ -553,9 +553,9 @@ def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **NO_WINDOW, **kw)
 
 
-def check(cmd, what, **kw):
+def check(cmd, what, ok=(), **kw):
     out = run(cmd, **kw)
-    if out.returncode != 0:
+    if out.returncode != 0 and out.returncode not in ok:
         lines = (out.stderr or out.stdout).strip().splitlines()
         raise SuiteError(f"{what} failed: {lines[-1] if lines else f'exit {out.returncode}'}")
     return out
@@ -664,7 +664,18 @@ def set_state(c, enable, params=None, before=None):
 
 
 def missing_needs(c, installed=None):
-    return sorted(set(c.needs) - (installed_packages() if installed is None else installed)) if c.needs else []
+    if not c.needs:
+        return []
+    missing = sorted(set(c.needs) - (installed_packages() if installed is None else installed))
+    # winget export leaves out a program it can't match to a source ("Installed package is not available from any
+    # source: Brave"), which made the kiosk look behind forever and its update fail. winget list has the last word
+    return [app for app in missing if not (WINDOWS and winget_listed(app))]
+
+
+def winget_listed(app):
+    if not shutil.which("winget"):
+        return False
+    return run(["winget", "list", "--id", app, "-e", "--accept-source-agreements", "--disable-interactivity"]).returncode == 0
 
 
 # A command on the path or in sbin or a file a package places like udev rules
@@ -1069,8 +1080,11 @@ class Flatpak(Package):
 
 
 class Winget(Package):
-    @staticmethod
-    def install(app, name):
+    # winget install exits with these when the program is already there and current, which is what was asked for
+    ALREADY = {-1978335189, -1978335135}  # 0x8A15002B no newer version, 0x8A150061 already installed
+
+    @classmethod
+    def install(cls, app, name):
         check(
             [
                 "winget",
@@ -1084,6 +1098,7 @@ class Winget(Package):
                 "--disable-interactivity",
             ],
             f"installing {name}",
+            ok=cls.ALREADY,
         )
 
     @classmethod
@@ -2659,6 +2674,16 @@ def kiosk_behind():
 # The installer writes how a tray started update went here, and the tray app shows it once
 UPDATE_LOG = SHARE / "suite-update.log"
 UPDATE_RESULT = SHARE / "suite-update.result"
+# Parts that failed in the same Update now. The installer restarts the tray, so without this the new tray only showed
+# "HTPC Suite updated" and the failure was lost
+UPDATE_PROBLEMS = SHARE / "suite-update.problems"
+
+
+def save_update_problems(problems):
+    if problems:
+        UPDATE_PROBLEMS.write_text("".join(f"Couldn't update {p}\n" for p in problems), encoding="utf-8")
+    else:
+        UPDATE_PROBLEMS.unlink(missing_ok=True)
 
 
 def take_update_result():
@@ -2667,7 +2692,12 @@ def take_update_result():
     except OSError:
         return None
     UPDATE_RESULT.unlink(missing_ok=True)
-    return text
+    try:
+        problems = UPDATE_PROBLEMS.read_text(encoding="utf-8").strip()
+    except OSError:
+        problems = ""
+    UPDATE_PROBLEMS.unlink(missing_ok=True)
+    return f"{problems}\n{text}" if problems else text
 
 
 # Fast forwards main or moves its local commits to a pushed wip branch and resets main to its upstream
