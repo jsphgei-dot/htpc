@@ -3274,6 +3274,142 @@ class InstallLists(unittest.TestCase):
         self.assertEqual(steam_update.summary(0, [], "HTPC Suite updated"), "HTPC Suite updated")
 
 
+# On 17 November 2026 Bazzite moved /usr/bin/python3 from 3.14 to 3.15, and the tray app stopped starting because
+# PySide6 belonged to the old Python. The Linux suite now runs on its own pinned Python, so nothing may name the system one
+class LinuxRuntime(unittest.TestCase):
+    ROOT = HERE.parent.parent
+
+    def text(self, path):
+        return (self.ROOT / path).read_text(encoding="utf-8")
+
+    def test_user_programs_run_on_the_chosen_python(self):
+        unit = self.text("linux/systemd-user/l3r3-quit.service")
+        self.assertIn("ExecStart=@PYTHON@ ", unit)
+        self.assertNotIn("/usr/bin/python3", unit)
+        install = self.text("linux/install.sh")
+        # Every command launcher is written with the Python pick_python chose
+        self.assertIn('exec "%s" "%s" "$@"\\n\' "$python"', install)
+        self.assertIn('-e "s#@PYTHON@#${python:-/usr/bin/python3}#g"', install)
+
+    def test_the_runtime_is_pinned_and_hashed(self):
+        install = self.text("linux/install.sh")
+        self.assertRegex(install, r"\nRUNTIME_PY=3\.\d+\.\d+\n")
+        self.assertRegex(install, r"\nRUNTIME_BUILD=\d{8}\n")
+        self.assertRegex(install, r"\nRUNTIME_SHA256=[0-9a-f]{64}\n")
+        self.assertIn("sha256sum -c", install)
+        self.assertIn('--require-hashes -r "$shared/requirements.txt"', install)
+        self.assertIn("shared\\requirements.txt", self.text("windows/install.ps1"))
+        self.assertIn("shared\\requirements-windows-tests.txt", self.text("windows/install.ps1"))
+
+
+# The list of third party packages the suite needs, enforced so a new import fails here instead of on someone's PC.
+# Run by the git hook in .githooks and by CI (.github/workflows/tests.yml)
+class Requirements(unittest.TestCase):
+    ROOT = HERE.parent.parent
+    FILES = ("shared/requirements.txt", "shared/requirements-windows-tests.txt")
+    # The module each pinned package provides, so a new package also needs its import name here
+    MODULES = {"pyside6-essentials": "PySide6", "shiboken6": "shiboken6", "evdev-binary": "evdev", "vgamepad": "vgamepad"}
+    # Packages pinned only because a listed package needs them, since --require-hashes wants every dependency pinned
+    DEPENDENCIES = {"shiboken6": "pyside6-essentials"}
+    # Vendored as it is (CLAUDE.md), with fallbacks for old Pythons that never run
+    VENDORED = {"shared/suite/mfusepy.py"}
+    # Modules the suite never installs, each with where it comes from and the only folder allowed to import it
+    HOST = {
+        "decky": ("Decky Loader runs the plugin", "linux/decky/"),
+        "dbus": ("the e2e containers install python3-dbus", "linux/tests/e2e/"),
+        "gi": ("the e2e containers install python3-gobject or python3-gi", "linux/tests/e2e/"),
+        "Xlib": ("the e2e containers install python3-xlib", "linux/tests/e2e/"),
+    }
+    # Programs that only run on one platform. Every other file in shared/suite runs on both
+    WINDOWS_ONLY = {"shared/suite/screens.py", "shared/suite/play.py", "shared/suite/emulator_settings.py", "shared/suite/steam_update.py"}
+
+    def pins(self):
+        import re
+
+        pins = []
+        for path in self.FILES:
+            text = (self.ROOT / path).read_text(encoding="utf-8")
+            # One entry is the package line and its hash lines, joined by the trailing backslashes
+            for entry in re.split(r"(?<!\\)\n", text):
+                entry = entry.split("#", 1)[0] if entry.lstrip().startswith("#") else entry
+                if not entry.strip():
+                    continue
+                m = re.match(r"([\w.-]+)==([\w.]+)\s*(?:;\s*sys_platform\s*==\s*\"(\w+)\"\s*)?\\", entry)
+                self.assertIsNotNone(m, f"{path}: every package is pinned with == and a platform marker at most: {entry!r}")
+                hashes = re.findall(r"--hash=sha256:([0-9a-f]{64})", entry)
+                self.assertTrue(hashes, f"{path}: {m.group(1)} has no hash, so pip --require-hashes refuses the whole file")
+                pins.append((path, m.group(1).lower(), m.group(3)))
+        return pins
+
+    def sources(self):
+        skip = {".git", "node_modules", "__pycache__", "dist"}
+        for p in sorted(self.ROOT.rglob("*")):
+            if not p.is_file() or skip & set(p.relative_to(self.ROOT).parts) or p.relative_to(self.ROOT).as_posix() in self.VENDORED:
+                continue
+            if p.suffix == ".py" or (p.suffix == "" and p.read_bytes()[:40].startswith(b"#!") and b"python" in p.read_bytes()[:40]):
+                yield p.relative_to(self.ROOT).as_posix(), p.read_text(encoding="utf-8")
+
+    def imports(self):
+        import re
+
+        local = {p.stem for p in self.ROOT.rglob("*.py")} | {"tests"}
+        found = []
+        for rel, text in self.sources():
+            for indent, a, b in re.findall(r"(?m)^([ \t]*)(?:import (\w+)|from (\w+)[\w.]* import)", text):
+                mod = a or b
+                if mod not in sys.stdlib_module_names and mod not in local:
+                    # Top level imports run as the program starts, so a missing one stops it like PySide6 stopped the tray
+                    found.append((rel, mod, indent == ""))
+        return found
+
+    def test_every_pin_has_a_module(self):
+        for path, package, _ in self.pins():
+            self.assertIn(package, self.MODULES, f"{path}: add the module {package} provides to Requirements.MODULES")
+
+    def test_every_third_party_import_is_listed(self):
+        provided = {self.MODULES.get(package) for _, package, _ in self.pins()}
+        for rel, mod, _ in self.imports():
+            if mod in self.HOST:
+                self.assertTrue(rel.startswith(self.HOST[mod][1]), f"{rel} imports {mod}, which only {self.HOST[mod][0]}")
+            else:
+                self.assertIn(mod, provided, f"{rel} imports {mod}: pin it with its hashes in shared/requirements.txt")
+
+    def test_every_pinned_package_is_still_imported(self):
+        used = {mod for _, mod, _ in self.imports()}
+        pinned = {package for _, package, _ in self.pins()}
+        for path, package, _ in self.pins():
+            if package in self.DEPENDENCIES:
+                self.assertIn(self.DEPENDENCIES[package], pinned, f"{path}: {package} stays only while its parent is pinned")
+            else:
+                self.assertIn(self.MODULES.get(package), used, f"{path}: nothing imports {package} any more, so drop it")
+
+    def test_programs_start_with_what_their_platform_installs(self):
+        # Only requirements.txt installs for the programs, since the test tools file may fail without stopping the install
+        on = {"linux": set(), "win32": set()}
+        for path, package, platform in self.pins():
+            if path == self.FILES[0]:
+                for p in on:
+                    if platform in (None, p):
+                        on[p].add(self.MODULES.get(package))
+        for rel, mod, top in self.imports():
+            if not top or mod in self.HOST:
+                continue
+            platforms = []
+            if rel.startswith("linux/bin/") or (rel.startswith("shared/suite/") and rel not in self.WINDOWS_ONLY):
+                platforms.append("linux")
+            if rel.startswith("windows/") or (rel.startswith("shared/suite/") and "/tests/" not in rel):
+                platforms.append("win32")
+            for platform in platforms:
+                self.assertIn(mod, on[platform], f"{rel} imports {mod} at the top, which {platform} doesn't install")
+
+    def test_the_hook_and_ci_run_these_tests(self):
+        hook = (self.ROOT / ".githooks/pre-commit").read_text(encoding="utf-8")
+        self.assertIn("unittest discover", hook)
+        ci = (self.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        self.assertIn("unittest discover", ci)
+        self.assertIn("--require-hashes -r shared/requirements.txt", ci)
+
+
 class AfterGameHandOff(unittest.TestCase):
     def setUp(self):
         import save_sync

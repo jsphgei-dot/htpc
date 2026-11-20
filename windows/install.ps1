@@ -248,23 +248,26 @@ function Install-Suite {
         & $base -m venv (Join-Path $Share 'venv')
         if ($LASTEXITCODE -ne 0) { throw 'The suite Python environment could not be made' }
     }
-    if (-not (Invoke-Probe $Py '-c', 'import PySide6; print(1)')) {
-        Say 'Installing PySide6 for the tray app'
-        & $Py -m pip install --quiet --disable-pip-version-check PySide6
-        if ($LASTEXITCODE -ne 0) { throw 'PySide6 could not be installed' }
-    } elseif (-not $first -and -not $NoUpdate) {
-        Say 'Updating PySide6 if there is a newer one'
-        & $Py -m pip install --quiet --disable-pip-version-check --upgrade PySide6
-        if ($LASTEXITCODE -ne 0) { Write-Warning 'PySide6 could not be updated so the installed one is kept' }
+    # Pinned with hashes in shared\requirements.txt, so every PC runs the same PySide6. When they already match nothing
+    # changes. Otherwise the tray app stops first, since Windows can't replace files it holds open, and starts again at the end
+    $requirements = Join-Path $Repo 'shared\requirements.txt'
+    if ((Invoke-Probe $Py (Join-Path $PSScriptRoot 'suite\requirements_match.py'), $requirements) -ne '1') {
+        Stop-TrayApp | Out-Null
+        # The full PySide6 package and its Addons, from installs before the pins, are taken out so only the pinned files load
+        & $Py -m pip uninstall --quiet --yes PySide6 PySide6_Addons
+        Say 'Installing the pinned Python packages for the tray app'
+        & $Py -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes -r $requirements
+        if ($LASTEXITCODE -ne 0) { throw 'The tray app packages in shared\requirements.txt could not be installed' }
     }
     # vgamepad drives the Virtual test controller part. Its own setup would install an older ViGEmBus driver beside the
-    # one that part installs through winget, so that's skipped
+    # one that part installs through winget, so that's skipped. It only ships source, so it is built here
     if (-not (Invoke-Probe $Py '-c', 'import vgamepad.win.vigem_client; print(1)')) {
         Say 'Installing vgamepad for automated controller tests'
         $env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = 'true'
-        & $Py -m pip install --quiet --disable-pip-version-check vgamepad
+        & $Py -m pip install --quiet --disable-pip-version-check --require-hashes -r (Join-Path $Repo 'shared\requirements-windows-tests.txt')
+        $code = $LASTEXITCODE
         Remove-Item Env:\VGAMEPAD_SKIP_VIGEMBUS_INSTALL
-        if ($LASTEXITCODE -ne 0) { Write-Warning 'vgamepad could not be installed, so automated controller tests are unavailable' }
+        if ($code -ne 0) { Write-Warning 'vgamepad could not be installed, so automated controller tests are unavailable' }
     }
 
     Say 'Staging the opt in parts'

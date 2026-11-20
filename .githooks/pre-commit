@@ -1,0 +1,42 @@
+#!/bin/sh
+# Runs before every commit once a clone has `git config core.hooksPath .githooks` (see CLAUDE.md)
+# The same checks run in CI (.github/workflows/tests.yml), so a commit that skips this still gets caught on push
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+# The suite's own Python where it is installed, so the GUI tests run with PySide6 like the tray app does
+python=""
+if [ -f "$HOME/.local/bin/htpc-suite" ]; then
+    python=$(sed -n 's/^exec "\([^"]*\)".*/\1/p' "$HOME/.local/bin/htpc-suite")
+fi
+if [ -z "$python" ] || [ ! -x "$python" ]; then
+    for candidate in "${LOCALAPPDATA:-/nonexistent}/htpc-suite/venv/Scripts/python.exe" python3 python; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            python=$candidate
+            break
+        fi
+    done
+fi
+[ -n "$python" ] || { echo "pre-commit: no Python found to run the unit tests" >&2; exit 1; }
+
+# Formatting is checked only for staged Python files, and only where ruff is installed (CI always checks)
+staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.py' | grep -v '^shared/suite/mfusepy\.py$' || true)
+if [ -n "$staged" ]; then
+    if command -v ruff >/dev/null 2>&1; then
+        # shellcheck disable=SC2086
+        ruff format --check $staged || { echo "pre-commit: run ruff format on the files above" >&2; exit 1; }
+    else
+        echo "pre-commit: ruff is not installed (uv tool install ruff), so formatting is left to CI" >&2
+    fi
+fi
+
+# Includes the Requirements tests, which fail when the code imports a package shared/requirements.txt doesn't pin
+log=$(mktemp)
+if ! QT_QPA_PLATFORM=offscreen "$python" -m unittest discover -s shared/suite/tests -q >"$log" 2>&1; then
+    # Only the failure reports, since the tests also print what the suite would tell its user
+    sed -n '/^======/,$p' "$log" >&2
+    rm -f "$log"
+    echo "pre-commit: unit tests failed" >&2
+    exit 1
+fi
+rm -f "$log"
