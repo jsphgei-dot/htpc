@@ -1288,7 +1288,9 @@ class WindowsComponents(unittest.TestCase):
     def test_shortcuts_are_compared_with_where_programs_are_after_the_update(self):
         core = self.load_as("win32")
         steam_games.find_exe.cache_clear()
-        steam_games.find_exe("htpc-suite-test-nothing.exe")
+        # Fills the cache without reading the PATH Windows saved, which needs the registry Linux doesn't have
+        with mock.patch.object(steam_games, "which", return_value=None):
+            steam_games.find_exe("htpc-suite-test-nothing.exe")
         seen = []
         with (
             mock.patch.object(core, "is_enabled", return_value=True),
@@ -4092,7 +4094,8 @@ class KioskUpdateReporting(unittest.TestCase):
             core.update_needs(kiosk, {"Brave.Brave"})
         update.assert_called_once_with(core.OWN_NEEDS["Brave.Brave"])
         # An update of the suite's copy only closes the copy running from the suite's folder
-        targets = core.restart_targets(kiosk, False, {"Brave.Brave"})
+        with mock.patch.object(restart, "WINDOWS", True):
+            targets = core.restart_targets(kiosk, False, {"Brave.Brave"})
         self.assertEqual(targets[0].folder, str(core.SHARE / "programs/brave"))
 
     def test_installing_a_program_that_is_already_current_is_not_a_failure(self):
@@ -4415,7 +4418,8 @@ class SeparablePrograms(unittest.TestCase):
             mock.patch.object(steam_games, "PROGRAMS", programs),
             mock.patch.object(steam_games, "which", return_value=r"C:\Owner\Dolphin.exe"),
         ):
-            self.assertEqual(Path(steam_games.find_exe("Dolphin.exe")), programs / "dolphin/Dolphin.exe")
+            # find_exe gives Windows paths, which a Linux test runner compares by their text
+            self.assertEqual(steam_games.find_exe("Dolphin.exe").replace("\\", "/"), (programs / "dolphin/Dolphin.exe").as_posix())
 
     def test_settings_written_into_a_folder_the_suite_stopped_using_are_put_back(self):
         import emulator_settings as es
