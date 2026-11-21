@@ -12,7 +12,6 @@ import time
 import urllib.parse
 from pathlib import Path
 
-import dbus
 
 SRC = Path("/src/linux")
 SUITE_SRC = Path("/src/shared/suite")
@@ -263,6 +262,39 @@ def window_visible():
     return run("xdotool", "search", "--onlyvisible", "--name", TITLE).returncode == 0
 
 
+WATCHER = "org.kde.StatusNotifierWatcher"
+ITEM = "org.kde.StatusNotifierItem"
+MENU = "com.canonical.dbusmenu"
+
+
+# Strips busctl's type and data wrapping from every value, so a reply reads like plain Python values
+def plain(value):
+    if isinstance(value, dict) and set(value) == {"type", "data"}:
+        return plain(value["data"])
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    return value
+
+
+# A session bus call through busctl, which every container has with systemd, so the checks need no D-Bus bindings
+# built for the suite's own Python
+def bus(*args):
+    # The -- keeps a negative argument like GetLayout's -1 from reading as an option
+    out = run("busctl", "--user", "--json=short", "--", *args)
+    if out.returncode != 0:
+        raise RuntimeError(f"busctl {' '.join(args)}: {out.stderr.strip()}")
+    return plain(json.loads(out.stdout)) if out.stdout.strip() else None
+
+
+def watcher_up():
+    try:
+        return bus("call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "s", WATCHER) == [True]
+    except RuntimeError:
+        return False
+
+
 def start_display():
     os.environ["DISPLAY"] = ":99"
     if run("pgrep", "-x", "Xvfb").returncode != 0:
@@ -272,8 +304,7 @@ def start_display():
     # The stand in tray host needs D-Bus and GLib bindings the suite's own Python doesn't have, and no suite code
     subprocess.Popen(["/usr/bin/python3", str(SRC / "tests/e2e/sni_watcher.py"), str(SNI_LOG)])
     check(wait_for(lambda: run("xdotool", "getdisplaygeometry").returncode == 0), "virtual display is up")
-    bus = dbus.SessionBus()
-    check(wait_for(lambda: bus.name_has_owner("org.kde.StatusNotifierWatcher")), "fake tray host is up")
+    check(wait_for(watcher_up), "fake tray host is up")
 
 
 def tray_from_log():
@@ -289,19 +320,16 @@ def start_app(*args):
 
 class Tray:
     def __init__(self, service, path):
-        bus = dbus.SessionBus()
-        self.item = bus.get_object(service, path)
-        props = dbus.Interface(self.item, dbus.PROPERTIES_IFACE)
-        self.tooltip = props.Get("org.kde.StatusNotifierItem", "ToolTip")
-        menu_path = props.Get("org.kde.StatusNotifierItem", "Menu")
-        self.menu = dbus.Interface(bus.get_object(service, menu_path), "com.canonical.dbusmenu")
+        self.service, self.path = service, path
+        self.tooltip = bus("get-property", service, path, ITEM, "ToolTip")
+        self.menu = bus("get-property", service, path, ITEM, "Menu")
 
     def click(self):
-        dbus.Interface(self.item, "org.kde.StatusNotifierItem").Activate(0, 0)
+        bus("call", self.service, self.path, ITEM, "Activate", "ii", "0", "0")
 
     def entries(self):
-        self.menu.AboutToShow(0)
-        _, (_, _, children) = self.menu.GetLayout(0, -1, [])
+        bus("call", self.service, self.menu, MENU, "AboutToShow", "i", "0")
+        _, (_, _, children) = bus("call", self.service, self.menu, MENU, "GetLayout", "iias", "0", "-1", "0")
         found = {}
         # Part toggles sit in one submenu per group
         while children:
@@ -320,7 +348,7 @@ class Tray:
 
     def trigger(self, name):
         cid = self.entries()[name][0]
-        self.menu.Event(cid, "clicked", dbus.String("", variant_level=1), dbus.UInt32(0))
+        bus("call", self.service, self.menu, MENU, "Event", "isvu", str(cid), "clicked", "s", "", "0")
 
 
 def send_close():

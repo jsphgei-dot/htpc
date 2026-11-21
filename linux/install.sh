@@ -164,6 +164,9 @@ runtime_dir() {
     echo "$RUNTIMES/cpython-$RUNTIME_PY+$RUNTIME_BUILD-$(sha256sum < "$shared/requirements.txt" | cut -c1-12)"
 }
 
+# The downloaded runtime matches its pinned hash
+runtime_ok() { echo "$RUNTIME_SHA256  $1" | sha256sum -c --quiet - >&2; }
+
 runtime_works() { [ -x "$1/bin/python3" ] && "$1/bin/python3" -I -c "$RUNTIME_CHECK" 2>/dev/null; }
 
 # Downloads the pinned standalone CPython, checks its hash and installs the hashed packages into it
@@ -181,9 +184,14 @@ install_runtime() {
     rm -rf "$RUNTIMES"/.partial-*
     # Built inside the runtimes folder so the finished runtime moves into place without a copy
     part=$(mktemp -d "$RUNTIMES/.partial-XXXXXX")
-    if curl -fsSL --retry 3 --connect-timeout 20 "$RUNTIME_URL" -o "$part/python.tar.gz" &&
-        echo "$RUNTIME_SHA256  $part/python.tar.gz" | sha256sum -c --quiet - >&2 &&
-        tar -xzf "$part/python.tar.gz" -C "$part" &&
+    local tarball=$part/python.tar.gz
+    # HTPC_RUNTIME_CACHE keeps the download between installs, which the container tests use so each run skips it
+    if [ -n "${HTPC_RUNTIME_CACHE:-}" ] && mkdir -p "$HTPC_RUNTIME_CACHE"; then
+        tarball=$HTPC_RUNTIME_CACHE/${RUNTIME_URL##*/}
+    fi
+    if { runtime_ok "$tarball" 2>/dev/null ||
+        { curl -fsSL --retry 3 --connect-timeout 20 "$RUNTIME_URL" -o "$tarball" && runtime_ok "$tarball"; }; } &&
+        tar -xzf "$tarball" -C "$part" &&
         "$part/python/bin/python3" -I -m pip install --quiet --disable-pip-version-check --no-warn-script-location \
             --only-binary=:all: --require-hashes -r "$shared/requirements.txt" >&2 &&
         runtime_works "$part/python"; then
