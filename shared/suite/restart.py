@@ -130,14 +130,26 @@ def windows_table():
     }
 
 
-# The bwrap process of each flatpak app instance and the app it runs
+# Where the suite's own Flatpak installation keeps its apps, which tells its copies from the owner's
+SUITE_FLATPAK_DIR = "/var/lib/htpc-suite/flatpak/"
+
+
+def suite_instance(instance):
+    try:
+        info = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), ".flatpak", instance, "info").read_text()
+    except OSError:
+        return False
+    return any(line.startswith("app-path=" + SUITE_FLATPAK_DIR) for line in info.splitlines())
+
+
+# The bwrap process of each flatpak app instance, the app it runs and whether it is the suite's own copy
 def flatpak_instances():
-    out = subprocess.run(["flatpak", "ps", "--columns=pid,application"], capture_output=True, text=True).stdout
+    out = subprocess.run(["flatpak", "ps", "--columns=instance,pid,application"], capture_output=True, text=True).stdout
     found = []
     for line in out.splitlines():
         parts = line.split()
-        if len(parts) == 2 and parts[0].isdigit():
-            found.append((int(parts[0]), parts[1]))
+        if len(parts) == 3 and parts[1].isdigit():
+            found.append((int(parts[1]), parts[2], suite_instance(parts[0])))
     return found
 
 
@@ -224,14 +236,16 @@ def linux_origin(name, table, start, app):
     inner = inner[inner.index("--") + 1 :] if "--" in inner else []
     if not app or not inner:
         return None
-    return Running(name, start, [], argv=["flatpak", "run", f"--command={inner[0]}", app, *inner[1:]], env=environ(table[start].ppid), cwd=cwd(start))
+    argv = ["flatpak", "run", "--installation=htpc-suite", f"--command={inner[0]}", app, *inner[1:]]
+    return Running(name, start, [], argv=argv, env=environ(table[start].ppid), cwd=cwd(start))
 
 
 def find_linux(target, table, instances):
     portal = {pid for pid, p in table.items() if p.name == "flatpak-portal"}
     # Sandboxes a program opens for its own helpers, like Brave's, belong to the program and close with it
-    instances = [(pid, app) for pid, app in instances if pid in table and table[pid].ppid not in portal]
-    starts = [(pid, app) for pid, app in instances if app == target.flatpak] if target.flatpak else []
+    instances = [(pid, app, own) for pid, app, own in instances if pid in table and table[pid].ppid not in portal]
+    # Only the suite's own copy restarts after its update, never a copy the owner runs
+    starts = [(pid, app) for pid, app, own in instances if own and app == target.flatpak] if target.flatpak else []
     if target.script:
         starts += [(p.pid, "") for p in table.values() if is_launcher(p, target.script)]
     kids = children(table)
@@ -240,7 +254,7 @@ def find_linux(target, table, instances):
         r = linux_origin(target.name, table, pid, app)
         if not r or r.root in found:
             continue
-        inside = [i for i, _ in instances if any(a.pid == r.root for a in ancestors(table, i))]
+        inside = [i for i, _, _ in instances if any(a.pid == r.root for a in ancestors(table, i))]
         r.close = [app_process(table, kids, i) for i in inside] or [pid]
         found[r.root] = r
     return list(found.values())

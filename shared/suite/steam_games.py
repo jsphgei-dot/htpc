@@ -301,6 +301,24 @@ def by_appid(shortcuts):
     return {vdf.unsigned(s["appid"]): k for k, s in shortcuts.items()}
 
 
+# A suite shortcut named like a shortcut of the owner's on the same account gets its collection after its name, as in
+# "Wipeout 3 (Nintendo 3DS)", so the two tell apart in Steam. Steam keys a shortcut's layouts by its name, so everything
+# placed for an account uses these names, and the label goes again once the owner's shortcut does
+def for_account(want, shortcuts, mine):
+    taken = {
+        (s.get(key_of(s, "appname")) or "").lower()
+        for appid, s in ((vdf.unsigned(s["appid"]), s) for s in shortcuts.values())
+        if str(appid) not in mine and appid not in want
+    }
+    out = {}
+    for appid, w in want.items():
+        name = w["fields"]["appname"]
+        if name.lower() in taken:
+            w = dict(w, fields=dict(w["fields"], appname=f"{name} ({w.get('collection') or 'HTPC Suite'})"), title=name)
+        out[appid] = w
+    return out
+
+
 # Lists a grid folder once and keys each art file by its name without the extension
 class Grid:
     def __init__(self, path):
@@ -536,8 +554,8 @@ def configset_entry(folder):
 
 
 # Places the shipped layout for a shortcut that has none yet, so a layout changed in Steam's own settings is never replaced
-def place_layout(account, folder, record):
-    src = LAYOUTS / folder
+def place_layout(account, folder, record, shipped=None):
+    src = LAYOUTS / (shipped or folder)
     dest = controller_configs(account) / folder
     if not src.is_dir() or dest.exists():
         return
@@ -660,9 +678,11 @@ def pads_missing(manifest=MANIFEST):
     if not NINTENDO_PAD.exists():
         return False
     record = read_json(RECORD)
+    want = wanted(load_manifest(manifest))
     for account in accounts():
         mine = record.get("nintendo_pads", {}).get(account.name, {})
-        for w in wanted(load_manifest(manifest)).values():
+        named = for_account(want, read_shortcuts(account)[1], record.get("shortcuts", {}).get(account.name, {}))
+        for w in named.values():
             if w.get("nintendo_pad") and configset_key(w["fields"]["appname"]) not in mine:
                 return True
     return False
@@ -823,6 +843,8 @@ def move_to_local_ids(account, shortcuts, want, record):
     for appid, w in want.items():
         old = w.get("manifest_id", appid)
         name = w["fields"]["appname"].lower()
+        # A stray may carry the collection label for_account gives a duplicate name
+        name = next((n for n in (name, f"{name} ({(w.get('collection') or 'HTPC Suite').lower()})") if n in strays), name)
         if appid in index:
             continue
         if old != appid and str(old) in mine and old in index:
@@ -903,7 +925,7 @@ def apply(manifest, art=True, only=None):
             move_to_local_ids(account, shortcuts, want, record)
             index = by_appid(shortcuts)
             mine = record.setdefault("shortcuts", {}).setdefault(account.name, {})
-            todo = want if account.name in fresh else picked
+            todo = for_account(want if account.name in fresh else picked, shortcuts, mine)
             for appid, w in todo.items():
                 slot = index.get(appid)
                 if slot is None:
@@ -938,7 +960,7 @@ def apply(manifest, art=True, only=None):
                     entry["icon"] = str(icons[0])
             write_shortcuts(path, shortcuts)
             for w in todo.values():
-                place_layout(account, layout_folder(w["fields"]["appname"]), record)
+                place_layout(account, layout_folder(w["fields"]["appname"]), record, layout_folder(w.get("title", w["fields"]["appname"])))
             place_nintendo_pads(account, todo, record)
             # Collections take every game since a game left out would be taken out of its collection
             missing = [
@@ -1002,8 +1024,9 @@ def stale(manifest=MANIFEST):
     for account in accounts():
         mine = record.get(account.name, {})
         shortcuts = read_shortcuts(account)[1]
+        named = for_account(want, shortcuts, mine)
         for appid, slot in by_appid(shortcuts).items():
-            entry, w = shortcuts[slot], want.get(appid)
+            entry, w = shortcuts[slot], named.get(appid)
             if w and str(appid) in mine and any(entry.get(key_of(entry, k)) != v for k, v in w["fields"].items()):
                 out.add(w["fields"]["appname"])
         for appid, w in want.items():

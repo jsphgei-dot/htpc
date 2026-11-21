@@ -19,8 +19,11 @@ lowered=~/.config/ds-bottom-screen/panel-lowered
 state=~/.config/ds-bottom-screen/azahar-layout
 virtual=dsbottom
 
-melon=~/.var/app/net.kuribo64.melonDS/config/melonDS/melonDS.toml
-azahar=~/.config/azahar-emu/qt-config.ini
+# Couch games run on the suite's settings profile when there is one
+melon=~/.var/app/net.kuribo64.melonDS/htpc/config/melonDS/melonDS.toml
+[ -f "$melon" ] || melon=~/.var/app/net.kuribo64.melonDS/config/melonDS/melonDS.toml
+azahar=~/.var/app/org.azahar_emu.Azahar/htpc/config/azahar-emu/qt-config.ini
+[ -f "$azahar" ] || azahar=~/.config/azahar-emu/qt-config.ini
 
 # melonDS: Window0 is the TV window, Window1 the extra window.
 # ScreenSizing 3 = auto, 4 = top only, 5 = bottom only. ScreenLayout 0 = natural, 3 = hybrid

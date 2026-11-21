@@ -322,7 +322,7 @@ def tip(text):
 
 
 def add_captions(layout, c, indent=0):
-    for text, style in ((c.description, ""), (c.note, "; font-style: italic")):
+    for text, style in ((c.description, ""), (c.full_note, "; font-style: italic")):
         if text:
             label = QLabel(text)
             label.setWordWrap(True)

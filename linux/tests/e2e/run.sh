@@ -64,7 +64,10 @@ check() {
     local py
     py=$(as_tester sed -n 's/^exec "\([^"]*\)".*/\1/p' /home/tester/.local/bin/htpc-suite 2>/dev/null || true)
     if [ -z "$py" ]; then py=python3; fi
-    as_tester "$py" /src/linux/tests/e2e/check.py "$@"
+    # The checks drive the tray over D-Bus and X11, which the suite's own Python doesn't install, so they borrow just
+    # those modules from the system Python
+    as_tester sh -c 'mkdir -p /tmp/e2e-modules && python3 -c "import dbus, _dbus_bindings, Xlib, six; print(dbus.__path__[0], _dbus_bindings.__file__, Xlib.__path__[0], six.__file__)" | xargs ln -sft /tmp/e2e-modules'
+    as_tester env PYTHONPATH=/tmp/e2e-modules "$py" /src/linux/tests/e2e/check.py "$@"
 }
 
 wait_boot

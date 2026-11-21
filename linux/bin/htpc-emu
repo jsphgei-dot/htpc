@@ -76,4 +76,30 @@ if [ -n "${SteamGameId:-}" ] && [ -n "${DISPLAY:-}" ] && [ -x "$relay" ]; then
     exec {relay_out}<&-
 fi
 
-flatpak run "$@"
+# The suite's own copy of the emulator, with the folder access the suite gives it, and the owner's copy only while an
+# older suite's install has not been replaced yet. The flatpak run options come before the app and its own after it
+app=""
+before=()
+after=()
+for arg in "$@"; do
+    if [ -n "$app" ]; then
+        after+=("$arg")
+    elif [[ $arg == -* ]]; then
+        before+=("$arg")
+    else
+        app=$arg
+    fi
+done
+access="$HOME/.local/share/htpc-suite/flatpak-access/$app"
+if [ -n "$app" ] && [ -f "$access" ] && info=$(flatpak info --installation=htpc-suite -m "$app" 2>/dev/null); then
+    mapfile -t flags < "$access"
+    command=$(sed -n 's/^command=//p' <<< "$info" | head -n 1)
+    # The suite's settings profile, set inside the sandbox since Flatpak sets XDG_CONFIG_HOME over an --env flag
+    if [ -d "$HOME/.var/app/$app/htpc/config" ] && [ -n "$command" ]; then
+        # shellcheck disable=SC2016 # Expanded inside the sandbox
+        exec flatpak run --installation=htpc-suite "${flags[@]}" "${before[@]}" --command=sh "$app" \
+            -c 'export XDG_CONFIG_HOME="$HOME/.var/app/$FLATPAK_ID/htpc/config"; exec "$@"' sh "$command" "${after[@]}"
+    fi
+    exec flatpak run --installation=htpc-suite "${flags[@]}" "$@"
+fi
+exec flatpak run "$@"
