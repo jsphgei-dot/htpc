@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -20,6 +21,7 @@ from suite_common import (
     HOME,
     LOCALAPPDATA,
     NO_WINDOW,
+    PROGRAM_DATA,
     SHARE,
     WINDOWS,
     download,
@@ -97,6 +99,22 @@ class Spec:
     dest: str = ""
     command: str = ""
     stamp: tuple = ()
+    # A program's portable mode: the marker file that turns it on ("" when the data folder itself is the marker), the
+    # folder next to the exe it then keeps its data in, which the suite links to its own data folder so updates never
+    # touch it, and optionally the text the marker holds. A tuple of folders instead links each one to a folder of the
+    # same name in the data folder, for programs that keep their data in several folders next to the exe
+    portable: tuple = ()
+    # Data files a program keeps next to its exe, carried from the old copy to the new one on update and kept in the
+    # data folder while the program is off
+    keep: tuple = ()
+    # The winget package an older suite installed this program as, removed once the suite's own copy is in place if the
+    # suite installed it, and never touched if the owner had it first
+    legacy_winget: str = ""
+    # Where an older suite installed this program, moved from on the next update
+    legacy: str = ""
+    # Where a release kind finds its latest release (a key of RELEASE_SOURCES) and the program's exe in it
+    source: str = "dolphin"
+    exe: str = ""
 
 
 @dataclass(frozen=True)
@@ -134,6 +152,27 @@ XWAYLAND = ("--nosocket=wayland", "--socket=x11")
 
 def winget(app):
     return Spec("winget", app)
+
+
+# The folders a portable RetroArch keeps what it makes and downloads in. Its own folders (assets, autoconfig, info,
+# shaders, overlays, database) come with each release instead
+RETROARCH_DATA = ("saves", "states", "system", "cores", "config", "playlists", "thumbnails", "remaps", "screenshots", "downloads")
+
+
+# The suite's own portable copy of an emulator on Windows, from the project's GitHub releases, kept apart from any copy
+# the owner installs and replacing the winget copy older suites installed (TODO.md, Keep the suite separable)
+def own_copy(key, repo, asset, portable, exe="", legacy_winget="", source="github", keep=()):
+    return Spec(
+        "release",
+        repo,
+        source=source,
+        asset=asset,
+        dest=f"{{share}}/programs/{key}",
+        portable=portable,
+        exe=exe,
+        keep=keep,
+        legacy_winget=legacy_winget,
+    )
 
 
 DOLPHIN = ".var/app/org.DolphinEmu.dolphin-emu/config/dolphin-emu"
@@ -254,7 +293,18 @@ COMPONENTS = [
         "NES, SNES, N64 and Game Boy Advance cores",
         "Programs",
         flatpak("org.libretro.RetroArch", *XWAYLAND),
-        winget("Libretro.RetroArch"),
+        # RetroArch uses the retroarch.cfg next to its exe, or one in %APPDATA% when that is missing, so the suite's copy
+        # always keeps its own cfg there and links the folders it fills to the suite's data folder
+        own_copy(
+            "retroarch",
+            "libretro/RetroArch",
+            "RetroArch.7z",
+            ("", RETROARCH_DATA),
+            exe="retroarch.exe",
+            legacy_winget="Libretro.RetroArch",
+            source="retroarch",
+            keep=("retroarch.cfg",),
+        ),
     ),
     # winget only has Dolphin 5.0 from 2016 and its download is gone, so Windows takes Dolphin's own releases
     Component(
@@ -263,7 +313,15 @@ COMPONENTS = [
         "GameCube and Wii",
         "Programs",
         flatpak("org.DolphinEmu.dolphin-emu"),
-        Spec("release", "https://dolphin-emu.org/update/latest/beta/", asset="Windows x64", dest="{localappdata}/Programs/Dolphin-x64"),
+        # The suite's own portable Dolphin, so it never shares settings or saves with a Dolphin the owner runs
+        Spec(
+            "release",
+            "https://dolphin-emu.org/update/latest/beta/",
+            asset="Windows x64",
+            dest="{share}/programs/dolphin",
+            portable=("portable.txt", "User"),
+            legacy="{localappdata}/Programs/Dolphin-x64",
+        ),
     ),
     Component(
         "melonds",
@@ -271,7 +329,15 @@ COMPONENTS = [
         "Nintendo DS",
         "Programs",
         flatpak("net.kuribo64.melonDS", *XWAYLAND),
-        winget("melonDS.melonDS"),
+        # The official build is portable, and a portable folder next to the exe holds all of its data
+        own_copy(
+            "melonds",
+            "melonDS-emu/melonDS",
+            r"melonDS-[\w.]+-windows-x86_64\.zip",
+            ("", "portable"),
+            exe="melonDS.exe",
+            legacy_winget="melonDS.melonDS",
+        ),
     ),
     Component(
         "azahar",
@@ -279,7 +345,8 @@ COMPONENTS = [
         "Nintendo 3DS",
         "Programs",
         flatpak("org.azahar_emu.Azahar", "--filesystem=xdg-config/azahar-emu", "--filesystem=xdg-data/azahar-emu", *XWAYLAND),
-        winget("AzaharEmu.Azahar"),
+        # A user folder next to the exe holds all of its data. Azahar's own README suggests the MXE build
+        own_copy("azahar", "azahar-emu/azahar", r"azahar-windows-mxe-[\w.]+\.zip", ("", "user"), exe="azahar.exe", legacy_winget="AzaharEmu.Azahar"),
     ),
     Component(
         "pcsx2",
@@ -287,7 +354,15 @@ COMPONENTS = [
         "PlayStation 2",
         "Programs",
         flatpak("net.pcsx2.PCSX2", "--nofilesystem=xdg-config/PCSX2", *XWAYLAND),
-        winget("PCSX2Team.PCSX2"),
+        # portable.txt turns portable mode on and names the folder next to the exe that holds all of its data
+        own_copy(
+            "pcsx2",
+            "PCSX2/pcsx2",
+            r"pcsx2-v[\w.]+-windows-x64-Qt\.7z",
+            ("portable.txt", "data", "data"),
+            exe="pcsx2-qt.exe",
+            legacy_winget="PCSX2Team.PCSX2",
+        ),
     ),
     Component(
         "cemu",
@@ -295,7 +370,8 @@ COMPONENTS = [
         "Wii U",
         "Programs",
         flatpak("info.cemu.Cemu", "--filesystem=xdg-config/Cemu", "--filesystem=xdg-data/Cemu", "--filesystem=xdg-cache/Cemu", *XWAYLAND),
-        winget("Cemu.Cemu"),
+        # A portable folder next to the exe holds all of its data
+        own_copy("cemu", "cemu-project/Cemu", r"cemu-[\w.]+-windows-x64\.zip", ("", "portable"), exe="Cemu.exe", legacy_winget="Cemu.Cemu"),
     ),
     Component(
         "vigembus",
@@ -562,6 +638,8 @@ def check(cmd, what, ok=(), **kw):
 
 
 def dest_path(rel):
+    if rel.startswith("{share}"):
+        return Path(rel.replace("{share}", str(SHARE)))
     return Path(rel.replace("{localappdata}", str(LOCALAPPDATA))) if rel.startswith("{") else HOME / rel
 
 
@@ -1149,6 +1227,187 @@ def add_to_start_menu(name, target, args=""):
     )
 
 
+# A junction on Windows or a symlink elsewhere. Both are found without following them, so code that deletes a program
+# folder never walks into the data a link points at
+def _is_link(path):
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+
+
+def make_link(target, link):
+    if WINDOWS:
+        import _winapi
+
+        # A junction needs no Developer Mode or admin rights, unlike a symlink
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+# Removes only the link, never what it points at
+def _drop_link(path):
+    if _is_link(path):
+        os.rmdir(path) if WINDOWS else os.unlink(path)
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
+def _clear_program(folder):
+    if not folder.is_dir():
+        return
+    for child in folder.iterdir():
+        if _is_link(child):
+            _drop_link(child)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+# Moves the folder aside first, which fails while a program in it runs, then drops its data links before deleting, so a
+# running program never loses its data and the data itself is never deleted with the program
+def _remove_program(folder, strict=False):
+    if not folder.exists():
+        return
+    aside = folder.with_name(folder.name + ".remove")
+    _clear_program(aside)
+    try:
+        folder.rename(aside)
+    except OSError:
+        if strict:
+            raise
+        return
+    _clear_program(aside)
+
+
+# Dolphin's update feed names each build's downloads by system
+def _dolphin_release(c, timeout):
+    info = fetch_json(c.spec.target, timeout)
+    url = next((a["url"] for a in info.get("artifacts", []) if a.get("system") == c.spec.asset), None)
+    return info.get("shortrev"), url
+
+
+# A GitHub project's latest release, with the download whose file name matches the spec's asset pattern
+def _github_release(c, timeout):
+    info = fetch_json(f"https://api.github.com/repos/{c.spec.target}/releases/latest", timeout)
+    url = next((a["browser_download_url"] for a in info.get("assets", []) if re.fullmatch(c.spec.asset, a.get("name", ""))), None)
+    return info.get("tag_name"), url
+
+
+# RetroArch's GitHub releases carry only source, so the version comes from there and the Windows build from libretro's
+# buildbot, where stable builds sit in a folder per version
+def _retroarch_release(c, timeout):
+    tag = fetch_json(f"https://api.github.com/repos/{c.spec.target}/releases/latest", timeout).get("tag_name", "")
+    version = tag.lstrip("v")
+    return tag, f"https://buildbot.libretro.com/stable/{version}/windows/x86_64/{c.spec.asset}" if version else None
+
+
+RELEASE_SOURCES = {"dolphin": _dolphin_release, "github": _github_release, "retroarch": _retroarch_release}
+
+
+def _merge_missing(source, dest):
+    for path in source.rglob("*"):
+        target = dest / path.relative_to(source)
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        elif not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+
+
+# Caches, logs and dumps the program makes again by itself, and the suite's own backups
+SEED_SKIP = ("Cache", "cache", "Logs", "logs", "log", "Dump", "dump", "ScreenShots", "shaderCache", "shaders", "*.htpc-suite.bak")
+
+
+# Copies the data the shared copy of a program had into the suite's copy, never the program itself. ONLY limits it to
+# these names, for a shared copy that keeps its data among its program files
+def _seed_copy(source, data, only=None):
+    if not source or not Path(source).is_dir():
+        return
+    source = Path(source)
+    for entry in source.iterdir():
+        if (only is not None and entry.name not in only) or any(Path(entry.name).match(p) for p in SEED_SKIP):
+            continue
+        if entry.is_dir() and not _is_link(entry):
+            shutil.copytree(entry, data / entry.name, ignore=shutil.ignore_patterns(*SEED_SKIP), dirs_exist_ok=True)
+        elif entry.is_file():
+            shutil.copy2(entry, data / entry.name)
+
+
+def _seed_dolphin(data):
+    import emulator_settings as es
+
+    _seed_copy(es.dolphin_shared_dir(), data)
+
+
+def _shared_exe(name):
+    import steam_games
+
+    return steam_games.find_exe(name, suite=False)
+
+
+# A portable melonDS keeps its data in a portable folder or among its program files
+def _seed_melonds(data):
+    exe = _shared_exe("melonDS.exe")
+    if exe:
+        folder = Path(os.path.realpath(exe)).parent
+        portable = folder / "portable"
+        _seed_copy(portable if portable.is_dir() else folder, data, None if portable.is_dir() else MELONDS_DATA)
+
+
+def _seed_azahar(data):
+    import emulator_settings as es
+
+    _seed_copy(es.azahar_ini(shared=True).parent.parent, data)
+
+
+def _seed_pcsx2(data):
+    import emulator_settings as es
+
+    source = es.pcsx2_dir(shared=True)
+    # A portable PCSX2 keeps its data among its program files
+    _seed_copy(source, data, None if source == es.DOCUMENTS / "PCSX2" else PCSX2_DATA)
+
+
+def _seed_cemu(data):
+    import emulator_settings as es
+
+    exe = _shared_exe("Cemu.exe")
+    source = es.cemu_dir(exe) if exe else es.APPDATA / "Cemu"
+    # Cemu's old layout kept its settings among its program files
+    _seed_copy(source, data, CEMU_DATA if exe and source == Path(os.path.realpath(exe)).parent else None)
+
+
+def _seed_retroarch(data):
+    import emulator_settings as es
+
+    _seed_copy(es.retroarch_dir(shared=True), data, RETROARCH_DATA + ("retroarch.cfg",))
+
+
+MELONDS_DATA = ("melonDS.toml", "melonDS.ini", "rtc.bin", "wfcsettings.bin")
+PCSX2_DATA = ("inis", "bios", "memcards", "sstates", "cheats", "patches", "covers", "gamesettings", "textures", "inputprofiles")
+CEMU_DATA = ("settings.xml", "network_services.xml", "controllerProfiles", "mlc01", "sdcard", "keys.txt", "otp.bin", "seeprom.bin", "graphicPacks")
+
+
+def _fix_retroarch(folder):
+    import emulator_settings as es
+
+    es.own_retroarch_dirs(folder / "retroarch.cfg")
+
+
+# Changes a program's own copy needs after every install so it stays apart from the owner's copy
+PORTABLE_FIXES = {"retroarch": _fix_retroarch}
+# Where a program's data was before it got its own, copied in the first time so its saves carry over
+PORTABLE_SEEDS = {
+    "dolphin": _seed_dolphin,
+    "melonds": _seed_melonds,
+    "azahar": _seed_azahar,
+    "pcsx2": _seed_pcsx2,
+    "cemu": _seed_cemu,
+    "retroarch": _seed_retroarch,
+}
+
+
 # A program unpacked from its project's own latest release into one folder that keeps its path across updates
 # The folder notes which release it holds, and the program keeps its settings outside it
 class Release(Kind):
@@ -1165,20 +1424,90 @@ class Release(Kind):
         except OSError:
             return ""
 
+    # A copy an older suite put in the shared Programs folder, which still counts as on until an update moves it
+    @classmethod
+    def legacy(cls, c):
+        folder = dest_path(c.spec.legacy) if c.spec.legacy else None
+        return folder if folder and (folder / cls.VERSION).exists() else None
+
+    # A part counts as on while an older suite's copy is all there is, so the next update gives it its own copy. A
+    # winget copy the owner had before the suite is theirs, not the part's
+    @classmethod
+    def legacy_winget(cls, c, packages):
+        return bool(c.spec.legacy_winget) and c.spec.legacy_winget in packages and not existed_before(c)
+
+    @classmethod
+    def states(cls, components):
+        packages = installed_packages() if any(c.spec.legacy_winget for c in components) else set()
+        return {c.key: bool(cls.installed(c) or cls.legacy(c) or cls.legacy_winget(c, packages)) for c in components}
+
     @classmethod
     def state(cls, c):
-        return bool(cls.installed(c))
+        return cls.states([c])[c.key]
 
+    # Switching off the suite's own copy never touches a copy the owner has, so there is nothing to warn about
+    @staticmethod
+    def change(c, action):
+        return None if c.spec.portable else Kind.change(c, action)
+
+    @staticmethod
+    def data(c):
+        return PROGRAM_DATA / c.key
+
+    # Turns on the program's portable mode and links its data folder to the suite's, copying in the data the shared
+    # copy had the first time, so saves carry over and the owner's own copy keeps its files untouched
+    @classmethod
+    def make_portable(cls, c, folder, old=None):
+        if not c.spec.portable:
+            return
+        marker, sub, *text = c.spec.portable
+        data = cls.data(c)
+        if not data.exists():
+            data.mkdir(parents=True)
+            seed = PORTABLE_SEEDS.get(c.key)
+            if seed:
+                seed(data)
+        if marker:
+            (folder / marker).write_text(text[0] if text else "")
+        links = [(folder / sub, data)] if isinstance(sub, str) else [(folder / s, data / s) for s in sub]
+        for link, target in links:
+            target.mkdir(parents=True, exist_ok=True)
+            # A folder the release ships (RetroArch's system files, say) adds what the data folder lacks, never more
+            if link.is_dir() and not _is_link(link):
+                _merge_missing(link, target)
+            if link.exists() or _is_link(link):
+                _drop_link(link)
+            make_link(target, link)
+        for name in c.spec.keep:
+            if old is not None and (old / name).is_file():
+                shutil.copy2(old / name, data / name)
+            if (data / name).is_file():
+                shutil.copy2(data / name, folder / name)
+            else:
+                # RetroArch with no retroarch.cfg next to it would read the owner's from %APPDATA%
+                (folder / name).write_text("")
+        fix = PORTABLE_FIXES.get(c.key)
+        if fix:
+            fix(folder)
+
+    # Files the program changed next to its exe go back to the data folder before the program folder goes
+    @classmethod
+    def save_kept(cls, c, folder):
+        for name in c.spec.keep:
+            if (folder / name).is_file():
+                cls.data(c).mkdir(parents=True, exist_ok=True)
+                shutil.copy2(folder / name, cls.data(c) / name)
+
+    # The latest version and its download, from wherever the project publishes its releases
     @staticmethod
     def latest(c, timeout=30):
         try:
-            info = fetch_json(c.spec.target, timeout)
-        except (OSError, ValueError) as e:
+            version, url = RELEASE_SOURCES[c.spec.source](c, timeout)
+        except (OSError, ValueError, KeyError) as e:
             raise SuiteError(f"couldn't reach the {c.name} releases ({e}), so check your network and try again")
-        url = next((a["url"] for a in info.get("artifacts", []) if a.get("system") == c.spec.asset), None)
-        if not info.get("shortrev") or not url:
+        if not version or not url:
             raise SuiteError(f"the latest {c.name} release has no {c.spec.asset} download yet, so try again later")
-        return info["shortrev"], url
+        return version, url
 
     @classmethod
     def enable(cls, c, params):
@@ -1192,49 +1521,99 @@ class Release(Kind):
             raise SuiteError(f"downloading {c.name} {version} failed ({e})")
         tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/tar.exe"
         check([str(tar), "-xf", str(archive), "-C", str(work)], f"unpacking {c.name}")
-        unpacked = [p for p in work.iterdir() if p.is_dir()]
-        if len(unpacked) != 1:
-            raise SuiteError(f"the {c.name} download didn't contain a single program folder, so try again later")
+        archive.unlink(missing_ok=True)
+        # Some projects put the program in one top folder of the archive, others put its files at the top
+        entries = list(work.iterdir())
+        source = entries[0] if len(entries) == 1 and entries[0].is_dir() else work
+        if not (source / cls.exe(c)).exists():
+            raise SuiteError(f"the {c.name} download has no {cls.exe(c)}, so try again later")
         folder = cls.folder(c)
         old = folder.with_name(folder.name + ".old")
-        shutil.rmtree(old, ignore_errors=True)
+        _remove_program(old)
         folder.parent.mkdir(parents=True, exist_ok=True)
+        legacy = cls.legacy(c)
+        if legacy:
+            _clear_program(legacy.with_name(legacy.name + ".old"))
         try:
+            # Moving the older suite's copy aside first also proves nothing runs from it
+            if legacy:
+                legacy.rename(legacy.with_name(legacy.name + ".old"))
             if folder.exists():
-                folder.rename(old)
+                try:
+                    folder.rename(old)
+                except OSError:
+                    if legacy:
+                        legacy.with_name(legacy.name + ".old").rename(legacy)
+                    raise
         except OSError:
             raise SuiteError(f"close {c.name} and try again, since Windows can't move a running program")
-        unpacked[0].rename(folder)
+        source.rename(folder)
+        cls.make_portable(c, folder, old if old.exists() else None)
         (folder / cls.VERSION).write_text(version + "\n")
-        shutil.rmtree(old, ignore_errors=True)
-        shutil.rmtree(work, ignore_errors=True)
+        _remove_program(old)
+        if work.exists():
+            shutil.rmtree(work, ignore_errors=True)
+        if legacy:
+            _remove_program(legacy.with_name(legacy.name + ".old"))
+            # The older suite's Start menu entry, which used the plain program name
+            start_menu(c.name).unlink(missing_ok=True)
         cls.add_launcher(c)
+        cls.release_winget(c)
 
+    # The copy an older suite installed through winget goes once the suite's own copy is in place. A copy the owner had
+    # before the suite is theirs and stays
+    @classmethod
+    def release_winget(cls, c):
+        app = c.spec.legacy_winget
+        if app and not existed_before(c) and winget_listed(app):
+            check(["winget", "uninstall", "--id", app, "-e", "--silent", "--disable-interactivity"], f"removing the older {c.name}")
+
+    # Named for the suite, so it never replaces or removes a Start menu entry the owner's own copy has
     @staticmethod
     def launcher(c):
-        return start_menu(c.name)
+        return start_menu(f"{c.name} (HTPC Suite)" if c.spec.portable else c.name)
+
+    @staticmethod
+    def exe(c):
+        return c.spec.exe or f"{c.name}.exe"
 
     @classmethod
     def add_launcher(cls, c):
-        add_to_start_menu(c.name, cls.folder(c) / f"{c.name}.exe")
+        add_to_start_menu(cls.launcher(c).stem, cls.folder(c) / cls.exe(c))
 
+    # The program goes and its data stays in the suite's data folder, so switching it back on keeps the saves.
+    # Uninstalling the suite removes both
     @classmethod
     def disable(cls, c):
-        start_menu(c.name).unlink(missing_ok=True)
-        try:
-            shutil.rmtree(cls.folder(c))
-        except FileNotFoundError:
-            pass
-        except OSError:
-            raise SuiteError(f"close {c.name} and try again, since Windows can't remove a running program")
+        cls.launcher(c).unlink(missing_ok=True)
+        if cls.legacy(c):
+            start_menu(c.name).unlink(missing_ok=True)
+        cls.save_kept(c, cls.folder(c))
+        for folder in (cls.folder(c), cls.legacy(c)):
+            if folder is None:
+                continue
+            try:
+                _remove_program(folder, strict=True)
+            except OSError:
+                raise SuiteError(f"close {c.name} and try again, since Windows can't remove a running program")
+        cls.release_winget(c)
 
-    # An unreachable release server only means no update is known right now
+    # An unreachable release server only means no update is known right now. A copy still in the older suite's place is
+    # behind, so the next update moves it into the suite's own folder
     @classmethod
     def outdated(cls, components):
         behind = set()
+        packages = installed_packages() if any(c.spec.legacy_winget for c in components) else set()
         for c in components:
             have = cls.installed(c)
             if not have:
+                if cls.legacy(c) or cls.legacy_winget(c, packages):
+                    # Moving needs the release too, so it waits while the release server can't be reached
+                    try:
+                        cls.latest(c, timeout=5)
+                        behind.add(c.key)
+                    except SuiteError:
+                        pass
                 continue
             try:
                 if cls.latest(c, timeout=5)[0] != have:
@@ -2588,6 +2967,8 @@ def repoint_steam():
         return []
     import steam_games
 
+    # Where programs are was cached before the updates moved them, and with the old paths nothing looked stale
+    steam_games.find_exe.cache_clear()
     try:
         moved = steam_games.stale()
         pads = not moved and steam_games.pads_missing()

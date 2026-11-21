@@ -27,6 +27,7 @@ from suite_common import (
     HOME,
     LOCALAPPDATA,
     NO_WINDOW,
+    PROGRAMS,
     SHARE,
     WINDOWS,
     download,
@@ -127,7 +128,14 @@ def accounts():
 # An update can leave the old copy behind next to the new one, so the newest copy wins
 # which also looks through the PATH Windows has saved now, since winget adds portable programs to it later
 @functools.cache
-def find_exe(name):
+def find_exe(name, suite=True):
+    # The suite's own copy wins over the PATH and every shared install folder, so couch games never run the owner's
+    # copy. Folders set aside during an update (.old, .remove) don't count. suite=False finds the shared copy, whose
+    # data the suite's copy starts from
+    if WINDOWS and suite:
+        hits = [h for h in glob.glob(os.path.join(str(PROGRAMS), "*", name)) if "." not in Path(h).parent.name]
+        if hits:
+            return max(hits, key=os.path.getmtime).replace("/", "\\")
     found = which(name)
     if found:
         return found

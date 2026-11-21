@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -25,6 +26,15 @@ import vdf  # noqa: E402
 
 # Tests never look for, close or start the programs really running on this PC
 restart.find = lambda targets: []
+
+
+# Tests never reach the network. On 20 November 2026 a test that didn't mock an update downloaded and installed a real
+# RetroArch into the suite's folder on the PC running the tests, so an unmocked download now fails the test instead
+def _no_network(*args, **kwargs):
+    raise AssertionError("unit tests never use the network, so mock the download or the release lookup")
+
+
+urllib.request.urlopen = _no_network
 
 # Platform parity. A test that covers a fix or guard on one platform is marked @parity("<feature>", "linux") and the
 # test of the same guard on the other platform @parity("<feature>", "windows"). Parity fails while a Linux feature has
@@ -1140,8 +1150,12 @@ class WindowsComponents(unittest.TestCase):
         self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
         self.assertTrue({"steam", "developer-mode", "vigembus"} <= keys)
         self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "phone-screen", "window-rules", "decky-loader", "emudeck"} & keys)
-        self.assertEqual(core.BY_KEY["dolphin"].spec.kind, "release")
-        self.assertEqual(core.BY_KEY["retroarch"].spec.kind, "winget")
+        # Every emulator is the suite's own portable copy in its own folder, apart from any copy the owner has
+        for key in ("dolphin", "retroarch", "melonds", "azahar", "pcsx2", "cemu"):
+            spec = core.BY_KEY[key].spec
+            self.assertEqual(spec.kind, "release", key)
+            self.assertEqual(core.dest_path(spec.dest), core.SHARE / "programs" / key)
+            self.assertTrue(spec.portable, key)
         self.assertEqual(core.BY_KEY["vigembus"].spec.kind, "winget")
         kiosk = core.dest_path(core.BY_KEY["youtube-tv-kiosk"].spec.files[0][1])
         self.assertEqual(kiosk, core.LOCALAPPDATA / "Programs/youtube-tv-kiosk")
@@ -1161,39 +1175,63 @@ class WindowsComponents(unittest.TestCase):
             "RetroArch Libretro.RetroArch 1.19     1.21      winget\n"
             "Cemu      Cemu.Cemu.Beta     2.4      2.6       winget\n"
         )
+        parts = [
+            core.Component(k, k, "", "Programs", windows=core.winget(app))
+            for k, app in (("retroarch", "Libretro.RetroArch"), ("cemu", "Cemu.Cemu"), ("pcsx2", "PCSX2Team.PCSX2"))
+        ]
         with (
             mock.patch.object(core.shutil, "which", return_value="winget"),
             mock.patch.object(core, "run", return_value=mock.Mock(returncode=0, stdout=table)),
         ):
-            self.assertEqual(core.Winget.outdated([core.BY_KEY["retroarch"], core.BY_KEY["cemu"], core.BY_KEY["pcsx2"]]), {"retroarch"})
+            self.assertEqual(core.Winget.outdated(parts), {"retroarch"})
 
     def test_release_programs_follow_their_latest_release(self):
         core = self.load_as("win32")
         tmp = Path(tempfile.mkdtemp())
         c = core.BY_KEY["dolphin"]
-        with mock.patch.object(core, "LOCALAPPDATA", tmp), mock.patch.object(core.Release, "latest", return_value=("2609a", "u")):
+        version = tmp / "share/programs/dolphin" / core.Release.VERSION
+        with (
+            mock.patch.object(core, "LOCALAPPDATA", tmp),
+            mock.patch.object(core, "SHARE", tmp / "share"),
+            mock.patch.object(core.Release, "latest", return_value=("2609a", "u")),
+        ):
             self.assertFalse(core.Release.state(c))
             self.assertEqual(core.Release.outdated([c]), set())
-            touch(tmp / "Programs/Dolphin-x64" / core.Release.VERSION, "2603\n")
+            touch(version, "2603\n")
             self.assertTrue(core.Release.state(c))
             self.assertEqual(core.Release.outdated([c]), {"dolphin"})
-            touch(tmp / "Programs/Dolphin-x64" / core.Release.VERSION, "2609a\n")
+            touch(version, "2609a\n")
             self.assertEqual(core.Release.outdated([c]), set())
 
     def test_release_programs_leave_the_start_menu_when_removed(self):
         core = self.load_as("win32")
         tmp = Path(tempfile.mkdtemp())
         c = core.BY_KEY["dolphin"]
-        with mock.patch.dict(os.environ, {"APPDATA": str(tmp)}), mock.patch.object(core, "LOCALAPPDATA", tmp):
+        with (
+            mock.patch.dict(os.environ, {"APPDATA": str(tmp)}),
+            mock.patch.object(core, "LOCALAPPDATA", tmp),
+            mock.patch.object(core, "SHARE", tmp / "share"),
+        ):
+            # The older suite's entry goes too while its copy is still in the old place
+            touch(tmp / "Programs/Dolphin-x64" / core.Release.VERSION, "2603\n")
             touch(core.start_menu(c.name))
+            touch(core.Release.launcher(c))
             core.Release.disable(c)
             self.assertFalse(core.start_menu(c.name).exists())
+            self.assertFalse(core.Release.launcher(c).exists())
+            self.assertFalse((tmp / "Programs/Dolphin-x64").exists())
 
     def test_unreachable_releases_are_not_updates(self):
         core = self.load_as("win32")
         tmp = Path(tempfile.mkdtemp())
+        # Neither for the suite's copy nor for one still waiting to move from the older suite's place
+        touch(tmp / "share/programs/dolphin" / core.Release.VERSION, "2603\n")
         touch(tmp / "Programs/Dolphin-x64" / core.Release.VERSION, "2603\n")
-        with mock.patch.object(core, "LOCALAPPDATA", tmp), mock.patch.object(core.Release, "latest", side_effect=core.SuiteError("offline")):
+        with (
+            mock.patch.object(core, "LOCALAPPDATA", tmp),
+            mock.patch.object(core, "SHARE", tmp / "share"),
+            mock.patch.object(core.Release, "latest", side_effect=core.SuiteError("offline")),
+        ):
             self.assertEqual(core.Release.outdated([core.BY_KEY["dolphin"]]), set())
 
     def test_l3r3_quit_is_behind_its_source(self):
@@ -1235,7 +1273,7 @@ class WindowsComponents(unittest.TestCase):
         with (
             mock.patch.object(core, "kinds_outdated", return_value={"retroarch"}),
             mock.patch.object(core, "needs_outdated", return_value=set()),
-            mock.patch.object(core.Winget, "update") as upgrade,
+            mock.patch.object(core.Release, "update") as upgrade,
             mock.patch.object(core, "existing_change", return_value=False),
             mock.patch.object(core, "is_enabled", return_value=True),
             mock.patch.object(steam_games, "stale", return_value=["Melee"]),
@@ -1244,6 +1282,21 @@ class WindowsComponents(unittest.TestCase):
             self.assertEqual(core.update(), [])
             upgrade.assert_called_once_with(core.BY_KEY["retroarch"])
             apply.assert_called_once_with(str(steam_games.MANIFEST), art=False)
+
+    # On 20 November 2026 Dolphin moved into the suite's folder, but the program paths found before the move were
+    # cached, so the shortcuts looked current and 12 GameCube games kept the old path
+    def test_shortcuts_are_compared_with_where_programs_are_after_the_update(self):
+        core = self.load_as("win32")
+        steam_games.find_exe.cache_clear()
+        steam_games.find_exe("htpc-suite-test-nothing.exe")
+        seen = []
+        with (
+            mock.patch.object(core, "is_enabled", return_value=True),
+            mock.patch.object(steam_games, "stale", side_effect=lambda: seen.append(steam_games.find_exe.cache_info().currsize) or []),
+            mock.patch.object(steam_games, "pads_missing", return_value=False),
+        ):
+            core.repoint_steam()
+        self.assertEqual(seen, [0])
 
     def test_share_link_without_developer_mode_saves_no_login(self):
         core = self.load_as("win32")
@@ -4062,6 +4115,277 @@ class KioskUpdateReporting(unittest.TestCase):
         script = (HERE.parent.parent / "windows" / "install.ps1").read_text(encoding="utf-8")
         self.assertIn("$script:Notes += \"Couldn't download the YouTube TV kiosk", script)
         self.assertIn("@($script:Notes) + 'HTPC Suite updated'", script)
+
+
+# The suite keeps its own copy of a program and that copy's data inside its own folders, so it never shares settings or
+# saves with a copy the owner runs and comes back out without a trace (TODO.md, Keep the suite separable from the PC)
+class SeparablePrograms(unittest.TestCase):
+    def setUp(self):
+        import suite_core
+
+        self.core = core = suite_core
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.shared = self.tmp / "AppData/Roaming/Dolphin Emulator"
+        touch(self.shared / "GC/USA/Card A/save.gci", "card")
+        touch(self.shared / "Config/Dolphin.ini", "[Core]\n")
+        touch(self.shared / "Cache/big.cache", "cache")
+        self.spec = core.Spec(
+            "release",
+            "https://example.invalid/latest",
+            asset="Windows x64",
+            dest="{share}/programs/dolphin",
+            portable=("portable.txt", "User"),
+            legacy="{share}/legacy/Dolphin-x64",
+        )
+        self.c = core.Component("dolphin", "Dolphin", "", "Programs", linux=self.spec, windows=self.spec)
+        self.release = 0
+        for target, value in (
+            ("SHARE", self.tmp / "share"),
+            ("PROGRAM_DATA", self.tmp / "share/program-data"),
+            ("start_menu", lambda name: self.tmp / "menu" / f"{name}.lnk"),
+            ("add_to_start_menu", lambda name, exe, args="": touch(self.tmp / "menu" / f"{name}.lnk", str(exe))),
+            ("download", lambda url, dest, **kw: touch(Path(dest), "zip")),
+            ("check", self.unpack),
+        ):
+            patcher = mock.patch.object(core, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(core.PORTABLE_SEEDS, {"dolphin": lambda data: core._seed_copy(self.shared, data)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    # Stands in for tar unpacking a new release into the download folder
+    def unpack(self, cmd, what, **kw):
+        touch(Path(cmd[-1]) / "Dolphin-x64/Dolphin.exe", f"release {self.release}")
+
+    def enable(self, version):
+        self.release = version
+        with mock.patch.object(self.core.Release, "latest", return_value=(f"v{version}", "https://example.invalid/d.7z")):
+            self.core.Release.enable(self.c, {})
+
+    def folder(self):
+        return self.tmp / "share/programs/dolphin"
+
+    def data(self):
+        return self.tmp / "share/program-data/dolphin"
+
+    def test_the_suite_copy_is_portable_and_its_data_starts_as_a_copy_of_the_shared_data(self):
+        self.enable(1)
+        self.assertTrue((self.folder() / "portable.txt").exists())
+        self.assertTrue(self.core._is_link(self.folder() / "User"))
+        self.assertEqual((self.folder() / "User/GC/USA/Card A/save.gci").read_text(), "card")
+        self.assertFalse((self.data() / "Cache").exists())
+        # The owner's data is copied, never moved or changed
+        self.assertEqual((self.shared / "GC/USA/Card A/save.gci").read_text(), "card")
+        self.assertTrue((self.shared / "Cache/big.cache").exists())
+
+    def test_an_update_replaces_the_program_and_keeps_its_data(self):
+        self.enable(1)
+        touch(self.data() / "GC/USA/Card A/save.gci", "played")
+        self.enable(2)
+        self.assertEqual((self.folder() / "Dolphin.exe").read_text(), "release 2")
+        self.assertEqual((self.folder() / "User/GC/USA/Card A/save.gci").read_text(), "played")
+        self.assertEqual(list(self.folder().parent.iterdir()), [self.folder()])
+
+    def test_an_older_suite_copy_moves_into_the_suite_folder(self):
+        legacy = self.tmp / "share/legacy/Dolphin-x64"
+        touch(legacy / "Dolphin.exe", "old")
+        touch(legacy / self.core.Release.VERSION, "v0\n")
+        touch(self.tmp / "menu/Dolphin.lnk", str(legacy))
+        self.assertTrue(self.core.Release.state(self.c))
+        with mock.patch.object(self.core.Release, "latest", return_value=("v0", "")):
+            self.assertEqual(self.core.Release.outdated([self.c]), {"dolphin"})
+        self.enable(1)
+        self.assertFalse(legacy.exists())
+        self.assertFalse((self.tmp / "menu/Dolphin.lnk").exists())
+        self.assertTrue((self.tmp / "menu/Dolphin (HTPC Suite).lnk").exists())
+
+    def test_switching_off_removes_the_program_and_keeps_its_data(self):
+        self.enable(1)
+        self.core.Release.disable(self.c)
+        self.assertFalse(self.folder().exists())
+        self.assertFalse((self.tmp / "menu/Dolphin (HTPC Suite).lnk").exists())
+        self.assertEqual((self.data() / "GC/USA/Card A/save.gci").read_text(), "card")
+        self.enable(2)
+        self.assertEqual((self.folder() / "User/GC/USA/Card A/save.gci").read_text(), "card")
+
+    def test_a_github_release_picks_the_asset_by_its_name_pattern(self):
+        spec = self.core.Spec("release", "PCSX2/pcsx2", source="github", asset=r"pcsx2-v[\d.]+-windows-x64-Qt\.7z")
+        c = self.core.Component("pcsx2", "PCSX2", "", "Programs", linux=spec, windows=spec)
+        assets = [
+            {"name": "pcsx2-v2.4.0-windows-x64-installer.exe", "browser_download_url": "https://x/installer.exe"},
+            {"name": "pcsx2-v2.4.0-windows-x64-Qt.7z", "browser_download_url": "https://x/qt.7z"},
+        ]
+        with mock.patch.object(self.core, "fetch_json", return_value={"tag_name": "v2.4.0", "assets": assets}) as fetch:
+            self.assertEqual(self.core.Release.latest(c), ("v2.4.0", "https://x/qt.7z"))
+        self.assertEqual(fetch.call_args.args[0], "https://api.github.com/repos/PCSX2/pcsx2/releases/latest")
+        with mock.patch.object(self.core, "fetch_json", return_value={"tag_name": "v2.4.0", "assets": assets[:1]}):
+            with self.assertRaises(self.core.SuiteError):
+                self.core.Release.latest(c)
+
+    def test_a_release_with_its_files_at_the_top_of_the_archive_installs_too(self):
+        with mock.patch.object(self.core, "check", lambda cmd, what, **kw: touch(Path(cmd[-1]) / "Dolphin.exe", "flat")):
+            self.enable(1)
+        self.assertEqual((self.folder() / "Dolphin.exe").read_text(), "flat")
+        self.assertFalse((self.folder() / "d.7z").exists())
+
+    def test_a_release_without_the_program_changes_nothing(self):
+        self.enable(1)
+        with mock.patch.object(self.core, "check", lambda cmd, what, **kw: touch(Path(cmd[-1]) / "readme.txt")):
+            with self.assertRaises(self.core.SuiteError):
+                self.enable(2)
+        self.assertEqual((self.folder() / "Dolphin.exe").read_text(), "release 1")
+
+    def install(self, c, files, version=1, old=None):
+        folder = self.tmp / "share/programs" / c.key
+        for name, text in files.items():
+            touch(folder / name, text)
+        self.core.Release.make_portable(c, folder, old)
+        return folder
+
+    def test_retroarch_links_each_data_folder_and_carries_its_cfg_across_updates(self):
+        spec = self.core.Spec("release", portable=("", ("saves", "system")), keep=("retroarch.cfg",))
+        c = self.core.Component("retroarch", "RetroArch", "", "Programs", linux=spec, windows=spec)
+        with mock.patch.dict(
+            self.core.PORTABLE_SEEDS, {"retroarch": lambda data: touch(data / "retroarch.cfg", 'savefile_directory = "C:\\Owner\\saves"\n')}
+        ):
+            folder = self.install(c, {"retroarch.exe": "", "system/shipped.bin": "ship"})
+        cfg = (folder / "retroarch.cfg").read_text()
+        # The owner's folders are never used by the suite's copy
+        self.assertIn('savefile_directory = ":\\saves"', cfg)
+        self.assertNotIn("Owner", cfg)
+        self.assertTrue(self.core._is_link(folder / "saves"))
+        # What the release ships in a linked folder joins the data, never replacing what is there
+        self.assertEqual((self.data_of("retroarch") / "system/shipped.bin").read_text(), "ship")
+        (folder / "retroarch.cfg").write_text(cfg + 'video_fullscreen = "true"\n')
+        old = folder.rename(folder.with_name("retroarch.old"))
+        new = self.install(c, {"retroarch.exe": ""}, old=old)
+        self.assertIn("video_fullscreen", (new / "retroarch.cfg").read_text())
+
+    def test_retroarch_always_has_its_own_cfg_so_it_never_reads_the_owners(self):
+        spec = self.core.Spec("release", portable=("", ("saves",)), keep=("retroarch.cfg",))
+        c = self.core.Component("retroarch", "RetroArch", "", "Programs", linux=spec, windows=spec)
+        with mock.patch.dict(self.core.PORTABLE_SEEDS, {"retroarch": lambda data: None}):
+            folder = self.install(c, {"retroarch.exe": ""})
+        self.assertIn('libretro_directory = ":\\cores"', (folder / "retroarch.cfg").read_text())
+
+    def test_pcsx2_marker_names_its_data_folder(self):
+        spec = self.core.Spec("release", portable=("portable.txt", "data", "data"))
+        c = self.core.Component("pcsx2", "PCSX2", "", "Programs", linux=spec, windows=spec)
+        with mock.patch.dict(self.core.PORTABLE_SEEDS, {"pcsx2": lambda data: touch(data / "memcards/Mcd001.ps2", "card")}):
+            folder = self.install(c, {"pcsx2-qt.exe": ""})
+        self.assertEqual((folder / "portable.txt").read_text(), "data")
+        self.assertEqual((folder / "data/memcards/Mcd001.ps2").read_text(), "card")
+
+    def data_of(self, key):
+        return self.tmp / "share/program-data" / key
+
+    def test_a_winget_copy_counts_only_when_the_suite_installed_it(self):
+        spec = self.core.Spec("release", dest="{share}/programs/cemu", portable=("", "portable"), legacy_winget="Cemu.Cemu")
+        c = self.core.Component("cemu", "Cemu", "", "Programs", linux=spec, windows=spec)
+        with mock.patch.object(self.core, "installed_packages", return_value={"Cemu.Cemu"}):
+            with mock.patch.object(self.core, "existed_before", return_value=False):
+                self.assertTrue(self.core.Release.state(c))
+            with mock.patch.object(self.core, "existed_before", return_value=True):
+                self.assertFalse(self.core.Release.state(c))
+        calls = []
+        with (
+            mock.patch.object(self.core, "winget_listed", return_value=True),
+            mock.patch.object(self.core, "check", side_effect=lambda cmd, what, **kw: calls.append(cmd)),
+        ):
+            with mock.patch.object(self.core, "existed_before", return_value=True):
+                self.core.Release.release_winget(c)
+            self.assertEqual(calls, [])
+            with mock.patch.object(self.core, "existed_before", return_value=False):
+                self.core.Release.release_winget(c)
+            self.assertEqual(calls[0][:4], ["winget", "uninstall", "--id", "Cemu.Cemu"])
+        # Switching off the suite's copy never touches the owner's, so it needs no warning
+        self.assertIsNone(self.core.Release.change(c, "disable"))
+
+    def test_settings_and_saves_follow_the_suite_copies(self):
+        import emulator_settings as es
+
+        programs, data = self.tmp / "share/programs", self.tmp / "share/program-data"
+        with mock.patch.object(es, "PROGRAMS", programs), mock.patch.object(es, "PROGRAM_DATA", data):
+            self.assertNotEqual(es.pcsx2_dir(), data / "pcsx2")
+            touch(programs / "pcsx2/portable.txt", "data")
+            (programs / "azahar/user").mkdir(parents=True)
+            touch(programs / "retroarch/retroarch.exe")
+            self.assertEqual(es.pcsx2_dir(), data / "pcsx2")
+            self.assertNotEqual(es.pcsx2_dir(shared=True), data / "pcsx2")
+            self.assertEqual(es.azahar_ini(), data / "azahar/config/qt-config.ini")
+            self.assertNotEqual(es.azahar_ini(shared=True).parent.parent, data / "azahar")
+        with mock.patch.object(es, "SUITE_RETROARCH", programs / "retroarch"):
+            self.assertEqual(es.retroarch_dir(), programs / "retroarch")
+            self.assertEqual(es.retroarch_dir(shared=True), es.RETROARCH)
+
+    # On 20 November 2026 save sync brought RetroArch saves into C:\RetroArch-Win64 minutes after the owner uninstalled
+    # that RetroArch, recreating the folder they had removed
+    def test_save_sync_only_writes_where_an_emulator_is_installed(self):
+        import emulator_settings as es
+        import save_sync
+
+        finder = mock.Mock(side_effect=lambda name: r"C:\x\retroarch.exe" if name == "retroarch.exe" else None)
+        with (
+            mock.patch.object(steam_games, "find_exe", finder),
+            mock.patch.object(es, "dolphin_dir", return_value=self.tmp / "dolphin"),
+            mock.patch.object(es, "azahar_ini", return_value=self.tmp / "azahar/config/qt-config.ini"),
+            mock.patch.object(es, "retroarch_dir", return_value=self.tmp / "retroarch"),
+            mock.patch.object(save_sync, "pcsx2_paths", return_value=(None, self.tmp / "pcsx2/memcards")),
+        ):
+            sets = save_sync.windows_sets()
+        self.assertEqual([s[0] for s in sets], ["retroarch"])
+        finder.cache_clear.assert_called_once()
+
+    def test_seeding_copies_data_never_program_files(self):
+        shared = self.tmp / "owner-melonds"
+        for name in ("melonDS.exe", "melonDS.toml", "rtc.bin", "Qt6Core.dll"):
+            touch(shared / name)
+        data = self.tmp / "seeded"
+        data.mkdir()
+        self.core._seed_copy(shared, data, self.core.MELONDS_DATA)
+        self.assertEqual(sorted(p.name for p in data.iterdir()), ["melonDS.toml", "rtc.bin"])
+
+    def test_removing_a_program_never_deletes_through_its_data_link(self):
+        self.enable(1)
+        self.core._remove_program(self.folder(), strict=True)
+        self.assertTrue((self.data() / "GC/USA/Card A/save.gci").exists())
+
+    def test_couch_games_find_the_suite_copy_before_the_path(self):
+        import steam_games
+
+        programs = self.tmp / "share/programs"
+        touch(programs / "dolphin/Dolphin.exe")
+        touch(programs / "dolphin.old/Dolphin.exe")
+        steam_games.find_exe.cache_clear()
+        self.addCleanup(steam_games.find_exe.cache_clear)
+        with (
+            mock.patch.object(steam_games, "WINDOWS", True),
+            mock.patch.object(steam_games, "PROGRAMS", programs),
+            mock.patch.object(steam_games, "which", return_value=r"C:\Owner\Dolphin.exe"),
+        ):
+            self.assertEqual(Path(steam_games.find_exe("Dolphin.exe")), programs / "dolphin/Dolphin.exe")
+
+    def test_settings_written_into_a_folder_the_suite_stopped_using_are_put_back(self):
+        import emulator_settings as es
+
+        owner_ini = self.tmp / "owner/Dolphin.ini"
+        touch(owner_ini, "[Core]\nCPUThread = False\n")
+        record_path = self.tmp / "record.json"
+        record = {}
+        es.patch_file(owner_ini, "ini", {("Core", "CPUThread"): "True"}, record)
+        record["on"] = True
+        es.write_json(record_path, record)
+        suite_ini = self.tmp / "suite/Dolphin.ini"
+        with (
+            mock.patch.object(es, "RECORD", record_path),
+            mock.patch.object(es, "dolphin_files", return_value=[(suite_ini, "ini", {("Core", "CPUThread"): "True"})]),
+        ):
+            es.apply(lambda name: name if name == "Dolphin.exe" else None, {})
+        self.assertIn("CPUThread = False", owner_ini.read_text())
+        self.assertIn("CPUThread = True", suite_ini.read_text())
+        self.assertNotIn(str(owner_ini), es.read_json(record_path))
 
 
 if __name__ == "__main__":

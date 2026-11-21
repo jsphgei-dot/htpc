@@ -22,12 +22,12 @@ Platforms: **L** Linux, **W** Windows.
 | Decky Loader | `decky-loader` | L | Plugin loader for Big Picture, needed by Panel in Steam | Decky's own scripts | `docs/apps.md` |
 | EmuDeck | `emudeck` | L | Emulator launchers and folders the Linux game parts build on | Opens EmuDeck's own setup | `docs/apps.md` |
 | Switchfin | `switchfin` | L W | Jellyfin client for controllers | Flatpak; winget | `docs/apps.md` |
-| RetroArch | `retroarch` | L W | NES, SNES, N64, GBA | Flatpak; winget | `docs/apps.md` |
-| Dolphin | `dolphin` | L W | GameCube, Wii | Flatpak; Dolphin's beta release on Windows | `docs/apps.md` |
-| melonDS | `melonds` | L W | DS | Flatpak; winget | `docs/apps.md` |
-| Azahar | `azahar` | L W | 3DS | Flatpak, then swapped for the patched build from the private `azahar-htpc` repo when `gh` is logged in; winget `AzaharEmu.Azahar` (upstream, unpatched) | `docs/apps.md` |
-| PCSX2 | `pcsx2` | L W | PS2 | Flatpak; winget | `docs/apps.md` |
-| Cemu | `cemu` | L W | Wii U | Flatpak; winget | `docs/apps.md` |
+| RetroArch | `retroarch` | L W | NES, SNES, N64, GBA | Flatpak; on Windows the suite's own portable copy of the stable build from libretro's buildbot | `docs/apps.md`, `docs/windows.md` |
+| Dolphin | `dolphin` | L W | GameCube, Wii | Flatpak; on Windows the suite's own portable copy of Dolphin's beta release | `docs/apps.md`, `docs/windows.md` |
+| melonDS | `melonds` | L W | DS | Flatpak; on Windows the suite's own portable copy from melonDS's GitHub releases | `docs/apps.md`, `docs/windows.md` |
+| Azahar | `azahar` | L W | 3DS | Flatpak, then swapped for the patched build from the private `azahar-htpc` repo when `gh` is logged in; on Windows the suite's own portable copy of the upstream MXE build (unpatched) | `docs/apps.md`, `docs/windows.md` |
+| PCSX2 | `pcsx2` | L W | PS2 | Flatpak; on Windows the suite's own portable copy from PCSX2's GitHub releases | `docs/apps.md`, `docs/windows.md` |
+| Cemu | `cemu` | L W | Wii U | Flatpak; on Windows the suite's own portable copy from Cemu's GitHub releases | `docs/apps.md`, `docs/windows.md` |
 | Virtual test controller | `vigembus` | W | Virtual Xbox 360 pad for automated Steam Input tests | winget ViGEmBus | `CLAUDE.md` |
 
 ### Games

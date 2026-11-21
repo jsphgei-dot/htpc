@@ -133,6 +133,8 @@ def windows_sets():
     import emulator_settings as es
     from steam_games import find_exe
 
+    # The tray runs for days and programs come and go meanwhile, so each sync looks for them again
+    find_exe.cache_clear()
     dolphin = es.dolphin_dir()
     melonds_exe = find_exe("melonDS.exe")
     melonds = conf_value(es.melonds_toml(melonds_exe), "SaveFilePath") if melonds_exe else ""
@@ -140,17 +142,21 @@ def windows_sets():
     azahar = conf_value(azahar_ini, "sdmc_directory") if conf_value(azahar_ini, "use_custom_storage") == "true" else ""
     cemu_exe = find_exe("Cemu.exe")
     cemu = es.cemu_dir(cemu_exe) if cemu_exe else LOCALAPPDATA / "Cemu"
-    cfg = es.RETROARCH / "retroarch.cfg"
-    return [
-        ("dolphin-gc", dolphin / "GC", *DOLPHIN_GC),
-        ("dolphin-wii", dolphin / "Wii", *DOLPHIN_WII),
-        ("pcsx2", pcsx2_paths()[1], *PCSX2),
+    retroarch = es.retroarch_dir()
+    cfg = retroarch / "retroarch.cfg"
+    sets = [
+        ("Dolphin.exe", ("dolphin-gc", dolphin / "GC", *DOLPHIN_GC)),
+        ("Dolphin.exe", ("dolphin-wii", dolphin / "Wii", *DOLPHIN_WII)),
+        ("pcsx2-qt.exe", ("pcsx2", pcsx2_paths()[1], *PCSX2)),
         # Without a save folder melonDS keeps each save next to its game, which is the local ROM link folder
-        ("melonds", folder(melonds, HOME, str(HOME / "Emulation/roms/nds")), ["*.sav"], []),
-        ("azahar", folder(azahar, azahar_ini.parent.parent, "sdmc"), *AZAHAR),
-        ("cemu", folder(xml_value(cemu / "settings.xml", "mlc_path"), cemu, "mlc01") / "usr/save", *CEMU),
-        ("retroarch", folder(conf_value(cfg, "savefile_directory"), es.RETROARCH, "saves"), ["**"], []),
+        ("melonDS.exe", ("melonds", folder(melonds, HOME, str(HOME / "Emulation/roms/nds")), ["*.sav"], [])),
+        ("azahar.exe", ("azahar", folder(azahar, azahar_ini.parent.parent, "sdmc"), *AZAHAR)),
+        ("Cemu.exe", ("cemu", folder(xml_value(cemu / "settings.xml", "mlc_path"), cemu, "mlc01") / "usr/save", *CEMU)),
+        ("retroarch.exe", ("retroarch", folder(conf_value(cfg, "savefile_directory"), retroarch, "saves"), ["**"], [])),
     ]
+    # Saves only go where an emulator is installed. On 20 November 2026 a sync brought RetroArch saves back into
+    # C:\RetroArch-Win64 minutes after the owner uninstalled that RetroArch, recreating the folder they had removed
+    return [entry for exe, entry in sets if find_exe(exe)]
 
 
 def save_sets():
