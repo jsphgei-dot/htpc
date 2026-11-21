@@ -265,6 +265,19 @@ def windows_origin(name, table, start, appid):
     return Running(name, root.pid, [root.pid], command=root.command, cwd=ntpath.dirname(root.path) or None)
 
 
+# The kiosk's launcher has no window, so asking it to close does nothing (BUG-32). Brave is what has the window, and the
+# launcher ends by itself once Brave closes
+def windows_close_list(table, r):
+    if table[r.root].name not in WINDOWS_LAUNCHERS:
+        return r.close
+    browsers = [
+        p.pid
+        for p in table.values()
+        if p.name == "brave.exe" and table.get(p.ppid, Proc(0, 0, "")).name != "brave.exe" and any(a.pid == r.root for a in ancestors(table, p.pid))
+    ]
+    return browsers or r.close
+
+
 def find_windows(target, table, appid=0):
     found = {}
     inside = target.folder.rstrip("\\/").lower() + "\\" if target.folder else ""
@@ -275,6 +288,7 @@ def find_windows(target, table, appid=0):
             continue
         if p.name in target.exes and not (parent and parent.name == p.name) and p.command:
             r = windows_origin(target.name, table, p.pid, appid)
+            r.close = windows_close_list(table, r)
             found.setdefault(r.root, r)
     return list(found.values())
 
@@ -293,13 +307,27 @@ def alive(pid):
     return save_sync.pid_alive(pid)
 
 
+# Sends the program's visible windows the close message. taskkill without /F left the full screen kiosk's Brave open on
+# 20 November 2026 (BUG-32). True when it had a window to close
+def close_windows(pid):
+    import ctypes
+
+    import screens
+
+    handles = [hwnd for hwnd, _ in screens.windows({pid})]
+    for hwnd in handles:
+        ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+    return bool(handles)
+
+
 # Asks each program to close the way its window's close button would, and waits for it to finish
 def close(found, wait=CLOSE_WAIT):
     for r in found:
         print(f"Closing {r.name} to start the new version")
         for pid in r.close:
             if WINDOWS:
-                subprocess.run(["taskkill", "/PID", str(pid), "/T"], capture_output=True, **NO_WINDOW)
+                if not close_windows(pid):
+                    subprocess.run(["taskkill", "/PID", str(pid), "/T"], capture_output=True, **NO_WINDOW)
             else:
                 with contextlib.suppress(OSError):
                     os.kill(pid, signal.SIGTERM)

@@ -1080,7 +1080,10 @@ def refresh_settings():
 def place_launchers():
     for c in AVAILABLE:
         kind = KINDS[c.spec.kind]
-        if hasattr(kind, "launcher") and not kind.launcher(c).exists() and kind.state(c):
+        if not hasattr(kind, "launcher"):
+            continue
+        # The kiosk's entry names the Brave and AntiMicroX it runs, so it is written again in case they moved (BUG-33)
+        if (kind is Kiosk or not kind.launcher(c).exists()) and kind.state(c):
             try:
                 kind.add_launcher(c)
             except (SuiteError, OSError) as e:
@@ -2531,6 +2534,8 @@ class Kiosk(UserFiles):
     def add_launcher(c):
         import steam_games
 
+        # An update in this same process may just have installed the suite's own copies
+        steam_games.find_exe.cache_clear()
         args = [kiosk_data_option().strip()] if kiosk_data_option() else []
         for flag, exe in (("-BravePath", "brave.exe"), ("-AntiMicroX", "antimicrox.exe")):
             found = steam_games.find_exe(exe)
@@ -3188,10 +3193,64 @@ def repoint_steam():
         elif pads:
             print("Giving the games the Nintendo pad layout")
         if moved or pads:
+            # Steam can't be closed from inside its own running shortcut (BUG-31), so this waits for that to end
+            if steam_games.in_update_shortcut():
+                start_repoint_later()
+                print("The Steam shortcuts update once this window closes")
+                return []
             steam_games.apply(str(steam_games.MANIFEST), art=False)
     except (RuntimeError, OSError, ValueError) as e:
         return [f"{c.name}: {e}"]
     return []
+
+
+REPOINT_PID = SHARE / "steam-repoint.pid"
+REPOINT_WAIT = 15 * 60
+
+
+def start_repoint_later():
+    python = Path(sys.executable).with_name("pythonw.exe")
+    restart.start_outside_job([str(python), str(Path(__file__).with_name("htpc_suite.py")), "--repoint-steam"], str(SHARE))
+
+
+def _repoint_note(text):
+    try:
+        with open(SHARE / "steam-update.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+    except OSError:
+        pass
+
+
+# Runs outside the update shortcut's session and rewrites the shortcuts once Steam has no game open. An update can ask
+# for this more than once, and only the first one stays
+def repoint_when_steam_is_free(wait=None):
+    import steam_games
+
+    # Inherited from the shortcut that started this, which has ended by the time the shortcuts are written
+    os.environ.pop("SteamGameId", None)
+    try:
+        other = int(REPOINT_PID.read_text().strip())
+        if other != os.getpid() and restart.alive(other):
+            return 0
+    except (OSError, ValueError):
+        pass
+    REPOINT_PID.write_text(str(os.getpid()))
+    try:
+        end = time.monotonic() + (REPOINT_WAIT if wait is None else wait)
+        while steam_games.game_running():
+            if time.monotonic() >= end:
+                _repoint_note("A game stayed open, so the Steam shortcuts update with the next update")
+                return 1
+            time.sleep(2)
+        time.sleep(restart.STEAM_SETTLE)
+        problems = repoint_steam()
+        for p in problems:
+            _repoint_note(f"Couldn't update {p}")
+        if not problems:
+            _repoint_note("Steam shortcuts checked after the update")
+        return 1 if problems else 0
+    finally:
+        REPOINT_PID.unlink(missing_ok=True)
 
 
 # The installer notes the git checkout and commit it installed from so the suite can tell when it is behind
@@ -3396,6 +3455,13 @@ def update(keys=None, confirmed=False):
             print(f"{c.name} updated")
         except (SuiteError, OSError, RuntimeError) as e:
             problems.append(f"{c.name}: {e}")
+    # A kiosk update may have installed the suite's own Brave or AntiMicroX, which its Start menu entry names (BUG-33)
+    kiosk = BY_KEY.get("youtube-tv-kiosk")
+    if kiosk and kiosk.key in kinds | needs and KINDS[kiosk.spec.kind] is Kiosk and Kiosk.state(kiosk):
+        try:
+            Kiosk.add_launcher(kiosk)
+        except (SuiteError, OSError) as e:
+            problems.append(f"{kiosk.name}: {e}")
     return problems + repoint_steam()
 
 

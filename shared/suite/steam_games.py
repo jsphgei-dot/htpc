@@ -330,6 +330,14 @@ def steam_command():
     return ["steam"] if shutil.which("steam") else ["flatpak", "run", "com.valvesoftware.Steam"]
 
 
+# The Update HTPC Suite shortcut in steam-games.toml, as the game id Steam gives what it starts
+UPDATE_SHORTCUT = (2840515135 << 32) | 0x02000000
+
+
+def in_update_shortcut():
+    return os.environ.get("SteamGameId", "") == str(UPDATE_SHORTCUT)
+
+
 # A game Steam started, which closing Steam would end: on Linux its reaper wrapper stays open for the whole game
 def game_running():
     import save_sync

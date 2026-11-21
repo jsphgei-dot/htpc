@@ -1303,6 +1303,65 @@ class WindowsComponents(unittest.TestCase):
             core.repoint_steam()
         self.assertEqual(seen, [0])
 
+    # On 20 November 2026 an update from the Update HTPC Suite shortcut refused to write shortcuts because the shortcut
+    # itself counted as the open game (BUG-31)
+    def test_an_update_from_the_steam_shortcut_writes_shortcuts_after_it_ends(self):
+        core = self.load_as("win32")
+        with (
+            mock.patch.object(core, "is_enabled", return_value=True),
+            mock.patch.object(steam_games, "stale", return_value=["youtube-tv-kiosk"]),
+            mock.patch.object(steam_games, "apply") as apply,
+            mock.patch.object(core, "start_repoint_later") as later,
+            mock.patch.dict(os.environ, {"SteamGameId": str(steam_games.UPDATE_SHORTCUT)}),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(core.repoint_steam(), [])
+        apply.assert_not_called()
+        later.assert_called_once_with()
+
+    def test_the_waiting_repoint_runs_once_steam_has_no_game_open(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        with (
+            mock.patch.object(core, "SHARE", tmp),
+            mock.patch.object(core, "REPOINT_PID", tmp / "repoint.pid"),
+            mock.patch.object(core, "repoint_steam", return_value=[]) as repoint,
+            mock.patch.object(steam_games, "game_running", side_effect=[True, False]),
+            mock.patch.object(core.time, "sleep"),
+            mock.patch.dict(os.environ, {"SteamGameId": str(steam_games.UPDATE_SHORTCUT)}),
+        ):
+            self.assertEqual(core.repoint_when_steam_is_free(), 0)
+            self.assertNotIn("SteamGameId", os.environ)
+        repoint.assert_called_once_with()
+        self.assertFalse((tmp / "repoint.pid").exists())
+
+    def test_a_second_waiting_repoint_leaves_it_to_the_first(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "repoint.pid", "4321")
+        with (
+            mock.patch.object(core, "REPOINT_PID", tmp / "repoint.pid"),
+            mock.patch.object(core.restart, "alive", return_value=True),
+            mock.patch.object(core, "repoint_steam") as repoint,
+        ):
+            self.assertEqual(core.repoint_when_steam_is_free(), 0)
+        repoint.assert_not_called()
+
+    # On 20 November 2026 the entry kept the shared Brave and AntiMicroX after the suite installed its own (BUG-33)
+    def test_the_kiosk_start_menu_entry_is_written_again_when_it_exists(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        touch(tmp / "kiosk.lnk")
+        with (
+            mock.patch.object(core, "AVAILABLE", [kiosk]),
+            mock.patch.object(core.Kiosk, "launcher", return_value=tmp / "kiosk.lnk"),
+            mock.patch.object(core.Kiosk, "state", return_value=True),
+            mock.patch.object(core.Kiosk, "add_launcher") as add,
+        ):
+            core.place_launchers()
+        add.assert_called_once_with(kiosk)
+
     def test_share_link_without_developer_mode_saves_no_login(self):
         core = self.load_as("win32")
         tmp = Path(tempfile.mkdtemp())
@@ -3666,6 +3725,37 @@ class Restarts(unittest.TestCase):
         self.assertEqual(sorted(by_root), [30, 50])
         self.assertEqual(by_root[30].game, (2499359185 << 32) | 0x02000000)
         self.assertEqual((by_root[50].game, by_root[50].command, by_root[50].cwd), (0, '"C:\\k\\youtube-tv-kiosk.exe"', "C:\\k"))
+
+    # The launcher has no window, so an update that asked it to close left the kiosk open (BUG-32)
+    def test_the_windows_kiosk_closes_through_its_browser_window(self):
+        P = restart.Proc
+        table = {
+            10: P(10, 2, "explorer.exe"),
+            30: P(30, 10, "youtube-tv-kiosk.exe", command="kiosk", path="C:\\k\\youtube-tv-kiosk.exe"),
+            35: P(35, 30, "powershell.exe", command="powershell"),
+            40: P(40, 35, "brave.exe", command="brave.exe --kiosk"),
+            41: P(41, 40, "brave.exe", command="brave.exe --type=renderer"),
+            45: P(45, 35, "antimicrox.exe", command="antimicrox"),
+            # Someone's own Brave window stays open
+            60: P(60, 10, "brave.exe", command="brave.exe"),
+        }
+        (r,) = restart.find_windows(restart.kiosk_target(), table)
+        self.assertEqual((r.root, r.close), (30, [40]))
+
+    def test_windows_close_goes_to_the_window_and_taskkill_is_only_for_programs_without_one(self):
+        r = restart.Running("kiosk", 1, [2])
+        for has_window, calls in ((True, 0), (False, 1)):
+            with (
+                mock.patch.object(restart, "WINDOWS", True),
+                mock.patch.object(restart, "NO_WINDOW", {}),
+                mock.patch.object(restart, "close_windows", return_value=has_window) as windows,
+                mock.patch.object(restart.subprocess, "run") as run,
+                mock.patch.object(restart, "alive", return_value=False),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(restart.close([r], wait=0), [r])
+            windows.assert_called_once_with(2)
+            self.assertEqual(run.call_count, calls)
 
     def order(self, windows, closes=True):
         steps = []
