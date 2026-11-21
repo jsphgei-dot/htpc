@@ -40,7 +40,7 @@ Platforms: **L** Linux, **W** Windows.
 | Game streaming cache | `rom-stream` | L | Games start from the share at once and copy to disk while played, so a dropped network doesn't stop them. Cache limit, and games picked to keep | `docs/shared-roms.md` |
 | Keep games on this PC | `rom-keep` | W | Copies picked games locally so they play offline | `docs/shared-roms.md` |
 | Save sync | `save-sync` | L W | Saves for all six emulators synced through a `Saves` folder on the share, before and after each game, with conflict prompts. Save states stay local | `docs/shared-roms.md` |
-| Emulator settings | `emulator-settings` | L W | Tuned controller, display and path settings for the six emulators, merged into their configs | `docs/apps.md` |
+| Emulator settings | `emulator-settings` | L W | Tuned controller, display and path settings for the six emulators, merged into their configs. NES, SNES and N64 console bezels with an American or Japanese choice and an off switch (untested on Windows) | `docs/apps.md` |
 | Emulator window rules | `window-rules` | L | KWin rules: games full screen on the TV, DS, 3DS and GamePad bottom screens on the laptop panel | `docs/input.md` |
 | EmuDeck couch fixes | `emudeck-couch` | L | Keeps Steam controller layouts in emulators, runs the phone bottom screen | `docs/input.md` |
 | Motion controls | `motion` | L | Gyro from Switch, DualShock 4 or DualSense pads to Azahar and Cemu through evdevhook2 (DSU on `127.0.0.1:26760`) | `docs/input.md` |

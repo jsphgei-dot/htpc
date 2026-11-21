@@ -792,6 +792,7 @@ class UserFiles(Kind):
             _save_base(c, enable)
             if enable:
                 restore_overlays()
+                apply_bezels()
         if c.spec.reload:
             run(list(c.spec.reload))
 
@@ -820,6 +821,36 @@ def restore_overlays():
         if src.is_file() and not os.path.lexists(dest):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dest)
+
+
+# On Linux the settings files already hold the American art, so a hand tuned file is only touched for another choice
+def apply_bezels(force=False):
+    import bezels
+
+    if WINDOWS:
+        import emulator_settings
+
+        emulator_settings.apply_bezels()
+        return
+    part = BY_KEY.get("emulator-settings")
+    prefs = bezels.read_prefs()
+    if part is None or not UserFiles.state(part) or (bezels.is_default(prefs) and not force):
+        return
+    for core in bezels.ART:
+        for path in bezels.overrides(HOME / RETROARCH / "config" / core):
+            bezels.write_keys(path, bezels.wanted(core, prefs, f"~/{RETROARCH}/overlays/pegasus"))
+
+
+# Saves the bezel choice from the suite window and applies it for the next game
+def set_bezels(on, region):
+    import bezels
+
+    with bezels.LOCK:
+        try:
+            bezels.save_prefs(on, region)
+            apply_bezels(force=True)
+        except OSError as e:
+            raise SuiteError(f"changing the bezels failed ({e})")
 
 
 def file_components():
@@ -920,6 +951,8 @@ def refresh_settings():
                 dest.write_text(merged, encoding="utf-8")
             base.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, base)
+    if not WINDOWS:
+        apply_bezels()
     for c in AVAILABLE:
         if c.spec.kind == "kwin-rules":
             KwinRules.refresh(c)

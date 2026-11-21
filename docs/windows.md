@@ -55,7 +55,7 @@ Steam Input turns each controller into a numbered virtual Xbox pad, and **Emulat
 
 | Emulator | Players | What changes |
 |---|---|---|
-| RetroArch | 1 to 4 | Its own autoconfig maps every XInput pad. Fullscreen, Start + Select opens its menu, and the cores the shortcuts use are downloaded |
+| RetroArch | 1 to 4 | Its own autoconfig maps every XInput pad. Fullscreen, Start + Select opens its menu, the cores the shortcuts use are downloaded, and NES, SNES and N64 games get console bezels on the black bars (American by default, with a region list and a **Show console bezels** checkbox in the Emulator settings row). The bezels are untested on Windows |
 | Dolphin | 1 to 4 | GameCube ports 1 to 4 and Wii Remotes with Nunchuk on XInput pads 0 to 3. Fullscreen, no stop prompt, shaders compiled in the background |
 | PCSX2 | 1 and 2 | Ports 1 and 2 on XInput pads 0 and 1. Players 3 and 4 need the multitap, which some games trip over, so turn it on per game in PCSX2. The BIOS folder is pointed at `PS2 ROMs\ps2 bios` on the shared folder when there is one (it has to be dumped from your own console). Fullscreen, no setup wizard |
 | Cemu | 1 to 4 | GamePad plus three Pro Controllers on XInput 0 to 3. Fullscreen, no update prompt, and a first `settings.xml` that skips the getting started dialog and names the default audio device |

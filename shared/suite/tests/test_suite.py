@@ -1787,6 +1787,12 @@ class EmulatorSettings(unittest.TestCase):
 
         self.es = emulator_settings
         self.tmp = Path(tempfile.mkdtemp())
+        import bezels
+
+        self.bz = bezels
+        prefs = mock.patch.object(bezels, "PREFS", self.tmp / "bezels.json")
+        prefs.start()
+        self.addCleanup(prefs.stop)
 
     def roundtrip(self, name, style, text, wanted):
         path = self.tmp / name
@@ -1823,6 +1829,178 @@ class EmulatorSettings(unittest.TestCase):
             self.assertFalse(self.es.missing(find))
             with mock.patch.object(self.es, "wanted_stamp", return_value="newer"):
                 self.assertTrue(self.es.missing(find))
+
+    def bezel_download(self, url, dest, *args, **kwargs):
+        name = url.rsplit("/", 1)[1]
+        touch(Path(dest), self.bezel_bytes[name])
+
+    def with_bezels(self):
+        import hashlib
+
+        self.bezel_bytes = {name: f"art {name}" for name in self.es.BEZEL_FILES}
+        hashes = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in self.bezel_bytes.items()}
+        return mock.patch.object(self.es, "BEZEL_FILES", hashes), mock.patch.object(self.es, "download", self.bezel_download)
+
+    def test_windows_bezels_match_the_linux_placement(self):
+        cfg = self.tmp / "retroarch.cfg"
+        touch(cfg, 'rgui_config_directory = ":\\\\config"\n'.replace("\\\\", "\\"))
+        hashes, download = self.with_bezels()
+        record = {}
+        with hashes, download:
+            files = self.es.bezel_files(cfg, record)
+        by_core = {path.parent.name: wanted for path, _, wanted in files}
+        self.assertEqual(set(by_core), {"Mesen", "Snes9x", "Mupen64Plus-Next"})
+        self.assertEqual(files[0][0], self.tmp / "config/Mesen/Mesen.cfg")
+        n64 = by_core["Mupen64Plus-Next"]
+        self.assertEqual(n64[(None, "input_overlay_scale_landscape")], "1.065000")
+        self.assertEqual(n64[(None, "input_overlay_aspect_adjust_landscape")], "-0.025000")
+        self.assertTrue(n64[(None, "input_overlay")].endswith("overlays/htpc-suite/N64.cfg"))
+        self.assertFalse(record["bezels_pending"])
+
+    def test_bezels_are_american_and_replace_japanese_overrides(self):
+        cfg = self.tmp / "retroarch.cfg"
+        touch(cfg, "")
+        famicom = self.tmp / "config/Snes9x/snes.cfg"
+        touch(famicom, 'input_overlay = "C:/RetroArch/overlays/pegasus/snes.cfg"\naspect_ratio_index = "0"\n')
+        mine = self.tmp / "config/Snes9x/custom.cfg"
+        touch(mine, 'input_overlay = "C:/mine/custom-art.cfg"\n')
+        hashes, download = self.with_bezels()
+        record = {}
+        with hashes, download:
+            files = self.es.bezel_files(cfg, record)
+        wanted = {path: keys for path, _, keys in files}
+        self.assertTrue(wanted[famicom][(None, "input_overlay")].endswith("overlays/htpc-suite/snes87.cfg"))
+        self.assertEqual(wanted[famicom][(None, "aspect_ratio_index")], "15")
+        self.assertNotIn(mine, wanted)
+        before = famicom.read_text()
+        self.es.patch_file(famicom, "cfg", wanted[famicom], record)
+        self.assertIn("snes87.cfg", famicom.read_text())
+        self.es.restore_file(famicom, record[str(famicom)])
+        self.assertEqual(famicom.read_text(), before)
+
+    def test_japanese_region_uses_the_japanese_consoles(self):
+        cfg = self.tmp / "retroarch.cfg"
+        touch(cfg, "")
+        self.bz.save_prefs(True, "japanese")
+        hashes, download = self.with_bezels()
+        with hashes, download:
+            files = self.es.bezel_files(cfg, {})
+        by_core = {path.parent.name: keys for path, _, keys in files}
+        self.assertTrue(by_core["Mesen"][(None, "input_overlay")].endswith("/famicom.cfg"))
+        self.assertTrue(by_core["Snes9x"][(None, "input_overlay")].endswith("/snes.cfg"))
+        self.assertEqual(by_core["Snes9x"][(None, "aspect_ratio_index")], "0")
+        self.assertTrue(by_core["Mupen64Plus-Next"][(None, "input_overlay")].endswith("/N64.cfg"))
+
+    def test_clearing_the_checkbox_turns_bezels_off_without_downloading(self):
+        cfg = self.tmp / "retroarch.cfg"
+        touch(cfg, "")
+        existing = self.tmp / "config/Snes9x/snes.cfg"
+        touch(existing, 'input_overlay = "C:/art/snes87.cfg"\ninput_overlay_enable = "true"\naspect_ratio_index = "15"\n')
+        mine = self.tmp / "config/Snes9x/custom.cfg"
+        touch(mine, 'input_overlay = "C:/mine/custom-art.cfg"\ninput_overlay_enable = "true"\n')
+        self.bz.save_prefs(False, "american")
+        with mock.patch.object(self.es, "download", side_effect=AssertionError("no download while off")):
+            files = self.es.bezel_files(cfg, {})
+        wanted = {path: keys for path, _, keys in files}
+        self.assertEqual(wanted[existing], {(None, "input_overlay_enable"): "false", (None, "aspect_ratio_index"): "0"})
+        self.assertNotIn(mine, wanted)
+        self.assertFalse((self.tmp / "config/Mesen/Mesen.cfg").exists())
+
+    def test_bezel_choice_defaults_to_american_and_ignores_a_bad_file(self):
+        self.assertEqual(self.bz.read_prefs(), {"on": True, "region": "american"})
+        touch(self.bz.PREFS, '{"on": false, "region": "mars"}')
+        self.assertEqual(self.bz.read_prefs(), {"on": False, "region": "american"})
+        with self.assertRaises(ValueError):
+            self.bz.save_prefs(True, "mars")
+
+    def test_linux_region_change_only_touches_the_suites_art(self):
+        import suite_core as core
+
+        home = self.tmp / "home"
+        snes = home / core.RETROARCH / "config/Snes9x/snes.cfg"
+        touch(snes, 'input_overlay = "~/x/overlays/pegasus/snes87.cfg"\naspect_ratio_index = "15"\nvideo_smooth = "true"\n')
+        mine = home / core.RETROARCH / "config/Snes9x/custom.cfg"
+        touch(mine, 'input_overlay = "~/mine/art.cfg"\n')
+        before = mine.read_text()
+        with (
+            mock.patch.object(core, "HOME", home),
+            mock.patch.object(core, "WINDOWS", False),
+            mock.patch.object(core.UserFiles, "state", return_value=True),
+            mock.patch.dict(core.BY_KEY, {"emulator-settings": object()}),
+        ):
+            core.apply_bezels()
+            self.assertIn("snes87.cfg", snes.read_text())
+            core.set_bezels(True, "japanese")
+        text = snes.read_text()
+        self.assertIn("overlays/pegasus/snes.cfg", text)
+        self.assertIn('aspect_ratio_index = "0"', text)
+        self.assertIn('video_smooth = "true"', text)
+        self.assertEqual(mine.read_text(), before)
+
+    def test_bezel_controls_save_the_choice(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_core as core
+        import suite_gui
+
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        row = suite_gui.ScriptRow(core.BY_KEY["emulator-settings"], lambda *a: None)
+
+        class Now:
+            def __init__(self, target, daemon=None):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+        with mock.patch.object(suite_gui.threading, "Thread", Now), mock.patch.object(core, "set_bezels") as change:
+            row.bezel_region.setCurrentIndex(row.bezel_region.findData("japanese"))
+            row.change_bezels()
+            change.assert_called_with(True, "japanese")
+            row.bezels_on.setChecked(False)
+            change.assert_called_with(False, "japanese")
+        self.assertFalse(row.bezel_region.isEnabled())
+
+    def test_linux_snes_settings_use_the_american_console(self):
+        root = Path(__file__).resolve().parents[3] / "linux/emulators"
+        for name in ("retroarch-snes.cfg", "retroarch-snesna.cfg"):
+            text = (root / name).read_text()
+            self.assertIn("overlays/pegasus/snes87.cfg", text)
+            self.assertIn('aspect_ratio_index = "15"', text)
+
+    def test_a_failed_bezel_download_leaves_the_game_alone_and_retries(self):
+        cfg = self.tmp / "retroarch.cfg"
+        touch(cfg, "")
+        record = {}
+        with mock.patch.object(self.es, "download", side_effect=OSError("offline")):
+            self.assertEqual(self.es.bezel_files(cfg, record), [])
+        self.assertTrue(record["bezels_pending"])
+
+    def test_a_bezel_with_the_wrong_checksum_is_not_kept(self):
+        cfg = self.tmp / "retroarch.cfg"
+        touch(cfg, "")
+        hashes, download = self.with_bezels()
+        record = {}
+        with hashes, download:
+            self.bezel_bytes["nes.png"] = "tampered"
+            files = self.es.bezel_files(cfg, record)
+        self.assertNotIn("Mesen", {path.parent.name for path, _, _ in files})
+        self.assertFalse((self.tmp / "overlays/htpc-suite/nes.png").exists())
+        self.assertFalse((self.tmp / "overlays/htpc-suite/nes.png.download").exists())
+        self.assertTrue(record["bezels_pending"])
+
+    def test_switching_off_removes_only_the_suites_bezels(self):
+        own = self.tmp / "overlays/htpc-suite/mine.png"
+        touch(own, "owner")
+        cfg = self.tmp / "retroarch.cfg"
+        touch(cfg, "")
+        hashes, download = self.with_bezels()
+        record = {}
+        with hashes, download:
+            self.es.bezel_files(cfg, record)
+        self.es.write_json(self.tmp / "record.json", record)
+        with mock.patch.object(self.es, "RECORD", self.tmp / "record.json"):
+            self.es.remove()
+        self.assertEqual([p.name for p in own.parent.iterdir()], ["mine.png"])
 
     def test_retroarch_values_are_quoted(self):
         changed = self.roundtrip(

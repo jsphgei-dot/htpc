@@ -34,6 +34,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 
 | Feature | Horizon | Platform | Adds | Replaces or changes |
 |---|---|---|---|---|
+| **Console bezels**<br>Console art instead of black bars in NES, SNES and N64 games, with a region choice and an off switch. | Now | Linux, Windows | Windows: EmuDeck's bezels fetched from a fixed commit and checked, with a RetroArch override for each core<br>An 8:7 picture for the American SNES art<br>American or Japanese art and a Show console bezels checkbox<br>Tested on Linux, untested on Windows | The Super Famicom art on SNES games is replaced. Black bars stay in emulators with no overlay support |
 | **Phone as a motion controller**<br>Use your phone's gyro for motion controls. | Later | Linux | A DSU (cemuhook) server app on the phone, over WiFi<br>A Controller or Phone choice for motion controls | Azahar, Cemu and Dolphin can point at the phone instead of the local `evdevhook2` |
 | **Smoother phone bottom screen**<br>The DS and 3DS bottom screen on your phone through game streaming. | Later | Linux | Sunshine on the PC and Moonlight on the phone<br>USB play kept through an `adb` forward | Phases out VNC: `x11vnc` in its distrobox, the tap relay, the virtual screen's VNC server and the VNC password |
 
