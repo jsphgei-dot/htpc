@@ -1050,12 +1050,14 @@ def refresh_user_files():
             for src, dest, mode in _files(c)
             if src is not None and (str(dest) in owned or _same(src, dest) or on and not os.path.lexists(dest))
         ]
-        changed = any(not _same_tree(src, dest) for src, dest, _ in files)
+        # Only what changed is replaced, since Windows can't replace the files of an open kiosk that has no reason to
+        # close (BUG-32)
+        changed = [(src, dest, mode) for src, dest, mode in files if not _same_tree(src, dest)]
         with restart.restarting(file_targets(c) if changed else []):
-            for src, dest, mode in files:
+            for src, dest, mode in changed:
                 _remove(dest)
                 _copy(src, dest, mode)
-                owned.add(str(dest))
+        owned.update(str(dest) for _, dest, _ in files)
     _save_owned(owned)
     # The kiosk's Start menu entry and Steam shortcut follow it to its new place and data folder
     kiosk = BY_KEY.get("youtube-tv-kiosk")

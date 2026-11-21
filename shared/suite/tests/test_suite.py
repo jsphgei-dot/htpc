@@ -3574,6 +3574,27 @@ class InstallLists(unittest.TestCase):
         self.assertEqual(steam_update.summary(1, ["Couldn't update Cemu"]), "Couldn't update Cemu")
         self.assertEqual(steam_update.summary(0, [], "HTPC Suite updated"), "HTPC Suite updated")
 
+    # On 20 November 2026 the window stayed on top, took the focus back and gave no way out when an update failed
+    def test_the_update_window_stays_up_after_a_failure_and_a_pad_button_closes_it(self):
+        import steam_update
+
+        self.assertEqual(steam_update.close_delay("HTPC Suite updated"), steam_update.CLOSE_AFTER)
+        self.assertEqual(steam_update.close_delay("Couldn't update Cemu"), steam_update.FAILED_CLOSE_AFTER)
+        source = (HERE / "steam_update.py").read_text(encoding="utf-8")
+        self.assertNotIn('"-topmost", True', source)
+        self.assertNotIn("focus_force", source)
+        pads = steam_update.PadButtons.__new__(steam_update.PadButtons)
+        pads.buttons, pads.xinput = {}, object()
+        states = iter([[0, None, None, None], [0, None, None, None], [0x1000, None, None, None], [0x1000, None, None, None]])
+        current = {}
+
+        def look():
+            current["now"] = next(states)
+            return pads.pressed()
+
+        pads.read = lambda n: current["now"][n]
+        self.assertEqual([look(), look(), look(), look()], [False, False, True, False])
+
 
 # On 17 November 2026 Bazzite moved /usr/bin/python3 from 3.14 to 3.15, and the tray app stopped starting because
 # PySide6 belonged to the old Python. The Linux suite now runs on its own pinned Python, so nothing may name the system one
@@ -4016,6 +4037,27 @@ class UpdateRestarts(unittest.TestCase):
             core.refresh_user_files()
         self.assertEqual(targets, [[restart.kiosk_target()], []])
 
+    # On 20 November 2026 an unchanged kiosk stayed open, as it should, and the refresh then failed replacing its files
+    def test_an_unchanged_open_kiosk_is_not_replaced(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        name, rel, _ = kiosk.spec.files[0]
+        touch(tmp / "files" / kiosk.key / name, "same")
+        with (
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "OWNED", tmp / "owned"),
+            mock.patch.object(core, "AVAILABLE", [kiosk]),
+            mock.patch.object(core, "SCRIPTS", [kiosk]),
+            mock.patch.object(core, "_remove") as remove,
+            mock.patch.object(core.restart, "restarting", side_effect=lambda t: contextlib.nullcontext()),
+        ):
+            touch(core.dest_path(rel), "same")
+            touch(tmp / "owned", f"{core.dest_path(rel)}\n")
+            core.refresh_user_files()
+        remove.assert_not_called()
+
 
 def load_elevator():
     spec = importlib.util.spec_from_file_location("elevator", HERE.parent.parent / "linux/suite/htpc-suite-elevator.py")
@@ -4369,29 +4411,17 @@ class GitIgnoresHookContext(unittest.TestCase):
 # update from the Update HTPC Suite shortcut restarted the tray app inside that job, and Steam showed the shortcut as
 # playing for 5 days, from 15 to 20 November 2026 (BUG-21)
 class OutsideSteamsJob(unittest.TestCase):
-    def test_a_program_leaves_the_job_when_it_may(self):
-        import suite_common
-
-        with mock.patch.object(suite_common, "WINDOWS", True), mock.patch.object(suite_common.subprocess, "Popen") as popen:
-            popen.return_value.pid = 42
-            with (
-                mock.patch.object(suite_common.subprocess, "DETACHED_PROCESS", 8, create=True),
-                mock.patch.object(suite_common.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, create=True),
-            ):
-                self.assertEqual(suite_common.start_outside_job(["a.exe"], "C:\\x"), 42)
-        self.assertTrue(popen.call_args.kwargs["creationflags"] & suite_common.CREATE_BREAKAWAY_FROM_JOB)
-
-    def test_a_job_that_forbids_leaving_starts_it_through_wmi(self):
+    # Steam still tracked a child that had left its job on 20 November 2026, so only WMI gets a program out of its session
+    def test_a_program_always_starts_through_wmi(self):
         import suite_common
 
         with (
             mock.patch.object(suite_common, "WINDOWS", True),
-            mock.patch.object(suite_common.subprocess, "DETACHED_PROCESS", 8, create=True),
-            mock.patch.object(suite_common.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, create=True),
-            mock.patch.object(suite_common.subprocess, "Popen", side_effect=PermissionError("access denied")),
+            mock.patch.object(suite_common.subprocess, "Popen") as popen,
             mock.patch.object(suite_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="4321\n")) as run,
         ):
             self.assertEqual(suite_common.start_outside_job(["C:\\it's\\a.exe", "--hidden"], "C:\\x"), 4321)
+        popen.assert_not_called()
         script = run.call_args.args[0][-1]
         self.assertIn("Win32_Process -MethodName Create", script)
         self.assertIn("C:\\it''s\\a.exe", script)

@@ -106,23 +106,15 @@ def saved_path():
     return os.pathsep.join(parts)
 
 
-CREATE_BREAKAWAY_FROM_JOB = 0x01000000
-
-
-# Starts a long running program outside any job object this process is in. Steam puts everything a shortcut starts into
-# one job and shows the shortcut as playing until that job is empty, so a program an update from the Update HTPC Suite
-# shortcut started again kept it playing for days (BUG-21). Leaving the job works when the job allows it, and otherwise
-# WMI's Win32_Process.Create starts it, which a system service carries out. Returns the new process id
+# Starts a long running program outside the session of the Steam shortcut that led here. Steam shows a shortcut as playing
+# while anything it started runs, so a program an update from the Update HTPC Suite shortcut started again kept it playing
+# for days (BUG-21). Steam still tracked a child that left its job on 20 November 2026, so WMI's Win32_Process.Create
+# starts it, which a system service carries out. Returns the new process id
 def start_outside_job(command, cwd=None):
     if not WINDOWS:
         return subprocess.Popen(
             command, cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         ).pid
-    flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB
-    try:
-        return subprocess.Popen(command, cwd=cwd, creationflags=flags).pid
-    except OSError:
-        pass
     line = command if isinstance(command, str) else subprocess.list2cmdline(command)
     quote = lambda text: "'" + str(text).replace("'", "''") + "'"  # noqa: E731
     script = (
