@@ -115,6 +115,8 @@ class Spec:
     # Where a release kind finds its latest release (a key of RELEASE_SOURCES) and the program's exe in it
     source: str = "dolphin"
     exe: str = ""
+    # The release publishes a .sha256 file beside each download, which the download has to match
+    checksum: bool = False
 
 
 @dataclass(frozen=True)
@@ -161,7 +163,7 @@ RETROARCH_DATA = ("saves", "states", "system", "cores", "config", "playlists", "
 
 # The suite's own portable copy of an emulator on Windows, from the project's GitHub releases, kept apart from any copy
 # the owner installs and replacing the winget copy older suites installed (TODO.md, Keep the suite separable)
-def own_copy(key, repo, asset, portable, exe="", legacy_winget="", source="github", keep=()):
+def own_copy(key, repo, asset, portable, exe="", legacy_winget="", source="github", keep=(), checksum=False):
     return Spec(
         "release",
         repo,
@@ -172,6 +174,7 @@ def own_copy(key, repo, asset, portable, exe="", legacy_winget="", source="githu
         exe=exe,
         keep=keep,
         legacy_winget=legacy_winget,
+        checksum=checksum,
     )
 
 
@@ -285,7 +288,15 @@ COMPONENTS = [
         "Jellyfin client built for controllers",
         "Programs",
         Spec("flatpak", "fun.dragonfly.switchfin"),
-        winget("dragonflylee.switchfin"),
+        # The suite's own copy of the program. Switchfin has no portable mode and always keeps its settings in
+        # %LOCALAPPDATA%\Switchfin, so that one folder is the one thing it can't keep apart (TODO.md)
+        own_copy(
+            "switchfin", "dragonflylee/switchfin", r"Switchfin-windows-x64\.zip", (), exe="Switchfin.exe", legacy_winget="dragonflylee.switchfin"
+        ),
+        note="On Windows its settings and Jellyfin login are kept in %LOCALAPPDATA%\\Switchfin, which a Switchfin you install "
+        "yourself shares, since Switchfin has no portable mode."
+        if WINDOWS
+        else "",
     ),
     Component(
         "retroarch",
@@ -617,6 +628,40 @@ COMPONENTS = [
 
 AVAILABLE = [c for c in COMPONENTS if c.spec]
 BY_KEY = {c.key: c for c in AVAILABLE}
+
+# Programs a part needs that the suite keeps its own portable copies of on Windows, by the winget id older suites used.
+# Each comes and goes with the part, and a winget copy is never upgraded or removed, since the owner may use it and the
+# suite never recorded whether it installed it
+OWN_NEEDS = (
+    {
+        "AntiMicroX.antimicrox": Component(
+            "antimicrox",
+            "AntiMicroX",
+            "Maps the controller to keys for the YouTube TV kiosk",
+            "Needs",
+            # The portable build always keeps its settings in an ini next to its exe
+            windows=own_copy(
+                "antimicrox",
+                "AntiMicroX/antimicrox",
+                r"antimicrox-[\w.]+-PortableWindows-AMD64\.zip",
+                (),
+                exe="bin/antimicrox.exe",
+                keep=("bin/antimicrox_settings.ini",),
+            ),
+        ),
+        # Brave's own zip build runs without installing and brings no updater. The kiosk gives it its own profile
+        # folder, so it never shares anything with the owner's Brave
+        "Brave.Brave": Component(
+            "brave",
+            "Brave",
+            "Runs the YouTube TV kiosk",
+            "Needs",
+            windows=own_copy("brave", "brave/brave-browser", r"brave-v[\d.]+-win32-x64\.zip", (), exe="brave.exe", checksum=True),
+        ),
+    }
+    if WINDOWS
+    else {}
+)
 SCRIPTS = [c for c in AVAILABLE if not c.program]
 GROUPS = [g for g in ("Programs", "Games", "System") if any(c.group == g for c in AVAILABLE)]
 
@@ -744,10 +789,15 @@ def set_state(c, enable, params=None, before=None):
 def missing_needs(c, installed=None):
     if not c.needs:
         return []
-    missing = sorted(set(c.needs) - (installed_packages() if installed is None else installed))
+    # The suite's own copy is what counts, whatever the owner has installed
+    own = [app for app in c.needs if app in OWN_NEEDS and not Release.installed(OWN_NEEDS[app])]
+    shared = [app for app in c.needs if app not in OWN_NEEDS]
+    if not shared:
+        return sorted(own)
+    missing = sorted(set(shared) - (installed_packages() if installed is None else installed))
     # winget export leaves out a program it can't match to a source ("Installed package is not available from any
     # source: Brave"), which made the kiosk look behind forever and its update fail. winget list has the last word
-    return [app for app in missing if not (WINDOWS and winget_listed(app))]
+    return sorted(own + [app for app in missing if not (WINDOWS and winget_listed(app))])
 
 
 def winget_listed(app):
@@ -775,8 +825,18 @@ def install_tools(c):
 
 def install_needs(c):
     for app in missing_needs(c):
-        (Winget if WINDOWS else Flatpak).install(app, app)
+        if app in OWN_NEEDS:
+            Release.enable(OWN_NEEDS[app], {})
+        else:
+            (Winget if WINDOWS else Flatpak).install(app, app)
     install_tools(c)
+
+
+# The suite's own copies a part needs go with it, keeping their data like any own copy
+def remove_own_needs(c):
+    for app in c.needs:
+        if app in OWN_NEEDS and Release.state(OWN_NEEDS[app]):
+            Release.disable(OWN_NEEDS[app])
 
 
 def _owned():
@@ -1395,8 +1455,53 @@ def _fix_retroarch(folder):
     es.own_retroarch_dirs(folder / "retroarch.cfg")
 
 
-# Changes a program's own copy needs after every install so it stays apart from the owner's copy
-PORTABLE_FIXES = {"retroarch": _fix_retroarch}
+# AntiMicroX keeps its command line settings in the registry even when portable, under a company name it never sets,
+# so the key is shared with any AntiMicroX the owner runs. Whether it was there before the suite's copy is noted once
+ANTIMICROX_KEY = r"Software\Unknown Organization\antimicrox"
+
+
+def _registry_key_exists(path):
+    import winreg
+
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, path))
+        return True
+    except OSError:
+        return False
+
+
+def _fix_antimicrox(folder):
+    if not WINDOWS:
+        return
+    ledger = read_json(LEDGER)
+    before = ledger.setdefault("registry-before", {})
+    if ANTIMICROX_KEY not in before:
+        before[ANTIMICROX_KEY] = _registry_key_exists(ANTIMICROX_KEY)
+        before[ANTIMICROX_KEY.rsplit("\\", 1)[0]] = _registry_key_exists(ANTIMICROX_KEY.rsplit("\\", 1)[0])
+        write_json(LEDGER, ledger)
+
+
+# Takes the key back out when the suite's copy made it, and its parent once nothing else is in it
+def _clean_antimicrox():
+    if not WINDOWS:
+        return
+    import winreg
+
+    before = read_json(LEDGER).get("registry-before", {})
+    for path in (ANTIMICROX_KEY, ANTIMICROX_KEY.rsplit("\\", 1)[0]):
+        if before.get(path, True):
+            continue
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+        except OSError:
+            # Missing, or it holds something now, in which case it stays
+            pass
+
+
+# Changes a program's own copy needs after every install so it stays apart from the owner's copy, and what switching
+# it off takes back out
+PORTABLE_FIXES = {"retroarch": _fix_retroarch, "antimicrox": _fix_antimicrox}
+PORTABLE_CLEANUPS = {"antimicrox": _clean_antimicrox}
 # Where a program's data was before it got its own, copied in the first time so its saves carry over
 PORTABLE_SEEDS = {
     "dolphin": _seed_dolphin,
@@ -1448,7 +1553,7 @@ class Release(Kind):
     # Switching off the suite's own copy never touches a copy the owner has, so there is nothing to warn about
     @staticmethod
     def change(c, action):
-        return None if c.spec.portable else Kind.change(c, action)
+        return None if Release.own(c) else Kind.change(c, action)
 
     @staticmethod
     def data(c):
@@ -1456,17 +1561,22 @@ class Release(Kind):
 
     # Turns on the program's portable mode and links its data folder to the suite's, copying in the data the shared
     # copy had the first time, so saves carry over and the owner's own copy keeps its files untouched
+    # The suite's own copy of a program, kept in the suite's folder apart from any copy the owner has
+    @staticmethod
+    def own(c):
+        return c.spec.dest.startswith("{share}/programs/")
+
     @classmethod
     def make_portable(cls, c, folder, old=None):
-        if not c.spec.portable:
+        if not cls.own(c):
             return
-        marker, sub, *text = c.spec.portable
         data = cls.data(c)
         if not data.exists():
             data.mkdir(parents=True)
             seed = PORTABLE_SEEDS.get(c.key)
             if seed:
                 seed(data)
+        marker, sub, *text = c.spec.portable or ("", ())
         if marker:
             (folder / marker).write_text(text[0] if text else "")
         links = [(folder / sub, data)] if isinstance(sub, str) else [(folder / s, data / s) for s in sub]
@@ -1479,6 +1589,7 @@ class Release(Kind):
                 _drop_link(link)
             make_link(target, link)
         for name in c.spec.keep:
+            (data / name).parent.mkdir(parents=True, exist_ok=True)
             if old is not None and (old / name).is_file():
                 shutil.copy2(old / name, data / name)
             if (data / name).is_file():
@@ -1495,7 +1606,7 @@ class Release(Kind):
     def save_kept(cls, c, folder):
         for name in c.spec.keep:
             if (folder / name).is_file():
-                cls.data(c).mkdir(parents=True, exist_ok=True)
+                (cls.data(c) / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(folder / name, cls.data(c) / name)
 
     # The latest version and its download, from wherever the project publishes its releases
@@ -1517,8 +1628,16 @@ class Release(Kind):
         archive = work / url.rsplit("/", 1)[-1]
         try:
             download(url, archive)
+            if c.spec.checksum:
+                download(url + ".sha256", work / "sha256")
         except OSError as e:
             raise SuiteError(f"downloading {c.name} {version} failed ({e})")
+        if c.spec.checksum:
+            wanted = (work / "sha256").read_text().split()
+            (work / "sha256").unlink()
+            if not wanted or wanted[0].lower() != _digest(archive):
+                shutil.rmtree(work, ignore_errors=True)
+                raise SuiteError(f"the {c.name} {version} download didn't match its published checksum, so nothing was changed")
         tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/tar.exe"
         check([str(tar), "-xf", str(archive), "-C", str(work)], f"unpacking {c.name}")
         archive.unlink(missing_ok=True)
@@ -1571,15 +1690,17 @@ class Release(Kind):
     # Named for the suite, so it never replaces or removes a Start menu entry the owner's own copy has
     @staticmethod
     def launcher(c):
-        return start_menu(f"{c.name} (HTPC Suite)" if c.spec.portable else c.name)
+        return start_menu(f"{c.name} (HTPC Suite)" if Release.own(c) else c.name)
 
     @staticmethod
     def exe(c):
         return c.spec.exe or f"{c.name}.exe"
 
+    # A program only a part needs, like the kiosk's AntiMicroX, starts with that part, not from the Start menu
     @classmethod
     def add_launcher(cls, c):
-        add_to_start_menu(cls.launcher(c).stem, cls.folder(c) / cls.exe(c))
+        if c.group != "Needs":
+            add_to_start_menu(cls.launcher(c).stem, cls.folder(c) / cls.exe(c))
 
     # The program goes and its data stays in the suite's data folder, so switching it back on keeps the saves.
     # Uninstalling the suite removes both
@@ -1596,6 +1717,9 @@ class Release(Kind):
                 _remove_program(folder, strict=True)
             except OSError:
                 raise SuiteError(f"close {c.name} and try again, since Windows can't remove a running program")
+        cleanup = PORTABLE_CLEANUPS.get(c.key)
+        if cleanup:
+            cleanup()
         cls.release_winget(c)
 
     # An unreachable release server only means no update is known right now. A copy still in the older suite's place is
@@ -2376,17 +2500,23 @@ class Kiosk(UserFiles):
     def launcher(c):
         return start_menu(c.name)
 
+    # The kiosk runs the suite's own Brave and AntiMicroX, which find_exe prefers over any the owner has
     @staticmethod
     def add_launcher(c):
         import steam_games
 
-        antimicrox = steam_games.find_exe("antimicrox.exe")
-        add_to_start_menu(c.name, dest_path(c.spec.files[0][1]) / "youtube-tv-kiosk.exe", f'-AntiMicroX "{antimicrox}"' if antimicrox else "")
+        args = []
+        for flag, exe in (("-BravePath", "brave.exe"), ("-AntiMicroX", "antimicrox.exe")):
+            found = steam_games.find_exe(exe)
+            if found:
+                args.append(f'{flag} "{found}"')
+        add_to_start_menu(c.name, dest_path(c.spec.files[0][1]) / "youtube-tv-kiosk.exe", " ".join(args))
 
     @classmethod
     def disable(cls, c):
         start_menu(c.name).unlink(missing_ok=True)
         super().disable(c)
+        remove_own_needs(c)
 
 
 MOTION_RELEASES = "https://api.github.com/repos/v1993/evdevhook2/releases/latest"
@@ -2914,14 +3044,19 @@ def needs_outdated(components=None):
     lacking = [c for c in components if missing_tools(c) or missing_needs(c, installed)]
     if not with_needs and not lacking:
         return set()
-    newer = (upgradable_winget() if WINDOWS else set(flatpak_updates())) if with_needs else set()
+    newer = newer_packages() if with_needs else set()
     wanted = [c for c in with_needs if newer & set(c.needs)] + lacking
     states = all_states(wanted) if wanted else {}
     return {c.key for c in wanted if states[c.key]}
 
 
+# Needs with an update: the suite's own copies with a newer release, and on Windows the winget programs it still uses
+# through winget. A winget copy of a need the suite keeps its own copy of is never upgraded, since it may be the owner's
 def newer_packages():
-    return upgradable_winget() if WINDOWS else set(flatpak_updates())
+    if not WINDOWS:
+        return set(flatpak_updates())
+    own = {app for app, c in OWN_NEEDS.items() if Release.installed(c) and Release.outdated([c])}
+    return own | (upgradable_winget() - set(OWN_NEEDS))
 
 
 def update_needs(c, newer=None):
@@ -2929,8 +3064,12 @@ def update_needs(c, newer=None):
     if not WINDOWS:
         update_flatpaks(c.needs)
         return
-    newer = upgradable_winget() if newer is None else newer
+    newer = newer_packages() if newer is None else newer
     for app in c.needs:
+        if app in OWN_NEEDS:
+            if app in newer:
+                Release.update(OWN_NEEDS[app])
+            continue
         if app in newer:
             check(
                 [
@@ -2950,10 +3089,15 @@ def update_needs(c, newer=None):
 
 # The open programs an update of a part changes: the program the part installs, and the programs it needs that have updates
 def restart_targets(c, itself, newer):
-    targets = [restart.need_target(app) for app in c.needs if app in newer]
+    targets = [restart.need_target(app, own_folder(OWN_NEEDS.get(app))) for app in c.needs if app in newer]
     if itself and c.spec.kind in ("flatpak", "winget", "release"):
-        targets.append(restart.package_target(c.key, c.name, c.spec.target))
+        targets.append(restart.package_target(c.key, c.name, c.spec.target, own_folder(c)))
     return targets
+
+
+# The folder of the suite's own copy, so a restart only closes that copy and never the one the owner runs
+def own_folder(c):
+    return Release.folder(c) if c is not None and c.spec.kind == "release" and Release.own(c) else ""
 
 
 def outdated(components=None):

@@ -53,7 +53,7 @@ windows = { exe = '"{exe:pcsx2-qt.exe}"', options = '-batch -fullscreen -nogui "
 title = "youtube-tv-kiosk"
 appid = 2499359185
 linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/" }
-windows = { exe = '"{localappdata}/Programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '-AntiMicroX "{exe?:antimicrox.exe}"' }
+windows = { exe = '"{localappdata}/Programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '-BravePath "{exe?:brave.exe}" -AntiMicroX "{exe?:antimicrox.exe}"' }
 sgdb = 5329929
 
 # Installs HTPC Suite's updates from Big Picture with the controller. Windows only, since on Linux the HTPC Suite panel

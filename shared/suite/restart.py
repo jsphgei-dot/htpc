@@ -44,6 +44,9 @@ class Target:
     flatpak: str = ""
     script: str = ""
     exes: tuple = ()
+    # Only processes running from this folder, for the suite's own copy of a program, so an update never closes the
+    # copy the owner runs from somewhere else
+    folder: str = ""
 
 
 @dataclass
@@ -69,15 +72,15 @@ class Running:
     command: str = ""
 
 
-def package_target(key, name, package):
+def package_target(key, name, package, folder=""):
     if WINDOWS:
         exes = WINDOWS_EXES.get(key) or WINDOWS_EXES.get(package)
-        return Target(name, exes=exes) if exes else None
+        return Target(name, exes=exes, folder=str(folder) if folder else "") if exes else None
     return Target(name, flatpak=package)
 
 
-def need_target(package):
-    return package_target(package, NAMES.get(package, package), package)
+def need_target(package, folder=""):
+    return package_target(package, NAMES.get(package, package), package, folder)
 
 
 def kiosk_target():
@@ -264,8 +267,12 @@ def windows_origin(name, table, start, appid):
 
 def find_windows(target, table, appid=0):
     found = {}
+    inside = target.folder.rstrip("\\/").lower() + "\\" if target.folder else ""
     for p in table.values():
         parent = table.get(p.ppid)
+        # A program whose path can't be read never counts as the suite's own copy
+        if inside and not p.path.replace("/", "\\").lower().startswith(inside.replace("/", "\\")):
+            continue
         if p.name in target.exes and not (parent and parent.name == p.name) and p.command:
             r = windows_origin(target.name, table, p.pid, appid)
             found.setdefault(r.root, r)

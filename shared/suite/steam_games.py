@@ -133,7 +133,9 @@ def find_exe(name, suite=True):
     # copy. Folders set aside during an update (.old, .remove) don't count. suite=False finds the shared copy, whose
     # data the suite's copy starts from
     if WINDOWS and suite:
-        hits = [h for h in glob.glob(os.path.join(str(PROGRAMS), "*", name)) if "." not in Path(h).parent.name]
+        # AntiMicroX keeps its exe in a bin folder
+        found = glob.glob(os.path.join(str(PROGRAMS), "*", name)) + glob.glob(os.path.join(str(PROGRAMS), "*", "bin", name))
+        hits = [h for h in found if "." not in Path(h).relative_to(PROGRAMS).parts[0]]
         if hits:
             return max(hits, key=os.path.getmtime).replace("/", "\\")
     found = which(name)

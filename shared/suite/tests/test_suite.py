@@ -4064,11 +4064,36 @@ class KioskUpdateReporting(unittest.TestCase):
 
     def test_a_need_winget_export_leaves_out_counts_when_winget_list_finds_it(self):
         core = self.load_as("win32")
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        listed = lambda cmd, **kw: mock.Mock(returncode=0 if "Brave.Brave" in cmd else -1978335212)  # noqa: E731
+        part = core.Component("tv", "TV", "", "System", windows=core.winget("Some.Tv"), needs=("Some.Browser", "Some.Mapper"))
+        listed = lambda cmd, **kw: mock.Mock(returncode=0 if "Some.Browser" in cmd else -1978335212)  # noqa: E731
         with mock.patch.object(core.shutil, "which", return_value="winget"), mock.patch.object(core, "run", side_effect=listed):
-            self.assertEqual(core.missing_needs(kiosk, {"AntiMicroX.antimicrox"}), [])
-            self.assertEqual(core.missing_needs(kiosk, set()), ["AntiMicroX.antimicrox"])
+            self.assertEqual(core.missing_needs(part, {"Some.Mapper"}), [])
+            self.assertEqual(core.missing_needs(part, set()), ["Some.Mapper"])
+
+    # The kiosk runs the suite's own Brave and AntiMicroX, so what the owner has installed never counts, and the
+    # owner's winget copies are never upgraded
+    def test_the_kiosk_needs_the_suites_own_brave_and_antimicrox(self):
+        core = self.load_as("win32")
+        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        self.assertEqual(set(kiosk.needs), set(core.OWN_NEEDS))
+        for need in core.OWN_NEEDS.values():
+            self.assertTrue(core.Release.own(need), need.key)
+        self.assertTrue(core.OWN_NEEDS["Brave.Brave"].spec.checksum)
+        with mock.patch.object(core.Release, "installed", return_value=""):
+            self.assertEqual(core.missing_needs(kiosk, {"Brave.Brave", "AntiMicroX.antimicrox"}), ["AntiMicroX.antimicrox", "Brave.Brave"])
+        with mock.patch.object(core.Release, "installed", return_value="v1"):
+            self.assertEqual(core.missing_needs(kiosk, set()), [])
+            with (
+                mock.patch.object(core.Release, "outdated", return_value=set()),
+                mock.patch.object(core, "upgradable_winget", return_value={"Brave.Brave", "Other.App"}),
+            ):
+                self.assertEqual(core.newer_packages(), {"Other.App"})
+        with mock.patch.object(core.Release, "installed", return_value="v1"), mock.patch.object(core.Release, "update") as update:
+            core.update_needs(kiosk, {"Brave.Brave"})
+        update.assert_called_once_with(core.OWN_NEEDS["Brave.Brave"])
+        # An update of the suite's copy only closes the copy running from the suite's folder
+        targets = core.restart_targets(kiosk, False, {"Brave.Brave"})
+        self.assertEqual(targets[0].folder, str(core.SHARE / "programs/brave"))
 
     def test_installing_a_program_that_is_already_current_is_not_a_failure(self):
         core = self.load_as("win32")
@@ -4245,7 +4270,7 @@ class SeparablePrograms(unittest.TestCase):
         return folder
 
     def test_retroarch_links_each_data_folder_and_carries_its_cfg_across_updates(self):
-        spec = self.core.Spec("release", portable=("", ("saves", "system")), keep=("retroarch.cfg",))
+        spec = self.core.Spec("release", dest="{share}/programs/retroarch", portable=("", ("saves", "system")), keep=("retroarch.cfg",))
         c = self.core.Component("retroarch", "RetroArch", "", "Programs", linux=spec, windows=spec)
         with mock.patch.dict(
             self.core.PORTABLE_SEEDS, {"retroarch": lambda data: touch(data / "retroarch.cfg", 'savefile_directory = "C:\\Owner\\saves"\n')}
@@ -4264,14 +4289,14 @@ class SeparablePrograms(unittest.TestCase):
         self.assertIn("video_fullscreen", (new / "retroarch.cfg").read_text())
 
     def test_retroarch_always_has_its_own_cfg_so_it_never_reads_the_owners(self):
-        spec = self.core.Spec("release", portable=("", ("saves",)), keep=("retroarch.cfg",))
+        spec = self.core.Spec("release", dest="{share}/programs/retroarch", portable=("", ("saves",)), keep=("retroarch.cfg",))
         c = self.core.Component("retroarch", "RetroArch", "", "Programs", linux=spec, windows=spec)
         with mock.patch.dict(self.core.PORTABLE_SEEDS, {"retroarch": lambda data: None}):
             folder = self.install(c, {"retroarch.exe": ""})
         self.assertIn('libretro_directory = ":\\cores"', (folder / "retroarch.cfg").read_text())
 
     def test_pcsx2_marker_names_its_data_folder(self):
-        spec = self.core.Spec("release", portable=("portable.txt", "data", "data"))
+        spec = self.core.Spec("release", dest="{share}/programs/pcsx2", portable=("portable.txt", "data", "data"))
         c = self.core.Component("pcsx2", "PCSX2", "", "Programs", linux=spec, windows=spec)
         with mock.patch.dict(self.core.PORTABLE_SEEDS, {"pcsx2": lambda data: touch(data / "memcards/Mcd001.ps2", "card")}):
             folder = self.install(c, {"pcsx2-qt.exe": ""})
@@ -4337,6 +4362,31 @@ class SeparablePrograms(unittest.TestCase):
             sets = save_sync.windows_sets()
         self.assertEqual([s[0] for s in sets], ["retroarch"])
         finder.cache_clear.assert_called_once()
+
+    def test_restarting_the_suites_copy_never_closes_the_owners(self):
+        Proc = restart.Proc
+        table = {
+            1: Proc(1, 0, "explorer.exe", command="explorer.exe", path=r"C:\Windows\explorer.exe"),
+            2: Proc(2, 1, "antimicrox.exe", command="antimicrox.exe", path=r"C:\Program Files\AntiMicroX\bin\antimicrox.exe"),
+            3: Proc(3, 1, "antimicrox.exe", command="antimicrox.exe", path=r"C:\Share\programs\antimicrox\bin\antimicrox.exe"),
+            4: Proc(4, 1, "antimicrox.exe", command="antimicrox.exe", path=""),
+        }
+        own = restart.Target("AntiMicroX", exes=("antimicrox.exe",), folder=r"C:\Share\programs\antimicrox")
+        self.assertEqual([r.root for r in restart.find_windows(own, table)], [3])
+        anywhere = restart.Target("AntiMicroX", exes=("antimicrox.exe",))
+        self.assertEqual(sorted(r.root for r in restart.find_windows(anywhere, table)), [2, 3, 4])
+
+    def test_a_download_that_fails_its_checksum_changes_nothing(self):
+        self.enable(1)
+        spec = self.core.Spec(**{**self.spec.__dict__, "checksum": True})
+        self.c = self.core.Component("dolphin", "Dolphin", "", "Programs", linux=spec, windows=spec)
+
+        def fake_download(url, dest, **kw):
+            touch(Path(dest), "0" * 64 if url.endswith(".sha256") else "zip")
+
+        with mock.patch.object(self.core, "download", fake_download), self.assertRaises(self.core.SuiteError):
+            self.enable(2)
+        self.assertEqual((self.folder() / "Dolphin.exe").read_text(), "release 1")
 
     def test_seeding_copies_data_never_program_files(self):
         shared = self.tmp / "owner-melonds"
