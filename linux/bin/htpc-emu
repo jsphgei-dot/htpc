@@ -77,7 +77,8 @@ if [ -n "${SteamGameId:-}" ] && [ -n "${DISPLAY:-}" ] && [ -x "$relay" ]; then
 fi
 
 # The suite's own copy of the emulator, with the folder access the suite gives it, and the owner's copy only while an
-# older suite's install has not been replaced yet. The flatpak run options come before the app and its own after it
+# older suite's install has not been replaced yet. The flatpak run options come before the app and its own after it.
+# Never exec it, since this shell has to outlive the game for the couch fixes to reset the screens and sync the saves
 app=""
 before=()
 after=()
@@ -91,15 +92,37 @@ for arg in "$@"; do
     fi
 done
 access="$HOME/.local/share/htpc-suite/flatpak-access/$app"
-if [ -n "$app" ] && [ -f "$access" ] && info=$(flatpak info --installation=htpc-suite -m "$app" 2>/dev/null); then
+# Flatpak can pick a branch only the owner's copy has, so the branch is always named. The patched Azahar is master
+branch=$(flatpak list --installation=htpc-suite --app --columns=application,branch 2>/dev/null |
+    awk -v a="$app" '$1 == a {b = $2; if (b == "master") exit} END {if (b) print b}')
+branch_flag=()
+[ -n "$branch" ] && branch_flag=("--branch=$branch")
+if [ -n "$app" ] && [ -f "$access" ] && info=$(flatpak info --installation=htpc-suite -m "$app" $branch 2>/dev/null); then
     mapfile -t flags < "$access"
     command=$(sed -n 's/^command=//p' <<< "$info" | head -n 1)
     # The suite's settings profile, set inside the sandbox since Flatpak sets XDG_CONFIG_HOME over an --env flag
     if [ -d "$HOME/.var/app/$app/htpc/config" ] && [ -n "$command" ]; then
         # shellcheck disable=SC2016 # Expanded inside the sandbox
-        exec flatpak run --installation=htpc-suite "${flags[@]}" "${before[@]}" --command=sh "$app" \
+        flatpak run --installation=htpc-suite "${branch_flag[@]}" "${flags[@]}" "${before[@]}" --command=sh "$app" \
             -c 'export XDG_CONFIG_HOME="$HOME/.var/app/$FLATPAK_ID/htpc/config"; exec "$@"' sh "$command" "${after[@]}"
+        exit $?
     fi
-    exec flatpak run --installation=htpc-suite "${flags[@]}" "$@"
+    flatpak run --installation=htpc-suite "${branch_flag[@]}" "${flags[@]}" "$@"
+    exit $?
 fi
-exec flatpak run "$@"
+# With no copy of the suite's, the owner's copy runs on the suite's settings profile, which leaves the owner's own
+# config alone. Flatpak needs the installation and branch named when the owner has more than one
+if [ -n "$app" ] && [ -d "$HOME/.var/app/$app/htpc/config" ]; then
+    read -r scope owner_branch < <(flatpak list --app --columns=application,branch,installation 2>/dev/null |
+        awk -F '\t' -v a="$app" '$1 == a && $3 ~ /^(user|system)$/ && (!b || $2 == "master") {b = $2; s = $3} END {if (b) print s, b}')
+    if [ -n "${owner_branch:-}" ]; then
+        command=$(flatpak info "--$scope" -m "$app" "$owner_branch" 2>/dev/null | sed -n 's/^command=//p' | head -n 1)
+        if [ -n "$command" ]; then
+            # shellcheck disable=SC2016 # Expanded inside the sandbox
+            flatpak run "--$scope" "--branch=$owner_branch" "${before[@]}" --command=sh "$app" \
+                -c 'export XDG_CONFIG_HOME="$HOME/.var/app/$FLATPAK_ID/htpc/config"; exec "$@"' sh "$command" "${after[@]}"
+            exit $?
+        fi
+    fi
+fi
+flatpak run "$@"

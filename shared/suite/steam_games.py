@@ -196,12 +196,23 @@ def local_id(appid):
     return (zlib.crc32(f"linux:{appid}".encode()) & 0xFFFFFFFF) | 0x80000000
 
 
+OWN_INSTALLATION = "--installation=htpc-suite"
+
+
 # Builds the shortcuts this machine can run as appid to shortcut fields plus the art pins
 def wanted(m):
     values = template_values(m)
     specs = [x.get(PLATFORM, {}) for x in [*m["app"], *m["systems"].values()]]
     flatpaks = installed_flatpaks() if any(s.get("flatpak") for s in specs) else set()
     runnable = lambda spec: spec and spec.get("flatpak", "") in flatpaks | {""}
+    own = installed_flatpaks(OWN_INSTALLATION) if any(OWN_INSTALLATION in s.get("options", "") for s in specs) else set()
+
+    # A shortcut naming the suite's copy runs the owner's until the suite has its own, so it never points at nothing
+    def own_or_owners(spec):
+        if OWN_INSTALLATION in spec.get("options", "") and spec.get("flatpak") not in own:
+            return {**spec, "options": spec["options"].replace(f'"{OWN_INSTALLATION}" ', "")}
+        return spec
+
     out = {}
     for g in m["game"]:
         system = m["systems"].get(g["system"], {})
@@ -222,7 +233,7 @@ def wanted(m):
         spec = a.get(PLATFORM)
         if not runnable(spec):
             continue
-        entry = shortcut(a, spec, values, a.get("category", ""))
+        entry = shortcut(a, own_or_owners(spec), values, a.get("category", ""))
         if entry:
             # AntiMicroX only sees the controller while Steam Input leaves it alone
             if "-AntiMicroX" in entry["fields"]["LaunchOptions"]:

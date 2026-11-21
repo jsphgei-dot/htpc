@@ -306,11 +306,13 @@ helper() {
 install_azahar_release() {
     # Only the suite's own copy, never one the owner installed. Flatpak asks for a password for any bundle install into
     # a system wide installation, so the root helper installs it
-    flatpak info --installation=htpc-suite "$AZAHAR_APP" >/dev/null 2>&1 || return 0
+    flatpak list --installation=htpc-suite --app --columns=application 2>/dev/null | grep -qxF "$AZAHAR_APP" || return 0
     gh_ready || { warn "Azahar stays the Flathub build (log in with gh auth login for the patched release)"; return 0; }
     local tag dir
     tag=$(gh release view --repo "$AZAHAR_REPO" --json tagName --jq .tagName 2>/dev/null) || tag=""
-    if [ -n "$tag" ] && [ "$tag" = "$(cat "$SHARE/azahar-release" 2>/dev/null)" ]; then
+    # The record alone isn't enough, since an older suite's patched build was in the user installation
+    if [ -n "$tag" ] && [ "$tag" = "$(cat "$SHARE/azahar-release" 2>/dev/null)" ] &&
+        flatpak info --installation=htpc-suite "$AZAHAR_APP" master >/dev/null 2>&1; then
         say "Patched Azahar $tag is up to date"
         return 0
     fi

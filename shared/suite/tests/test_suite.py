@@ -425,6 +425,87 @@ class FlatpakOverrides(unittest.TestCase):
         self.assertIn("XDG_CONFIG_HOME", argv[8])
         self.assertEqual(argv[9:], ["sh", "pcsx2-qt", "-batch"])
 
+    @unittest.skipIf(sys.platform == "win32", "htpc-emu is Linux only")
+    def test_htpc_emu_names_the_branch_of_the_suites_copy(self):
+        tmp = Path(tempfile.mkdtemp())
+        bin_dir = tmp / "bin"
+        stub = '#!/bin/sh\ncase "$1" in\n  list) printf "%b" "$BRANCHES"; exit 0 ;;\n  info) exit 0 ;;\nesac\necho "$@"\n'
+        touch(bin_dir / "flatpak", stub)
+        (bin_dir / "flatpak").chmod(0o755)
+        touch(tmp / ".local/share/htpc-suite/flatpak-access/org.azahar_emu.Azahar", "--socket=x11\n")
+        emu = Path(__file__).resolve().parents[3] / "linux/bin/htpc-emu"
+        for listed, branch in (
+            ("org.azahar_emu.Azahar\\tstable\\n", "stable"),
+            ("org.azahar_emu.Azahar\\tmaster\\norg.azahar_emu.Azahar\\tstable\\n", "master"),
+        ):
+            env = {"HOME": str(tmp), "PATH": f"{bin_dir}:/usr/bin:/bin", "BRANCHES": listed}
+            out = subprocess.run(["bash", str(emu), "org.azahar_emu.Azahar"], capture_output=True, text=True, env=env)
+            self.assertEqual(out.stdout.split(), ["run", "--installation=htpc-suite", f"--branch={branch}", "--socket=x11", "org.azahar_emu.Azahar"])
+
+    @unittest.skipIf(sys.platform == "win32", "htpc-emu is Linux only")
+    def test_htpc_emu_runs_the_owners_copy_on_the_suites_profile(self):
+        tmp = Path(tempfile.mkdtemp())
+        bin_dir = tmp / "bin"
+        stub = (
+            '#!/bin/sh\ncase "$1" in\n'
+            '  list) printf "org.azahar_emu.Azahar\\tstable\\tuser\\norg.azahar_emu.Azahar\\tmaster\\tuser\\n"; exit 0 ;;\n'
+            '  info) [ "$2" = --installation=htpc-suite ] && exit 1; echo command=azahar-launcher; exit 0 ;;\n'
+            'esac\nfor a in "$@"; do echo "$a"; done\n'
+        )
+        touch(bin_dir / "flatpak", stub)
+        (bin_dir / "flatpak").chmod(0o755)
+        (tmp / ".var/app/org.azahar_emu.Azahar/htpc/config").mkdir(parents=True)
+        emu = Path(__file__).resolve().parents[3] / "linux/bin/htpc-emu"
+        env = {"HOME": str(tmp), "PATH": f"{bin_dir}:/usr/bin:/bin"}
+        argv = subprocess.run(["bash", str(emu), "org.azahar_emu.Azahar", "game.3ds"], capture_output=True, text=True, env=env).stdout.splitlines()
+        self.assertEqual(argv[:5], ["run", "--user", "--branch=master", "--command=sh", "org.azahar_emu.Azahar"])
+        self.assertIn("XDG_CONFIG_HOME", argv[6])
+        self.assertEqual(argv[7:], ["sh", "azahar-launcher", "game.3ds"])
+
+    def test_a_shortcut_for_the_suites_copy_falls_back_to_the_owners(self):
+        import steam_games
+
+        options = '"run" "--installation=htpc-suite" "--branch=stable" "fun.dragonfly.switchfin"'
+        manifest = {
+            "app": [
+                {"title": "Switchfin", "appid": 1, steam_games.PLATFORM: {"exe": "flatpak", "options": options, "flatpak": "fun.dragonfly.switchfin"}}
+            ],
+            "systems": {},
+            "game": [],
+        }
+        seen = []
+
+        def shortcut(entry, spec, values, category):
+            seen.append(spec["options"])
+            return {"fields": {"LaunchOptions": spec["options"]}}
+
+        for own, expected in ((set(), '"run" "--branch=stable" "fun.dragonfly.switchfin"'), ({"fun.dragonfly.switchfin"}, options)):
+            with (
+                mock.patch.object(steam_games, "template_values", return_value={}),
+                mock.patch.object(steam_games, "shortcut", shortcut),
+                mock.patch.object(steam_games, "installed_flatpaks", side_effect=lambda scope=None: own if scope else {"fun.dragonfly.switchfin"}),
+            ):
+                steam_games.wanted(manifest)
+            self.assertEqual(seen[-1], expected)
+
+    @unittest.skipIf(sys.platform == "win32", "htpc-emu is Linux only")
+    def test_htpc_emu_outlives_the_game_so_the_couch_cleanup_runs(self):
+        tmp = Path(tempfile.mkdtemp())
+        bin_dir = tmp / "bin"
+        touch(bin_dir / "flatpak", '#!/bin/sh\n[ "$1" = info ] && { echo command=melonDS; exit 0; }\nexit 7\n')
+        (bin_dir / "flatpak").chmod(0o755)
+        touch(tmp / ".config/EmuDeck/htpc-couch.sh", "trap 'touch \"$HOME/cleaned\"' EXIT\n")
+        emu = Path(__file__).resolve().parents[3] / "linux/bin/htpc-emu"
+        env = {"HOME": str(tmp), "PATH": f"{bin_dir}:/usr/bin:/bin"}
+        access = tmp / ".local/share/htpc-suite/flatpak-access/net.kuribo64.melonDS"
+        profile = tmp / ".var/app/net.kuribo64.melonDS/htpc/config"
+        for prepare in (lambda: None, lambda: touch(access, "--socket=x11\n"), lambda: profile.mkdir(parents=True)):
+            prepare()
+            (tmp / "cleaned").unlink(missing_ok=True)
+            out = subprocess.run(["bash", str(emu), "net.kuribo64.melonDS"], capture_output=True, text=True, env=env)
+            self.assertEqual(out.returncode, 7)
+            self.assertTrue((tmp / "cleaned").exists())
+
     def test_motion_server_with_a_wrong_checksum_is_not_kept(self):
         import suite_core
 
