@@ -8,7 +8,12 @@
 #
 # Usage: htpc-x11-relay WATCH_PID. Prints the display number it serves, then relays until WATCH_PID exits.
 # File descriptors sent over the connection (DRI3, MIT-SHM) are passed along, so GPU rendering works as before.
+#
+# Nothing here may wait on a full socket. One program holds several X11 connections, and a blocked write for one that
+# isn't being read stops the replies another is waiting for, which froze melonDS (BUG-43). So each direction has its own
+# queue, and a queue that grows past MAX_QUEUED only pauses reading from that one connection.
 import array
+import collections
 import os
 import re
 import selectors
@@ -19,6 +24,18 @@ import sys
 SOCKETS = "/tmp/.X11-unix"
 FIRST, LAST = 60, 99
 MAX_FDS = 64
+MAX_QUEUED = 1 << 22
+
+
+class Side:
+    def __init__(self, sock):
+        sock.setblocking(False)
+        self.sock = sock
+        self.peer = None
+        self.out = collections.deque()
+        self.size = 0
+        self.ended = False
+        self.closed = False
 
 
 def real_socket():
@@ -54,7 +71,7 @@ def alive(pid):
 
 
 def main():
-    watch = int(sys.argv[1])
+    watch_pid = int(sys.argv[1])
     target = real_socket()
     found = target and listen()
     if not found:
@@ -79,48 +96,85 @@ def main():
 
     sel = selectors.DefaultSelector()
     sel.register(lst, selectors.EVENT_READ)
-    peer = {}
 
-    def drop(s):
-        for x in (s, peer.get(s)):
-            if x is None:
-                continue
-            peer.pop(x, None)
-            try:
-                sel.unregister(x)
-            except (KeyError, ValueError):
-                pass
-            x.close()
-
-    def pump(src):
-        dst = peer.get(src)
-        if dst is None:
+    def watch(side):
+        if side.closed:
             return
-        fds = array.array("i")
-        try:
-            data, anc, _, _ = src.recvmsg(1 << 16, socket.CMSG_LEN(MAX_FDS * fds.itemsize))
-        except OSError:
-            return drop(src)
-        for level, kind, d in anc:
-            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
-                fds.frombytes(d[:len(d) - len(d) % fds.itemsize])
-        try:
-            if not data and not fds:
-                return drop(src)
-            if fds:
-                dst.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)])
-            else:
-                dst.sendall(data)
-        except OSError:
-            drop(src)
-        finally:
+        events = selectors.EVENT_WRITE if side.out else 0
+        if not side.ended and side.peer.size < MAX_QUEUED:
+            events |= selectors.EVENT_READ
+        registered = side.sock in sel.get_map()
+        if events and registered:
+            sel.modify(side.sock, events, side)
+        elif events:
+            sel.register(side.sock, events, side)
+        elif registered:
+            sel.unregister(side.sock)
+
+    def drop(side):
+        for x in (side, side.peer):
+            if x.closed:
+                continue
+            x.closed = True
+            if x.sock in sel.get_map():
+                sel.unregister(x.sock)
+            for _, fds in x.out:
+                for fd in fds:
+                    os.close(fd)
+            x.out.clear()
+            x.sock.close()
+
+    # Sends what the socket takes now, and returns False if the connection is gone
+    def flush(side):
+        while side.out:
+            data, fds = side.out[0]
+            try:
+                if fds:
+                    sent = side.sock.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)])
+                else:
+                    sent = side.sock.send(data)
+            except (BlockingIOError, InterruptedError):
+                break
+            except OSError:
+                drop(side)
+                return False
             for fd in fds:
                 os.close(fd)
+            side.size -= sent
+            if sent < len(data):
+                side.out[0] = (data[sent:], array.array("i"))
+            else:
+                side.out.popleft()
+        if not side.out and side.peer.ended:
+            drop(side)
+            return False
+        return True
 
-    while alive(watch):
-        for key, _ in sel.select(timeout=1):
-            s = key.fileobj
-            if s is lst:
+    def pump(side):
+        fds = array.array("i")
+        try:
+            data, anc, _, _ = side.sock.recvmsg(1 << 16, socket.CMSG_LEN(MAX_FDS * fds.itemsize))
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError:
+            return drop(side)
+        for level, kind, d in anc:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                fds.frombytes(d[: len(d) - len(d) % fds.itemsize])
+        if not data and not fds:
+            side.ended = True
+            if side.peer.out:
+                return watch(side)
+            return drop(side)
+        side.peer.out.append((data, fds))
+        side.peer.size += len(data)
+        if flush(side.peer):
+            watch(side.peer)
+            watch(side)
+
+    while alive(watch_pid):
+        for key, mask in sel.select(timeout=1):
+            if key.fileobj is lst:
                 client, _ = lst.accept()
                 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                 try:
@@ -129,11 +183,17 @@ def main():
                     client.close()
                     server.close()
                     continue
-                peer[client], peer[server] = server, client
-                sel.register(client, selectors.EVENT_READ)
-                sel.register(server, selectors.EVENT_READ)
-            else:
-                pump(s)
+                a, b = Side(client), Side(server)
+                a.peer, b.peer = b, a
+                watch(a)
+                watch(b)
+                continue
+            side = key.data
+            if not side.closed and mask & selectors.EVENT_WRITE and flush(side):
+                watch(side)
+                watch(side.peer)
+            if not side.closed and mask & selectors.EVENT_READ:
+                pump(side)
     cleanup()
 
 

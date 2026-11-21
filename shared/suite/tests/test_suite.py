@@ -5196,5 +5196,59 @@ class SeparablePrograms(unittest.TestCase):
         self.assertNotIn(str(owner_ini), es.read_json(record_path))
 
 
+@unittest.skipUnless(os.name == "posix", "the X11 relay is Linux only")
+class X11Relay(unittest.TestCase):
+    # One connection nobody reads must not stop the replies on another, which froze melonDS (BUG-43)
+    def test_unread_connection_does_not_block_others(self):
+        import socket
+        import threading
+
+        relay = Path(__file__).resolve().parents[3] / "linux/bin/htpc-x11-relay"
+        folder = tempfile.mkdtemp(dir="/tmp")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(f"{folder}/X7")
+        server.listen(4)
+
+        def answer(conn):
+            try:
+                while message := conn.recv(4096):
+                    conn.sendall(b"F" * (8 << 20) if message == b"flood" else b"re:" + message)
+            except OSError:
+                pass
+
+        def accept():
+            while True:
+                try:
+                    threading.Thread(target=answer, args=(server.accept()[0],), daemon=True).start()
+                except OSError:
+                    return
+
+        threading.Thread(target=accept, daemon=True).start()
+        boot = (
+            "import importlib.machinery as M, importlib.util as U, sys\n"
+            "l = M.SourceFileLoader('r', sys.argv[1]); s = U.spec_from_loader('r', l); m = U.module_from_spec(s)\n"
+            "l.exec_module(m); m.SOCKETS = sys.argv[2]; sys.argv = ['r', sys.argv[3]]; sys.exit(m.main())\n"
+        )
+        args = [sys.executable, "-I", "-c", boot, str(relay), folder, str(os.getpid())]
+        proc = subprocess.Popen(args, env={**os.environ, "DISPLAY": ":7"}, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(proc.wait, 5)
+        self.addCleanup(proc.terminate)
+        number = proc.stdout.readline().strip()
+        self.addCleanup(proc.stdout.close)
+        clients = []
+        for _ in range(2):
+            client = socket.socket(socket.AF_UNIX)
+            self.addCleanup(client.close)
+            client.settimeout(3)
+            client.connect(f"{folder}/X{number}")
+            clients.append(client)
+        clients[0].sendall(b"flood")
+        time.sleep(0.5)
+        clients[1].sendall(b"ping")
+        self.assertEqual(clients[1].recv(16), b"re:ping")
+
+
 if __name__ == "__main__":
     unittest.main()

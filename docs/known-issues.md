@@ -67,6 +67,10 @@ To test that a game takes controller input, turn on **Virtual test controller** 
 
 Steam's update to its 64 bit client on 13 November 2026 changed how it matches windows to games. It gives a game its layout only while a window of a process it tracks has the focus, and it finds that process from the window's X11 connection (it discards `_NET_WM_PID` 2 from a sandbox as invalid). It registers processes as they start through its launcher, which never reaches the processes inside a Flatpak sandbox. The old 32 bit client gave a running game its layout anyway; the new one gave the Desktop layout (413080). Setting `STEAM_GAME` or `_NET_WM_PID` on the window, or moving the sandbox into Steam's game scope, changed nothing. `htpc-emu` now routes the emulator's X11 connection through `htpc-x11-relay`, a process Steam tracks (`BUG-14`). To check a launch: `~/.local/share/Steam/logs/controller.txt` should show `Queueing activation for controller: N app: <the shortcut's signed appid>`, not 413080.
 
+### melonDS froze and L3 + R3 couldn't close it (Linux)
+
+An emulator holds several X11 connections, and all of them pass through `htpc-x11-relay`. The relay used to wait on a full connection, which stopped the replies on the others, so melonDS froze waiting on XWayland (`BUG-43`). The relay must never wait on one connection. To diagnose a similar freeze, compare the queues in `ss -xnp` and read the emulator's stacks with `gdb`, using `set sysroot /proc/<pid>/root` for a Flatpak.
+
 ### A game showing as playing after it closed (Linux)
 
 Steam's launcher adopts every process the game starts, so the save sync after the game, started with `setsid` by the couch hook, kept the game playing for up to two minutes. The hook now hands that sync to the tray as `play.py` does on Windows (`BUG-15`).
