@@ -1158,7 +1158,8 @@ class WindowsComponents(unittest.TestCase):
             self.assertTrue(spec.portable, key)
         self.assertEqual(core.BY_KEY["vigembus"].spec.kind, "winget")
         kiosk = core.dest_path(core.BY_KEY["youtube-tv-kiosk"].spec.files[0][1])
-        self.assertEqual(kiosk, core.LOCALAPPDATA / "Programs/youtube-tv-kiosk")
+        self.assertEqual(kiosk, core.SHARE / "programs/youtube-tv-kiosk")
+        self.assertEqual(kiosk, core.KIOSK_DIR)
         linux = set(self.load_as("linux").BY_KEY)
         self.assertFalse({"developer-mode", "vigembus"} & linux)
 
@@ -4390,6 +4391,70 @@ class SeparablePrograms(unittest.TestCase):
         with mock.patch.object(self.core, "download", fake_download), self.assertRaises(self.core.SuiteError):
             self.enable(2)
         self.assertEqual((self.folder() / "Dolphin.exe").read_text(), "release 1")
+
+    def kiosk_paths(self):
+        import suite_common
+
+        paths = {
+            "KIOSK_DIR": self.tmp / "share/programs/youtube-tv-kiosk",
+            "KIOSK_DATA": self.tmp / "share/program-data/youtube-tv-kiosk",
+            "KIOSK_OLD_DIR": self.tmp / "Programs/youtube-tv-kiosk",
+            "KIOSK_OLD_DATA": self.tmp / "YouTubeTVKiosk",
+        }
+        for name, path in paths.items():
+            for module in (self.core, suite_common):
+                patcher = mock.patch.object(module, name, path)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+        for target, value in (("WINDOWS", True), ("OWNED", self.tmp / "owned")):
+            patcher = mock.patch.object(self.core, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return paths
+
+    def test_the_suites_kiosk_and_its_data_move_into_the_suites_folders(self):
+        p = self.kiosk_paths()
+        touch(p["KIOSK_OLD_DIR"] / "youtube-tv-kiosk.ps1", "param([string]$DataRoot)")
+        touch(p["KIOSK_OLD_DATA"] / "profile/Default/Cookies", "login")
+        self.core._save_owned({str(p["KIOSK_OLD_DIR"])})
+        with mock.patch.object(self.core, "existed_before", return_value=False):
+            self.assertTrue(self.core.move_kiosk())
+        self.assertFalse(p["KIOSK_OLD_DIR"].exists())
+        self.assertFalse(p["KIOSK_OLD_DATA"].exists())
+        self.assertEqual((p["KIOSK_DATA"] / "profile/Default/Cookies").read_text(), "login")
+        self.assertEqual(self.core._owned(), {str(p["KIOSK_DIR"])})
+        self.assertEqual(self.core.kiosk_data_option(), f'-DataRoot "{p["KIOSK_DATA"]}" ')
+
+    def test_the_kiosk_keeps_its_old_data_until_it_can_be_told_where_the_new_one_is(self):
+        p = self.kiosk_paths()
+        touch(p["KIOSK_OLD_DIR"] / "youtube-tv-kiosk.ps1", "param([string]$UserAgent)")
+        touch(p["KIOSK_OLD_DATA"] / "profile/Default/Cookies", "login")
+        self.core._save_owned({str(p["KIOSK_OLD_DIR"])})
+        with mock.patch.object(self.core, "existed_before", return_value=False):
+            self.core.move_kiosk()
+        # v1.9 would stop at an option it doesn't know, and an empty profile would lose the login
+        self.assertTrue((p["KIOSK_OLD_DATA"] / "profile/Default/Cookies").exists())
+        self.assertFalse(p["KIOSK_DATA"].exists())
+        self.assertEqual(self.core.kiosk_data_option(), "")
+
+    def test_a_kiosk_the_owner_ran_first_keeps_its_data_and_the_suites_starts_from_a_copy(self):
+        p = self.kiosk_paths()
+        touch(p["KIOSK_DIR"] / "youtube-tv-kiosk.ps1", "param([string]$DataRoot)")
+        touch(p["KIOSK_OLD_DATA"] / "profile/Default/Cookies", "theirs")
+        with mock.patch.object(self.core, "existed_before", return_value=True):
+            self.core.move_kiosk()
+        self.assertEqual((p["KIOSK_OLD_DATA"] / "profile/Default/Cookies").read_text(), "theirs")
+        self.assertEqual((p["KIOSK_DATA"] / "profile/Default/Cookies").read_text(), "theirs")
+        self.assertTrue(self.core.kiosk_data_option().startswith("-DataRoot"))
+
+    def test_a_running_kiosk_is_left_where_it_is(self):
+        p = self.kiosk_paths()
+        touch(p["KIOSK_OLD_DIR"] / "youtube-tv-kiosk.exe")
+        self.core._save_owned({str(p["KIOSK_OLD_DIR"])})
+        with mock.patch.object(Path, "rename", side_effect=PermissionError("in use")):
+            self.assertFalse(self.core.move_kiosk())
+        self.assertTrue(p["KIOSK_OLD_DIR"].exists())
+        self.assertEqual(self.core._owned(), {str(p["KIOSK_OLD_DIR"])})
 
     def test_seeding_copies_data_never_program_files(self):
         shared = self.tmp / "owner-melonds"

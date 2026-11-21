@@ -19,6 +19,10 @@ import restart
 from suite_common import (
     CONFIG,
     HOME,
+    KIOSK_DATA,
+    KIOSK_DIR,
+    KIOSK_OLD_DATA,
+    KIOSK_OLD_DIR,
     LOCALAPPDATA,
     NO_WINDOW,
     PROGRAM_DATA,
@@ -27,6 +31,7 @@ from suite_common import (
     download,
     fetch_json,
     installed_flatpaks,
+    kiosk_data_option,
     read_json,
     read_link,
     which,
@@ -579,7 +584,7 @@ COMPONENTS = [
                 ("youtube-tv-kiosk.desktop", ".local/share/applications/youtube-tv-kiosk.desktop", 0o644),
             ),
         ),
-        Spec("kiosk", files=(("youtube-tv-kiosk", "{localappdata}/Programs/youtube-tv-kiosk", 0o755),)),
+        Spec("kiosk", files=(("youtube-tv-kiosk", "{share}/programs/youtube-tv-kiosk", 0o755),)),
         note="Needs Brave and AntiMicroX" + (", with Steam Input set to Forced Off for the shortcut" if WINDOWS else " from Flathub"),
         needs=("Brave.Brave", "AntiMicroX.antimicrox") if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
     ),
@@ -987,6 +992,7 @@ def file_targets(c):
 
 
 def refresh_user_files():
+    moved = move_kiosk()
     owned = _owned()
     for c in file_components():
         if c.spec.settings:
@@ -1005,6 +1011,12 @@ def refresh_user_files():
                 _copy(src, dest, mode)
                 owned.add(str(dest))
     _save_owned(owned)
+    # The kiosk's Start menu entry and Steam shortcut follow it to its new place and data folder
+    kiosk = BY_KEY.get("youtube-tv-kiosk")
+    if moved and kiosk and UserFiles.state(kiosk):
+        Kiosk.add_launcher(kiosk)
+        for problem in repoint_steam():
+            print(f"Couldn't update {problem}")
 
 
 # Brings a newer suite's settings into settings files that are on, keeping whatever people changed since
@@ -2505,7 +2517,7 @@ class Kiosk(UserFiles):
     def add_launcher(c):
         import steam_games
 
-        args = []
+        args = [kiosk_data_option().strip()] if kiosk_data_option() else []
         for flag, exe in (("-BravePath", "brave.exe"), ("-AntiMicroX", "antimicrox.exe")):
             found = steam_games.find_exe(exe)
             if found:
@@ -2517,6 +2529,47 @@ class Kiosk(UserFiles):
         start_menu(c.name).unlink(missing_ok=True)
         super().disable(c)
         remove_own_needs(c)
+
+
+# Moves the kiosk an older suite put in %LOCALAPPDATA%\Programs, and the data the kiosk kept in
+# %LOCALAPPDATA%\YouTubeTVKiosk, into the suite's own folders. Each is one rename on the same drive, which Windows refuses
+# while the kiosk runs, so nothing is half moved and it tries again on the next refresh. True when anything moved
+def move_kiosk():
+    if not WINDOWS:
+        return False
+    moved = False
+    owned = _owned()
+    if str(KIOSK_OLD_DIR) in owned and KIOSK_OLD_DIR.is_dir() and not os.path.lexists(KIOSK_DIR):
+        try:
+            KIOSK_DIR.parent.mkdir(parents=True, exist_ok=True)
+            KIOSK_OLD_DIR.rename(KIOSK_DIR)
+        except OSError:
+            return False
+        owned.discard(str(KIOSK_OLD_DIR))
+        owned.add(str(KIOSK_DIR))
+        _save_owned(owned)
+        moved = True
+    # The data moves only once the kiosk there can be told where it is, and only data the suite's kiosk made. A kiosk
+    # the owner ran before the suite keeps its data, and the suite's kiosk starts from a copy of it
+    if KIOSK_OLD_DATA.is_dir() and not KIOSK_DATA.exists() and "$DataRoot" in _read_text(KIOSK_DIR / "youtube-tv-kiosk.ps1"):
+        KIOSK_DATA.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if existed_before(BY_KEY["youtube-tv-kiosk"]):
+                shutil.copytree(KIOSK_OLD_DATA, KIOSK_DATA)
+            else:
+                KIOSK_OLD_DATA.rename(KIOSK_DATA)
+            moved = True
+        except OSError:
+            # A copy that stopped halfway goes again, so the kiosk keeps its old data until a whole copy is there
+            shutil.rmtree(KIOSK_DATA, ignore_errors=True)
+    return moved
+
+
+def _read_text(path):
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return ""
 
 
 MOTION_RELEASES = "https://api.github.com/repos/v1993/evdevhook2/releases/latest"

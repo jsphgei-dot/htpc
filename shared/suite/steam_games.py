@@ -33,6 +33,7 @@ from suite_common import (
     download,
     expand,
     installed_flatpaks,
+    kiosk_data_option,
     read_json,
     toml_string,
     which,
@@ -168,7 +169,10 @@ def fill(template, values):
 
 
 def template_values(m):
-    return {"launchers": m["launchers"], "home": str(HOME), "localappdata": str(LOCALAPPDATA)}
+    values = {"launchers": m["launchers"], "home": str(HOME), "localappdata": str(LOCALAPPDATA)}
+    if WINDOWS:
+        values["kiosk_data"] = kiosk_data_option()
+    return values
 
 
 def load_manifest(path=MANIFEST):
