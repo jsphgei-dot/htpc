@@ -17,6 +17,7 @@ import dbus
 SRC = Path("/src/linux")
 SUITE_SRC = Path("/src/shared/suite")
 sys.path.insert(0, str(SUITE_SRC))
+import steam_games  # noqa: E402
 import vdf  # noqa: E402
 
 KIOSK_SRC = Path("/youtube-tv-kiosk")
@@ -61,6 +62,8 @@ HAND_ROM = ROMS / "nes/Hand Made.nes"
 STEAM_USER = HOME / ".local/share/Steam/userdata/4242/config"
 GRID = STEAM_USER / "grid"
 WIPEOUT, SMASH, MY_GAME = 2404586707, 2851778552, 2222222222
+# Linux shortcuts the suite places get ids of their own, made from the manifest's
+SUITE_WIPEOUT, SMASH = steam_games.local_id(WIPEOUT), steam_games.local_id(SMASH)
 OLD_WIPEOUT_EXE = '"/old/azahar.sh" "/old/Wipeout 3.cci"'
 WHERE = HOME / "Emulation/roms-share"
 FSTAB_LINE = "//oldserver/ROMs /home/tester/Emulation/roms-share cifs"
@@ -138,6 +141,27 @@ def unit_state(unit, user=False):
 
 def unit_active(unit, user=False):
     return run("systemctl", *(["--user"] if user else []), "is-active", unit).stdout.strip() == "active"
+
+
+SUITE_FLATPAK_CONF = Path("/etc/flatpak/installations.d/htpc-suite.conf")
+
+
+def access(app):
+    try:
+        return (SHARE / "flatpak-access" / app).read_text().split()
+    except OSError:
+        return []
+
+
+def elevator_answers():
+    import socket
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        try:
+            s.connect("/run/htpc-suite/elevator.sock")
+        except OSError:
+            return False
+    return True
 
 
 def flatpak_installed(app):
@@ -245,7 +269,8 @@ def start_display():
         subprocess.Popen(["Xvfb", ":99", "-screen", "0", "1280x800x24"], stderr=subprocess.DEVNULL)
     SNI_LOG.unlink(missing_ok=True)
     SNI_LOG.touch()
-    subprocess.Popen([sys.executable, str(SRC / "tests/e2e/sni_watcher.py"), str(SNI_LOG)])
+    # The stand in tray host needs D-Bus and GLib bindings the suite's own Python doesn't have, and no suite code
+    subprocess.Popen(["/usr/bin/python3", str(SRC / "tests/e2e/sni_watcher.py"), str(SNI_LOG)])
     check(wait_for(lambda: run("xdotool", "getdisplaygeometry").returncode == 0), "virtual display is up")
     bus = dbus.SessionBus()
     check(wait_for(lambda: bus.name_has_owner("org.kde.StatusNotifierWatcher")), "fake tray host is up")
@@ -501,17 +526,26 @@ def phase_cli():
     out = run("bash", str(SRC / "install.sh"), "--list")
     print(out.stdout)
     check(
-        out.returncode == 0 and re.search(r"off\s+dolphin", out.stdout) and re.search(r"on\s+retroarch", out.stdout),
-        "installer lists every part with its state",
+        out.returncode == 0 and re.search(r"off\s+dolphin", out.stdout) and re.search(r"off\s+retroarch", out.stdout),
+        "installer lists every part with its state, and a RetroArch the owner installed isn't the suite's",
     )
 
     out = installer("--enable", "dolphin,melonds,retroarch,emulator-settings,emudeck-couch,phone-screen", "--sgdb-key", "testkey", "--confirmed")
     check(out.returncode == 0, "installer switches on parts by name")
     check(flatpak_installed("org.DolphinEmu.dolphin-emu"), "installer installs Dolphin")
     calls = (HOME / ".flatpak-calls").read_text()
-    check("override --user --filesystem=~/Emulation org.DolphinEmu.dolphin-emu" in calls, "Dolphin gets access to the Emulation folder")
-    check("install --user -y --noninteractive flathub org.libretro.RetroArch" not in calls, "an installed program is not installed again")
-    check("override --user --filesystem=~/Emulation --nosocket=wayland --socket=x11 net.kuribo64.melonDS" in calls, "melonDS runs through XWayland")
+    check(SUITE_FLATPAK_CONF.exists(), "the suite's own Flatpak installation is set up")
+    check(
+        "install --installation=htpc-suite -y --noninteractive flathub org.DolphinEmu.dolphin-emu" in calls,
+        "Dolphin goes into the suite's installation",
+    )
+    check(access("org.DolphinEmu.dolphin-emu") == ["--filesystem=~/Emulation"], "Dolphin gets access to the Emulation folder")
+    check(
+        "install --installation=htpc-suite -y --noninteractive flathub org.libretro.RetroArch" in calls
+        and not any(line.startswith(("override --user", "uninstall --user", "update --user")) for line in calls.splitlines()),
+        "the RetroArch that was already installed is left alone next to the suite's own",
+    )
+    check(access("net.kuribo64.melonDS") == ["--filesystem=~/Emulation", "--nosocket=wayland", "--socket=x11"], "melonDS runs through XWayland")
     check(CEMU.read_text() == (SHARE / "files/emulator-settings/settings.xml").read_text(), "emulator settings placed")
     check(Path(f"{CEMU}{BAK}").read_text() == MY_CEMU, "existing emulator settings kept as a backup")
     check(not CEMU_APPIMAGE.exists() and Path(f"{CEMU_APPIMAGE}{BAK}").exists(), "EmuDeck AppImage moved aside so the flatpak runs")
@@ -585,10 +619,12 @@ def phase_cli():
     found = shortcuts()
     check(found[MY_GAME]["appname"] == "My Game", "a shortcut the suite does not manage is kept")
     check(
-        found[WIPEOUT]["exe"] == f'"{HOME}/.local/bin/htpc-emu"'
-        and found[WIPEOUT]["LaunchOptions"] == f'org.azahar_emu.Azahar "{ROMS}/n3ds/Wipeout 3.cci"',
-        "an existing shortcut is brought in line with the manifest",
+        found[SUITE_WIPEOUT]["appname"] == "Wipeout 3 (Nintendo 3DS)"
+        and found[SUITE_WIPEOUT]["exe"] == f'"{HOME}/.local/bin/htpc-emu"'
+        and found[SUITE_WIPEOUT]["LaunchOptions"] == f'org.azahar_emu.Azahar "{ROMS}/n3ds/Wipeout 3.cci"',
+        "a game gets the suite's own shortcut, named after its collection too since one of the owner's has its name",
     )
+    check(found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE, "a shortcut for the same game that was already there is left alone")
     check(found[SMASH]["appname"] == "Super Smash Bros. for Nintendo 3DS", "a linked game gets its pinned title")
     check(found[SMASH]["tags"] == {"0": "Nintendo 3DS - Azahar (Standalone)"}, "new shortcut sorted into its system")
     check(not any("Mario Kart 64" in s["exe"] for s in found.values()), "no shortcut for a game that is not linked")
@@ -597,13 +633,15 @@ def phase_cli():
         "an unpinned game gets its SteamGridDB match written to the manifest",
     )
     check((GRID / f"{WIPEOUT}p.png").read_text() == "OLD", "art already in Steam is kept")
-    check((GRID / f"{WIPEOUT}_hero.jpg").read_text() == "file art-51971.jpg", "pinned art downloaded")
+    check((GRID / f"{SUITE_WIPEOUT}_hero.jpg").read_text() == "file art-51971.jpg", "pinned art downloaded")
     check((GRID / f"{SMASH}p.png").read_text() == "file art-9991.png", "matched game gets top art")
     check(found[SMASH]["icon"].endswith(f"{SMASH}_icon.png"), "shortcut icon points at its art")
     out = installer("--disable", "steam-games", "--confirmed")
     found = shortcuts()
-    check(out.returncode == 0 and SMASH not in found, "switching shortcuts off removes the ones it added")
-    check(found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE and found[MY_GAME]["appname"] == "My Game", "switching shortcuts off restores the ones it changed")
+    check(out.returncode == 0 and SMASH not in found and SUITE_WIPEOUT not in found, "switching shortcuts off removes the ones it added")
+    check(
+        found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE and found[MY_GAME]["appname"] == "My Game", "switching shortcuts off keeps the ones that were there"
+    )
     check(
         not (GRID / f"{SMASH}p.png").exists() and (GRID / f"{WIPEOUT}p.png").read_text() == "OLD",
         "switching shortcuts off removes its art and keeps the old art",
@@ -760,8 +798,8 @@ def drive_window():
     settle()
     check(flatpak_installed("fun.dragonfly.switchfin"), "install button installs Switchfin")
     check(
-        "install --user -y --noninteractive flathub fun.dragonfly.switchfin" in (HOME / ".flatpak-calls").read_text(),
-        "Switchfin installs per user without root",
+        "install --installation=htpc-suite -y --noninteractive flathub fun.dragonfly.switchfin" in (HOME / ".flatpak-calls").read_text(),
+        "Switchfin installs into the suite's own installation",
     )
     check(row.button.text() == "Installed" and not row.button.isEnabled(), "install button greys out once installed")
     check(row.trash.isVisibleTo(win), "trash icon appears once installed")
@@ -779,6 +817,9 @@ def drive_window():
     settle()
     check(flatpak_installed("fun.dragonfly.switchfin"), "Switchfin installed again")
 
+    # Switchfin's installs went through the root helper, and the elevator they started would answer without asking
+    run("sudo", "pkill", "-f", "/usr/local/share/htpc-suite/elevator.py")
+    check(wait_for(lambda: not elevator_answers()), "the elevator from earlier steps has stopped")
     DENY.touch()
     win.rows["usb-wake"].box.click()
     settle()
@@ -872,6 +913,7 @@ def phase_uninstall():
         "programs the suite installed are removed",
     )
     check(flatpak_installed("org.libretro.RetroArch"), "a program that was already installed is kept")
+    check(not SUITE_FLATPAK_CONF.exists() and not Path("/var/lib/htpc-suite/flatpak").exists(), "the suite's own Flatpak installation is removed")
     check(CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage", "emulator settings and AppImages put back")
     check(EMUDECK.read_text() == "emudeck=1\n" and not (HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "EmuDeck settings put back")
     check(not (HOME / ".local/bin/ds-bottom-screen").exists(), "phone bottom screen scripts removed")
@@ -881,7 +923,7 @@ def phase_uninstall():
     check(run("sudo", "test", "-e", "/etc/htpc-suite/rom-share.cred").returncode != 0, "share login removed")
     found = shortcuts()
     check(set(found) == {MY_GAME, WIPEOUT} and found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE, "Steam shortcuts back how they were")
-    check((GRID / f"{WIPEOUT}p.png").read_text() == "OLD" and not (GRID / f"{WIPEOUT}_hero.jpg").exists(), "Steam art back how it was")
+    check((GRID / f"{WIPEOUT}p.png").read_text() == "OLD" and not (GRID / f"{SUITE_WIPEOUT}_hero.jpg").exists(), "Steam art back how it was")
     check((CONFIG / "rom-links.toml").exists(), "an edited ROM link config is kept")
     check((ROMS / "n3ds/Super Smash Bros. for Nintendo 3DS.cci").is_symlink(), "the linked library is left in place")
     check(HAND_ROM.read_text() == "rom", "hand made ROM files untouched")

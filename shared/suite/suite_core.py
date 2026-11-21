@@ -26,6 +26,7 @@ from suite_common import (
     KIOSK_OLD_DIR,
     LOCALAPPDATA,
     NO_WINDOW,
+    PROFILE,
     PROGRAM_DATA,
     SHARE,
     WINDOWS,
@@ -47,6 +48,12 @@ LEDGER = SHARE / "ledger.json"
 HELPER = str(SHARE / "htpc-suite-helper.ps1") if WINDOWS else "/usr/local/libexec/htpc-suite-helper"
 BACKUP = ".htpc-suite.bak"
 FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+# The suite's own Flatpak installation, which the root helper sets up, so the suite never updates, overrides or removes
+# a copy the owner installs (TODO.md, Keep the suite separable)
+SUITE_FLATPAK = "--installation=htpc-suite"
+SUITE_FLATPAK_CONF = Path("/etc/flatpak/installations.d/htpc-suite.conf")
+# The folder access each program in it gets, passed by htpc-emu on every launch instead of a lasting override
+FLATPAK_ACCESS = SHARE / "flatpak-access"
 BIOS_NOTE = "Needs USB wake from sleep (S3) turned on in your PC's firmware settings (BIOS or UEFI)"
 EMUDECK_NOTE = "Needs EmuDeck for its launchers in ~/Emulation/tools/launchers"
 HOOK_LINE = '[ -f "$HOME/.config/EmuDeck/htpc-couch.sh" ] && . "$HOME/.config/EmuDeck/htpc-couch.sh"  # htpc-suite'
@@ -145,6 +152,16 @@ class Component:
     def program(self):
         return self.group == "Programs"
 
+    # What the suite window shows under the description
+    @property
+    def full_note(self):
+        own = (
+            f"HTPC Suite runs its own copy, so one you install yourself is never updated or removed. Both use the data in ~/.var/app/{self.spec.target}."
+            if self.spec and self.spec.kind == "flatpak"
+            else ""
+        )
+        return " ".join(n for n in (self.note, own) if n)
+
     @property
     def params(self):
         return [p for p in self.spec.params if p.wanted()]
@@ -186,38 +203,49 @@ def own_copy(key, repo, asset, portable, exe="", legacy_winget="", source="githu
 
 DOLPHIN = ".var/app/org.DolphinEmu.dolphin-emu/config/dolphin-emu"
 RETROARCH = ".var/app/org.libretro.RetroArch/config/retroarch"
+# Couch settings go in each emulator's own profile, so they never change the configs the owner uses on the desktop.
+# Saves, BIOS and cores stay in the shared folders the settings name. Cemu keeps the owner's config until its first run
+# with a profile is checked (TODO.md)
+DOLPHIN_PROFILE = PROFILE.format("org.DolphinEmu.dolphin-emu") + "/dolphin-emu"
+RETROARCH_PROFILE = PROFILE.format("org.libretro.RetroArch") + "/retroarch"
 # The bezels the RetroArch settings point at come from EmuDeck's RetroArch setup, which keeps its own copy of them
 EMUDECK_OVERLAYS = ".config/EmuDeck/backend/configs/org.libretro.RetroArch/config/retroarch/overlays/pegasus"
 SETTINGS_FILES = (
-    ("Dolphin.ini", f"{DOLPHIN}/Dolphin.ini", 0o644),
-    ("GCPadNew.ini", f"{DOLPHIN}/GCPadNew.ini", 0o644),
-    ("Hotkeys.ini", f"{DOLPHIN}/Hotkeys.ini", 0o644),
-    ("WiimoteNew.ini", f"{DOLPHIN}/WiimoteNew.ini", 0o644),
-    ("melonDS.toml", ".var/app/net.kuribo64.melonDS/config/melonDS/melonDS.toml", 0o644),
-    ("PCSX2.ini", ".var/app/net.pcsx2.PCSX2/config/PCSX2/inis/PCSX2.ini", 0o600),
-    ("qt-config.ini", ".config/azahar-emu/qt-config.ini", 0o644),
+    ("Dolphin.ini", f"{DOLPHIN_PROFILE}/Dolphin.ini", 0o644),
+    ("GCPadNew.ini", f"{DOLPHIN_PROFILE}/GCPadNew.ini", 0o644),
+    ("Hotkeys.ini", f"{DOLPHIN_PROFILE}/Hotkeys.ini", 0o644),
+    ("WiimoteNew.ini", f"{DOLPHIN_PROFILE}/WiimoteNew.ini", 0o644),
+    ("melonDS.toml", f"{PROFILE.format('net.kuribo64.melonDS')}/melonDS/melonDS.toml", 0o644),
+    ("PCSX2.ini", f"{PROFILE.format('net.pcsx2.PCSX2')}/PCSX2/inis/PCSX2.ini", 0o600),
+    ("qt-config.ini", f"{PROFILE.format('org.azahar_emu.Azahar')}/azahar-emu/qt-config.ini", 0o644),
     ("settings.xml", ".config/Cemu/settings.xml", 0o644),
     ("controller0.xml", ".config/Cemu/controllerProfiles/controller0.xml", 0o644),
     # Full screen with the bezels on the black bars, tuned by hand on the laptop past EmuDeck's own setup
-    ("retroarch.cfg", f"{RETROARCH}/retroarch.cfg", 0o644),
-    ("retroarch-snes.cfg", f"{RETROARCH}/config/Snes9x/snes.cfg", 0o644),
-    ("retroarch-snesna.cfg", f"{RETROARCH}/config/Snes9x/snesna.cfg", 0o644),
-    ("retroarch-nes.cfg", f"{RETROARCH}/config/Mesen/nes.cfg", 0o644),
-    ("retroarch-gba.cfg", f"{RETROARCH}/config/mGBA/gba.cfg", 0o644),
-    ("retroarch-n64.cfg", f"{RETROARCH}/config/Mupen64Plus-Next/n64.cfg", 0o644),
-    ("Snes9x.opt", f"{RETROARCH}/config/Snes9x/Snes9x.opt", 0o644),
-    ("Mesen.opt", f"{RETROARCH}/config/Mesen/Mesen.opt", 0o644),
-    ("mGBA.opt", f"{RETROARCH}/config/mGBA/mGBA.opt", 0o644),
-    ("Mupen64Plus-Next.opt", f"{RETROARCH}/config/Mupen64Plus-Next/Mupen64Plus-Next.opt", 0o644),
+    ("retroarch.cfg", f"{RETROARCH_PROFILE}/retroarch.cfg", 0o644),
+    ("retroarch-snes.cfg", f"{RETROARCH_PROFILE}/config/Snes9x/snes.cfg", 0o644),
+    ("retroarch-snesna.cfg", f"{RETROARCH_PROFILE}/config/Snes9x/snesna.cfg", 0o644),
+    ("retroarch-nes.cfg", f"{RETROARCH_PROFILE}/config/Mesen/nes.cfg", 0o644),
+    ("retroarch-gba.cfg", f"{RETROARCH_PROFILE}/config/mGBA/gba.cfg", 0o644),
+    ("retroarch-n64.cfg", f"{RETROARCH_PROFILE}/config/Mupen64Plus-Next/n64.cfg", 0o644),
+    ("Snes9x.opt", f"{RETROARCH_PROFILE}/config/Snes9x/Snes9x.opt", 0o644),
+    ("Mesen.opt", f"{RETROARCH_PROFILE}/config/Mesen/Mesen.opt", 0o644),
+    ("mGBA.opt", f"{RETROARCH_PROFILE}/config/mGBA/mGBA.opt", 0o644),
+    ("Mupen64Plus-Next.opt", f"{RETROARCH_PROFILE}/config/Mupen64Plus-Next/Mupen64Plus-Next.opt", 0o644),
     # Core overrides that read the pad through SDL so Steam hides the real controller behind its virtual one
-    ("retroarch-core.cfg", f"{RETROARCH}/config/Mesen/Mesen.cfg", 0o644),
-    ("retroarch-core.cfg", f"{RETROARCH}/config/Snes9x/Snes9x.cfg", 0o644),
-    ("retroarch-core.cfg", f"{RETROARCH}/config/Mupen64Plus-Next/Mupen64Plus-Next.cfg", 0o644),
-    ("retroarch-core.cfg", f"{RETROARCH}/config/mGBA/mGBA.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH_PROFILE}/config/Mesen/Mesen.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH_PROFILE}/config/Snes9x/Snes9x.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH_PROFILE}/config/Mupen64Plus-Next/Mupen64Plus-Next.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH_PROFILE}/config/mGBA/mGBA.cfg", 0o644),
     (None, "Applications/pcsx2-Qt.AppImage", 0o755),
     (None, "Applications/azahar.AppImage", 0o755),
     (None, "Applications/Cemu.AppImage", 0o755),
 )
+# Where an older suite placed each settings file, in the configs the owner uses
+OLD_SETTINGS = {
+    rel: ".config/azahar-emu/qt-config.ini" if "azahar" in rel else rel.replace("/htpc/config/", "/config/")
+    for _, rel, _ in SETTINGS_FILES
+    if "/htpc/config/" in rel
+}
 # The program each settings file belongs to, since a running emulator writes its settings back over a merge, and
 # every other one is RetroArch's
 SETTINGS_EMULATOR = {
@@ -470,7 +498,10 @@ COMPONENTS = [
             "Sets Steam Input controllers as players 1 to 4 (1 and 2 on PS2), full screen and no first-run prompts. Only "
             "those settings change, and turning it off restores what they were."
             if WINDOWS
-            else "Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so their flatpaks run"
+            else "Couch games get their own settings in each emulator's ~/.var/app/<app>/htpc folder, so the settings you use on "
+            "the desktop never change, and a setting changed on the desktop doesn't reach the couch. Cemu still uses "
+            "~/.config/Cemu. Turning it off deletes those folders. Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so "
+            "their flatpaks run"
         ),
     ),
     Component(
@@ -586,7 +617,8 @@ COMPONENTS = [
             ),
         ),
         Spec("kiosk", files=(("youtube-tv-kiosk", "{share}/programs/youtube-tv-kiosk", 0o755),)),
-        note="Needs Brave and AntiMicroX" + (", with Steam Input set to Forced Off for the shortcut" if WINDOWS else " from Flathub"),
+        note="Needs Brave and AntiMicroX"
+        + (", with Steam Input set to Forced Off for the shortcut" if WINDOWS else " in the suite's own Flatpak installation"),
         needs=("Brave.Brave", "AntiMicroX.antimicrox") if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
     ),
     Component(
@@ -714,8 +746,9 @@ def installed_winget():
     return {p["PackageIdentifier"] for s in data.get("Sources", []) for p in s.get("Packages", [])}
 
 
+# On Linux only the suite's own Flatpak installation counts, whatever the owner has installed
 def installed_packages():
-    return installed_winget() if WINDOWS else installed_flatpaks()
+    return installed_winget() if WINDOWS else installed_flatpaks(SUITE_FLATPAK)
 
 
 # winget has no machine readable upgrade list, so an id counts when it shows up as a whole word in the table
@@ -788,6 +821,7 @@ def set_state(c, enable, params=None, before=None):
         kind.enable(c, params or {})
     else:
         kind.disable(c)
+        remove_own_needs(c)
     if is_enabled(c) != enable:
         raise SuiteError("the change didn't take effect, so try again")
 
@@ -833,13 +867,21 @@ def install_needs(c):
     for app in missing_needs(c):
         if app in OWN_NEEDS:
             Release.enable(OWN_NEEDS[app], {})
+        elif WINDOWS:
+            Winget.install(app, app)
         else:
-            (Winget if WINDOWS else Flatpak).install(app, app)
+            Flatpak.install(app, app, SUITE_FLATPAK)
     install_tools(c)
 
 
 # The suite's own copies a part needs go with it, keeping their data like any own copy
 def remove_own_needs(c):
+    if not WINDOWS:
+        own = installed_flatpaks(SUITE_FLATPAK)
+        for app in set(c.needs) & own:
+            check(["flatpak", "uninstall", SUITE_FLATPAK, "-y", "--noninteractive", app], f"uninstalling {app}")
+        drop_empty_installation()
+        return
     for app in c.needs:
         if app in OWN_NEEDS and Release.state(OWN_NEEDS[app]):
             Release.disable(OWN_NEEDS[app])
@@ -932,6 +974,9 @@ class UserFiles(Kind):
             elif not enable and c.spec.settings and os.path.lexists(backup):
                 backup.rename(dest)
         _save_owned(owned)
+        if c.spec.settings and not enable:
+            for profile in {HOME / rel.split("/htpc/config/")[0] / "htpc" for _, rel, _ in c.spec.files if "/htpc/config/" in rel}:
+                shutil.rmtree(profile, ignore_errors=True)
         if c.spec.settings:
             _save_base(c, enable)
             if enable:
@@ -1020,12 +1065,37 @@ def refresh_user_files():
             print(f"Couldn't update {problem}")
 
 
+# Moves the settings an older suite placed in the owner's configs into the suite's profiles, keeping what was changed
+# in them since, and gives the owner's configs back what they had before. A file the suite made where there was none
+# stays as it is, since it may be what the owner's desktop runs on now. Each file waits while its emulator runs
+def move_settings(owned):
+    import save_sync
+
+    if WINDOWS:
+        return owned
+    for src_name, rel, mode in SETTINGS_FILES:
+        old = HOME / OLD_SETTINGS.get(rel, rel)
+        if old == HOME / rel or str(old) not in owned or save_sync.emulator_running((SETTINGS_EMULATOR.get(src_name, "retroarch"),)):
+            continue
+        new = HOME / rel
+        if old.is_file() and not new.exists():
+            _copy(old, new, mode)
+        owned.add(str(new))
+        backup = Path(f"{old}{BACKUP}")
+        if os.path.lexists(backup):
+            _remove(old)
+            backup.rename(old)
+        owned.discard(str(old))
+        _save_owned(owned)
+    return owned
+
+
 # Brings a newer suite's settings into settings files that are on, keeping whatever people changed since
 def refresh_settings():
     import save_sync
     import settings_merge
 
-    owned = _owned()
+    owned = move_settings(_owned())
     for c in file_components():
         if not c.spec.settings:
             continue
@@ -1137,97 +1207,121 @@ class Package(Kind):
         return {c.key: c.spec.target in installed for c in components}
 
 
-# Updates are listed per installation, so each app is updated in the one it is installed in
+# The apps in the suite's own installation with an update. Updates of the owner's copies are theirs to take
 def flatpak_updates():
     if not shutil.which("flatpak"):
-        return {}
-    found = {}
-    for scope in ("--user", "--system"):
-        for app in run(["flatpak", "remote-ls", scope, "--updates", "--app", "--columns=application"]).stdout.split():
-            found.setdefault(app, scope)
-    return found
+        return set()
+    return set(run(["flatpak", "remote-ls", SUITE_FLATPAK, "--updates", "--app", "--columns=application"]).stdout.split())
 
 
-OVERRIDE_KEYS = {"filesystem": "filesystems", "socket": "sockets", "share": "shared", "device": "devices"}
+def access_file(spec):
+    return FLATPAK_ACCESS / spec.target
 
 
-# The override flags whose setting is not in the user override file yet
-def missing_overrides(spec):
-    if not spec.overrides:
-        return []
-    have = set()
-    for line in run(["flatpak", "override", "--user", "--show", spec.target]).stdout.splitlines():
-        key, _, values = line.partition("=")
-        have |= {(key, v) for v in values.split(";") if v}
-    wanted = {}
-    for flag in spec.overrides:
-        name, _, value = flag.lstrip("-").partition("=")
-        if name == "talk-name":
-            wanted[flag] = (value, "talk")
-            continue
-        if name.startswith("no"):
-            name, value = name[2:], "!" + value
-        wanted[flag] = (OVERRIDE_KEYS[name], value)
-    return [flag for flag, setting in wanted.items() if setting not in have and not covered(setting, have)]
+def access_text(spec):
+    return "".join(f"{flag}\n" for flag in spec.overrides)
 
 
-# Full host or home access a program already has also reaches the folders under home
-def covered(setting, have):
-    key, value = setting
-    if key != "filesystems" or value.startswith("!"):
+def access_current(spec):
+    try:
+        return access_file(spec).read_text() == access_text(spec)
+    except OSError:
         return False
-    return ("filesystems", "host") in have or (("filesystems", "home") in have and value.startswith(("~/", "xdg-")))
 
 
-def apply_overrides(spec, name):
-    if spec.overrides:
-        check(["flatpak", "override", "--user", *spec.overrides, spec.target], f"setting {name} folder access")
+def write_access(spec):
+    FLATPAK_ACCESS.mkdir(parents=True, exist_ok=True)
+    access_file(spec).write_text(access_text(spec))
 
 
-def update_flatpaks(apps, updates=None):
-    updates = flatpak_updates() if updates is None else updates
-    for app in apps:
-        if app in updates:
-            check(["flatpak", "update", updates[app], "-y", "--noninteractive", app], f"updating {app}")
+# Programs an older suite installed into the user installation before it had its own. Worked out once, before any part
+# is switched on with this suite, so a copy the owner installs later is never taken for one
+def legacy_flatpaks():
+    ledger = read_json(LEDGER)
+    if "flatpak-legacy" not in ledger:
+        user = installed_flatpaks("--user")
+        before = ledger.get("before", {})
+        ledger["flatpak-legacy"] = sorted(
+            c.key for c in AVAILABLE if c.spec.kind == "flatpak" and before.get(c.key) is False and c.spec.target in user
+        )
+        write_json(LEDGER, ledger)
+    return set(ledger["flatpak-legacy"])
+
+
+# The user copy an older suite installed goes, with the access it gave it, once the suite's own copy is in place. Its
+# data in ~/.var/app stays, since both copies use that folder
+def release_legacy(c):
+    ledger = read_json(LEDGER)
+    if c.key not in ledger.get("flatpak-legacy", []):
+        return
+    run(["flatpak", "uninstall", "--user", "-y", "--noninteractive", c.spec.target])
+    run(["flatpak", "override", "--user", "--reset", c.spec.target])
+    ledger["flatpak-legacy"].remove(c.key)
+    write_json(LEDGER, ledger)
+
+
+# The installation goes with the last program in it, runtimes and all
+def drop_empty_installation():
+    if SUITE_FLATPAK_CONF.exists() and not installed_flatpaks(SUITE_FLATPAK):
+        elevate(["disable", "flatpak-installation"])
 
 
 class Flatpak(Package):
     @staticmethod
-    def install(app, name):
-        check(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB], "adding Flathub")
-        check(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", app], f"installing {name}")
+    def install(app, name, scope="--user"):
+        if scope == SUITE_FLATPAK:
+            # The root helper adds Flathub to the installation when it makes it
+            if not SUITE_FLATPAK_CONF.exists():
+                elevate(["enable", "flatpak-installation"])
+        else:
+            check(["flatpak", "remote-add", scope, "--if-not-exists", "flathub", FLATHUB], "adding Flathub")
+        check(["flatpak", "install", scope, "-y", "--noninteractive", "flathub", app], f"installing {name}")
+
+    # A part counts as on while an older suite's copy is all there is, so the next update gives it its own copy
+    @staticmethod
+    def states(components):
+        own = installed_flatpaks(SUITE_FLATPAK)
+        legacy = legacy_flatpaks()
+        return {c.key: c.spec.target in own or c.key in legacy for c in components}
 
     @classmethod
     def enable(cls, c, params):
         s = c.spec
-        cls.install(s.target, c.name)
-        apply_overrides(c.spec, c.name)
+        cls.install(s.target, c.name, SUITE_FLATPAK)
+        write_access(s)
+        release_legacy(c)
         if s.target == "org.libretro.RetroArch":
             restore_overlays()
 
-    # An installed program counts as behind while it has an update or is missing its access settings
+    # An installed program counts as behind while it has an update, its access settings changed or it is still an older
+    # suite's copy
     @classmethod
     def outdated(cls, components):
-        updates, states = flatpak_updates(), cls.states(components)
-        return {c.key for c in components if c.spec.target in updates or (states[c.key] and missing_overrides(c.spec))}
+        updates, own = flatpak_updates(), installed_flatpaks(SUITE_FLATPAK)
+        legacy = legacy_flatpaks()
+        return {c.key for c in components if c.key in legacy or c.spec.target in own and (c.spec.target in updates or not access_current(c.spec))}
+
+    # Only the suite's own copy is ever uninstalled, so a copy the owner has stays whatever happens here
+    @staticmethod
+    def change(c, action):
+        return None
 
     @classmethod
-    def change(cls, c, action):
-        if action == "update" and existed_before(c) and missing_overrides(c.spec):
-            return f"{c.name} was installed before HTPC Suite. Updating it also gives it access to the folders and services HTPC Suite uses with it."
-        return super().change(c, action)
-
-    @staticmethod
-    def update(c):
-        update_flatpaks([c.spec.target])
-        apply_overrides(c.spec, c.name)
+    def update(cls, c):
+        if c.spec.target not in installed_flatpaks(SUITE_FLATPAK):
+            cls.enable(c, {})
+            return
+        if c.spec.target in flatpak_updates():
+            check(["flatpak", "update", SUITE_FLATPAK, "-y", "--noninteractive", c.spec.target], f"updating {c.name}")
+        write_access(c.spec)
 
     @staticmethod
     def disable(c):
-        for scope in ("--user", "--system"):
-            if run(["flatpak", "uninstall", scope, "-y", "--noninteractive", c.spec.target]).returncode == 0:
-                return
-        raise SuiteError(f"uninstalling {c.name} failed")
+        if c.spec.target in installed_flatpaks(SUITE_FLATPAK):
+            check(["flatpak", "uninstall", SUITE_FLATPAK, "-y", "--noninteractive", c.spec.target], f"uninstalling {c.name}")
+        release_legacy(c)
+        access_file(c.spec).unlink(missing_ok=True)
+        drop_empty_installation()
 
 
 class Winget(Package):
@@ -2542,7 +2636,6 @@ class Kiosk(UserFiles):
     def disable(cls, c):
         start_menu(c.name).unlink(missing_ok=True)
         super().disable(c)
-        remove_own_needs(c)
 
 
 # Moves the kiosk an older suite put in %LOCALAPPDATA%\Programs, and the data the kiosk kept in
@@ -3121,7 +3214,7 @@ def needs_outdated(components=None):
 # through winget. A winget copy of a need the suite keeps its own copy of is never upgraded, since it may be the owner's
 def newer_packages():
     if not WINDOWS:
-        return set(flatpak_updates())
+        return flatpak_updates()
     own = {app for app, c in OWN_NEEDS.items() if Release.installed(c) and Release.outdated([c])}
     return own | (upgradable_winget() - set(OWN_NEEDS))
 
@@ -3129,7 +3222,9 @@ def newer_packages():
 def update_needs(c, newer=None):
     install_needs(c)
     if not WINDOWS:
-        update_flatpaks(c.needs)
+        newer = newer_packages() if newer is None else newer
+        for app in set(c.needs) & newer:
+            check(["flatpak", "update", SUITE_FLATPAK, "-y", "--noninteractive", app], f"updating {app}")
         return
     newer = newer_packages() if newer is None else newer
     for app in c.needs:
@@ -3419,6 +3514,7 @@ def reset():
                 KINDS[c.spec.kind].enable(c, {})
             else:
                 KINDS[c.spec.kind].disable(c)
+                remove_own_needs(c)
         except (SuiteError, OSError) as e:
             problems.append(f"{c.name}: {e}")
     release_user_files()

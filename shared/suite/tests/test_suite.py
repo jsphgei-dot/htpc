@@ -319,25 +319,111 @@ class PhoneVnc(unittest.TestCase):
 
 
 class FlatpakOverrides(unittest.TestCase):
-    def missing(self, shown):
+    # A fake flatpak with the apps in each installation, recording every command it runs
+    def fake(self, installs):
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            scope = cmd[2] if len(cmd) > 2 else ""
+            if cmd[1] == "list":
+                return mock.Mock(returncode=0, stdout="\n".join(sorted(installs.get(scope, ()))))
+            if cmd[1] == "install":
+                installs.setdefault(scope, set()).add(cmd[-1])
+            if cmd[1] == "uninstall":
+                installs.get(scope, set()).discard(cmd[-1])
+            return mock.Mock(returncode=0, stdout="")
+
+        return run, calls
+
+    def patched(self, tmp, run, conf=True):
         import suite_core
 
-        spec = suite_core.flatpak("org.azahar_emu.Azahar", "--nofilesystem=xdg-config/PCSX2", *suite_core.XWAYLAND)
-        with mock.patch.object(suite_core, "run", return_value=mock.Mock(returncode=0, stdout=shown)):
-            return suite_core.missing_overrides(spec)
+        touch(tmp / "htpc-suite.conf")
+        return (
+            mock.patch.object(suite_core, "LEDGER", tmp / "ledger.json"),
+            mock.patch.object(suite_core, "FLATPAK_ACCESS", tmp / "access"),
+            mock.patch.object(suite_core, "SUITE_FLATPAK_CONF", tmp / ("htpc-suite.conf" if conf else "none.conf")),
+            mock.patch.object(suite_core.shutil, "which", return_value="flatpak"),
+            mock.patch.object(suite_core, "run", side_effect=run),
+            mock.patch.object(
+                suite_core, "installed_flatpaks", side_effect=lambda scope=None: set(run(["flatpak", "list", scope or ""]).stdout.split())
+            ),
+            mock.patch.object(suite_core, "check", side_effect=lambda cmd, what, **kw: run(cmd)),
+            mock.patch.object(suite_core, "elevate"),
+        )
 
-    def test_program_installed_before_the_suite_lacks_every_setting(self):
-        self.assertEqual(self.missing(""), ["--filesystem=~/Emulation", "--nofilesystem=xdg-config/PCSX2", "--nosocket=wayland", "--socket=x11"])
+    @unittest.skipIf(sys.platform == "win32", "The emulators are flatpaks only on Linux")
+    def test_an_older_suites_user_copy_is_replaced_by_the_suites_own(self):
+        import suite_core
 
-    def test_settings_already_there_are_not_missing(self):
-        shown = "[Context]\nsockets=!wayland;x11;\nfilesystems=!xdg-config/PCSX2;~/Emulation;\n"
-        self.assertEqual(self.missing(shown), [])
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "ledger.json", json.dumps({"before": {"pcsx2": False, "cemu": True}}))
+        installs = {"--user": {"net.pcsx2.PCSX2", "info.cemu.Cemu"}}
+        run, calls = self.fake(installs)
+        pcsx2, cemu = suite_core.BY_KEY["pcsx2"], suite_core.BY_KEY["cemu"]
+        with contextlib.ExitStack() as stack:
+            for p in self.patched(tmp, run):
+                stack.enter_context(p)
+            self.assertEqual(suite_core.Flatpak.states([pcsx2, cemu]), {"pcsx2": True, "cemu": False})
+            self.assertEqual(suite_core.Flatpak.outdated([pcsx2, cemu]), {"pcsx2"})
+            suite_core.Flatpak.update(pcsx2)
+            self.assertEqual(installs[suite_core.SUITE_FLATPAK], {"net.pcsx2.PCSX2"})
+            # The Cemu the owner had before the suite stays theirs
+            self.assertEqual(installs["--user"], {"info.cemu.Cemu"})
+            self.assertIn(["flatpak", "override", "--user", "--reset", "net.pcsx2.PCSX2"], calls)
+            self.assertEqual((tmp / "access/net.pcsx2.PCSX2").read_text().splitlines(), list(pcsx2.spec.overrides))
+            self.assertEqual(suite_core.Flatpak.outdated([pcsx2]), set())
+            self.assertFalse(any(c[:2] == ["flatpak", "override"] and "--reset" not in c for c in calls))
 
-    def test_host_or_home_access_covers_folders_under_home(self):
-        settings = "[Context]\nsockets=!wayland;x11;\nfilesystems=!xdg-config/PCSX2;{};\n"
-        self.assertEqual(self.missing(settings.format("host")), [])
-        self.assertEqual(self.missing(settings.format("home")), [])
-        self.assertEqual(self.missing(settings.format("host:ro")), ["--filesystem=~/Emulation"])
+    @unittest.skipIf(sys.platform == "win32", "The emulators are flatpaks only on Linux")
+    def test_a_copy_the_owner_installs_later_is_never_touched(self):
+        import suite_core
+
+        tmp = Path(tempfile.mkdtemp())
+        installs = {}
+        run, calls = self.fake(installs)
+        pcsx2 = suite_core.BY_KEY["pcsx2"]
+        with contextlib.ExitStack() as stack:
+            for p in self.patched(tmp, run, conf=False):
+                stack.enter_context(p)
+            suite_core.set_state(pcsx2, True)
+            installs["--user"] = {"net.pcsx2.PCSX2"}
+            suite_core.Flatpak.update(pcsx2)
+            self.assertIsNone(suite_core.existing_change(pcsx2, "disable"))
+            suite_core.set_state(pcsx2, False)
+            elevate = suite_core.elevate
+        self.assertEqual(installs, {suite_core.SUITE_FLATPAK: set(), "--user": {"net.pcsx2.PCSX2"}})
+        self.assertFalse(any("--user" in c for c in calls if c[1] in ("install", "uninstall", "override")))
+        # The installation is made for the first program and goes with the last
+        self.assertEqual(elevate.call_args_list[0], mock.call(["enable", "flatpak-installation"]))
+
+    @unittest.skipIf(sys.platform == "win32", "htpc-emu is Linux only")
+    def test_htpc_emu_starts_the_suites_copy_with_its_access(self):
+        tmp = Path(tempfile.mkdtemp())
+        bin_dir = tmp / "bin"
+        touch(bin_dir / "flatpak", '#!/bin/sh\n[ "$1" = info ] && exit 0\necho "$@"\n')
+        (bin_dir / "flatpak").chmod(0o755)
+        touch(tmp / ".local/share/htpc-suite/flatpak-access/net.pcsx2.PCSX2", "--filesystem=~/Emulation\n--socket=x11\n")
+        emu = Path(__file__).resolve().parents[3] / "linux/bin/htpc-emu"
+        env = {"HOME": str(tmp), "PATH": f"{bin_dir}:/usr/bin:/bin"}
+        out = subprocess.run(["bash", str(emu), "--env=a=1", "net.pcsx2.PCSX2", "-batch"], capture_output=True, text=True, env=env)
+        self.assertEqual(
+            out.stdout.split(),
+            ["run", "--installation=htpc-suite", "--filesystem=~/Emulation", "--socket=x11", "--env=a=1", "net.pcsx2.PCSX2", "-batch"],
+        )
+        out = subprocess.run(["bash", str(emu), "info.cemu.Cemu"], capture_output=True, text=True, env=env)
+        self.assertEqual(out.stdout.split(), ["run", "info.cemu.Cemu"])
+        # With the suite's settings profile the emulator's config folder moves to it inside the sandbox
+        touch(bin_dir / "flatpak", '#!/bin/sh\n[ "$1" = info ] && { echo command=pcsx2-qt; exit 0; }\nfor a in "$@"; do echo "$a"; done\n')
+        (tmp / ".var/app/net.pcsx2.PCSX2/htpc/config").mkdir(parents=True)
+        out = subprocess.run(["bash", str(emu), "--env=a=1", "net.pcsx2.PCSX2", "-batch"], capture_output=True, text=True, env=env)
+        argv = out.stdout.splitlines()
+        self.assertEqual(
+            argv[:7], ["run", "--installation=htpc-suite", "--filesystem=~/Emulation", "--socket=x11", "--env=a=1", "--command=sh", "net.pcsx2.PCSX2"]
+        )
+        self.assertIn("XDG_CONFIG_HOME", argv[8])
+        self.assertEqual(argv[9:], ["sh", "pcsx2-qt", "-batch"])
 
     def test_motion_server_with_a_wrong_checksum_is_not_kept(self):
         import suite_core
@@ -385,7 +471,9 @@ class FlatpakOverrides(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         pcsx2, steam = suite_core.BY_KEY["pcsx2"], suite_core.BY_KEY["steam"]
         with mock.patch.object(suite_core, "LEDGER", tmp / "ledger.json"):
-            self.assertIn("installed before HTPC Suite", suite_core.existing_change(pcsx2, "disable"))
+            # The suite only ever removes its own Flatpak copy on Linux
+            if sys.platform == "win32":
+                self.assertIn("installed before HTPC Suite", suite_core.existing_change(pcsx2, "disable"))
             suite_core.remember(pcsx2, False)
             self.assertIsNone(suite_core.existing_change(pcsx2, "disable"))
             with mock.patch.object(suite_core.Steam, "outdated", return_value={"steam"}):
@@ -463,10 +551,6 @@ class FlatpakOverrides(unittest.TestCase):
             mock.patch.object(suite_core, "all_states", return_value={phone.key: True}),
         ):
             self.assertEqual(suite_core.needs_outdated([phone]), {phone.key})
-
-    def test_wayland_left_on_is_missing(self):
-        shown = "[Context]\nsockets=x11;\nfilesystems=~/Emulation;!xdg-config/PCSX2;\nshared=network;\n"
-        self.assertEqual(self.missing(shown), ["--nosocket=wayland"])
 
 
 @unittest.skipIf(sys.platform == "win32", "KWin is Linux only")
@@ -908,6 +992,45 @@ class SteamGames(unittest.TestCase):
         self.assertEqual(list(record["steam_input"]["111"]), [str(new)])
         # Running it again changes nothing
         self.assertEqual(steam_games.move_to_local_ids(account, shortcuts, want, record), 0)
+
+    def test_a_suite_shortcut_named_like_one_of_the_owners_gets_its_collection_after_its_name(self):
+        tmp = Path(tempfile.mkdtemp())
+        account = tmp / "userdata/111"
+        theirs, suite_id, kiosk = 2404586707, steam_games.local_id(2404586707), steam_games.local_id(2499359185)
+        want = {
+            suite_id: {"fields": {"appname": "Wipeout 3", "exe": "emu"}, "collection": "Nintendo 3DS", "category": ""},
+            kiosk: {"fields": {"appname": "youtube-tv-kiosk", "exe": "kiosk"}, "category": ""},
+        }
+        shortcuts = {
+            "0": dict(steam_games.new_entry(theirs, {"category": ""}), appname="WIPEOUT 3", exe="/old/azahar.sh"),
+            "1": dict(steam_games.new_entry(suite_id, {"category": ""}), appname="Wipeout 3 (Nintendo 3DS)", exe="emu"),
+            "2": dict(steam_games.new_entry(kiosk, {"category": ""}), appname="youtube-tv-kiosk", exe="kiosk"),
+        }
+        record = {"shortcuts": {"111": {str(suite_id): {"how": "added"}, str(kiosk): {"how": "added"}}}}
+        named = steam_games.for_account(want, shortcuts, record["shortcuts"]["111"])
+        self.assertEqual(named[suite_id]["fields"]["appname"], "Wipeout 3 (Nintendo 3DS)")
+        self.assertEqual(named[suite_id]["title"], "Wipeout 3")
+        # A shortcut that is the suite's own, or the only one with its name, keeps its name
+        self.assertEqual(named[kiosk]["fields"]["appname"], "youtube-tv-kiosk")
+        self.assertEqual(want[suite_id]["fields"]["appname"], "Wipeout 3")
+        with (
+            mock.patch.object(steam_games, "RECORD", tmp / "record.json"),
+            mock.patch.object(steam_games, "accounts", return_value=[account]),
+            mock.patch.object(steam_games, "wanted", return_value=want),
+            mock.patch.object(steam_games, "load_manifest"),
+        ):
+            steam_games.write_json(tmp / "record.json", record)
+            touch(account / "config/shortcuts.vdf", "")
+            steam_games.write_shortcuts(account / "config/shortcuts.vdf", shortcuts)
+            self.assertEqual(steam_games.stale(), [])
+            # Once the owner's shortcut is gone the label goes too
+            del shortcuts["0"]
+            steam_games.write_shortcuts(account / "config/shortcuts.vdf", shortcuts)
+            self.assertEqual(steam_games.stale(), ["Wipeout 3"])
+        # A labeled stray still moves when its id changes
+        shortcuts["1"]["appid"] = vdf.signed(4001983925)
+        moved = {"shortcuts": {"111": {"4001983925": {"how": "added"}}}}
+        self.assertEqual(steam_games.move_to_local_ids(account, shortcuts, {suite_id: want[suite_id]}, moved), 1)
 
     def test_a_suite_shortcut_under_an_unknown_id_moves_instead_of_getting_a_twin(self):
         tmp = Path(tempfile.mkdtemp())
@@ -2017,18 +2140,19 @@ class Updates(unittest.TestCase):
         importlib.reload(suite_common)
         importlib.reload(suite_core)
 
-    def remote_ls(self, user="", system=""):
-        return lambda cmd, **kw: mock.Mock(returncode=0, stdout=user if "--user" in cmd else system)
-
-    def test_flatpak_updates_remember_their_installation(self):
+    def test_flatpak_updates_come_only_from_the_suites_installation(self):
         core = self.core
+        listed = {core.SUITE_FLATPAK: "net.pcsx2.PCSX2\n", "--user": "com.brave.Browser\n"}
+        fake = lambda cmd, **kw: mock.Mock(returncode=0, stdout=next((v for k, v in listed.items() if k in cmd), ""))
+        with mock.patch.object(core.shutil, "which", return_value="flatpak"), mock.patch.object(core, "run", side_effect=fake):
+            self.assertEqual(core.flatpak_updates(), {"net.pcsx2.PCSX2"})
+        # Only an update of the suite's own copy makes a program behind, never one of the owner's copy
         with (
-            mock.patch.object(core.shutil, "which", return_value="flatpak"),
-            mock.patch.object(core, "run", side_effect=self.remote_ls("com.brave.Browser\n", "net.pcsx2.PCSX2\n")),
-            mock.patch.object(core, "missing_overrides", return_value=[]),
-            mock.patch.object(core, "installed_flatpaks", return_value={"net.pcsx2.PCSX2"}),
+            mock.patch.object(core, "flatpak_updates", return_value={"net.pcsx2.PCSX2"}),
+            mock.patch.object(core, "installed_flatpaks", return_value={"net.pcsx2.PCSX2", "info.cemu.Cemu"}),
+            mock.patch.object(core, "legacy_flatpaks", return_value=set()),
+            mock.patch.object(core, "access_current", return_value=True),
         ):
-            self.assertEqual(core.flatpak_updates(), {"com.brave.Browser": "--user", "net.pcsx2.PCSX2": "--system"})
             self.assertEqual(core.Flatpak.outdated([core.BY_KEY["pcsx2"], core.BY_KEY["cemu"]]), {"pcsx2"})
 
     def test_kiosk_is_behind_when_brave_has_an_update(self):
@@ -2036,13 +2160,13 @@ class Updates(unittest.TestCase):
         kiosk = core.BY_KEY["youtube-tv-kiosk"]
         with (
             mock.patch.object(core, "installed_packages", return_value=set(kiosk.needs)),
-            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}),
+            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser"}),
             mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
         ):
             self.assertEqual(core.needs_outdated([kiosk]), {kiosk.key})
         with (
             mock.patch.object(core, "installed_packages", return_value=set(kiosk.needs)),
-            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--user"}),
+            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser"}),
             mock.patch.object(core, "all_states", return_value={kiosk.key: False}),
         ):
             self.assertEqual(core.needs_outdated([kiosk]), set())
@@ -2052,17 +2176,17 @@ class Updates(unittest.TestCase):
         kiosk = core.BY_KEY["youtube-tv-kiosk"]
         with (
             mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}),
-            mock.patch.object(core, "flatpak_updates", return_value={}),
+            mock.patch.object(core, "flatpak_updates", return_value=set()),
             mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
         ):
             self.assertEqual(core.needs_outdated([kiosk]), {kiosk.key})
         with (
             mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}),
-            mock.patch.object(core, "flatpak_updates", return_value={}),
+            mock.patch.object(core, "flatpak_updates", return_value=set()),
             mock.patch.object(core.Flatpak, "install") as install,
         ):
             core.update_needs(kiosk)
-        install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox")
+        install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox", core.SUITE_FLATPAK)
 
     def test_the_suite_places_every_extension_file_the_kiosk_launcher_copies(self):
         launcher = Path(__file__).resolve().parents[4] / "youtube-tv-kiosk" / "linux" / "youtube-tv-kiosk.sh"
@@ -2086,7 +2210,7 @@ class Updates(unittest.TestCase):
             mock.patch.object(core.Flatpak, "install") as install,
         ):
             core.set_state(kiosk, True)
-        install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox")
+        install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox", core.SUITE_FLATPAK)
 
     def test_refresh_places_new_files_of_a_part_that_is_on(self):
         core = self.core
@@ -2188,7 +2312,42 @@ class Updates(unittest.TestCase):
             self.assertEqual(Path(f"{dest}{core.BACKUP}").read_text(), "[Old]\nB = 1\n")
             self.assertIn(str(dest), core._owned())
             core.UserFiles.disable(part)
-            self.assertEqual(dest.read_text(), "[Old]\nB = 1\n")
+            # Switching off deletes the suite's profiles, backups and all
+            self.assertFalse(dest.parents[2].exists())
+
+    @unittest.skipIf(sys.platform == "win32", "The settings profiles are Linux only")
+    def test_save_sync_reads_the_save_folders_of_the_settings_profile(self):
+        import save_sync
+
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / ".var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg", 'savefile_directory = "/desktop"\n')
+        with mock.patch.object(save_sync, "HOME", tmp):
+            self.assertEqual(dict((n, r) for n, r, *_ in save_sync.linux_sets())["retroarch"], Path("/desktop"))
+            touch(tmp / ".var/app/org.libretro.RetroArch/htpc/config/retroarch/retroarch.cfg", 'savefile_directory = "/couch"\n')
+            self.assertEqual(dict((n, r) for n, r, *_ in save_sync.linux_sets())["retroarch"], Path("/couch"))
+
+    def test_settings_an_older_suite_placed_move_into_the_profiles(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        ini = ".var/app/net.pcsx2.PCSX2/config/PCSX2/inis/PCSX2.ini"
+        toml = ".var/app/net.kuribo64.melonDS/config/melonDS/melonDS.toml"
+        touch(tmp / ini, "tuned on the couch")
+        touch(tmp / f"{ini}{core.BACKUP}", "the owner's own")
+        touch(tmp / toml, "made by the suite")
+        touch(tmp / "owned", f"{tmp / ini}\n{tmp / toml}\n")
+        with (
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "OWNED", tmp / "owned"),
+            mock.patch("save_sync.emulator_running", side_effect=lambda names: names == ("melonds",)),
+        ):
+            owned = core.move_settings(core._owned())
+            profile = tmp / ".var/app/net.pcsx2.PCSX2/htpc/config/PCSX2/inis/PCSX2.ini"
+            self.assertEqual(profile.read_text(), "tuned on the couch")
+            self.assertEqual((tmp / ini).read_text(), "the owner's own")
+            self.assertFalse(Path(f"{tmp / ini}{core.BACKUP}").exists())
+            self.assertEqual(owned, {str(profile), str(tmp / toml)})
+            # melonDS is running, so its file waits for the next refresh
+            self.assertEqual((tmp / toml).read_text(), "made by the suite")
 
     def test_retroarch_bezels_come_back_from_emudeck_without_replacing_any(self):
         core = self.core
@@ -2207,7 +2366,8 @@ class Updates(unittest.TestCase):
         retroarch = core.BY_KEY["retroarch"]
         with (
             mock.patch.object(core.Flatpak, "install"),
-            mock.patch.object(core, "apply_overrides"),
+            mock.patch.object(core, "write_access"),
+            mock.patch.object(core, "release_legacy"),
             mock.patch.object(core, "restore_overlays") as restore,
         ):
             core.Flatpak.enable(retroarch, {})
@@ -2231,19 +2391,22 @@ class Updates(unittest.TestCase):
             core.place_launchers()
             add.assert_called_once()
 
-    def test_update_takes_needed_flatpaks_from_their_installation(self):
+    def test_update_takes_needed_flatpaks_only_from_the_suites_installation(self):
         core = self.core
         kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        updates = {"com.brave.Browser"}
         with (
             mock.patch.object(core, "installed_packages", return_value=set(kiosk.needs)),
-            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser": "--system"}),
+            mock.patch.object(core, "flatpak_updates", return_value=updates),
             mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
             mock.patch.object(core, "kinds_outdated", return_value=set()),
             mock.patch.object(core, "repoint_steam", return_value=[]),
             mock.patch.object(core, "check") as check,
         ):
             self.assertEqual(core.update([kiosk.key]), [])
-        check.assert_called_once_with(["flatpak", "update", "--system", "-y", "--noninteractive", "com.brave.Browser"], "updating com.brave.Browser")
+        check.assert_called_once_with(
+            ["flatpak", "update", core.SUITE_FLATPAK, "-y", "--noninteractive", "com.brave.Browser"], "updating com.brave.Browser"
+        )
 
     def test_kiosk_checkout_counts_commits_it_is_behind(self):
         core = self.core
@@ -3420,7 +3583,8 @@ class Requirements(unittest.TestCase):
         return pins
 
     def sources(self):
-        skip = {".git", "node_modules", "__pycache__", "dist"}
+        # .claude holds Claude Code state, including worktrees of other branches
+        skip = {".git", ".claude", "node_modules", "__pycache__", "dist"}
         for p in sorted(self.ROOT.rglob("*")):
             if not p.is_file() or skip & set(p.relative_to(self.ROOT).parts) or p.relative_to(self.ROOT).as_posix() in self.VENDORED:
                 continue
@@ -3605,7 +3769,12 @@ class Restarts(unittest.TestCase):
             700: P(700, 1, "bwrap", ["bwrap", "--args", "70", "--", "brave", "--incognito"]),
             701: P(701, 700, "brave", ["/app/brave/brave"]),
         }
-        instances = [(400, "com.brave.Browser"), (500, "io.github.antimicrox.antimicrox"), (600, "com.brave.Browser"), (700, "com.brave.Browser")]
+        instances = [
+            (400, "com.brave.Browser", True),
+            (500, "io.github.antimicrox.antimicrox", True),
+            (600, "com.brave.Browser", True),
+            (700, "com.brave.Browser", True),
+        ]
         return table, instances
 
     def setUp(self):
@@ -3635,8 +3804,26 @@ class Restarts(unittest.TestCase):
         self.assertEqual(sorted(by_root), [200, 700])
         self.assertTrue(by_root[200].game)
         own = by_root[700]
-        self.assertEqual(own.argv, ["flatpak", "run", "--command=brave", "com.brave.Browser", "--incognito"])
+        self.assertEqual(own.argv, ["flatpak", "run", "--installation=htpc-suite", "--command=brave", "com.brave.Browser", "--incognito"])
         self.assertEqual((own.close, own.env), ([701], {"FROM": "1"}))
+
+    def test_a_brave_the_owner_runs_is_never_restarted(self):
+        table, instances = self.kiosk_table()
+        instances = [(pid, app, pid != 700) for pid, app, _ in instances]
+        found = restart.find_linux(restart.Target("Brave", flatpak="com.brave.Browser"), table, instances)
+        self.assertEqual([r.root for r in found], [200])
+
+    @unittest.skipIf(sys.platform == "win32", "reads Linux flatpak instances")
+    def test_flatpak_instances_tell_the_suites_copies_apart(self):
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / ".flatpak/11/info", "[Instance]\napp-path=/var/lib/htpc-suite/flatpak/app/com.brave.Browser/x/files\n")
+        touch(tmp / ".flatpak/22/info", "[Instance]\napp-path=/home/u/.local/share/flatpak/app/com.brave.Browser/x/files\n")
+        ps = "11\t400\tcom.brave.Browser\n22\t700\tcom.brave.Browser\n"
+        with (
+            mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(tmp)}),
+            mock.patch.object(restart.subprocess, "run", return_value=mock.Mock(stdout=ps)),
+        ):
+            self.assertEqual(restart.flatpak_instances(), [(400, "com.brave.Browser", True), (700, "com.brave.Browser", False)])
 
     @unittest.skipIf(sys.platform == "win32", "reads Linux process trees")
     def test_a_desktop_started_kiosk_runs_its_launcher_again_above_the_wrapper(self):

@@ -460,6 +460,24 @@ purge_rom_share() {
     systemctl daemon-reload
 }
 
+# The suite's own Flatpak installation, so the programs it installs never replace or change the owner's copies. Flathub
+# is added here since a user can't add a remote to a system wide installation without a password
+FLATPAK_CONF=/etc/flatpak/installations.d/htpc-suite.conf
+FLATPAK_DIR=/var/lib/htpc-suite/flatpak
+
+flatpak_installation() {
+    if [ "$1" = enable ]; then
+        mkdir -p /etc/flatpak/installations.d "$FLATPAK_DIR"
+        printf '[Installation "htpc-suite"]\nPath=%s\nDisplayName=HTPC Suite\nStorageType=harddisk\n' "$FLATPAK_DIR" > "$FLATPAK_CONF"
+        flatpak remote-add --installation=htpc-suite --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    elif [ -e "$FLATPAK_CONF" ]; then
+        flatpak uninstall --installation=htpc-suite --all -y --noninteractive || true
+        rm -f "$FLATPAK_CONF"
+        rm -rf "$FLATPAK_DIR"
+        rmdir --ignore-fail-on-non-empty /var/lib/htpc-suite 2>/dev/null || true
+    fi
+}
+
 case "${1:-}" in
     enable|disable)
         case "${2:-}" in
@@ -477,6 +495,7 @@ case "${1:-}" in
             decky-panel) if [ "$1" = enable ]; then place_decky; else unplace_decky; fi ;;
             decky-loader) decky_loader "$1" ;;
             steam) steam_package "$1" ;;
+            flatpak-installation) flatpak_installation "$1" ;;
             *) echo "unknown component: ${2:-}" >&2; exit 2 ;;
         esac
         ;;
@@ -512,6 +531,11 @@ case "${1:-}" in
         fi
         ;;
     heal-share) heal_share ;;
+    # A Flatpak bundle the installer downloaded, only ever into the suite's own installation
+    flatpak-bundle)
+        [ -f "${2:-}" ] && [ "${2##*.}" = flatpak ] && [ -e "$FLATPAK_CONF" ] || { echo "not a bundle for the suite's installation: ${2:-}" >&2; exit 2; }
+        flatpak install --installation=htpc-suite -y --noninteractive --reinstall --bundle "$2"
+        ;;
     # The elevator runs these same actions for one user after one password, until it sits idle for a while
     serve) exec /usr/bin/python3 -I "$SHARE/elevator.py" "${PKEXEC_UID:-${SUDO_UID:-}}" ;;
     purge)
@@ -524,6 +548,7 @@ case "${1:-}" in
         if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null; then (unplace_decky) || true; fi
         rm -f "$OWNED"
         purge_rom_share
+        flatpak_installation disable
         reload_udev
         ;;
     *) echo "unknown action: ${1:-}" >&2; exit 2 ;;

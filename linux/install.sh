@@ -285,9 +285,20 @@ fetch_kiosk_release() {
     return 1
 }
 
+# From the tray this goes through the elevator, so it shares the one password prompt with every other system step
+helper() {
+    if [ "$from_tray" = 1 ]; then
+        "$python" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import suite_core; suite_core.elevate(sys.argv[2:])' "$SHARE" "$@"
+    else
+        sudo "$HELPER" "$@"
+    fi
+}
+
 # Puts the latest patched Azahar release in place of Flathub Azahar once the Azahar part has installed it
 install_azahar_release() {
-    flatpak info "$AZAHAR_APP" >/dev/null 2>&1 || return 0
+    # Only the suite's own copy, never one the owner installed. Flatpak asks for a password for any bundle install into
+    # a system wide installation, so the root helper installs it
+    flatpak info --installation=htpc-suite "$AZAHAR_APP" >/dev/null 2>&1 || return 0
     gh_ready || { warn "Azahar stays the Flathub build (log in with gh auth login for the patched release)"; return 0; }
     local tag dir
     tag=$(gh release view --repo "$AZAHAR_REPO" --json tagName --jq .tagName 2>/dev/null) || tag=""
@@ -298,7 +309,7 @@ install_azahar_release() {
     dir=$(mktemp -d)
     if [ -n "$tag" ] && say "Installing patched Azahar $tag" &&
         gh release download "$tag" --repo "$AZAHAR_REPO" --pattern azahar-htpc.flatpak --dir "$dir" >/dev/null 2>&1 &&
-        flatpak install --user -y --noninteractive --reinstall --bundle "$dir/azahar-htpc.flatpak" >/dev/null; then
+        helper flatpak-bundle "$dir/azahar-htpc.flatpak" >/dev/null; then
         echo "$tag" > "$SHARE/azahar-release"
     else
         warn "could not get the patched Azahar release, keeping the current Azahar"
@@ -529,12 +540,7 @@ install_suite() {
     # After the refresh, since it also brings new unit files for parts that are on
     systemctl --user daemon-reload
     restart_changed_units "$units_before"
-    # From the tray this goes through the elevator, so it shares the one password prompt with every other system step
-    if [ "$from_tray" = 1 ]; then
-        "$python" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import suite_core; suite_core.elevate(["refresh"])' "$SHARE"
-    else
-        sudo "$HELPER" refresh
-    fi
+    helper refresh
     install_azahar_release
     systemctl --user try-restart l3r3-quit.service
     echo "$new" > "$SHARE/.installed"

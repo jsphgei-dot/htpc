@@ -139,8 +139,13 @@ def which(name):
     return shutil.which(name) or (shutil.which(name, path=saved_path()) if WINDOWS else None)
 
 
-def installed_flatpaks():
+# Every installation, or only the one a scope flag like --user or --installation=NAME names
+# The suite's own settings profile of an emulator flatpak, which htpc-emu points the emulator's config folder at
+PROFILE = ".var/app/{}/htpc/config"
+
+
+def installed_flatpaks(scope=None):
     if not shutil.which("flatpak"):
         return set()
-    out = subprocess.run(["flatpak", "list", "--app", "--columns=application"], capture_output=True, text=True)
+    out = subprocess.run(["flatpak", "list", *([scope] if scope else []), "--app", "--columns=application"], capture_output=True, text=True)
     return set(out.stdout.split())

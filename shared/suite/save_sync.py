@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from suite_common import HOME, LOCALAPPDATA, SHARE, WINDOWS, read_json, read_link, write_json  # noqa: E402
+from suite_common import HOME, LOCALAPPDATA, PROFILE, SHARE, WINDOWS, read_json, read_link, write_json  # noqa: E402
 
 SHARE_LINK = HOME / "Emulation/roms-share"
 REMOTE = SHARE_LINK / "Saves"
@@ -93,11 +93,18 @@ def pcsx2_paths():
         base = es.pcsx2_dir()
         ini = base / "inis/PCSX2.ini"
     else:
-        ini = HOME / ".var/app/net.pcsx2.PCSX2/config/PCSX2/inis/PCSX2.ini"
+        ini = settings("net.pcsx2.PCSX2", "PCSX2/inis/PCSX2.ini")
         if not ini.exists():
             ini = HOME / ".config/PCSX2/inis/PCSX2.ini"
-        base = ini.parent.parent
+        # A folder named relative to the profile is still PCSX2's own folder
+        base = HOME / ".var/app/net.pcsx2.PCSX2/config/PCSX2"
     return ini, folder(conf_value(ini, "MemoryCards"), base, "memcards")
+
+
+# Couch games run on the suite's settings profile when there is one, so its save folders are the ones that sync
+def settings(app, rel, fallback=None):
+    profile = HOME / PROFILE.format(app) / rel
+    return profile if profile.exists() else fallback or HOME / ".var/app" / app / "config" / rel
 
 
 def linux_sets():
@@ -112,20 +119,35 @@ def linux_sets():
         (
             "melonds",
             folder(
-                conf_value(var / "net.kuribo64.melonDS/config/melonDS/melonDS.toml", "SaveFilePath"),
+                conf_value(settings("net.kuribo64.melonDS", "melonDS/melonDS.toml"), "SaveFilePath"),
                 HOME,
                 str(HOME / "Emulation/saves/melonds/saves"),
             ),
             ["*.sav"],
             [],
         ),
-        ("azahar", folder(conf_value(HOME / ".config/azahar-emu/qt-config.ini", "sdmc_directory"), azahar, "sdmc"), *AZAHAR),
+        (
+            "azahar",
+            folder(
+                conf_value(
+                    settings("org.azahar_emu.Azahar", "azahar-emu/qt-config.ini", HOME / ".config/azahar-emu/qt-config.ini"), "sdmc_directory"
+                ),
+                azahar,
+                "sdmc",
+            ),
+            *AZAHAR,
+        ),
         (
             "cemu",
             folder(xml_value(HOME / ".config/Cemu/settings.xml", "mlc_path"), HOME, str(HOME / "Emulation/roms/wiiu/mlc01")) / "usr/save",
             *CEMU,
         ),
-        ("retroarch", folder(conf_value(retroarch / "retroarch.cfg", "savefile_directory"), retroarch, "saves"), ["**"], []),
+        (
+            "retroarch",
+            folder(conf_value(settings("org.libretro.RetroArch", "retroarch/retroarch.cfg"), "savefile_directory"), retroarch, "saves"),
+            ["**"],
+            [],
+        ),
     ]
 
 
