@@ -3287,6 +3287,26 @@ class RomStream(unittest.TestCase):
         self.st.release("/GC ROMs/Melee.iso", fh)
         self.assertFalse(self.st.games["GC ROMs/Melee.iso"].started)
 
+    def test_a_game_list_scan_holding_a_game_open_copies_and_deletes_nothing(self):
+        (self.tmp / "share/GC ROMs/Pikmin.iso").write_bytes(self.data)
+        st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=2 * len(self.data) - 1)
+        melee = self.play(st, "GC ROMs/Melee.iso")
+        fh = st.open("/GC ROMs/Pikmin.iso", os.O_RDONLY)
+        later = __import__("time").time() + 3600
+        with mock.patch.object(self.rs.time, "time", return_value=later):
+            st.read("/GC ROMs/Pikmin.iso", 4096, 0, fh)
+        st.release("/GC ROMs/Pikmin.iso", fh)
+        self.assertFalse(st.games["GC ROMs/Pikmin.iso"].started)
+        self.assertTrue(melee.dir.exists())
+
+    def test_repeated_game_list_scans_do_not_add_up_to_playing(self):
+        with mock.patch.object(self.rs, "START_BYTES", 6000):
+            for _ in range(3):
+                fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+                self.st.read("/GC ROMs/Melee.iso", 4096, 0, fh)
+                self.st.release("/GC ROMs/Melee.iso", fh)
+        self.assertFalse(self.st.games["GC ROMs/Melee.iso"].started)
+
     def test_the_copy_holds_off_while_the_game_waits_on_the_network(self):
         fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
         game = self.st.games["GC ROMs/Melee.iso"]

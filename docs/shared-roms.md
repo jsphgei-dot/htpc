@@ -116,7 +116,7 @@ New games get Steam shortcuts on their own when **Steam game shortcuts** is on, 
 * **Clear cache** beside the checkbox (or in the HTPC Suite panel in Big Picture, which also lists the kept games and their sizes) deletes every kept copy, including the games you chose to keep. A game that is open keeps its copy. An unfinished copy of a game you did not choose is deleted two minutes after its game closes.
 
 * With it on, the ROM links point at `~/Emulation/roms-stream`, a read only mirror of the share served by the `htpc-stream` user service. Switching it off points them back at the share first.
-* A game counts as played after 16 MB was read or a file stayed open 15 seconds, so an emulator scanning its game list never starts a copy. A game is the share entry two levels down, so a Wii U game folder copies as a whole.
+* A game counts as played after 16 MB was read while it stayed open, so an emulator scanning its game list never starts a copy or pushes out kept games, even when the scan holds the files open for a long time. A game is the share entry two levels down, so a Wii U game folder copies as a whole.
 * Before the copy is complete, a read that misses it goes to the share. If the share is gone, that read waits for it to come back (up to 10 minutes) instead of failing, so the game pauses rather than crashes.
 * A game is not copied if that would leave less than 10 GB free. The log is `~/.local/share/htpc-suite/rom-stream.log`.
 

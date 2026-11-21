@@ -21,6 +21,12 @@ Harmless, since wake works, but the unit shows as failed. Details and the fixed 
 
 A capability free copy of the KDE Connect daemon, from the workaround below. No longer needed since Bazzite 44.20260929, and safe to delete.
 
+### Kirby 64 (Wii U, Cemu) doesn't work on Linux
+
+**Linux: not functional. Windows: functional.** The owner stopped debugging this on 2026-11-21, so the cause is unknown.
+
+On `redacted` with Cemu 2.6 the game reaches the Nintendo 64 logo, then stalls for 12 to 30 s at a time and stays near 0 FPS. Little Inferno holds 60 FPS in the same Cemu, so Cemu as a whole works. The relay, the cached game files, Cemu's game list scan and the suite's copy of Cemu are ruled out. A single core run was stopped before it gave a result. To set that mode, use `cpuMode = 1` in the game profile, since this Cemu build ignores the mode's name.
+
 ## Lessons
 
 ### Another PC's shortcut took over the kiosk on the laptop (Linux)
