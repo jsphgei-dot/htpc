@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from suite_common import HOME, NO_WINDOW, WINDOWS
+from suite_common import HOME, NO_WINDOW, WINDOWS, start_outside_job
 
 # How long a program gets to close before it is left running
 CLOSE_WAIT = 30
@@ -332,7 +332,8 @@ def start(r):
                 start_new_session=True,
             )
     elif WINDOWS:
-        subprocess.Popen(r.command, cwd=r.cwd, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+        # Outside Steam's job, or an update run from the Update HTPC Suite shortcut keeps it playing (BUG-21)
+        start_outside_job(r.command, r.cwd)
     else:
         subprocess.Popen(
             r.argv, env=r.env, cwd=r.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True

@@ -3210,11 +3210,17 @@ def source():
     return src
 
 
+# Git's own variables, which git sets for hooks, would point every command at that repo instead of the one given with -C.
+# Unit tests run from the pre-commit hook in a linked worktree once committed into the real repo that way
+GIT_CONTEXT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX")
+
+
 def git(repo, *args):
     exe = which("git")
     if not exe:
         raise SuiteError("git isn't installed, so install it and try again")
-    return check([exe, "-C", repo, *args], f"git {args[0]}", env=dict(os.environ, **GIT_QUIET))
+    env = {k: v for k, v in os.environ.items() if k not in GIT_CONTEXT}
+    return check([exe, "-C", repo, *args], f"git {args[0]}", env={**env, **GIT_QUIET})
 
 
 # Counts the commits in a checkout or on its upstream branch that the installed copy does not have yet
