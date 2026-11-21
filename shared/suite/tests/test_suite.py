@@ -28,6 +28,28 @@ import vdf  # noqa: E402
 restart.find = lambda targets: []
 
 
+# Every temporary folder a test makes goes in one folder removed after the run. Tests that left theirs behind filled
+# the /tmp quota on 21 November 2026, with about 7,800 folders
+_test_tmp = None
+_saved_tmp = None
+
+
+def setUpModule():
+    global _test_tmp, _saved_tmp
+    _saved_tmp = (tempfile.tempdir, os.environ.get("TMPDIR"))
+    _test_tmp = tempfile.TemporaryDirectory(prefix="htpc-tests-", ignore_cleanup_errors=True)
+    tempfile.tempdir = os.environ["TMPDIR"] = _test_tmp.name
+
+
+def tearDownModule():
+    tempfile.tempdir, saved = _saved_tmp
+    if saved is None:
+        os.environ.pop("TMPDIR", None)
+    else:
+        os.environ["TMPDIR"] = saved
+    _test_tmp.cleanup()
+
+
 # Tests never reach the network. On 20 November 2026 a test that didn't mock an update downloaded and installed a real
 # RetroArch into the suite's folder on the PC running the tests, so an unmocked download now fails the test instead
 def _no_network(*args, **kwargs):
