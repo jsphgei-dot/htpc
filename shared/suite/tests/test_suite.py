@@ -3377,6 +3377,18 @@ class SteamInputCheck(unittest.TestCase):
         self.assertIn("layout while playing: Desktop", result)
         self.assertIn("emulator started +31.0s", result)
 
+    # On 20 November 2026 Steam passed through Desktop as melonDS opened, and a banner said the game had no controller
+    def test_a_moment_on_the_desktop_layout_is_no_issue(self):
+        s = self.session("melonDS.exe", r"C:\roms\nds\Pokemon White.nds", gameid=self.WHITE)
+        self.now = 1
+        s.started(4242)
+        self.probe.fg, self.probe.titles = 4242, ["melonDS 1.0"]
+        self.run_for(s, 2)
+        self.steam("controller.txt", "Queueing activation for controller: 0 app: 413080")
+        self.steam("controller.txt", f"Queueing activation for controller: 0 app: {self.sic.layout_id(self.WHITE)}")
+        self.run_for(s, 10)
+        self.assertNotIn("desktop_layout", s.issues)
+
     def test_mario_kart_attached_game_layout(self):
         s = self.session("melonDS.exe", r"C:\roms\nds\Mario Kart DS.nds", gameid=self.KART)
         self.now = 11
@@ -3492,6 +3504,21 @@ class SteamInputCheck(unittest.TestCase):
                     self.assertEqual(self.sic.steam_in_front(), front, name)
         else:
             self.assertFalse(self.sic.steam_in_front())
+
+    # On 20 November 2026 Windows refused SetForegroundWindow and emulators stayed behind a terminal
+    @unittest.skipUnless(sys.platform == "win32", "uses the Windows window calls")
+    def test_a_refused_focus_change_uses_the_call_the_lock_does_not_stop(self):
+        import screens
+
+        for now, calls in ((1, 1), (99, 0)):
+            with (
+                mock.patch.object(screens, "user32") as user32,
+                mock.patch.object(screens, "kernel32"),
+                mock.patch.object(screens, "foreground", return_value=(now, 2)),
+            ):
+                user32.GetWindowThreadProcessId.return_value = 7
+                screens.bring_to_front(99)
+            self.assertEqual(user32.SwitchToThisWindow.call_count, calls)
 
     def test_popup_goes_when_its_game_closes(self):
         s = self.session("melonDS.exe", r"C:\roms\nds\Pokemon White.nds")

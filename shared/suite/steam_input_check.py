@@ -48,6 +48,8 @@ TRACK_GRACE = 20
 LINGER = 20
 # Seconds an emulator's window can be open before never having had the focus counts as an issue
 FOCUS_GRACE = 30
+# Steam passes through the Desktop layout for a moment as a game opens, so only staying on it this long counts as an issue
+DESKTOP_GRACE = 5
 # An emulator with no window this long after starting is probably stuck (Azahar hung 0.23 s into starting on 4 November
 # 2026, with no window, so L3 + R3 couldn't close it and Big Picture sat on its launch screen, whose "B to abort" never
 # reached Steam while another window had the focus). play.py ends it at NO_WINDOW_END, which clears that screen. Every
@@ -210,7 +212,10 @@ class Session:
         self.sync_seconds = None
         self.tracked = None
         self.layouts = []
+        # Each controller's layout right now and when Steam switched it there
+        self.layout_now = {}
         self.focused = False
+        self.focus_since = 0
         self.focus_owner = None
         self.focus_seen = None
         self.window_at = None
@@ -327,6 +332,7 @@ class Session:
             ours = self.gameid and app == layout_id(self.gameid)
             name = "the game's own" if ours else LAYOUTS.get(app, f"app {app}'s")
             self.layouts.append((self.elapsed(), app, self.focused))
+            self.layout_now[m[1]] = (app, self.elapsed())
             self.note(f"Steam switched controller {m[1]} to {name} layout" + (f" while {self.name} had the focus" if self.focused else ""))
             return
         # Anything else about this game, or about Steam Input going on or off, once per session
@@ -347,6 +353,8 @@ class Session:
             if owner != self.focus_owner:
                 self.note(f"focus on {owner}")
                 self.focus_owner = owner
+            if focused and not self.focused:
+                self.focus_since = self.elapsed()
             self.focused = focused
             if focused and self.focus_seen is None:
                 self.focus_seen = self.elapsed()
@@ -380,6 +388,14 @@ class Session:
     # Seconds the emulator has had no window after having one, or 0
     def windowless(self):
         return 0 if self.windowless_since is None else self.elapsed() - self.windowless_since
+
+    # A controller that has stayed on the Desktop layout while the game has the focus. On 20 November 2026 Steam went through
+    # Desktop to the game's own layout within a millisecond as melonDS opened, and the banner said the game had no controller
+    def stuck_on_desktop(self):
+        if not self.focused:
+            return False
+        now = self.elapsed()
+        return any(app == DESKTOP and now - max(since, self.focus_since) >= DESKTOP_GRACE for app, since in self.layout_now.values())
 
     def check(self):
         sync = f" The save sync before the game took {self.sync_seconds:.0f}s." if self.sync_seconds else ""
@@ -436,7 +452,7 @@ class Session:
                     "If it keeps happening, look in play.log for what had the focus.",
                 ],
             )
-        if "desktop_layout" not in self.issues and any(app == DESKTOP and focused for _, app, focused in self.layouts):
+        if "desktop_layout" not in self.issues and self.stuck_on_desktop():
             if self.sdl():
                 self.issue(
                     "desktop_layout",
