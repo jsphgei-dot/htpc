@@ -2595,6 +2595,11 @@ class Updates(unittest.TestCase):
             self.assertFalse(core.dest_path(kiosk.spec.files[-1][1]).exists())
             self.assertTrue(script.is_symlink())
 
+    # A shutdown prompt on the couch stops L3 + R3 from closing the game (BUG-47)
+    def test_pcsx2_closes_without_a_shutdown_prompt_on_linux(self):
+        ini = Path(__file__).resolve().parents[3] / "linux/emulators/PCSX2.ini"
+        self.assertIn("ConfirmShutdown = false\n", ini.read_text(encoding="utf-8"))
+
     def test_refresh_merges_newer_settings_into_files_that_are_on(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
