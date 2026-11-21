@@ -3603,6 +3603,7 @@ class Requirements(unittest.TestCase):
     def test_the_hook_and_ci_run_these_tests(self):
         hook = (self.ROOT / ".githooks/pre-commit").read_text(encoding="utf-8")
         self.assertIn("unittest discover", hook)
+        self.assertLess(hook.index("unset $(git rev-parse --local-env-vars)"), hook.index("unittest discover"))
         ci = (self.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertIn("unittest discover", ci)
         self.assertIn("--require-hashes -r shared/requirements.txt", ci)
