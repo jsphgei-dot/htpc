@@ -6,6 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
+import bezels
 from suite_common import HOME, LOCALAPPDATA, PROGRAM_DATA, PROGRAMS, SHARE, download, read_json, write_json
 
 RECORD = SHARE / "emulator-settings.json"
@@ -578,6 +579,94 @@ def wanted_cores(manifest):
     return names
 
 
+# The console bezels, in the region picked in the suite window. They are EmuDeck's GPL art, so they are fetched from a
+# fixed commit and checked rather than kept in this repo
+BEZEL_URL = (
+    "https://raw.githubusercontent.com/dragoonDorise/EmuDeck/52258a6544835433c30ff036bfe34cf33e74a6a7"
+    "/configs/org.libretro.RetroArch/config/retroarch/overlays/pegasus/{}"
+)
+BEZEL_FILES = {
+    "nes.cfg": "221e59ff8aa379c75d6af3218730427a1fcd380aed6766e205bfd6375072c89b",
+    "nes.png": "1fd150ee803a06ed02557f205fe47ec2193ef0f3f513a09971d211551c79778a",
+    "famicom.cfg": "a6e24f81ac5aa29285e454ab83e90c16b3b9babefcd160c28fb61497db28f42b",
+    "famicom.png": "fa6c35a5d9b8ff7b17c6e47bf0c527bba3f3413555cfe5d0591f6281e648caab",
+    "snes87.cfg": "a92dc172eeca8c19ed66533bda5b180474d606875cae5cb914dcff5e74bd9e95",
+    "SNES87.png": "7dedf25b6a92f37645563378f3711f66728369d758070e13b14680285c5fb60f",
+    "snes.cfg": "4b791bdd5b2eaae0bd8ed702f76c0d02478992ee358104030c5214bed313c1ae",
+    "snes.png": "02dafaac6c230d29385ed0f652d13aa572dacb22c77fc12a78bf1f475c12f36d",
+    "N64.cfg": "1c85fd4bb8c5699508daeb3b1ffd7431c40972579cc1ab4ebb3abab6e48db8da",
+    "n64.png": "253d920996914824a8a9f0a9bbf328ce263ea8878fd24b22448a93b133e2af53",
+}
+
+
+# Where RetroArch reads core overrides, which can be moved in its settings
+def retroarch_config_dir(cfg):
+    text = cfg.read_text(encoding="utf-8-sig") if cfg.exists() else ""
+    value = (read_value(text, None, "rgui_config_directory", "cfg") or "").strip().strip('"')
+    if not value or value == "default":
+        return cfg.parent / "config"
+    if value.startswith((":\\", ":/")):
+        return cfg.parent / value[2:]
+    return Path(value)
+
+
+def _sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# Keeps the art in its own folder so an overlay the owner added is never replaced or removed
+def fetch_bezel(name, folder, record):
+    dest = folder / name
+    if dest.exists() and _sha256(dest) == BEZEL_FILES[name]:
+        return
+    part = folder / f"{name}.download"
+    download(BEZEL_URL.format(name), part)
+    if _sha256(part) != BEZEL_FILES[name]:
+        part.unlink()
+        raise ValueError(f"{name} doesn't match its checksum")
+    os.replace(part, dest)
+    if str(dest) not in record.setdefault("bezels", []):
+        record["bezels"].append(str(dest))
+
+
+# One override per core, so a game with no bezel is untouched. A failed download leaves that system as it was and is
+# tried again the next time the settings are checked
+def bezel_files(cfg, record):
+    prefs = bezels.read_prefs()
+    folder = cfg.parent / "overlays/htpc-suite"
+    config = retroarch_config_dir(cfg)
+    files, record["bezels_pending"] = [], False
+    for core, regions in bezels.ART.items():
+        own = config / core / f"{core}.cfg"
+        if prefs["on"]:
+            overlay, image = regions[prefs["region"]][:2]
+            try:
+                fetch_bezel(overlay, folder, record)
+                fetch_bezel(image, folder, record)
+            except (OSError, ValueError) as e:
+                record["bezels_pending"] = True
+                print(f"  RetroArch bezel for {core} not fetched: {e}")
+                continue
+        keys = {(None, k): v for k, v in bezels.wanted(core, prefs, folder.as_posix()).items()}
+        targets = bezels.overrides(config / core)
+        if own not in targets and (prefs["on"] or own.exists()):
+            targets.insert(0, own)
+        files += [(path, "cfg", keys) for path in targets]
+    return files
+
+
+# Applies a new region or the bezel checkbox straight away, keeping the values to put back when the part is turned off
+def apply_bezels():
+    record = read_json(RECORD)
+    if not record.get("on") or "retroarch.exe" not in record.get("emulators", []):
+        return
+    for path, style, wanted in bezel_files(retroarch_files()[0][0], record):
+        patch_file(path, style, wanted, record)
+    write_json(RECORD, record)
+    if record["bezels_pending"]:
+        raise OSError("the art couldn't be downloaded, so it will be tried again later")
+
+
 # Everything together -------------------------------------------------------------------------------------------------
 
 EXES = ("Dolphin.exe", "pcsx2-qt.exe", "retroarch.exe", "melonDS.exe", "azahar.exe", "Cemu.exe")
@@ -595,7 +684,9 @@ def wanted_stamp():
 # Emulators installed since the settings were applied still need theirs, and so does every one after a suite update
 def missing(find_exe):
     record = read_json(RECORD)
-    return record.get("on", False) and bool(set(installed(find_exe)) - set(record.get("emulators", [])) or record.get("stamp") != wanted_stamp())
+    return record.get("on", False) and bool(
+        set(installed(find_exe)) - set(record.get("emulators", [])) or record.get("stamp") != wanted_stamp() or record.get("bezels_pending", False)
+    )
 
 
 # Emulators that aren't installed are skipped, and each one is set up the next time this runs after it is
@@ -608,7 +699,8 @@ def apply(find_exe, manifest, bios=None):
     if find_exe("pcsx2-qt.exe"):
         files += pcsx2_files(bios)
     if find_exe("retroarch.exe"):
-        files += retroarch_files()
+        retroarch = retroarch_files()
+        files += retroarch + bezel_files(retroarch[0][0], record)
         fetch_cores(wanted_cores(manifest), record)
     melonds = find_exe("melonDS.exe")
     if melonds:
@@ -651,4 +743,10 @@ def remove():
             restore_file(path, saved)
     for core in record.get("cores", []):
         Path(core).unlink(missing_ok=True)
+    for bezel in record.get("bezels", []):
+        Path(bezel).unlink(missing_ok=True)
+    if record.get("bezels"):
+        folder = Path(record["bezels"][0]).parent
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
     RECORD.unlink(missing_ok=True)

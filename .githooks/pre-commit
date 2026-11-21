@@ -30,6 +30,11 @@ if [ -n "$staged" ]; then
     fi
 fi
 
+# Git gives hooks the paths of this repo. From a linked worktree they are absolute, so the temp repos the tests make
+# would act on this repo instead (BUG-38)
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
 # Includes the Requirements tests, which fail when the code imports a package shared/requirements.txt doesn't pin
 log=$(mktemp)
 # Without git's own variables, which git sets for hooks and which in a linked worktree point at the real repo, so the

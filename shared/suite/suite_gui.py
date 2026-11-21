@@ -16,6 +16,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -344,6 +345,19 @@ class WheelSafeSpinBox(QSpinBox):
             event.ignore()
 
 
+# A list the scroll wheel only changes once it has been clicked, for the same reason
+class WheelSafeComboBox(QComboBox):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def wheelEvent(self, event):
+        if self.hasFocus():
+            super().wheelEvent(event)
+        else:
+            event.ignore()
+
+
 class ScriptRow(QWidget):
     def __init__(self, c, on_toggle):
         super().__init__()
@@ -420,6 +434,33 @@ class ScriptRow(QWidget):
             row.addWidget(auto)
             row.addStretch()
             row.addWidget(self.scan)
+            self.below.append(line)
+        if c.key == "emulator-settings":
+            import bezels
+
+            prefs = bezels.read_prefs()
+            self.bezels_on = QCheckBox("Show console bezels")
+            self.bezels_on.setObjectName(f"{c.key}-bezels")
+            self.bezels_on.setChecked(prefs["on"])
+            self.bezels_on.setToolTip(tip("Shows console art on the black bars in NES, SNES and N64 games. Clear it if the art gets in the way."))
+            self.bezel_region = WheelSafeComboBox()
+            self.bezel_region.setObjectName(f"{c.key}-region")
+            self.bezel_region.setAccessibleName("Console region")
+            for key, name in bezels.REGIONS.items():
+                self.bezel_region.addItem(name, key)
+            self.bezel_region.setCurrentIndex(self.bezel_region.findData(prefs["region"]))
+            self.bezel_region.setEnabled(prefs["on"])
+            self.bezel_region.setToolTip(tip("Which region's consoles the art shows. The N64 has the same art in both. Applies from the next game."))
+            self.bezels_done = Probe()
+            self.bezels_done.finished.connect(self.bezels_changed)
+            self.bezels_on.toggled.connect(self.change_bezels)
+            self.bezel_region.activated.connect(self.change_bezels)
+            line = QWidget()
+            row = QHBoxLayout(line)
+            row.setContentsMargins(26, 0, 0, 0)
+            row.addWidget(self.bezels_on)
+            row.addWidget(self.bezel_region)
+            row.addStretch()
             self.below.append(line)
         if c.key in ("rom-stream", "rom-keep"):
             limit = WheelSafeSpinBox()
@@ -538,6 +579,24 @@ class ScriptRow(QWidget):
             steam_games.NO_AUTO_SCAN.unlink(missing_ok=True)
         else:
             steam_games.NO_AUTO_SCAN.touch()
+
+    # In the background, since a region's art may need downloading
+    def change_bezels(self, *_):
+        on, region = self.bezels_on.isChecked(), self.bezel_region.currentData()
+        self.bezel_region.setEnabled(on)
+
+        def work():
+            try:
+                core.set_bezels(on, region)
+                self.bezels_done.finished.emit("")
+            except core.SuiteError as e:
+                self.bezels_done.finished.emit(str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def bezels_changed(self, error):
+        if error:
+            QMessageBox.warning(self, APP_NAME, error)
 
     def change_sgdb_key(self):
         text, ok = QInputDialog.getText(self, APP_NAME, core.SGDB_KEY.prompt.replace(" (optional, ", " ("), QLineEdit.EchoMode.Password)
