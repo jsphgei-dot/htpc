@@ -3927,7 +3927,8 @@ class Restarts(unittest.TestCase):
             # Someone's own Brave window stays open
             60: P(60, 10, "brave.exe", command="brave.exe"),
         }
-        (r,) = restart.find_windows(restart.kiosk_target(), table)
+        # Named here since kiosk_target() on a Linux test runner looks for the Linux launcher
+        (r,) = restart.find_windows(restart.Target("kiosk", exes=("youtube-tv-kiosk.exe",)), table)
         self.assertEqual((r.root, r.close), (30, [40]))
 
     def test_windows_close_goes_to_the_window_and_taskkill_is_only_for_programs_without_one(self):
