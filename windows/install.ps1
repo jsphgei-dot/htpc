@@ -351,6 +351,13 @@ function Stop-TrayApp {
     return $procs.Count -gt 0
 }
 
+# Starts the tray app outside Steam's job, since an install run from the Update HTPC Suite shortcut is inside it and
+# Steam showed that shortcut as playing for as long as the tray app it restarted ran (BUG-21)
+. (Join-Path $PSScriptRoot 'suite\start-outside-job.ps1')
+function Start-TrayApp {
+    Start-OutsideJob -CommandLine "`"$PyW`" `"$App`" --hidden" -Directory $Share | Out-Null
+}
+
 function Copy-Fresh([string]$From, [string]$To) {
     if (Test-Path -LiteralPath $To) { Remove-Item -LiteralPath $To -Recurse -Force }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $To) | Out-Null
@@ -498,7 +505,7 @@ function Install-Suite {
     }
 
     if (Stop-TrayApp) { Say 'Restarting the running tray app' }
-    Start-Process -FilePath $PyW -ArgumentList "`"$App`" --hidden" -WorkingDirectory $Share
+    Start-TrayApp
     if ($script:Failed) {
         Write-Warning 'Some parts could not be changed, see above'
         exit 1
@@ -547,7 +554,7 @@ if ($Uninstall) {
         Set-Content -LiteralPath (Join-Path $Share 'suite-update.result') -Value $outcome -Encoding UTF8
         $running = Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*htpc_suite.py*' }
         if (-not $running -and (Test-Path -LiteralPath $PyW)) {
-            Start-Process -FilePath $PyW -ArgumentList "`"$App`" --hidden" -WorkingDirectory $Share
+            Start-TrayApp
         }
     }
 } else {

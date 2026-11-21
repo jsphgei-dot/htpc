@@ -84,6 +84,35 @@ def saved_path():
     return os.pathsep.join(parts)
 
 
+CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+
+# Starts a long running program outside any job object this process is in. Steam puts everything a shortcut starts into
+# one job and shows the shortcut as playing until that job is empty, so a program an update from the Update HTPC Suite
+# shortcut started again kept it playing for days (BUG-21). Leaving the job works when the job allows it, and otherwise
+# WMI's Win32_Process.Create starts it, which a system service carries out. Returns the new process id
+def start_outside_job(command, cwd=None):
+    if not WINDOWS:
+        return subprocess.Popen(
+            command, cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ).pid
+    flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB
+    try:
+        return subprocess.Popen(command, cwd=cwd, creationflags=flags).pid
+    except OSError:
+        pass
+    line = command if isinstance(command, str) else subprocess.list2cmdline(command)
+    quote = lambda text: "'" + str(text).replace("'", "''") + "'"  # noqa: E731
+    script = (
+        f"$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = {quote(line)}; "
+        f"CurrentDirectory = {quote(cwd or os.getcwd())} }}; if ($r.ReturnValue -ne 0) {{ exit 1 }}; $r.ProcessId"
+    )
+    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, **NO_WINDOW)
+    if out.returncode != 0 or not out.stdout.strip().isdigit():
+        raise OSError(f"Windows could not start {line}")
+    return int(out.stdout.strip())
+
+
 def which(name):
     return shutil.which(name) or (shutil.which(name, path=saved_path()) if WINDOWS else None)
 

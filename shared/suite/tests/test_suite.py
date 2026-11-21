@@ -4003,6 +4003,76 @@ class TrayCrashReport(unittest.TestCase):
         self.assertIn("DLL load failed", report.call_args.args[0])
 
 
+# On 20 November 2026 the pre-commit hook ran the tests in a linked worktree, git's GIT_DIR from the hook reached the
+# test repos' git commands, and they committed into the real repo and set its user.name to t
+class GitIgnoresHookContext(unittest.TestCase):
+    def test_git_commands_only_use_the_repo_they_are_given(self):
+        import suite_core
+
+        env = {"GIT_DIR": "/real/.git/worktrees/x", "GIT_INDEX_FILE": "/real/index", "GIT_WORK_TREE": "/real", "PATH": "p"}
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(suite_core, "which", return_value="git"),
+            mock.patch.object(suite_core, "check") as check,
+        ):
+            suite_core.git("/tmp/repo", "status")
+        passed = check.call_args.kwargs["env"]
+        self.assertFalse(set(suite_core.GIT_CONTEXT) & set(passed))
+        self.assertEqual(passed["PATH"], "p")
+        self.assertEqual(check.call_args.args[0][:3], ["git", "-C", "/tmp/repo"])
+
+    def test_the_hook_runs_the_tests_without_gits_hook_variables(self):
+        hook = (HERE.parent.parent / ".githooks/pre-commit").read_text()
+        run = hook[hook.index("env -u GIT_DIR") : hook.index("-m unittest")]
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+            self.assertIn(f"-u {name}", run)
+
+
+# Steam puts everything a shortcut starts into one job and shows the shortcut as playing until the job is empty. An
+# update from the Update HTPC Suite shortcut restarted the tray app inside that job, and Steam showed the shortcut as
+# playing for 5 days, from 15 to 20 November 2026 (BUG-21)
+class OutsideSteamsJob(unittest.TestCase):
+    def test_a_program_leaves_the_job_when_it_may(self):
+        import suite_common
+
+        with mock.patch.object(suite_common, "WINDOWS", True), mock.patch.object(suite_common.subprocess, "Popen") as popen:
+            popen.return_value.pid = 42
+            with (
+                mock.patch.object(suite_common.subprocess, "DETACHED_PROCESS", 8, create=True),
+                mock.patch.object(suite_common.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, create=True),
+            ):
+                self.assertEqual(suite_common.start_outside_job(["a.exe"], "C:\\x"), 42)
+        self.assertTrue(popen.call_args.kwargs["creationflags"] & suite_common.CREATE_BREAKAWAY_FROM_JOB)
+
+    def test_a_job_that_forbids_leaving_starts_it_through_wmi(self):
+        import suite_common
+
+        with (
+            mock.patch.object(suite_common, "WINDOWS", True),
+            mock.patch.object(suite_common.subprocess, "DETACHED_PROCESS", 8, create=True),
+            mock.patch.object(suite_common.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, create=True),
+            mock.patch.object(suite_common.subprocess, "Popen", side_effect=PermissionError("access denied")),
+            mock.patch.object(suite_common.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="4321\n")) as run,
+        ):
+            self.assertEqual(suite_common.start_outside_job(["C:\\it's\\a.exe", "--hidden"], "C:\\x"), 4321)
+        script = run.call_args.args[0][-1]
+        self.assertIn("Win32_Process -MethodName Create", script)
+        self.assertIn("C:\\it''s\\a.exe", script)
+
+    def test_programs_an_update_starts_again_leave_the_job(self):
+        r = restart.Running("Kiosk", 1, [1], command='"C:\\k\\youtube-tv-kiosk.exe"', cwd="C:\\k")
+        with mock.patch.object(restart, "WINDOWS", True), mock.patch.object(restart, "start_outside_job") as start:
+            restart.start(r)
+        start.assert_called_once_with('"C:\\k\\youtube-tv-kiosk.exe"', "C:\\k")
+
+    def test_the_installer_starts_the_tray_app_outside_the_job(self):
+        script = installer("windows")
+        self.assertNotRegex(script, r"Start-Process[^\n]*\$PyW")
+        self.assertEqual(script.count("Start-TrayApp\n"), 2)
+        self.assertIn(". (Join-Path $PSScriptRoot 'suite\\start-outside-job.ps1')", script)
+        self.assertIn("Win32_Process -MethodName Create", (HERE.parent.parent / "windows/suite/start-outside-job.ps1").read_text())
+
+
 # On 20 November 2026 winget export left out Brave, so the kiosk looked behind on every check, its update ran
 # winget install, which failed as already installed, and the installer's "HTPC Suite updated" hid that failure
 class KioskUpdateReporting(unittest.TestCase):
