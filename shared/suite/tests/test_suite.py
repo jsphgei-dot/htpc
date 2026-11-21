@@ -666,6 +666,8 @@ class SteamGames(unittest.TestCase):
         with (
             mock.patch.object(steam_games.shutil, "which", return_value=None),
             mock.patch.object(steam_games, "WINDOWS_DIRS", [str(tmp / "links"), str(tmp / "programs")]),
+            # On a PC with the suite's own melonDS installed, that real copy would win over the test's
+            mock.patch.object(steam_games, "PROGRAMS", tmp / "no-suite-programs"),
         ):
             found = steam_games.find_exe("melonDS.exe")
         steam_games.find_exe.cache_clear()
@@ -4258,6 +4260,27 @@ class SeparablePrograms(unittest.TestCase):
             self.enable(1)
         self.assertEqual((self.folder() / "Dolphin.exe").read_text(), "flat")
         self.assertFalse((self.folder() / "d.7z").exists())
+
+    # Cemu 2.6's zip has this file name, and Windows' tar stopped the update on it on 20 November 2026
+    def test_a_zip_with_invisible_marks_in_a_file_name_unpacks_without_tar(self):
+        import zipfile
+
+        archive, dest = self.tmp / "cemu.zip", self.tmp / "unpacked"
+        dest.mkdir()
+        name = "Cemu_2.6/resources/ar/‏‏cemu.mo"
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("Cemu_2.6/Cemu.exe", "exe")
+            z.writestr(name, "translation")
+        with mock.patch.object(self.core, "check", side_effect=AssertionError("a zip must not go through tar")):
+            self.core._unpack(archive, dest, "Cemu")
+        self.assertEqual((dest / "Cemu_2.6/Cemu.exe").read_text(), "exe")
+        self.assertEqual((dest / name).read_text(), "translation")
+
+    def test_a_broken_zip_is_reported_as_a_failed_unpack(self):
+        archive = self.tmp / "broken.zip"
+        archive.write_text("not a zip")
+        with self.assertRaises(self.core.SuiteError):
+            self.core._unpack(archive, self.tmp, "Cemu")
 
     def test_a_release_without_the_program_changes_nothing(self):
         self.enable(1)

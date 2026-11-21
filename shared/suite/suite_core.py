@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1336,6 +1337,20 @@ def _clear_program(folder):
     shutil.rmtree(folder, ignore_errors=True)
 
 
+# Windows' tar exits with an error on a zip entry whose name it can't convert, and Cemu 2.6's zip has one (an Arabic
+# translation with invisible marks in its name), so zips unpack with Python. tar stays for the 7z releases
+def _unpack(archive, dest, name):
+    if archive.suffix.lower() != ".zip":
+        tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/tar.exe"
+        check([str(tar), "-xf", str(archive), "-C", str(dest)], f"unpacking {name}")
+        return
+    try:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(dest)
+    except (zipfile.BadZipFile, OSError) as e:
+        raise SuiteError(f"unpacking {name} failed: {e}")
+
+
 # Moves the folder aside first, which fails while a program in it runs, then drops its data links before deleting, so a
 # running program never loses its data and the data itself is never deleted with the program
 def _remove_program(folder, strict=False):
@@ -1650,8 +1665,7 @@ class Release(Kind):
             if not wanted or wanted[0].lower() != _digest(archive):
                 shutil.rmtree(work, ignore_errors=True)
                 raise SuiteError(f"the {c.name} {version} download didn't match its published checksum, so nothing was changed")
-        tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/tar.exe"
-        check([str(tar), "-xf", str(archive), "-C", str(work)], f"unpacking {c.name}")
+        _unpack(archive, work, c.name)
         archive.unlink(missing_ok=True)
         # Some projects put the program in one top folder of the archive, others put its files at the top
         entries = list(work.iterdir())
