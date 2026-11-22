@@ -11,7 +11,51 @@ from suite_common import HOME, LOCALAPPDATA, PROGRAM_DATA, PROGRAMS, SHARE, down
 
 RECORD = SHARE / "emulator-settings.json"
 APPDATA = Path(os.environ.get("APPDATA") or HOME / "AppData/Roaming")
-DOCUMENTS = HOME / "Documents"
+FOLDER_PROFILE = "{5E6C858F-0E22-4760-9AFE-EA3317B67173}"
+FOLDER_DOCUMENTS = "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}"
+
+
+# A folder as Windows itself reports it, or None when it can't say
+def known_folder(folder_id):
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+
+    guid, path = GUID(), ctypes.c_wchar_p()
+    ole32, shell32 = ctypes.windll.ole32, ctypes.windll.shell32
+    ole32.CLSIDFromString.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(GUID)]
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    ole32.CoTaskMemFree.restype = None
+    shell32.SHGetKnownFolderPath.argtypes = [
+        ctypes.POINTER(GUID),
+        wintypes.DWORD,
+        wintypes.HANDLE,
+        ctypes.POINTER(ctypes.c_wchar_p),
+    ]
+    if ole32.CLSIDFromString(folder_id, ctypes.byref(guid)) != 0:
+        return None
+    if shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(path)) != 0:
+        return None
+    try:
+        return path.value
+    finally:
+        ole32.CoTaskMemFree(path)
+
+
+# Windows lets people move Documents to another drive, and emulators follow that move. The moved folder only counts
+# while HOME is the real profile, so a run with a test HOME can never reach the owner's real files
+def documents_dir(known=known_folder, home=HOME):
+    profile, documents = known(FOLDER_PROFILE), known(FOLDER_DOCUMENTS)
+    if profile and documents and os.path.normcase(os.path.normpath(profile)) == os.path.normcase(os.path.normpath(home)):
+        return Path(documents)
+    return Path(home) / "Documents"
+
+
+DOCUMENTS = documents_dir()
 
 # How each file style writes a key: separator, whether a section is needed, and how a value is quoted
 STYLES = {

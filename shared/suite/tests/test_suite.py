@@ -2138,6 +2138,14 @@ class EmulatorSettings(unittest.TestCase):
         prefs.start()
         self.addCleanup(prefs.stop)
 
+    def test_documents_follows_a_moved_folder_only_for_the_real_profile(self):
+        home, moved = self.tmp / "home", self.tmp / "moved"
+        folders = {self.es.FOLDER_PROFILE: str(home), self.es.FOLDER_DOCUMENTS: str(moved)}
+        self.assertEqual(self.es.documents_dir(folders.get, home), moved)
+        # A test HOME must never resolve to the real Documents folder
+        self.assertEqual(self.es.documents_dir(folders.get, self.tmp / "test-home"), self.tmp / "test-home/Documents")
+        self.assertEqual(self.es.documents_dir(lambda _: None, home), home / "Documents")
+
     def roundtrip(self, name, style, text, wanted):
         path = self.tmp / name
         touch(path, text)
