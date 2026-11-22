@@ -3203,6 +3203,18 @@ class Updates(unittest.TestCase):
         self.assertEqual(self.behind_on(tmp, sh, "stable"), 0)
         self.assertGreater(self.behind_on(tmp, sh, "nightly"), 0)
 
+    def test_leaving_main_is_recorded_for_the_testing_register(self):
+        core = self.core
+        tmp, sh = self.channel_repos()
+        pc = tmp / "old"
+        sh(tmp / "dev", "push", "--quiet", "origin", "nightly:main")
+        core.check(["git", "clone", "--quiet", "-b", "main", str(tmp / "origin.git"), str(pc)], "git clone")
+        record = tmp / "moved-off-main.json"
+        with mock.patch.object(core, "MOVED_OFF_MAIN", record), mock.patch.object(core, "update_channel", return_value="stable"):
+            core.move_to_channel(str(pc))
+        self.assertEqual(sh(pc, "branch", "--show-current"), "stable")
+        self.assertEqual(json.loads(record.read_text())["branch"], "stable")
+
     def test_a_feature_branch_stays_on_its_branch(self):
         core = self.core
         tmp, sh = self.channel_repos()

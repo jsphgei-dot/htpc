@@ -3475,14 +3475,26 @@ def suite_behind():
     return int(git(src["repo"], "rev-list", "--count", target, f"^{src['commit']}").stdout.strip() or 0)
 
 
+# Where a PC notes that it left main, so the next session can mark it in TESTING.md
+MOVED_OFF_MAIN = SHARE / "moved-off-main.json"
+
+
+def record_left_main(repo, branch):
+    commit = git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+    write_json(MOVED_OFF_MAIN, {"date": time.strftime("%Y-%m-%d"), "branch": branch, "commit": commit})
+
+
 def move_to_channel(repo):
     want = channel_move(repo)
     if not want:
         return
+    left_main = git(repo, "branch", "--show-current").stdout.strip() == "main"
     if git(repo, "for-each-ref", "--format=%(refname)", f"refs/heads/{want}").stdout.strip():
         git(repo, "switch", "--quiet", want)
     else:
         git(repo, "switch", "--quiet", "--track", f"origin/{want}")
+    if left_main:
+        record_left_main(repo, want)
 
 
 # The installers note where the kiosk files came from, a git checkout and its commit or a release tag
