@@ -24,6 +24,8 @@ jobs:
           tag=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
           newest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
           [ -n "$tag" ] && [ "$tag" = "$newest" ] || { echo "stable must be on the newest release tag ($newest), found ${tag:-no tag}"; exit 1; }
+          # A backported fix must be merged into main too, or the next release couldn't fast forward from it
+          git merge-base --is-ancestor HEAD origin/main || { echo "merge stable into main in the same push"; exit 1; }
 
   format:
     runs-on: ubuntu-latest
