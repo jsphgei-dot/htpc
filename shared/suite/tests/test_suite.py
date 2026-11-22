@@ -3130,14 +3130,14 @@ class Updates(unittest.TestCase):
         def sh(repo, *args):
             return core.git(str(repo), *args).stdout.strip()
 
-        core.check(["git", "init", "--quiet", "--bare", "-b", "main", str(tmp / "origin.git")], "git init")
+        core.check(["git", "init", "--quiet", "--bare", "-b", "nightly", str(tmp / "origin.git")], "git init")
         for name in ("dev", "pc"):
             core.check(["git", "clone", "--quiet", str(tmp / "origin.git"), str(tmp / name)], "git clone")
             sh(tmp / name, "config", "user.email", "t@t")
             sh(tmp / name, "config", "user.name", "t")
         sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "release")
-        sh(tmp / "dev", "push", "--quiet", "-u", "origin", "main")
-        sh(tmp / "dev", "push", "--quiet", "origin", "main:stable")
+        sh(tmp / "dev", "push", "--quiet", "-u", "origin", "nightly")
+        sh(tmp / "dev", "push", "--quiet", "origin", "nightly:stable")
         sh(tmp / "pc", "pull", "--quiet")
         return tmp, sh
 
@@ -3158,13 +3158,13 @@ class Updates(unittest.TestCase):
             with self.assertRaises(core.SuiteError):
                 core.set_update_channel("beta")
 
-    def test_stable_ignores_main_until_a_release_includes_it(self):
+    def test_stable_ignores_nightly_until_a_release_includes_it(self):
         tmp, sh = self.channel_repos()
         sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "nightly only")
         sh(tmp / "dev", "push", "--quiet")
         self.assertEqual(self.behind_on(tmp, sh, "stable"), 0)
         self.assertEqual(self.behind_on(tmp, sh, "nightly"), 1)
-        sh(tmp / "dev", "push", "--quiet", "origin", "main:stable")
+        sh(tmp / "dev", "push", "--quiet", "origin", "nightly:stable")
         self.assertEqual(self.behind_on(tmp, sh, "stable"), 1)
 
     def test_a_pc_ahead_of_stable_keeps_its_build(self):
@@ -3178,7 +3178,7 @@ class Updates(unittest.TestCase):
         core = self.core
         tmp, sh = self.channel_repos()
         sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "release two")
-        sh(tmp / "dev", "push", "--quiet", "origin", "main", "main:stable")
+        sh(tmp / "dev", "push", "--quiet", "origin", "nightly", "nightly:stable")
         self.assertEqual(self.behind_on(tmp, sh, "stable"), 1)
         with mock.patch.object(core, "CHANNEL_FILE", tmp / "update-channel"):
             core.move_to_channel(str(tmp / "pc"))
@@ -3193,9 +3193,9 @@ class Updates(unittest.TestCase):
         fix = sh(tmp / "dev", "rev-parse", "HEAD")
         sh(tmp / "dev", "switch", "--quiet", "-c", "stable", "--track", "origin/stable")
         sh(tmp / "dev", "cherry-pick", "--allow-empty", "-x", fix)
-        sh(tmp / "dev", "switch", "--quiet", "main")
+        sh(tmp / "dev", "switch", "--quiet", "nightly")
         sh(tmp / "dev", "merge", "--quiet", "--no-edit", "stable")
-        sh(tmp / "dev", "push", "--quiet", "--atomic", "origin", "main", "stable")
+        sh(tmp / "dev", "push", "--quiet", "--atomic", "origin", "nightly", "stable")
         sh(tmp / "pc", "switch", "--quiet", "-c", "stable", "--track", "origin/stable")
         self.assertEqual(self.behind_on(tmp, sh, "stable"), 1)
         self.core.fast_forward(str(tmp / "pc"))

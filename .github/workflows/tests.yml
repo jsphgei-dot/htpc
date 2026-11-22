@@ -28,8 +28,8 @@ jobs:
           if grep -qv '^#' shared/suite/release-signers; then
             git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile=shared/suite/release-signers verify-tag "$tag"
           fi
-          # A backported fix must be merged into main too, or the next release couldn't fast forward from it
-          git merge-base --is-ancestor HEAD origin/main || { echo "merge stable into main in the same push"; exit 1; }
+          # A backported fix must be merged into nightly too, or the next release couldn't fast forward from it
+          git merge-base --is-ancestor HEAD origin/nightly || { echo "merge stable into nightly in the same push"; exit 1; }
 
   format:
     runs-on: ubuntu-latest

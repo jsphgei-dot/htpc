@@ -3429,8 +3429,10 @@ def commits_behind(src):
     return int(git(src["repo"], "rev-list", "--count", "HEAD", "@{u}", f"^{src['commit']}").stdout.strip() or 0)
 
 
-# Stable follows release tags through the stable branch, and Nightly follows main. Stable is the default
-CHANNELS = {"stable": "stable", "nightly": "main"}
+# Stable follows release tags through the stable branch, and Nightly follows the nightly branch. Stable is the default
+CHANNELS = {"stable": "stable", "nightly": "nightly"}
+# Versions before 0.5.1 followed main, so a checkout still there moves to its channel too
+CHANNEL_BRANCHES = {*CHANNELS.values(), "main"}
 CHANNEL_FILE = SHARE / "update-channel"
 
 
@@ -3453,7 +3455,7 @@ def set_update_channel(name):
 def channel_move(repo):
     branch = git(repo, "branch", "--show-current").stdout.strip()
     want = CHANNELS[update_channel()]
-    return want if branch in CHANNELS.values() and branch != want else ""
+    return want if branch in CHANNEL_BRANCHES and branch != want else ""
 
 
 def suite_behind():
@@ -3553,7 +3555,7 @@ RELEASE_SIGNERS = Path(__file__).with_name("release-signers")
 
 
 def check_release_signature(repo):
-    if update_channel() != "stable" or git(repo, "branch", "--show-current").stdout.strip() not in CHANNELS.values():
+    if update_channel() != "stable" or git(repo, "branch", "--show-current").stdout.strip() not in CHANNEL_BRANCHES:
         return
     try:
         lines = RELEASE_SIGNERS.read_text(encoding="utf-8").splitlines()
