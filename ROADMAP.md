@@ -53,7 +53,6 @@ These are current plans, not promises. Items may change, move or be dropped, and
 
 | Feature | Horizon | Platform | Adds | Replaces or changes |
 |---|---|---|---|---|
-| **Video kiosk add-on**<br>A couch video app that sits beside Jellyfin. | Later | Linux, Windows | An optional add-on from its own repo, installed by the suite, with a neutral name and no bundled ad blocker<br>Launched from a Steam shortcut and closed with L3+R3 | Leaves the first public release of the suite |
 | **More media server clients**<br>Controller friendly apps for Plex and other self hosted servers. | Later | Linux first | Choices to evaluate: Plex HTPC, Kodi and Emby Theater<br>Steam shortcuts and L3+R3 for the ones that work with a controller | Switchfin stays the Jellyfin client |
 
 ## The suite
