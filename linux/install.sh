@@ -45,12 +45,12 @@ Usage: $0 [options]
   (no options)      install or update the suite and the HTPC Suite tray app
                     with every part left as it is
   --list            show every part and whether it is on
-  --enable A,B      also install or switch on these parts (names from --list)
-  --disable A,B     uninstall or switch off these parts
-  --all             install and switch on every part
+  --enable A,B      also install or turn on these parts (names from --list)
+  --disable A,B     uninstall or turn off these parts
+  --all             install and turn on every part
   --rom-share //SERVER/SHARE
-                    switch on the shared ROM folder for this share and ask
-                    for its login
+                    turn on the shared ROM folder for this share and ask
+                    for its user name and password
   --sgdb-key KEY    save a SteamGridDB API key for the Steam game art
   --vnc-box         same as --enable phone-screen, which sets up the vnc-box
                     distrobox and VNC password it needs
@@ -60,7 +60,7 @@ Usage: $0 [options]
   --switchfin       same as --enable switchfin
   --kargs           also add the kernel arguments from linux/README.md
   --confirmed       allow parts to change programs and files that were on
-                    this machine before the suite, without asking
+                    this PC before the suite, without asking
   --uninstall       remove the suite and put back everything it changed,
                     including programs it installed
   --from-tray       update with no terminal, as the tray app's Update now
@@ -289,7 +289,7 @@ fetch_kiosk_release() {
         release=$release_dir/youtube-tv-kiosk-linux
         return 0
     fi
-    warn "could not get the YouTube TV kiosk release (log in with gh auth login or pass --kiosk-zip FILE)"
+    warn "could not get the YouTube TV kiosk release (sign in with gh auth login or pass --kiosk-zip FILE)"
     return 1
 }
 
@@ -307,7 +307,7 @@ install_azahar_release() {
     # Only the suite's own copy, never one the owner installed. Flatpak asks for a password for any bundle install into
     # a system wide installation, so the root helper installs it
     flatpak list --installation=htpc-suite --app --columns=application 2>/dev/null | grep -qxF "$AZAHAR_APP" || return 0
-    gh_ready || { warn "Azahar stays the Flathub build (log in with gh auth login for the patched release)"; return 0; }
+    gh_ready || { warn "Azahar stays the Flathub build (sign in with gh auth login for the patched release)"; return 0; }
     local tag dir
     tag=$(gh release view --repo "$AZAHAR_REPO" --json tagName --jq .tagName 2>/dev/null) || tag=""
     # The record alone isn't enough, since an older suite's patched build was in the user installation
@@ -431,7 +431,7 @@ switch_on_rom_share() {
     read -rp "User name for //$server/$share: " username
     read -rsp "Password: " password
     echo
-    say "Switching on the shared ROM folder"
+    say "Turning on the shared ROM folder"
     SHARE_SERVER=$server SHARE_NAME=$share SHARE_USER=$username SHARE_PASSWORD=$password python3 -c '
 import json, os
 keys = {"server": "SHARE_SERVER", "share": "SHARE_NAME", "username": "SHARE_USER", "password": "SHARE_PASSWORD"}
@@ -500,7 +500,7 @@ install_suite() {
     python3 -c 'import tomllib' 2>/dev/null || die "python3 is older than 3.11"
     if [ "$from_tray" = 0 ]; then install_packages; fi
     python=$(pick_python)
-    "$python" -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 quit will not run"
+    "$python" -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 close will not run"
 
     say "Staging the opt in parts"
     # Settings staged before the suite kept a copy to merge against, so the refresh can merge into files people changed
@@ -517,7 +517,7 @@ install_suite() {
     local units_before
     units_before=$(unit_digests)
 
-    say "Installing L3 + R3 quit and the ROM link timer (off until switched on)"
+    say "Installing L3 + R3 close and the ROM link timer (off until turned on)"
     put "$here/bin/l3r3-quit.py" "$BIN/l3r3-quit.py" 0755
     put "$here/bin/htpc-emu" "$BIN/htpc-emu" 0755
     put "$here/bin/htpc-x11-relay" "$BIN/htpc-x11-relay" 0755
@@ -545,7 +545,7 @@ install_suite() {
         system_digest > "$SHARE/system.sha256"
     fi
 
-    say "Refreshing the parts that are switched on"
+    say "Refreshing the parts that are turned on"
     "$BIN/htpc-suite" --refresh-files
     # After the refresh, since it also brings new unit files for parts that are on
     systemctl --user daemon-reload
@@ -566,14 +566,14 @@ install_suite() {
     local failed=0
     if [ -n "$rom_share" ]; then switch_on_rom_share || failed=1; fi
     if [ "$all" = 1 ]; then
-        say "Switching on every part"
+        say "Turning on every part"
         suite --all "${confirmed[@]}" || failed=1
     elif [ -n "$enable" ]; then
-        say "Switching on $enable"
+        say "Turning on $enable"
         suite --enable "$enable" "${confirmed[@]}" || failed=1
     fi
     if [ -n "$disable" ]; then
-        say "Switching off $disable"
+        say "Turning off $disable"
         suite --disable "$disable" "${confirmed[@]}" || failed=1
     fi
 
@@ -609,7 +609,7 @@ install_suite() {
     if [ "$failed" = 1 ]; then
         warn "some parts could not be changed, see above"
     elif [ "$first" = 1 ] && [ -z "$enable$rom_share" ] && [ "$all" = 0 ]; then
-        say "Done. Everything starts off, so open HTPC Suite or run $0 --list to pick what to switch on"
+        say "Done. Everything starts off, so open HTPC Suite or run $0 --list to choose what to turn on"
     else
         say "Done. Your on and off choices were kept"
     fi

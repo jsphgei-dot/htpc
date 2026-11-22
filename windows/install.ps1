@@ -382,7 +382,7 @@ function Save-Kiosk {
         try { $tag = (Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/latest" -TimeoutSec 15).tag_name } catch { }
     }
     if (-not (Test-Path -LiteralPath $zip)) {
-        Write-Warning 'Could not get the YouTube TV kiosk release (log in with gh auth login or pass -KioskZip FILE)'
+        Write-Warning 'Could not get the YouTube TV kiosk release (sign in with gh auth login or pass -KioskZip FILE)'
         $script:Notes += "Couldn't download the YouTube TV kiosk, so the last copy was kept"
         return
     }
@@ -433,7 +433,7 @@ function Enable-RomShare {
     $details.username = Read-Host "User name for $spec"
     $secure = Read-Host 'Password' -AsSecureString
     $details.password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-    Say 'Switching on the shared ROM folder'
+    Say 'Turning on the shared ROM folder'
     $details | ConvertTo-Json -Compress | & $Py $App --enable rom-share --params-stdin
     if ($LASTEXITCODE -ne 0) { $script:Failed = $true }
 }
@@ -475,7 +475,7 @@ function Install-Suite {
     New-Shortcut $StartMenu ''
     New-Shortcut $Startup '--hidden'
 
-    Say 'Refreshing the parts that are switched on'
+    Say 'Refreshing the parts that are turned on'
     Invoke-Suite --refresh-files
     Set-Content -LiteralPath (Join-Path $Share '.installed') -Value 'installed'
 
@@ -493,14 +493,14 @@ function Install-Suite {
     }
     if ($RomShare) { Enable-RomShare }
     if ($All) {
-        Say 'Switching on every part'
+        Say 'Turning on every part'
         Invoke-Suite --all
     } elseif ($Enable) {
-        Say "Switching on $Enable"
+        Say "Turning on $Enable"
         Invoke-Suite --enable $Enable
     }
     if ($Disable) {
-        Say "Switching off $Disable"
+        Say "Turning off $Disable"
         Invoke-Suite --disable $Disable
     }
 
@@ -510,7 +510,7 @@ function Install-Suite {
         Write-Warning 'Some parts could not be changed, see above'
         exit 1
     } elseif ($first -and -not ($Enable -or $All -or $RomShare)) {
-        Say 'Done. Everything starts off, so open HTPC Suite from the Start menu or run this with -List to pick what to switch on'
+        Say 'Done. Everything starts off, so open HTPC Suite from the Start menu or run this with -List to choose what to turn on'
     } else {
         Say 'Done. Your on and off choices were kept'
     }

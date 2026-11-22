@@ -2,6 +2,7 @@
 # Runs in the pre-commit hook and CI through the unit tests, so new wording can't drift
 import ast
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -60,6 +61,19 @@ def panel_text(path):
             yield number, next((g for g in groups if g), "")
 
 
+def installer_text(path):
+    # What an installer prints: its messages and its help text. Function names and paths stay out
+    source = path.read_text(encoding="utf-8")
+    for match in re.finditer(r"<<-?\s*['\"]?(\w+)['\"]?\n(.*?)\n\1\b", source, re.DOTALL):
+        line = source.count("\n", 0, match.start(2)) + 1
+        for offset, text in enumerate(match[2].splitlines()):
+            yield line + offset, text
+    for number, line in enumerate(source.splitlines(), 1):
+        if re.match(r"\s*(.*\|\|\s*)?(say|warn|Say|Write-Warning|Write-Host|Write-Error)\b", line):
+            for groups in re.findall(r"\"([^\"]*)\"|'([^']*)'", line):
+                yield number, next((g for g in groups if g), "")
+
+
 class Wording(unittest.TestCase):
     def test_the_app_follows_the_microsoft_style_guide(self):
         found = []
@@ -69,6 +83,19 @@ class Wording(unittest.TestCase):
         panel = REPO / "linux/decky/htpc-suite/src/index.tsx"
         found += [f"{panel.name}:{n}: {why}: {t.strip()[:90]}" for n, t in panel_text(panel) for why in problems(t)]
         self.assertEqual(found, [], "\n" + "\n".join(found))
+
+    def test_the_installers_follow_it_too(self):
+        found = []
+        for name in ("linux/install.sh", "windows/install.ps1"):
+            found += [f"{name}:{n}: {why}: {t.strip()[:90]}" for n, t in installer_text(REPO / name) for why in problems(t)]
+        self.assertEqual(found, [], "\n" + "\n".join(found))
+
+    def test_the_installer_check_reads_messages_and_help(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "install.sh"
+            path.write_text('usage() {\n cat <<EOF\n  --on  switch on a part\nEOF\n}\nsay "Switching on parts"\npick_python() { :; }\n')
+            text = [t for _, t in installer_text(path)]
+        self.assertEqual([bool(problems(t)) for t in text], [True, True])
 
     def test_the_changelog_follows_it_too(self):
         lines = (HERE / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
