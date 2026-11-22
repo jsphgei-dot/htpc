@@ -473,6 +473,9 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
         key = f"{name}/{rel}"
         if key in conflicts:
             continue
+        # A card file kept on this PC stands where the share's folder card would land
+        if name == "pcsx2" and (root / rel.split("/")[0]).is_file():
+            continue
         try:
             here = digest(local[rel], lcache, key) if rel in local else None
         except OSError as e:
@@ -514,7 +517,8 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
 
 
 # PCSX2 card files become folder cards first, so two machines' PS2 saves merge per game instead of one card winning
-def convert_cards(report):
+# A card that already holds saves may be someone's only copy, so only the convert-cards command changes it
+def convert_cards(report, with_saves=False):
     import ps2_cards
 
     ini, cards = pcsx2_paths()
@@ -523,6 +527,9 @@ def convert_cards(report):
         return
     for card in targets:
         try:
+            if not with_saves and not ps2_cards.is_blank(card.read_bytes()):
+                log(f"left the PCSX2 card {card.name} as it is, since it holds saves. Its saves don't sync until save_sync.py convert-cards is run")
+                continue
             saves = ps2_cards.convert(card)
             log(f"turned the PCSX2 card {card.name} into a folder card with {saves} saves, the old card is {card.name}{ps2_cards.BACKUP}")
         except (ps2_cards.CardError, OSError) as e:
@@ -855,6 +862,17 @@ def main(argv):
             }
         else:
             report = run_locked(wait=60, timeout=30)
+    elif cmd == "convert-cards":
+        report = {"errors": []}
+        if playing() or emulator_running():
+            report["errors"].append("Close the game first, since its saves are open while it runs")
+        elif not locked(60):
+            report["errors"].append("A save sync is running, so try again when it ends")
+        else:
+            try:
+                convert_cards(report, with_saves=True)
+            finally:
+                LOCK.unlink(missing_ok=True)
     elif cmd == "status":
         print(json.dumps(status(), indent=1))
         return 0
@@ -862,7 +880,7 @@ def main(argv):
         keys = list(status()["conflicts"]) if cmd == "resolve-all" else argv[1:-1]
         return 0 if all(resolve(k, argv[-1]) for k in keys) else 1
     else:
-        print(__doc__ or "usage: save_sync.py before-game|after-game|background|sync|status|resolve KEY here|shared", file=sys.stderr)
+        print(__doc__ or "usage: save_sync.py before-game|after-game|background|sync|convert-cards|status|resolve KEY here|shared", file=sys.stderr)
         return 2
     if report:
         print(json.dumps(report))

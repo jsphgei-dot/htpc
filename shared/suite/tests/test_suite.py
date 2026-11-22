@@ -3157,6 +3157,53 @@ class SaveSync(unittest.TestCase):
             self.assertEqual((card / "_pcsx2_superblock").read_text(), f"formatted on {machine}")
         self.assertFalse((self.remote / "100/pcsx2/Mcd001.ps2/BASLUS-20326/_pcsx2_index").exists())
 
+    def card_pc(self, data):
+        cards = self.tmp / "desk/memcards"
+        cards.mkdir(parents=True)
+        (cards / "Mcd001.ps2").write_bytes(data)
+        ini = self.tmp / "desk/PCSX2.ini"
+        ini.write_text("[MemoryCards]\nSlot1_Enable = true\nSlot1_Filename = Mcd001.ps2\nSlot2_Enable = false\n")
+        return ini, cards
+
+    def test_a_card_with_saves_stays_a_file_through_a_sync(self):
+        data = ps2_card()
+        ini, cards = self.card_pc(data)
+        touch(self.remote / "100/pcsx2/Mcd001.ps2/BASLUS-20326/data", "from the share")
+        with (
+            mock.patch.object(self.ss, "pcsx2_paths", return_value=(ini, cards)),
+            mock.patch.object(self.ss, "emulator_running", return_value=False),
+        ):
+            report = {"errors": []}
+            self.ss.convert_cards(report)
+            self.assertEqual(report["errors"], [])
+            report = self.on("desk", self.ss.sync, sets=[("pcsx2", cards, *self.ss.PCSX2)])
+        self.assertEqual(report["errors"], [])
+        self.assertEqual((cards / "Mcd001.ps2").read_bytes(), data)
+        self.assertEqual([p.name for p in cards.iterdir()], ["Mcd001.ps2"])
+
+    def test_only_the_command_converts_a_card_with_saves(self):
+        ini, cards = self.card_pc(ps2_card())
+        with (
+            mock.patch.object(self.ss, "pcsx2_paths", return_value=(ini, cards)),
+            mock.patch.object(self.ss, "emulator_running", return_value=False),
+            mock.patch.object(self.ss, "playing", return_value=False),
+            mock.patch.object(self.ss, "LOCK", self.tmp / "lock"),
+            mock.patch("builtins.print"),
+        ):
+            self.assertEqual(self.ss.main(["convert-cards"]), 0)
+        self.assertTrue((cards / "Mcd001.ps2/BASLUS-20326-SET0001/data").is_file())
+        self.assertEqual((cards / "Mcd001.ps2.htpc-suite.bak").read_bytes(), ps2_card())
+        self.assertFalse((self.tmp / "lock").exists())
+
+    def test_a_blank_card_still_becomes_a_folder_card(self):
+        ini, cards = self.card_pc(b"\xff" * 65536)
+        with (
+            mock.patch.object(self.ss, "pcsx2_paths", return_value=(ini, cards)),
+            mock.patch.object(self.ss, "emulator_running", return_value=False),
+        ):
+            self.ss.convert_cards({"errors": []})
+        self.assertTrue((cards / "Mcd001.ps2").is_dir())
+
     def test_glob_patterns(self):
         r = self.ss.glob_regex("title/*/*/data/**")
         self.assertTrue(r.match("title/a/b/data/x/y"))
