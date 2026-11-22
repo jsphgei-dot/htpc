@@ -5,6 +5,7 @@
 # Only save files are synced, never save states or installed games, and a file is never deleted by a sync
 # Usage: save_sync.py before-game [PID [SET,SET]] | after-game [SET,SET] | hand-off [SET,SET] | background | sync | status | resolve KEY here|shared | resolve-all here|shared
 import datetime
+import filecmp
 import hashlib
 import json
 import os
@@ -536,6 +537,44 @@ def convert_cards(report, with_saves=False):
             note(report, "errors", f"pcsx2/{card.name}: left as a card file, since {e}")
 
 
+def retroarch_cfg():
+    if WINDOWS:
+        import emulator_settings as es
+
+        return es.retroarch_dir() / "retroarch.cfg"
+    return settings("org.libretro.RetroArch", "retroarch/retroarch.cfg")
+
+
+# A RetroArch that sorts saves into core folders hands this one saves like Snes9x/Game.srm, which it never reads when it
+# keeps saves in one folder. Each is copied up unless that name is taken, so a save already in use is never replaced
+def gather_retroarch_saves(report):
+    root = next((Path(s[1]) for s in save_sets() if s[0] == "retroarch"), None)
+    if root is None or not root.is_dir():
+        return
+    cfg = retroarch_cfg()
+    if any(conf_value(cfg, k) != "false" for k in ("sort_savefiles_enable", "sort_savefiles_by_content_enable")):
+        return
+    if emulator_running(("retroarch",)):
+        return
+    found = {}
+    for save in sorted(root.glob("*/*.srm")):
+        if save.is_file() and not save.is_symlink():
+            found.setdefault(save.name, []).append(save)
+    for name, saves in found.items():
+        dest = root / name
+        try:
+            if dest.exists():
+                if any(not filecmp.cmp(s, dest, shallow=False) for s in saves):
+                    log(f"left retroarch/{name} as it is, and a different copy stays in {', '.join(s.parent.name for s in saves)}")
+            elif any(not filecmp.cmp(s, saves[0], shallow=False) for s in saves[1:]):
+                log(f"retroarch/{name} differs between {', '.join(s.parent.name for s in saves)}, so none was copied up")
+            else:
+                copy(saves[0], dest)
+                log(f"copied retroarch/{saves[0].parent.name}/{name} to where this RetroArch reads it")
+        except OSError as e:
+            note(report, "errors", f"retroarch/{name}: {e}")
+
+
 # The logged in account syncs the emulator folders, and every stashed account syncs its stash
 def sync_account(acct, sets, online, report, label=""):
     state = load_state(acct)
@@ -587,6 +626,8 @@ def sync(timeout=15, only=None):
     report["account"] = active
     if not only or "pcsx2" in only:
         convert_cards(report)
+    if not only or "retroarch" in only:
+        gather_retroarch_saves(report)
     online = reachable(timeout)
     report["offline"] = not online
     sets = [s for s in save_sets() if not only or s[0] in only]

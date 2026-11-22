@@ -1334,6 +1334,17 @@ class TestRegister(unittest.TestCase):
         end = register.find("\n## ", start + 1)
         return register[start : end if end != -1 else None]
 
+    def test_a_share_from_fstab_gets_the_sleep_options(self):
+        helper = (HERE.parent.parent / "linux/suite/htpc-suite-helper").read_text()
+        body = re.search(r"^share_options\(\) \{.*?^\}", helper, re.M | re.S)[0]
+        script = f'SHARE_OPTS=nohandlecache,echo_interval=5\n{body}\nshare_options "$1"'
+        for given, wanted in (
+            ("credentials=/c,uid=1000,_netdev", "credentials=/c,uid=1000,_netdev,nohandlecache,echo_interval=5"),
+            ("soft,echo_interval=60,nohandlecache", "soft,nohandlecache,echo_interval=5"),
+        ):
+            out = subprocess.run(["bash", "-c", script, "test", given], capture_output=True, text=True, check=True).stdout
+            self.assertEqual(out.strip(), wanted)
+
     def test_every_part_has_a_coverage_matrix_row(self):
         import suite_core
 
@@ -3203,6 +3214,42 @@ class SaveSync(unittest.TestCase):
         ):
             self.ss.convert_cards({"errors": []})
         self.assertTrue((cards / "Mcd001.ps2").is_dir())
+
+    def gather(self, flat=True):
+        saves = self.tmp / "desk/saves"
+        saves.mkdir(parents=True, exist_ok=True)
+        cfg = self.tmp / "desk/retroarch.cfg"
+        value = "false" if flat else "true"
+        cfg.write_text(f'sort_savefiles_enable = "{value}"\nsort_savefiles_by_content_enable = "false"\n')
+        report = {"errors": []}
+        with (
+            mock.patch.object(self.ss, "save_sets", return_value=[("retroarch", saves, ["**"], [])]),
+            mock.patch.object(self.ss, "retroarch_cfg", return_value=cfg),
+            mock.patch.object(self.ss, "emulator_running", return_value=False),
+        ):
+            self.ss.gather_retroarch_saves(report)
+        self.assertEqual(report["errors"], [])
+        return saves
+
+    def test_a_save_in_a_core_folder_is_copied_to_the_single_folder(self):
+        touch(self.tmp / "desk/saves/Snes9x/Kirby.srm", "from the other pc")
+        saves = self.gather()
+        self.assertEqual((saves / "Kirby.srm").read_text(), "from the other pc")
+        self.assertEqual((saves / "Snes9x/Kirby.srm").read_text(), "from the other pc")
+
+    def test_a_save_in_use_is_never_replaced_by_a_core_folder_copy(self):
+        touch(self.tmp / "desk/saves/Kirby.srm", "in use")
+        touch(self.tmp / "desk/saves/Snes9x/Kirby.srm", "older")
+        self.assertEqual((self.gather() / "Kirby.srm").read_text(), "in use")
+
+    def test_core_folders_that_disagree_copy_nothing(self):
+        touch(self.tmp / "desk/saves/Snes9x/Kirby.srm", "one")
+        touch(self.tmp / "desk/saves/bsnes/Kirby.srm", "two")
+        self.assertFalse((self.gather() / "Kirby.srm").exists())
+
+    def test_a_retroarch_that_sorts_its_saves_keeps_them_sorted(self):
+        touch(self.tmp / "desk/saves/Snes9x/Kirby.srm", "sorted")
+        self.assertFalse((self.gather(flat=False) / "Kirby.srm").exists())
 
     def test_glob_patterns(self):
         r = self.ss.glob_regex("title/*/*/data/**")

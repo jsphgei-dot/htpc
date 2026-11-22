@@ -284,6 +284,16 @@ fstab_lines() {
 
 SHARE_OPTS=nohandlecache,echo_interval=5
 
+# Adds the sleep options to a mount's options, replacing any echo interval it already had
+share_options() {
+    local option out=
+    local IFS=,
+    for option in $1; do
+        case $option in nohandlecache|echo_interval=*) ;; *) out+=$option, ;; esac
+    done
+    printf '%s%s\n' "$out" "$SHARE_OPTS"
+}
+
 # Reads the server, share, user name and password as four lines on stdin
 enable_rom_share() {
     local server share username password
@@ -338,6 +348,7 @@ HELPER_PATH=/usr/local/libexec/htpc-suite-helper
 HEAL=/etc/systemd/system/htpc-share-heal
 PREDOWN=/etc/NetworkManager/dispatcher.d/pre-down.d/50-htpc-share
 GUARD_CONF=htpc-suite-retry.conf
+SLEEP_CONF=htpc-suite-sleep.conf
 
 # Writes a file only when it differs and says whether it did, so systemd reloads only for a real change
 write_if_changed() {
@@ -364,11 +375,24 @@ share_name() {
 # gave up anyway
 guard_share() {
     share_name || return 0
-    local changed=0
+    local changed=0 options
     # A dead server must fail the share's requests before the kernel freeze gives up at 20 s, and cached directory
     # handles wait on it at teardown. Units from before these options get them here
     if [ -f "$UNIT.mount" ] && ! grep -q '^Options=.*nohandlecache' "$UNIT.mount"; then
         sed -i "/^Options=/s/,_netdev/,$SHARE_OPTS,_netdev/" "$UNIT.mount"
+        changed=1
+    fi
+    # A share from an fstab line gets the same options from a drop in, so the owner's fstab stays as it was. It applies
+    # the next time the share mounts
+    options=$(sed -n 's/^Options=//p' "/run/systemd/generator/$(basename "$UNIT").mount" 2>/dev/null | tail -n 1) || options=
+    if [ ! -f "$UNIT.mount" ] && [ -n "$options" ]; then
+        if write_if_changed "$UNIT.mount.d/$SLEEP_CONF" 0600 <<END
+[Mount]
+Options=$(share_options "$options" | sed 's/%/%%/g')
+END
+        then changed=1; fi
+    elif [ -e "$UNIT.mount.d/$SLEEP_CONF" ]; then
+        rm -f "$UNIT.mount.d/$SLEEP_CONF"
         changed=1
     fi
     if write_if_changed "$UNIT.mount.d/$GUARD_CONF" <<END
@@ -416,7 +440,7 @@ END
 unguard_share() {
     rom_share_paths
     systemctl disable --now htpc-share-heal.timer >/dev/null 2>&1 || true
-    rm -f "$HEAL.service" "$HEAL.timer" "$PREDOWN" "$UNIT.mount.d/$GUARD_CONF"
+    rm -f "$HEAL.service" "$HEAL.timer" "$PREDOWN" "$UNIT.mount.d/$GUARD_CONF" "$UNIT.mount.d/$SLEEP_CONF"
     rmdir "$UNIT.mount.d" 2>/dev/null || true
 }
 
