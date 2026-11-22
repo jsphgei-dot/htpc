@@ -337,7 +337,7 @@ class PhoneVnc(unittest.TestCase):
             self.assertIn("192.168.1.20:5902", suite_core.vnc_where())
             self.assertIn("127.0.0.1:5902", suite_core.vnc_where())
         with mock.patch.object(suite_core, "local_address", return_value=None):
-            self.assertIn("this machine's address:5902", suite_core.vnc_where())
+            self.assertIn("this PC's address:5902", suite_core.vnc_where())
 
 
 class FlatpakOverrides(unittest.TestCase):
@@ -1840,6 +1840,25 @@ class WhereThingsAre(unittest.TestCase):
                     label.linkActivated.emit("file:///tmp")
         self.assertEqual([u.toString() for u in opened], ["file:///tmp"])
         window.close()
+
+    def test_whats_new_shows_the_changelog_and_says_when_it_is_missing(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        window = suite_gui.Changelog(None)
+        self.assertIn("In testing", window.text.toPlainText())
+        self.assertNotIn("# Changelog", window.text.toPlainText())
+        window.close()
+        with mock.patch.object(suite_gui.Changelog, "FILE", HERE / "no-such-changelog.md"):
+            window = suite_gui.Changelog(None)
+        self.assertIn("isn't on this PC", window.text.toPlainText())
+        window.close()
+
+    def test_both_installers_copy_the_changelog(self):
+        self.assertTrue((HERE / "CHANGELOG.md").exists())
+        for name in ("linux/install.sh", "windows/install.ps1"):
+            self.assertIn("CHANGELOG.md", (HERE.parents[1] / name).read_text(encoding="utf-8"), name)
 
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")

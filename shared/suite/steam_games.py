@@ -901,7 +901,7 @@ def move_to_local_ids(account, shortcuts, want, record):
                     changed = True
         if changed:
             write_text_vdf(path, data)
-    print(f"  moved {len(moves)} shortcuts to this machine's own ids, so another PC's shortcuts can't take them over")
+    print(f"  moved {len(moves)} shortcuts to this PC's own ids, so another PC's shortcuts can't take them over")
     return len(moves)
 
 
@@ -920,7 +920,7 @@ def apply(manifest, art=True, only=None):
     fresh = set(new_accounts()) if only is not None else set()
     key = api_key() if art else ""
     if art and not key:
-        print("no SteamGridDB API key so only art already on this machine is used")
+        print("no SteamGridDB API key so only art already on this PC is used")
     # A turned down key only costs the art, so the shortcuts still go in with the art already on this machine
     if key:
         try:
@@ -1186,7 +1186,7 @@ def pending():
     return read_json(PENDING).get("games", [])
 
 
-# Steam accounts that logged in here after the shortcuts went in, which get them the same way the first account did
+# Steam accounts that signed in here after the shortcuts went in, which get them the same way the first account did
 def new_accounts():
     done = read_json(RECORD).get("shortcuts", {})
     if not any(done.values()):
@@ -1303,7 +1303,7 @@ def review(manifest):
     rows = []
     for e in (m := load_manifest(manifest))["game"] + m["app"]:
         if not e.get("sgdb"):
-            rows.append((0.0, e["title"], "no game picked yet"))
+            rows.append((0.0, e["title"], "no game selected yet"))
             continue
         name = sgdb_get(f"games/id/{e['sgdb']}", key).get("data", {}).get("name", "?")
         score = difflib.SequenceMatcher(None, clean_title(e["title"]).lower(), name.lower()).ratio()
@@ -1325,7 +1325,7 @@ def main():
     a.add_argument("--no-art", action="store_true")
     sub.add_parser("remove", help="take back every shortcut and art file the suite placed")
     sub.add_parser("status", help="exit 0 when the shortcuts are in place")
-    sub.add_parser("new-accounts", help="list Steam accounts that logged in here after the shortcuts went in")
+    sub.add_parser("new-accounts", help="list Steam accounts that signed in here after the shortcuts went in")
     sub.add_parser("stale", help="list shortcuts whose programs moved, and exit 1 when there are any")
     y = sub.add_parser("sync", help="pin newly linked games and write their shortcuts when Steam is closed")
     y.add_argument("--no-art", action="store_true")

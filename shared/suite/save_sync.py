@@ -425,7 +425,7 @@ def switch(old, new, report):
     write_owner(journal["to"])
     journal_path.unlink(missing_ok=True)
     report["switched"] = [journal["from"], journal["to"]]
-    log(f"switched the saves on this machine from Steam account {journal['from']} to {journal['to']}")
+    log(f"switched the saves on this PC from Steam account {journal['from']} to {journal['to']}")
     if journal["to"] != new:
         switch(journal["to"], new, report)
 
@@ -613,7 +613,7 @@ def sync(timeout=15, only=None):
     owner = read_owner()
     active = steam_account() or owner
     if active is None:
-        log("no Steam account has logged in on this machine, so nothing synced")
+        log("no Steam account has signed in on this PC, so nothing synced")
         report["errors"].append("no Steam account")
         return report
     name = steam_users().get(active, {}).get("name")
@@ -842,7 +842,7 @@ def resolve(key, keep):
     copy_path.unlink(missing_ok=True)
     del state["conflicts"][key]
     save_state(acct, state)
-    log(f"resolved {key} keeping {'this machine' if keep == 'here' else 'the shared copy'}")
+    log(f"resolved {key} keeping {'this PC' if keep == 'here' else 'the shared copy'}")
     return True
 
 

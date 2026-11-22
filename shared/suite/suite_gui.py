@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QStyle,
     QSystemTrayIcon,
+    QTextBrowser,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -165,7 +166,7 @@ class Banner(QWidget):
         text.setFont(QFont(text.font().family(), 11))
         layout.addWidget(text)
         self.pads = PadPresses()
-        hint = QLabel("Press any button to continue" if self.pads.found() else "Click to close")
+        hint = QLabel("Press any button to continue" if self.pads.found() else "Select to close")
         hint.setObjectName("hint")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hint.setFont(QFont(hint.font().family(), 10))
@@ -402,7 +403,7 @@ class ScriptRow(QWidget):
         if c.key == "save-sync":
             self.sync_now = QPushButton("Sync all saves")
             self.sync_now.setObjectName(f"{c.key}-now")
-            self.sync_now.setToolTip(tip("Syncs every save on this machine with the shared folder now, then asks about any conflicts"))
+            self.sync_now.setToolTip(tip("Syncs every save on this PC with the shared folder now, then asks about any conflicts"))
             self.extras.append(self.sync_now)
             self.show_log = QPushButton("Show sync log")
             self.show_log.setObjectName(f"{c.key}-log")
@@ -422,12 +423,12 @@ class ScriptRow(QWidget):
             auto = QCheckBox("Find new games automatically")
             auto.setObjectName(f"{c.key}-auto")
             auto.setChecked(not steam_games.NO_AUTO_SCAN.exists())
-            auto.setToolTip(tip("Looks for new games on the shared folder every 15 minutes. Clear it to look only when you press Manual scan."))
+            auto.setToolTip(tip("Looks for new games on the shared folder every 15 minutes. Clear it to look only when you select Manual scan."))
             auto.toggled.connect(self.auto_scan)
             # The window connects this since the scan runs in the background and fills the add games button
             self.scan = QPushButton("Manual scan")
             self.scan.setObjectName(f"{c.key}-scan")
-            self.scan.setToolTip(tip("Lists the games without a Steam shortcut so you can pick which to add"))
+            self.scan.setToolTip(tip("Lists the games without a Steam shortcut so you can choose which to add"))
             line = QWidget()
             row = QHBoxLayout(line)
             row.setContentsMargins(26, 0, 0, 0)
@@ -483,7 +484,7 @@ class ScriptRow(QWidget):
             self.extras.append(limit)
             choose = QPushButton("Choose games to keep")
             choose.setObjectName(f"{c.key}-choose")
-            choose.setToolTip(tip("Pick games that stay on this PC so they play without the network"))
+            choose.setToolTip(tip("Select games that stay on this PC so they play without the network"))
             choose.clicked.connect(lambda: KeepGames(self).exec())
             self.extras.append(choose)
             if c.key == "rom-stream":
@@ -718,7 +719,11 @@ class Window(QWidget):
         where.setObjectName("where-things-are")
         where.setToolTip(tip("Lists the folders and logs the suite uses, with a button to open each one"))
         where.clicked.connect(lambda: SuitePaths.open(self))
-        quit_button = QPushButton("Quit")
+        whats_new = QPushButton("What's new")
+        whats_new.setObjectName("whats-new")
+        whats_new.setToolTip(tip("Shows what changed in each update of the suite"))
+        whats_new.clicked.connect(lambda: Changelog.open(self))
+        quit_button = QPushButton("Close HTPC Suite")
         quit_button.clicked.connect(self.quit)
 
         body = QWidget()
@@ -748,6 +753,7 @@ class Window(QWidget):
         buttons.addWidget(restart)
         buttons.addWidget(check)
         buttons.addWidget(where)
+        buttons.addWidget(whats_new)
         buttons.addStretch()
         buttons.addWidget(quit_button)
         layout.addLayout(buttons)
@@ -777,7 +783,7 @@ class Window(QWidget):
         self.menu.addSeparator()
         self.menu.addAction("Show", lambda: self.show_window())
         self.menu.addAction("Check for updates", lambda: self.check_updates())
-        self.menu.addAction("Quit", self.quit)
+        self.menu.addAction("Close HTPC Suite", self.quit)
         self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip(APP_NAME)
         self.tray.setContextMenu(self.menu)
@@ -1358,7 +1364,7 @@ class Window(QWidget):
             self.told_tray = True
             self.tray.showMessage(
                 APP_NAME,
-                "HTPC Suite is still running in the system tray. On Windows, it might be under Show hidden icons. To close it, select Quit.",
+                "HTPC Suite is still running in the system tray. On Windows, it might be under Show hidden icons. To close it, select Close HTPC Suite.",
                 app_icon(),
             )
 
@@ -1452,10 +1458,10 @@ class KeepGames(QDialog):
         self.limit = rom_stream.limit_gb() << 30
         layout = QVBoxLayout(self)
         intro = QLabel(
-            f"Click the games that stay on this PC so they play without the network. They count toward the "
+            f"Select the games that stay on this PC so they play without the network. They count toward the "
             f"{rom_stream.limit_gb()} GB cache limit, and recently played games share the rest."
             if not core.WINDOWS
-            else f"Click the games that stay on this PC so they play without the network. They're copied as soon as "
+            else f"Select the games that stay on this PC so they play without the network. They're copied as soon as "
             f"you save, up to {rom_stream.limit_gb()} GB together, and the rest play from the shared folder."
         )
         intro.setWordWrap(True)
@@ -1640,7 +1646,7 @@ def important_paths():
         paths += [
             ("Errors", "Game launch log", steam_input_check.PLAY_LOG),
             ("Errors", "Steam Input log", steam_input_check.RESULTS),
-            ("Errors", "L3 + R3 quit log", steam_input_check.L3R3_LOG),
+            ("Errors", "L3 + R3 close log", steam_input_check.L3R3_LOG),
         ]
     else:
         paths += [
@@ -1768,6 +1774,40 @@ class SuitePaths(QDialog):
 
 # One row per save both machines changed, with when each copy was last written
 # Follows the save sync log while it's open, keeping to the end unless scrolled up to read something
+class Changelog(QDialog):
+    FILE = Path(__file__).with_name("CHANGELOG.md")
+    window = None
+
+    # Built again on every open so a tray left running through an update shows the new notes
+    @classmethod
+    def open(cls, parent):
+        if cls.window is not None:
+            cls.window.deleteLater()
+        cls.window = cls(parent.window())
+        cls.window.show()
+        cls.window.raise_()
+        cls.window.activateWindow()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("What's new")
+        self.resize(720, 560)
+        layout = QVBoxLayout(self)
+        self.text = QTextBrowser()
+        self.text.setOpenExternalLinks(True)
+        try:
+            self.text.setMarkdown(self.FILE.read_text(encoding="utf-8"))
+        except OSError:
+            self.text.setPlainText("The changelog isn't on this PC yet. Updating the suite adds it.")
+        layout.addWidget(self.text, 1)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        close = QPushButton("Close")
+        close.clicked.connect(self.close)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+
+
 class SyncLog(QDialog):
     LINES = 500
     window = None

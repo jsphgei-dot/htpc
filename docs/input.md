@@ -18,7 +18,7 @@ The exception is anything that needs **keyboard emulation**. Steam Input fakes k
 
 Every connected controller drives the kiosk, not just the first. AntiMicroX only gives its profile to the pads connected when it starts, so the launch script watches for new pads. A pad switched on after the kiosk opens works about 4 seconds later: on Windows the script sends the profile to AntiMicroX again, and on Linux it restarts AntiMicroX.
 
-## L3 + R3 quits the focused app
+## L3 + R3 closes the focused app
 
 `l3r3-quit` closes whatever window is focused when you press both sticks in, the same as Alt+F4. It's the universal way out of an app with no controller exit, and the only way to dismiss an unexpected popup (a dialog, an updater, a crash window) that grabs focus and can't be driven with a controller. **It must stay always on and instant.** Never pause it or add a delay, even to suit another app.
 

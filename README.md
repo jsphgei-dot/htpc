@@ -17,7 +17,7 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 * Python 3.11 or newer to run the installer. On Linux (x86_64) the suite then runs on its own Python 3.14 with PySide6 and evdev, which the installer downloads (about 120 MB, 365 MB installed) so an OS update can't break the tray app. Where that download fails, it uses the system Python and a PySide6 environment as before
 * `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
 * A git clone of this repo, so the tray app can tell when the suite has an update (the single file installer can't)
-* Autologin works with Plasma's login screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 quit closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
+* Automatic sign in works with the Plasma sign in screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 close closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
 * Only for the parts that use them: EmuDeck (its launchers, which save sync, the couch fixes, the phone bottom screen and the Steam game shortcuts build on) and Decky Loader (Panel in Steam), both under Programs in the suite, distrobox (phone bottom screen, which makes its own `vnc-box`), and `gh` logged in (YouTube TV kiosk release, since that repo is private). Switching on the YouTube TV kiosk installs Brave and AntiMicroX
 
 **Windows**
@@ -62,10 +62,11 @@ How the reference laptop is set up. Not all of it comes from HTPC Suite. See [wh
 
 | Doc | Covers |
 |---|---|
+| [Changelog](shared/suite/CHANGELOG.md) | What changed in the suite, newest first. Also in the app under **What's new** |
 | [Roadmap](ROADMAP.md) | What's being worked on now, next and later, what each feature adds or replaces, and what shipped recently |
 | [Boot to couch](docs/boot-to-couch.md) | OS, autologin, Big Picture on startup, wake from suspend, displays, audio, updates |
 | [Apps](docs/apps.md) | Everything launchable from Big Picture, and how each is wired in |
-| [Input](docs/input.md) | Controllers, Steam Input vs AntiMicroX, the L3 + R3 quit helper, phone as remote and as the DS bottom screen |
+| [Input](docs/input.md) | Controllers, Steam Input vs AntiMicroX, the L3 + R3 close helper, phone as remote and as the DS bottom screen |
 | [Shared ROM folder](docs/shared-roms.md) | Mounting the games share and linking it into the EmuDeck roms folders |
 | [Steam game shortcuts](docs/steam-games.md) | Every game in Steam with pinned titles and art, and how to fix a wrong one |
 | [Remote access](docs/remote-access.md) | Managing the machine without sitting at it |
@@ -100,7 +101,7 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | [evdevhook2](https://github.com/v1993/evdevhook2) | Motion controls | Linux |
 | x11vnc (in its own distrobox), krfb's virtual screen | Phone bottom screen | Linux |
 | [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Virtual test controller | Windows |
-| [python-evdev](https://github.com/gvalkov/python-evdev) | The installer, for L3 + R3 quit and controller input | Linux (Fedora, Mint). Bazzite already has it |
+| [python-evdev](https://github.com/gvalkov/python-evdev) | The installer, for L3 + R3 close and controller input | Linux (Fedora, Mint). Bazzite already has it |
 | [python-build-standalone](https://github.com/astral-sh/python-build-standalone), [PySide6](https://doc.qt.io/qtforpython-6/), [evdev-binary](https://pypi.org/project/evdev-binary/) | The suite's own Python, always installed | Linux (x86_64) |
 
 *Used by the suite, but you set these up yourself:*

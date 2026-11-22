@@ -244,7 +244,7 @@ class Session:
         if before and before.get("pid") != os.getpid() and not pid_alive(before.get("pid")):
             text = (
                 f"the session before ({before.get('game')}, {before.get('id')}) never finished: play.py was ended from "
-                "outside before it could log the end, such as by Stop in Steam, a crash or a power off"
+                "outside before it could log the end, such as by Stop in Steam, a crash or the PC turning off"
             )
             self.note(text)
             append(RESULTS, f"{stamp()} {before.get('game')} ({before.get('emulator')}): {text}")
@@ -448,7 +448,7 @@ class Session:
                 f"{self.name} has been open {FOCUS_GRACE}s but never had the focus "
                 f"({self.focus_owner} has it), so Steam keeps the controller away from it.",
                 [
-                    f"Press the Steam button and choose Resume game, or click {self.name}'s window.",
+                    f"Press the Steam button and choose Resume game, or select {self.name}'s window.",
                     "If it keeps happening, look in play.log for what had the focus.",
                 ],
             )
@@ -832,7 +832,7 @@ def pad(query, steps_text):
     folder.mkdir(parents=True, exist_ok=True)
     screen = Screen()
     result = {}
-    print("--- virtual Xbox 360 pad made, giving Steam 5s to pick it up", flush=True)
+    print("--- virtual Xbox 360 pad made, giving Steam 5s to detect it", flush=True)
     time.sleep(5)
 
     # Steam only hands the pad to the focused window, so each press first brings the emulator to the front and checks it
@@ -902,7 +902,7 @@ def pad(query, steps_text):
     # before-check and check screenshots decide
     ok = "moved" in result and result["moved"] > max(1.0, result["idle"] * 5) and not result.get("check_unfocused")
     if not any(kind == "press" for kind, _ in steps):
-        print(f"RESULT: look only run, nothing pressed. Read the screenshots to pick the steps: {folder}")
+        print(f"RESULT: look only run, nothing pressed. Read the screenshots to choose the steps: {folder}")
         return code
     if "moved" not in result:
         print(f"RESULT: the steps didn't reach the check. Screenshots in {folder}")

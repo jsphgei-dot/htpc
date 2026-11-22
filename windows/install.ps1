@@ -452,7 +452,7 @@ function Install-Suite {
     Install-TestTools $Py
 
     Say 'Staging the opt in parts'
-    foreach ($f in $SuitePy) { Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination $Share -Force }
+    foreach ($f in @($SuitePy) + 'CHANGELOG.md') { Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination $Share -Force }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'suite\htpc-suite-helper.ps1') -Destination $Share -Force
     New-Item -ItemType Directory -Force -Path (Join-Path $Files 'config'), (Join-Path $Files 'l3r3-quit'), (Join-Path $Files 'controller-wake') | Out-Null
     foreach ($f in 'rom-links.toml', 'steam-games.toml') {

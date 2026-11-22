@@ -148,7 +148,7 @@ def main():
     )
     parser.add_argument("--update-all", action="store_true", help="update the parts, then HTPC Suite and the YouTube TV kiosk")
     parser.add_argument("--confirmed", action="store_true", help="allow changes to programs and files that were on this PC before HTPC Suite")
-    parser.add_argument("--params-stdin", action="store_true", help="read details like the share sign-in as JSON from stdin")
+    parser.add_argument("--params-stdin", action="store_true", help="read details like the share's user name and password as JSON from stdin")
     parser.add_argument("--refresh-files", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--repoint-steam", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key from stdin and save it")

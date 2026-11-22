@@ -85,10 +85,10 @@ EXPECTED = {
     "window-rules": True,
 }
 NAMES = {
-    "l3r3-quit": "L3 + R3 quit",
-    "steam-autostart": "Steam Big Picture at login",
+    "l3r3-quit": "L3 + R3 close",
+    "steam-autostart": "Steam Big Picture at sign in",
     "youtube-tv-kiosk": "YouTube TV kiosk",
-    "autologin": "Autologin",
+    "autologin": "Automatic sign in",
     "usb-wake": "USB wake",
     "controller-wake": "Controller wake rule",
     "rom-share": "Shared ROM folder",
@@ -716,7 +716,7 @@ def phase_gui():
     check(wait_for(window_visible), "window reopens from the tray")
     for key, want in EXPECTED.items():
         check(wait_for(lambda: tray.checked(NAMES[key]) == want), f"running app reflects {key} after refresh")
-    tray.trigger("Quit")
+    tray.trigger("Close HTPC Suite")
     check(wait_for(lambda: proc.poll() is not None), "quit from the tray menu exits")
 
 
@@ -912,7 +912,7 @@ def phase_update(old_app):
     tray = tray_from_log()
     for key, want in EXPECTED.items():
         check(wait_for(lambda: tray.checked(NAMES[key]) == want), f"updated app shows {key} {onoff(want)}")
-    tray.trigger("Quit")
+    tray.trigger("Close HTPC Suite")
 
 
 def phase_uninstall():

@@ -295,7 +295,7 @@ COMPONENTS = [
         if WINDOWS
         else "Comes with Bazzite. Fedora gets it from RPM Fusion and Linux Mint from its own packages. "
         "Flatpak Steam can't see emulators outside its sandbox, so your controller layouts don't reach them. "
-        "Update replaces it with native Steam and moves your games and sign-in over.",
+        "Update replaces it with native Steam and moves your games and account over.",
         tools=(("/usr/lib/udev/rules.d/60-steam-input.rules", "steam-devices"),),
     ),
     Component(
@@ -312,7 +312,7 @@ COMPONENTS = [
         "Emulator launchers and folders that the Linux game parts build on",
         "Programs",
         Spec("emudeck", "https://api.github.com/repos/EmuDeck/emudeck-electron/releases/latest", dest="Applications/EmuDeck.AppImage"),
-        note="Linux only. Opens EmuDeck's own setup for you to click through. Select Internal storage and the Highest "
+        note="Linux only. Opens EmuDeck's own setup. Select Internal storage and the Highest "
         "integration, but close Steam ROM Manager without saving, since Steam game shortcuts adds the games. "
         "Then turn on Emulator settings for the tuned configs.",
     ),
@@ -327,7 +327,7 @@ COMPONENTS = [
         own_copy(
             "switchfin", "dragonflylee/switchfin", r"Switchfin-windows-x64\.zip", (), exe="Switchfin.exe", legacy_winget="dragonflylee.switchfin"
         ),
-        note="On Windows its settings and Jellyfin login are kept in %LOCALAPPDATA%\\Switchfin, which a Switchfin you install "
+        note="On Windows its settings and Jellyfin account are kept in %LOCALAPPDATA%\\Switchfin, which a Switchfin you install "
         "yourself shares, since Switchfin has no portable mode."
         if WINDOWS
         else "",
@@ -435,7 +435,7 @@ COMPONENTS = [
         "Games",
         Spec("rom-share-mount", params=SHARE_PARAMS),
         Spec("rom-share-link", params=SHARE_PARAMS),
-        note="Asks for the server, share name and sign-in details" + (", and needs Developer Mode for the folder link" if WINDOWS else ""),
+        note="Asks for the server, share name, user name and password" + (", and needs Developer Mode for the folder link" if WINDOWS else ""),
         tools=(("mount.cifs", "cifs-utils"),),
     ),
     Component(
@@ -470,11 +470,11 @@ COMPONENTS = [
     Component(
         "rom-keep",
         "Keep games on this PC",
-        "Copies the games you pick from the shared folder to this PC, so they play without the network. The rest still play from the shared folder.",
+        "Copies the games you select from the shared folder to this PC, so they play without the network. The rest still play from the shared folder.",
         "Games",
         None,
         Spec("rom-keep"),
-        note="Windows only. A picked game is copied straight away, which needs the network for a while, and is copied again "
+        note="Windows only. A selected game is copied straight away, which needs the network for a while, and is copied again "
         "if it changes on the shared folder. Copies go in ~/Emulation/roms-kept.",
     ),
     Component(
@@ -555,7 +555,7 @@ COMPONENTS = [
     ),
     Component(
         "l3r3-quit",
-        "L3 + R3 quit",
+        "L3 + R3 close",
         "Pressing both sticks closes the focused window",
         "System",
         Spec("user-unit", "l3r3-quit.service"),
@@ -563,7 +563,7 @@ COMPONENTS = [
     ),
     Component(
         "steam-autostart",
-        "Steam Big Picture at login",
+        "Steam Big Picture at sign in",
         "Starts Steam straight into Big Picture",
         "System",
         Spec("user-files", files=(("steam.desktop", ".config/autostart/steam.desktop", 0o644),)),
@@ -585,7 +585,7 @@ COMPONENTS = [
         "System",
         Spec("remote-play-off"),
         Spec("remote-play-off"),
-        note="Applies to every Steam account here, including ones that log in later. Steam closes for a moment while it's "
+        note="Applies to every Steam account here, including ones that sign in later. Steam closes for a moment while it's "
         "changed, and this PC can't be streamed to a phone or Steam Link while it's on",
     ),
     Component(
@@ -631,11 +631,11 @@ COMPONENTS = [
     ),
     Component(
         "autologin",
-        "Autologin",
+        "Automatic sign in",
         "Signs you in to the desktop at startup",
         "System",
         Spec("autologin", "/etc/plasmalogin.conf"),
-        note="Works with Plasma's login screen, SDDM and LightDM. GNOME's GDM is new and untested",
+        note="Works with the Plasma sign in screen, SDDM and LightDM. GNOME's GDM is new and untested",
     ),
     Component(
         "developer-mode",
@@ -1977,7 +1977,7 @@ def through_elevator(args, stdin=None):
             # A helper from before the elevator doesn't know serve, so the action runs through pkexec on its own
             if starter.wait() == 2:
                 return run(["pkexec", HELPER, *args], input=stdin)
-            raise SuiteError("the password prompt for system changes was cancelled or failed")
+            raise SuiteError("the password prompt for system changes was canceled or failed")
     return ask_elevator(args, stdin)
 
 
@@ -2372,7 +2372,7 @@ class RomShareLink(Kind):
                 )
             raise SuiteError(f"making the folder link failed ({e})")
         try:
-            check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share sign-in details")
+            check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share user name and password")
         except SuiteError:
             ROM_SHARE_LINK.unlink()
             raise
@@ -2562,7 +2562,7 @@ class Steam(Elevated):
         if action == "update" and cls.outdated([c]):
             return (
                 "Steam is installed as a Flatpak, which can't pass controller layouts to emulators. Updating replaces it "
-                "with the Steam package for this Linux system, moves your games, sign-in and shortcuts to "
+                "with the Steam package for this Linux system, moves your games, account and shortcuts to "
                 "~/.local/share/Steam, and removes the Flatpak. Steam closes while this happens."
             )
         return super().change(c, action)
@@ -2769,7 +2769,7 @@ def local_address():
 
 # Where the phone's VNC app connects, over WiFi and over USB through the adb forward
 def vnc_where():
-    address = local_address() or "this machine's address"
+    address = local_address() or "this PC's address"
     return f"Phone VNC app: {address}:{VNC_PORT} over WiFi, or 127.0.0.1:{VNC_PORT} with the phone plugged in over USB"
 
 
@@ -2953,7 +2953,7 @@ class RemotePlayOff(Kind):
         ledger = read_json(LEDGER)
         before = ledger.setdefault("remote-play", {})
         try:
-            with steam_games.SteamClosed("Remote Play is switched off"):
+            with steam_games.SteamClosed("Remote Play is turned off"):
                 for path in cls.configs():
                     data, streaming = cls.streaming(path)
                     before.setdefault(path.parent.parent.name, streaming.get("EnableStreaming"))
