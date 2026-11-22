@@ -17,6 +17,7 @@ import dbus
 SRC = Path("/src/linux")
 SUITE_SRC = Path("/src/shared/suite")
 sys.path.insert(0, str(SUITE_SRC))
+import steam_games  # noqa: E402
 import vdf  # noqa: E402
 
 KIOSK_SRC = Path("/youtube-tv-kiosk")
@@ -61,6 +62,7 @@ HAND_ROM = ROMS / "nes/Hand Made.nes"
 STEAM_USER = HOME / ".local/share/Steam/userdata/4242/config"
 GRID = STEAM_USER / "grid"
 WIPEOUT, SMASH, MY_GAME = 2404586707, 2851778552, 2222222222
+SUITE_WIPEOUT, SMASH = steam_games.local_id(WIPEOUT), steam_games.local_id(SMASH)
 OLD_WIPEOUT_EXE = '"/old/azahar.sh" "/old/Wipeout 3.cci"'
 WHERE = HOME / "Emulation/roms-share"
 FSTAB_LINE = "//oldserver/ROMs /home/tester/Emulation/roms-share cifs"
@@ -151,6 +153,17 @@ def share_unit():
 def shortcuts():
     data = vdf.loads((STEAM_USER / "shortcuts.vdf").read_bytes())["shortcuts"]
     return {s["appid"] & 0xFFFFFFFF: s for s in data.values()}
+
+
+def elevator_answers():
+    import socket
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        try:
+            s.connect("/run/htpc-suite/elevator.sock")
+        except OSError:
+            return False
+    return True
 
 
 def system_state(key):
@@ -585,8 +598,8 @@ def phase_cli():
     found = shortcuts()
     check(found[MY_GAME]["appname"] == "My Game", "a shortcut the suite does not manage is kept")
     check(
-        found[WIPEOUT]["exe"] == f'"{HOME}/.local/bin/htpc-emu"'
-        and found[WIPEOUT]["LaunchOptions"] == f'org.azahar_emu.Azahar "{ROMS}/n3ds/Wipeout 3.cci"',
+        found[SUITE_WIPEOUT]["exe"] == f'"{HOME}/.local/bin/htpc-emu"'
+        and found[SUITE_WIPEOUT]["LaunchOptions"] == f'org.azahar_emu.Azahar "{ROMS}/n3ds/Wipeout 3.cci"',
         "an existing shortcut is brought in line with the manifest",
     )
     check(found[SMASH]["appname"] == "Super Smash Bros. for Nintendo 3DS", "a linked game gets its pinned title")
@@ -597,7 +610,7 @@ def phase_cli():
         "an unpinned game gets its SteamGridDB match written to the manifest",
     )
     check((GRID / f"{WIPEOUT}p.png").read_text() == "OLD", "art already in Steam is kept")
-    check((GRID / f"{WIPEOUT}_hero.jpg").read_text() == "file art-51971.jpg", "pinned art downloaded")
+    check((GRID / f"{SUITE_WIPEOUT}_hero.jpg").read_text() == "file art-51971.jpg", "pinned art downloaded")
     check((GRID / f"{SMASH}p.png").read_text() == "file art-9991.png", "matched game gets top art")
     check(found[SMASH]["icon"].endswith(f"{SMASH}_icon.png"), "shortcut icon points at its art")
     out = installer("--disable", "steam-games", "--confirmed")
@@ -779,6 +792,8 @@ def drive_window():
     settle()
     check(flatpak_installed("fun.dragonfly.switchfin"), "Switchfin installed again")
 
+    run("sudo", "pkill", "-f", "/usr/local/share/htpc-suite/elevator.py")
+    check(wait_for(lambda: not elevator_answers()), "the elevator from earlier steps has stopped")
     DENY.touch()
     win.rows["usb-wake"].box.click()
     settle()

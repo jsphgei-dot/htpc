@@ -59,12 +59,9 @@ wait_boot() {
     exit 1
 }
 
-# The checks run on the same Python as the installed suite, which is its own runtime unless the install fell back
+# The checks use the system Python, since the suite's own runtime doesn't have the dbus module they need
 check() {
-    local py
-    py=$(as_tester sed -n 's/^exec "\([^"]*\)".*/\1/p' /home/tester/.local/bin/htpc-suite 2>/dev/null || true)
-    if [ -z "$py" ]; then py=python3; fi
-    as_tester "$py" /src/linux/tests/e2e/check.py "$@"
+    as_tester python3 /src/linux/tests/e2e/check.py "$@"
 }
 
 wait_boot
