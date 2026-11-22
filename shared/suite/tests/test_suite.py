@@ -1334,6 +1334,7 @@ class TestRegister(unittest.TestCase):
         end = register.find("\n## ", start + 1)
         return register[start : end if end != -1 else None]
 
+    @unittest.skipIf(sys.platform == "win32", "the root helper is Linux only")
     def test_a_share_from_fstab_gets_the_sleep_options(self):
         helper = (HERE.parent.parent / "linux/suite/htpc-suite-helper").read_text()
         body = re.search(r"^share_options\(\) \{.*?^\}", helper, re.M | re.S)[0]
