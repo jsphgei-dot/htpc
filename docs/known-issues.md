@@ -21,11 +21,15 @@ Harmless, since wake works, but the unit shows as failed. Details and the fixed 
 
 A capability free copy of the KDE Connect daemon, from the workaround below. No longer needed since Bazzite 44.20260929, and safe to delete.
 
-### Kirby 64 (Wii U, Cemu) doesn't work on Linux
+### Wii U games stall when the CPU cores' clocks disagree (Linux)
 
-**Linux: not functional. Windows: functional.** The owner stopped debugging this on 2026-11-21, so the cause is unknown.
+On `redacted` (Ryzen 7 4700U, BIOS V1.06) the kernel's clock watchdog wrongly rejected the CPU clock (TSC) at every boot and left the cores unaligned. After a deep sleep, CPU 0 kept its count while the other seven restarted from zero, 18.9 hours apart. Cemu's emulated clock never runs backward, so it froze whenever its reading moved off CPU 0. Games stalled on their first screen or near 0 FPS, Kirby 64 was unplayable, and Cemu could hang on close.
 
-On `redacted` with Cemu 2.6 the game reaches the Nintendo 64 logo, then stalls for 12 to 30 s at a time and stays near 0 FPS. Little Inferno holds 60 FPS in the same Cemu, so Cemu as a whole works. The relay, the cached game files, Cemu's game list scan and the suite's copy of Cemu are ruled out. A single core run was stopped before it gave a result. To set that mode, use `cpuMode = 1` in the game profile, since this Cemu build ignores the mode's name.
+The kernel setting `tsc=nowatchdog` keeps the cores aligned. Set it with `sudo rpm-ostree kargs --append-if-missing=tsc=nowatchdog` and reboot. To check for the problem, read `/sys/devices/system/clocksource/clocksource0/current_clocksource`, which should say `tsc`. The suite doesn't detect or apply this yet (`BUG-49`), and only one short deep sleep has been checked.
+
+### The laptop can't sleep while the game share is not answering
+
+With Tailscale on and the share not answering, the kernel waits on the share's close work, freezing fails after 20 s and the laptop wakes straight back up (`BUG-50`). Turning Tailscale off before sleeping avoids it.
 
 ## Lessons
 
