@@ -1871,8 +1871,8 @@ class RomKeep(Kind):
         if not rom_links.share_ready(conf["share"]):
             print("The shared folder isn't reachable, so the kept games stay linked here until the next ROM link run moves them back")
             return
-        rom_links.apply(conf)
-        rom_keep.drop()
+        if rom_links.apply(conf):
+            rom_keep.drop()
 
 
 # The root helper copies the panel into Decky Loader's root owned plugin folder

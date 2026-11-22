@@ -5,6 +5,7 @@ import fnmatch
 import os
 import re
 import shutil
+import stat
 import sys
 import tomllib
 from pathlib import PurePosixPath
@@ -123,21 +124,36 @@ def default_name(rule, rel, is_dir):
     return PurePosixPath(rel).name
 
 
+# A file check that reports a share failure instead of calling the file missing
+def has_file(path):
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def stop_scan(error):
+    raise error
+
+
 # Yields the share relative path of every game a rule finds, whether that game is a folder,
 # and whether its disc header could not be read this time, so the rule cannot tell if the game is its own
 def candidates(share, rule):
     base = os.path.join(share, *rule["folder"].split("/"))
     if not os.path.isdir(base):
+        # A folder the share still lists but can't be read means the share is failing, not that its games are gone
+        if rule["folder"].split("/")[0] in os.listdir(share):
+            raise OSError(f"couldn't read {rule['folder']}")
         return
     exclude = rule.get("exclude", [])
     marker = rule.get("dirs")
-    for root, dirs, files in os.walk(base):
+    for root, dirs, files in os.walk(base, onerror=stop_scan):
         rel_root = os.path.relpath(root, base).replace(os.sep, "/")
         rel_root = "" if rel_root == "." else rel_root + "/"
         dirs.sort()
         if marker:
             for d in list(dirs):
-                if os.path.isfile(os.path.join(root, d, marker)):
+                if has_file(os.path.join(root, d, marker)):
                     dirs.remove(d)
                     if matches(d, rule.get("match", ["*"])) and not matches(rel_root + d, exclude):
                         yield f"{rule['folder']}/{rel_root}{d}", True, False
@@ -202,9 +218,16 @@ def existing(conf):
     return found
 
 
+# Changes links only after a complete scan, since a share that fails partway looks like its games are gone
 def apply(conf, dry_run=False):
     have = existing(conf)
-    want = plan(conf, have)
+    try:
+        want = plan(conf, have)
+        if not any(os.scandir(conf["share"])):
+            raise OSError("the shared folder looks empty")
+    except OSError as e:
+        print(f"Couldn't read the whole shared folder, so no links changed: {e}")
+        return False
     made = removed = 0
     for link, target in have.items():
         if want.get(link) != target:
@@ -224,6 +247,7 @@ def apply(conf, dry_run=False):
             os.makedirs(os.path.dirname(link), exist_ok=True)
             os.symlink(target, link, target_is_directory=os.path.isdir(target))
     print(f"{len(want)} games linked with {made} new and {removed} removed")
+    return True
 
 
 # Copies the PS2 BIOS dump on the share into the EmuDeck bios folder and its ROM0 main image also under the bin name PCSX2 is set to
@@ -285,7 +309,8 @@ def main():
 
             rom_keep.fetch()
             conf["kept"] = rom_keep.ready()
-        apply(conf, args.dry_run)
+        if not apply(conf, args.dry_run):
+            return 0
         if keep:
             rom_keep.drop()  # pyright: ignore[reportPossiblyUnboundVariable]
         if not args.dry_run and not args.roms:
