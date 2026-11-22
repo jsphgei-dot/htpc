@@ -1,4 +1,5 @@
 # Paths and small helpers shared by the suite modules on Linux and Windows
+import errno
 import json
 import os
 import shutil
@@ -62,12 +63,34 @@ def read_json(path, default=None):
         return {} if default is None else default
 
 
+# Puts a finished temporary file in place so a power cut leaves either the old file or the whole new one. Its data and
+# then its folder entry are flushed to disk, since a rename alone can reach the disk before the data does
+def durable_replace(tmp, path):
+    with open(tmp, "rb+") as f:
+        try:
+            os.fsync(f.fileno())
+        except OSError as e:
+            if e.errno not in (errno.EINVAL, errno.ENOTSUP):
+                raise
+    os.replace(tmp, path)
+    if os.name == "nt":
+        return
+    folder = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    except OSError as e:
+        if e.errno not in (errno.EINVAL, errno.ENOTSUP):
+            raise
+    finally:
+        os.close(folder)
+
+
 def write_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
-    os.replace(tmp, path)
+    durable_replace(tmp, path)
 
 
 # Downloads to a partial file first so a failed download never leaves a broken file in place

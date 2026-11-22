@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from suite_common import HOME, LOCALAPPDATA, PROFILE, SHARE, WINDOWS, read_json, read_link, write_json  # noqa: E402
+from suite_common import HOME, LOCALAPPDATA, PROFILE, SHARE, WINDOWS, durable_replace, read_json, read_link, write_json  # noqa: E402
 
 SHARE_LINK = HOME / "Emulation/roms-share"
 REMOTE = SHARE_LINK / "Saves"
@@ -321,7 +321,7 @@ def copy(src, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + TMP)
     shutil.copy2(src, tmp)
-    os.replace(tmp, dest)
+    durable_replace(tmp, dest)
 
 
 # A rename where it can be one, else a whole copy before the original goes

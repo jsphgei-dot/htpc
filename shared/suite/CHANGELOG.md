@@ -17,6 +17,7 @@ In testing on the `feat/separable-suite` branch. These changes reach `main` once
 
 ### Fixed
 
+* Saves and settings are flushed to disk when written, so a power cut can't leave a damaged file.
 * Game links are removed only after you confirm it, and their saves and Steam details are backed up first.
 * Updates started from Steam finish properly, end their Steam session and restart the kiosk on its own copies.
 * Cemu installs correctly from its zip release.

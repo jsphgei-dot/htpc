@@ -1820,6 +1820,18 @@ class GameBarOff(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
 @unittest.skipIf(sys.platform == "win32", "evdev is Linux only")
+class RiskyProcedures(unittest.TestCase):
+    def test_a_replaced_file_is_flushed_before_and_after_the_rename(self):
+        import suite_common
+
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "a.tmp").write_text("new")
+        with mock.patch.object(suite_common.os, "fsync", wraps=os.fsync) as sync:
+            suite_common.durable_replace(tmp / "a.tmp", tmp / "a")
+        self.assertEqual((tmp / "a").read_text(), "new")
+        self.assertEqual(sync.call_count, 1 if os.name == "nt" else 2)
+
+
 class BannerPadPresses(unittest.TestCase):
     def test_a_button_or_dpad_press_counts_and_a_release_or_stick_does_not(self):
         import types

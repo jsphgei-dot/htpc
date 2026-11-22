@@ -31,6 +31,7 @@ from suite_common import (
     SHARE,
     WINDOWS,
     download,
+    durable_replace,
     expand,
     installed_flatpaks,
     kiosk_data_option,
@@ -305,7 +306,7 @@ def write_shortcuts(path, shortcuts):
     ordered = {str(i): s for i, s in enumerate(shortcuts.values())}
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(vdf.dumps({"shortcuts": ordered}))
-    os.replace(tmp, path)
+    durable_replace(tmp, path)
 
 
 def by_appid(shortcuts):
