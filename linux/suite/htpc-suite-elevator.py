@@ -11,7 +11,9 @@ import time
 HELPER = "/usr/local/libexec/htpc-suite-helper"
 RUN = "/run/htpc-suite"
 SOCKET = f"{RUN}/elevator.sock"
-IDLE = 600
+IDLE = 300
+# It stops after this long even while busy, so root access never stays open indefinitely
+MAX_LIFE = 1800
 # A request is a JSON line with the helper's arguments and what goes to its stdin, like the share login
 MAX_REQUEST = 1 << 20
 
@@ -78,10 +80,10 @@ def main():
     server.listen(4)
     # Tells the starter it is ready, through the pipe pkexec passes on
     print("ready", flush=True)
-    last = time.monotonic()
+    started = last = time.monotonic()
     try:
-        while time.monotonic() - last < IDLE:
-            server.settimeout(max(1.0, IDLE - (time.monotonic() - last)))
+        while time.monotonic() - last < IDLE and time.monotonic() - started < MAX_LIFE:
+            server.settimeout(max(1.0, min(IDLE - (time.monotonic() - last), MAX_LIFE - (time.monotonic() - started))))
             try:
                 conn, _ = server.accept()
             except socket.timeout:

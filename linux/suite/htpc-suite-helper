@@ -11,6 +11,12 @@ BACKUP=.htpc-suite.bak
 RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 CRED=/etc/htpc-suite/rom-share.cred
 FSTAB_MARK='#htpc-suite# '
+# What this helper will install as root. These lines are only changed by tools/refresh_pins.py
+DECKY_TAG=v3.3.1
+DECKY_SHA256_X86_64=7bb73b0502c49e7194f34f9ce4ddb6777764e9277d7a5e54665f66460d50c315
+DECKY_SHA256_ARM64=6320bcf990aacc1c7a8aff67e17c98ece66601d1a7cc3d21d4259c7273adb2bb
+AZAHAR_TAG=2126.2-htpc1
+AZAHAR_SHA256=a9c49480051f7c64a492d6e8a5ef50ab3e5ff06df3a3cb190e7dafc6fecbc0af
 
 owned() { grep -qxF "$1" "$OWNED" 2>/dev/null; }
 own() { owned "$1" || echo "$1" >> "$OWNED"; }
@@ -185,14 +191,81 @@ unplace_decky() {
     fi
 }
 
-# Decky Loader's own install and uninstall scripts run as root for the login user the way its docs run them with sudo
+# Does what Decky Loader's installer does, with its pinned release checked before anything runs as root. Decky Loader
+# keeps itself up to date after this, so the pin only needs to change if a first install stops working
 decky_loader() {
-    local script name=install_release.sh
-    [ "$1" = enable ] || name=uninstall.sh
-    script=$(mktemp)
-    curl -fsSL "https://github.com/SteamDeckHomebrew/decky-installer/releases/latest/download/$name" -o "$script"
-    SUDO_USER=$(login_user) bash "$script"
-    rm -f "$script"
+    local user home folder services asset sha work steam
+    user=$(login_user)
+    home=$(getent passwd "$user" | cut -d: -f6)
+    [ -n "$home" ] || { echo "couldn't find the home folder of $user" >&2; exit 1; }
+    folder=$home/homebrew
+    services=$folder/services
+    if [ "$1" != enable ]; then
+        systemctl disable --now plugin_loader.service >/dev/null 2>&1 || true
+        rm -f "/etc/systemd/system/plugin_loader.service" "$services/PluginLoader" \
+            "$home/.steam/steam/.cef-enable-remote-debugging" \
+            "$home/.var/app/com.valvesoftware.Steam/data/Steam/.cef-enable-remote-debugging"
+        systemctl daemon-reload
+        return
+    fi
+    case "$(uname -m)" in
+        aarch64|arm64) asset=PluginLoader-arm64 sha=$DECKY_SHA256_ARM64 ;;
+        *) asset=PluginLoader sha=$DECKY_SHA256_X86_64 ;;
+    esac
+    work=$(mktemp -d)
+    if ! curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 -o "$work/PluginLoader" \
+        "https://github.com/SteamDeckHomebrew/decky-loader/releases/download/$DECKY_TAG/$asset" ||
+        ! echo "$sha  $work/PluginLoader" | sha256sum -c --quiet - >/dev/null 2>&1; then
+        rm -rf "$work"
+        echo "couldn't verify the Decky Loader download, so nothing was changed" >&2
+        exit 1
+    fi
+    systemctl disable --now plugin_loader.service >/dev/null 2>&1 || true
+    runuser -u "$user" -- mkdir -p "$folder/plugins" "$services/.systemd"
+    for steam in "$home/.steam/steam" "$home/.var/app/com.valvesoftware.Steam/data/Steam"; do
+        if [ -d "$steam" ]; then runuser -u "$user" -- touch "$steam/.cef-enable-remote-debugging"; fi
+    done
+    install -m 0755 "$work/PluginLoader" "$services/PluginLoader"
+    rm -rf "$work"
+    if command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]; then chcon -t bin_t "$services/PluginLoader"; fi
+    echo "$DECKY_TAG" > "$services/.loader.version"
+    cat > /etc/systemd/system/plugin_loader.service <<EOF
+[Unit]
+Description=SteamDeck Plugin Loader
+After=network.target
+[Service]
+Type=simple
+User=root
+Restart=always
+KillMode=process
+TimeoutStopSec=15
+ExecStart=$services/PluginLoader
+WorkingDirectory=$services
+Environment=UNPRIVILEGED_PATH=$folder
+Environment=PRIVILEGED_PATH=$folder
+Environment=LOG_LEVEL=INFO
+[Install]
+WantedBy=multi-user.target
+EOF
+    cp /etc/systemd/system/plugin_loader.service "$services/.systemd/plugin_loader-release.service"
+    cp /etc/systemd/system/plugin_loader.service "$services/.systemd/plugin_loader-backup.service"
+    systemctl daemon-reload
+    systemctl enable --now plugin_loader.service
+}
+
+# Installs only the pinned patched Azahar, from a private copy so the file can't change after it's checked
+install_azahar_bundle() {
+    local work
+    [ -f "${1:-}" ] && [ "${1##*.}" = flatpak ] && [ -e "$FLATPAK_CONF" ] || { echo "not a bundle for the suite's installation" >&2; exit 2; }
+    work=$(mktemp -d)
+    install -m 0600 "$1" "$work/azahar.flatpak"
+    if ! echo "$AZAHAR_SHA256  $work/azahar.flatpak" | sha256sum -c --quiet - >/dev/null 2>&1; then
+        rm -rf "$work"
+        echo "this isn't the pinned Azahar release, so it wasn't installed" >&2
+        exit 1
+    fi
+    flatpak install --installation=htpc-suite -y --noninteractive --reinstall --bundle "$work/azahar.flatpak" || { rm -rf "$work"; exit 1; }
+    rm -rf "$work"
 }
 
 # Installs distribution packages with dnf or apt since an image based system has to bring them in its image
@@ -555,11 +628,8 @@ case "${1:-}" in
         fi
         ;;
     heal-share) heal_share ;;
-    # A Flatpak bundle the installer downloaded, only ever into the suite's own installation
-    flatpak-bundle)
-        [ -f "${2:-}" ] && [ "${2##*.}" = flatpak ] && [ -e "$FLATPAK_CONF" ] || { echo "not a bundle for the suite's installation: ${2:-}" >&2; exit 2; }
-        flatpak install --installation=htpc-suite -y --noninteractive --reinstall --bundle "$2"
-        ;;
+    # The patched Azahar the installer downloaded, only ever into the suite's own installation
+    flatpak-bundle) install_azahar_bundle "${2:-}" ;;
     # The elevator runs these same actions for one user after one password, until it sits idle for a while
     serve) exec /usr/bin/python3 -I "$SHARE/elevator.py" "${PKEXEC_UID:-${SUDO_UID:-}}" ;;
     purge)

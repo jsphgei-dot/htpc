@@ -1831,6 +1831,13 @@ class RiskyProcedures(unittest.TestCase):
         self.assertEqual((tmp / "a").read_text(), "new")
         self.assertEqual(sync.call_count, 1 if os.name == "nt" else 2)
 
+    def test_the_helper_pins_what_it_installs_as_root(self):
+        helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
+        for key in ("DECKY_SHA256_X86_64", "DECKY_SHA256_ARM64", "AZAHAR_SHA256"):
+            self.assertRegex(helper, rf"(?m)^{key}=[0-9a-f]{{64}}$")
+        self.assertNotIn("releases/latest", helper)
+        self.assertNotIn('bash "$script"', helper)
+
 
 class BannerPadPresses(unittest.TestCase):
     def test_a_button_or_dpad_press_counts_and_a_release_or_stick_does_not(self):

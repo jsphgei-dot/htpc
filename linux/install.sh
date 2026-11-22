@@ -234,7 +234,7 @@ pick_python() {
     done
     warn "using the system Python, so an OS update that changes its version can break the tray app"
     if [ -x "$SHARE/venv/bin/python3" ]; then
-        "$SHARE/venv/bin/python3" -c 'import PySide6' 2>/dev/null || "$SHARE/venv/bin/pip" install --quiet PySide6 >&2
+        "$SHARE/venv/bin/python3" -c 'import PySide6' 2>/dev/null || pinned_pyside "$SHARE/venv/bin/pip" >&2
         echo "$SHARE/venv/bin/python3"
     elif python3 -c 'import PySide6' 2>/dev/null; then
         command -v python3
@@ -244,9 +244,20 @@ pick_python() {
     else
         say "Installing PySide6 into $SHARE/venv (no layered packages)" >&2
         python3 -m venv --system-site-packages "$SHARE/venv"
-        "$SHARE/venv/bin/pip" install --quiet PySide6
+        pinned_pyside "$SHARE/venv/bin/pip"
         echo "$SHARE/venv/bin/python3"
     fi
+}
+
+# PySide6 with the same hashes as the suite's own Python, leaving out the evdev wheel that only fits that Python
+pinned_pyside() {
+    local pins
+    pins=$(mktemp)
+    sed '/^evdev-binary/,/[^\\]$/d' "$shared/requirements.txt" > "$pins"
+    local code=0
+    "$1" install --quiet --only-binary=:all: --require-hashes -r "$pins" || code=$?
+    rm -f "$pins"
+    return "$code"
 }
 
 stop_tray_app() {
@@ -279,11 +290,17 @@ fetch_kiosk_release() {
         cp "$kiosk_zip" "$zip"
     elif gh_ready; then
         say "Downloading the latest YouTube TV kiosk release with gh"
-        gh release download --repo "$KIOSK_REPO" --pattern "$(basename "$KIOSK_URL")" --output "$zip" >/dev/null 2>&1 || true
-        kiosk_tag=$(gh release view --repo "$KIOSK_REPO" --json tagName --jq .tagName 2>/dev/null || true)
+        kiosk_tag=$(gh api "repos/$KIOSK_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
+        if [ -n "$kiosk_tag" ]; then
+            gh release download "$kiosk_tag" --repo "$KIOSK_REPO" --pattern "$(basename "$KIOSK_URL")" --output "$zip" >/dev/null 2>&1 || true
+        fi
     else
         say "Downloading the latest YouTube TV kiosk release"
-        curl -fsSL "$KIOSK_URL" -o "$zip" 2>/dev/null || true
+        curl -fsSL --proto '=https' "$KIOSK_URL" -o "$zip" 2>/dev/null || true
+    fi
+    if [ -z "$kiosk_zip" ] && [ -s "$zip" ] && ! release_file_ok "$KIOSK_REPO" "${kiosk_tag:-latest}" "$(basename "$KIOSK_URL")" "$zip"; then
+        warn "the YouTube TV kiosk download didn't match its release, so it wasn't used"
+        rm -f "$zip"
     fi
     if [ -s "$zip" ] && unzip -q "$zip" -d "$release_dir" && [ -d "$release_dir/youtube-tv-kiosk-linux" ]; then
         release=$release_dir/youtube-tv-kiosk-linux
@@ -291,6 +308,19 @@ fetch_kiosk_release() {
     fi
     warn "could not get the YouTube TV kiosk release (sign in with gh auth login or pass --kiosk-zip FILE)"
     return 1
+}
+
+# GitHub records a SHA-256 for each release file when it's uploaded, which a download has to match
+release_file_ok() {
+    local path=latest want
+    [ "$2" = latest ] || path=tags/$2
+    if gh_ready; then
+        want=$(gh api "repos/$1/releases/$path" --jq ".assets[] | select(.name == \"$3\") | .digest" 2>/dev/null || true)
+    else
+        want=$(curl -fsSL --proto '=https' "https://api.github.com/repos/$1/releases/$path" 2>/dev/null |
+            python3 -c 'import json, sys; print(next((a.get("digest") or "" for a in json.load(sys.stdin)["assets"] if a["name"] == sys.argv[1]), ""))' "$3" 2>/dev/null || true)
+    fi
+    [ -n "$want" ] && [ "$want" = "sha256:$(sha256sum < "$4" | cut -c1-64)" ]
 }
 
 # From the tray this goes through the elevator, so it shares the one password prompt with every other system step
@@ -309,7 +339,8 @@ install_azahar_release() {
     flatpak list --installation=htpc-suite --app --columns=application 2>/dev/null | grep -qxF "$AZAHAR_APP" || return 0
     gh_ready || { warn "Azahar stays the Flathub build (sign in with gh auth login for the patched release)"; return 0; }
     local tag dir
-    tag=$(gh release view --repo "$AZAHAR_REPO" --json tagName --jq .tagName 2>/dev/null) || tag=""
+    # The helper only installs the release it has pinned, so that's the one to fetch
+    tag=$(sed -n 's/^AZAHAR_TAG=//p' "$here/suite/htpc-suite-helper")
     # The record alone isn't enough, since an older suite's patched build was in the user installation
     if [ -n "$tag" ] && [ "$tag" = "$(cat "$SHARE/azahar-release" 2>/dev/null)" ] &&
         flatpak info --installation=htpc-suite "$AZAHAR_APP" master >/dev/null 2>&1; then

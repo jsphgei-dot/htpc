@@ -371,8 +371,8 @@ function Save-Kiosk {
     if ($KioskZip) {
         Copy-Item -LiteralPath $KioskZip -Destination $zip
     } elseif (Get-Command gh -ErrorAction SilentlyContinue) {
-        Invoke-Probe gh 'release', 'download', '--repo', $KioskRepo, '--pattern', $KioskAsset, '--output', $zip | Out-Null
-        $tag = Invoke-Probe gh 'release', 'view', '--repo', $KioskRepo, '--json', 'tagName', '--jq', '.tagName'
+        $tag = Invoke-Probe gh 'api', "repos/$KioskRepo/releases/latest", '--jq', '.tag_name'
+        if ($tag) { Invoke-Probe gh 'release', 'download', "$tag".Trim(), '--repo', $KioskRepo, '--pattern', $KioskAsset, '--output', $zip | Out-Null }
     }
     if (-not (Test-Path -LiteralPath $zip)) {
         try { Invoke-WebRequest "https://github.com/$KioskRepo/releases/latest/download/$KioskAsset" -OutFile $zip -UseBasicParsing } catch { }
@@ -385,6 +385,24 @@ function Save-Kiosk {
         Write-Warning 'Could not get the YouTube TV kiosk release (sign in with gh auth login or pass -KioskZip FILE)'
         $script:Notes += "Couldn't download the YouTube TV kiosk, so the last copy was kept"
         return
+    }
+    # GitHub records a SHA-256 for each release file when it's uploaded, which a download has to match
+    if (-not $KioskZip) {
+        $wanted = $null
+        $where = if ($tag) { "tags/$("$tag".Trim())" } else { 'latest' }
+        if (Get-Command gh -ErrorAction SilentlyContinue) {
+            $wanted = Invoke-Probe gh 'api', "repos/$KioskRepo/releases/$where", '--jq', ".assets[] | select(.name == `"$KioskAsset`") | .digest"
+        }
+        if (-not $wanted) {
+            try { $wanted = ((Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/$where" -TimeoutSec 15).assets | Where-Object name -eq $KioskAsset).digest } catch { }
+        }
+        $found = 'sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (-not $wanted -or "$wanted".Trim() -ne $found) {
+            Write-Warning "The YouTube TV kiosk download didn't match its release, so it wasn't used"
+            $script:Notes += "Couldn't verify the YouTube TV kiosk download, so the last copy was kept"
+            Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+            return
+        }
     }
     $unpacked = Join-Path $env:TEMP 'htpc-suite-kiosk'
     Remove-Item -LiteralPath $unpacked -Recurse -Force -ErrorAction SilentlyContinue
