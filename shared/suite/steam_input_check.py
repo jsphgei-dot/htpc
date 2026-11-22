@@ -473,7 +473,7 @@ class Session:
                     popup=False,
                 )
 
-    def issue(self, kind, detail, steps, popup=True):
+    def issue(self, kind, detail, steps, popup=True, remove_link=None):
         event = {
             "time": time.time(),
             "session": self.id,
@@ -486,6 +486,9 @@ class Session:
             "gameid": self.gameid,
             "popup": popup,
         }
+        # Its banner has to outlast this session, which ends as soon as the game can't start
+        if remove_link:
+            event.update(remove_link=remove_link, session=None)
         self.issues[kind] = event
         self.note(f"ISSUE {kind}: {detail}")
         append(RESULTS, f"{stamp()} {self.game} ({self.name}): ISSUE {kind}: {detail}" + "".join(f" Next {n}: {s}" for n, s in enumerate(steps, 1)))

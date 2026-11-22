@@ -10,12 +10,15 @@ In testing on the `feat/separable-suite` branch. These changes reach `main` once
 
 * The suite keeps its own copies of programs, so it leaves the ones already on the PC alone. Windows gets portable emulators, Switchfin, Brave and AntiMicroX. Linux gets its own Flatpak installation and emulator settings profile.
 * The Windows kiosk keeps its data in the suite's folders.
+* Starting a game that's gone from the shared folder now offers to remove or keep its link.
 * Stable and Nightly update channels. Stable is the default and gets tested releases, and Nightly gets every change on `main`.
 * A changelog, opened with the **What's new** button in the suite window.
 * The app's text follows the Microsoft Writing Style Guide. Some names change, including **Close HTPC Suite**, **L3 + R3 close** and **Automatic sign in**.
 
 ### Fixed
 
+* Kept games no longer freeze when the shared folder stops answering.
+* A dropped shared folder no longer removes game links. Links are removed only after you confirm it, and their saves and Steam details are backed up first.
 * Updates started from Steam finish properly, end their Steam session and restart the kiosk on its own copies.
 * Cemu installs correctly from its zip release.
 * A false controller banner no longer appears.

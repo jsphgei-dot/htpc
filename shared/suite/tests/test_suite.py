@@ -137,9 +137,75 @@ class RomLinks(unittest.TestCase):
         rom_links.apply(conf)
         self.assertTrue((self.roms / "gba/Zelda.gba").is_symlink())
         (self.share / "GBA ROMs/Zelda.gba").unlink()
+        removals = self.tmp / "removals.json"
+        conf["removals"] = str(removals)
         rom_links.apply(conf)
-        self.assertFalse(os.path.lexists(self.roms / "gba/Zelda.gba"))
+        self.assertTrue(os.path.lexists(self.roms / "gba/Zelda.gba"))
+        link = str(self.roms / "gba/Zelda.gba")
+        self.assertEqual(rom_links.removals(removals), [link])
+        self.assertEqual(rom_links.dead_link(conf, link), None)  # a temp folder isn't a mounted share
+        with (
+            mock.patch.object(rom_links, "REMOVED", self.tmp / "removed"),
+            mock.patch("save_sync.save_sets", return_value=[("retroarch", str(self.saves()), [], [])]),
+            mock.patch("steam_games.accounts", return_value=[]),
+        ):
+            self.assertEqual(rom_links.remove_links(conf, [link]), [link])
+        self.assertFalse(os.path.lexists(link))
+        self.assertEqual(rom_links.removals(removals), [])
+        backup = next((self.tmp / "removed").iterdir())
+        self.assertEqual((backup / "saves/retroarch/Zelda.srm").read_text(), "save")
+        self.assertEqual((self.saves() / "Zelda.srm").read_text(), "save")
+        self.assertFalse((backup / "saves/retroarch/Other.srm").exists())
         self.assertEqual((self.roms / "gba/Hand.gba").read_text(), "x")
+
+    def saves(self):
+        folder = self.tmp / "saves"
+        touch(folder / "Zelda.srm", "save")
+        touch(folder / "Other.srm", "other")
+        return folder
+
+    @unittest.skipIf(sys.platform == "win32", "symlinks need Developer Mode on Windows")
+    def test_a_share_that_fails_mid_scan_changes_no_links(self):
+        conf = self.conf(removals=str(self.tmp / "removals.json"))
+        rom_links.apply(conf)
+        before = rom_links.existing(conf)
+        real = os.scandir
+
+        def failing(path="."):
+            if str(path).startswith(str(self.share / "GBA ROMs")):
+                raise OSError("the share stopped answering")
+            return real(path)
+
+        with mock.patch.object(rom_links.os, "scandir", failing):
+            self.assertFalse(rom_links.apply(conf))
+        self.assertEqual(rom_links.existing(conf), before)
+        self.assertEqual(rom_links.removals(self.tmp / "removals.json"), [])
+
+    @unittest.skipIf(sys.platform == "win32", "symlinks need Developer Mode on Windows")
+    def test_a_game_that_comes_back_leaves_the_review_list_and_keeps_its_link(self):
+        conf = self.conf(removals=str(self.tmp / "removals.json"))
+        rom_links.apply(conf)
+        game = self.share / "GBA ROMs/Zelda.gba"
+        game.unlink()
+        rom_links.apply(conf)
+        touch(game)
+        rom_links.apply(conf)
+        self.assertEqual(rom_links.removals(self.tmp / "removals.json"), [])
+        self.assertTrue((self.roms / "gba/Zelda.gba").exists())
+
+    @unittest.skipIf(sys.platform == "win32", "symlinks need Developer Mode on Windows")
+    def test_only_a_game_confirmed_gone_counts_as_a_dead_link(self):
+        conf = self.conf()
+        rom_links.apply(conf)
+        link = str(self.roms / "gba/Zelda.gba")
+        with mock.patch.object(rom_links, "share_ready", return_value=True):
+            self.assertIsNone(rom_links.dead_link(conf, link))
+            (self.share / "GBA ROMs/Zelda.gba").unlink()
+            self.assertEqual(rom_links.dead_link(conf, link), link)
+            with mock.patch.object(rom_links, "full_plan", side_effect=OSError("share failed")):
+                self.assertIsNone(rom_links.dead_link(conf, link))
+        with mock.patch.object(rom_links, "share_ready", return_value=False):
+            self.assertIsNone(rom_links.dead_link(conf, link))
 
 
 def disc(path, magic_at, magic, rvz=False):
@@ -1780,7 +1846,22 @@ class BannerPadPresses(unittest.TestCase):
         self.assertNotIn(gone, pads.devices)
         self.assertFalse(pads.pressed())
         self.assertTrue(pads.pressed())
+        self.assertFalse(pads.x_pressed)
         self.assertTrue(pads.pressed())
+
+    def test_the_dead_link_banner_removes_only_on_x(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        for x, starts in ((False, 0), (True, 1)):
+            with mock.patch.object(suite_gui, "PadPresses") as pads, mock.patch.object(suite_gui.QProcess, "startDetached") as start:
+                pads.return_value.found.return_value = True
+                pads.return_value.pressed.return_value = True
+                pads.return_value.x_pressed = x
+                banner = suite_gui.Banner({"title": "t", "detail": "d", "steps": [], "remove_link": "/roms/gba/Zelda.gba"})
+                banner.poll_pads()
+                self.assertEqual(start.call_count, starts)
 
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
@@ -2948,6 +3029,23 @@ class Updates(unittest.TestCase):
         self.assertEqual(sh(tmp / "pc", "branch", "--show-current"), "stable")
         self.assertEqual(sh(tmp / "pc", "rev-parse", "HEAD"), sh(tmp / "dev", "rev-parse", "HEAD"))
 
+    def test_a_backported_fix_reaches_stable_without_nightly_work(self):
+        tmp, sh = self.channel_repos()
+        sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "nightly feature")
+        sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "fix")
+        fix = sh(tmp / "dev", "rev-parse", "HEAD")
+        sh(tmp / "dev", "switch", "--quiet", "-c", "stable", "--track", "origin/stable")
+        sh(tmp / "dev", "cherry-pick", "--allow-empty", "-x", fix)
+        sh(tmp / "dev", "switch", "--quiet", "main")
+        sh(tmp / "dev", "merge", "--quiet", "--no-edit", "stable")
+        sh(tmp / "dev", "push", "--quiet", "--atomic", "origin", "main", "stable")
+        sh(tmp / "pc", "switch", "--quiet", "-c", "stable", "--track", "origin/stable")
+        self.assertEqual(self.behind_on(tmp, sh, "stable"), 1)
+        self.core.fast_forward(str(tmp / "pc"))
+        self.assertEqual(sh(tmp / "pc", "rev-parse", "HEAD"), sh(tmp / "dev", "rev-parse", "stable"))
+        self.assertEqual(self.behind_on(tmp, sh, "stable"), 0)
+        self.assertGreater(self.behind_on(tmp, sh, "nightly"), 0)
+
     def test_a_feature_branch_stays_on_its_branch(self):
         core = self.core
         tmp, sh = self.channel_repos()
@@ -3697,6 +3795,50 @@ class RomStream(unittest.TestCase):
         st.release("/GC ROMs/Melee.iso", fh)
         with self.assertRaises(OSError):
             st.getattr("/GC ROMs/Pikmin.iso")
+
+    def hung_share(self):
+        import threading
+
+        freed = threading.Event()
+        self.addCleanup(freed.set)
+        real = os.stat
+        share = str(self.tmp / "share")
+
+        def stat(path, *args, **kwargs):
+            if str(path).startswith(share):
+                freed.wait(10)
+            return real(path, *args, **kwargs)
+
+        return mock.patch.multiple(self.rs, ASK_SECONDS=0.05), mock.patch.object(self.rs.os, "stat", stat)
+
+    def test_a_lookup_beside_a_kept_game_does_not_wait_on_a_hung_share(self):
+        import errno
+        import time
+
+        self.play(self.st, "GC ROMs/Melee.iso")
+        self.wait_copied()
+        short, stat = self.hung_share()
+        with short, stat:
+            began = time.time()
+            for _ in range(2):
+                with self.assertRaises(OSError) as caught:
+                    self.st.getattr("/GC ROMs/Melee.iso.exefsdir/code.bps")
+                self.assertEqual(caught.exception.errno, errno.ENOENT)
+            self.assertLess(time.time() - began, 2)
+            self.assertEqual(self.st.getattr("/GC ROMs/Melee.iso")["st_size"], len(self.data))
+
+    def test_kept_games_come_back_quickly_with_a_hung_share(self):
+        import time
+
+        self.play(self.st, "GC ROMs/Melee.iso")
+        self.wait_copied()
+        again = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
+        short, stat = self.hung_share()
+        with short, stat:
+            began = time.time()
+            again.restore()
+            self.assertLess(time.time() - began, 2)
+        self.assertTrue(again.games["GC ROMs/Melee.iso"].done)
 
     def test_an_incomplete_copy_is_dropped_at_restart(self):
         unfinished = self.tmp / "cache/1/GC ROMs"

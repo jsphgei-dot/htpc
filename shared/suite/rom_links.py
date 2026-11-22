@@ -5,11 +5,13 @@ import fnmatch
 import os
 import re
 import shutil
+import stat
 import sys
+import time
 import tomllib
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
-from suite_common import CONFIG, SHARE, expand, read_link, toml_string
+from suite_common import CONFIG, SHARE, expand, read_json, read_link, toml_string, write_json
 
 DEFAULT_CONFIG = CONFIG / "rom-links.toml"
 # With the game streaming cache on, links go through its mirror of the share instead of straight to the share
@@ -18,6 +20,10 @@ STREAM = "~/Emulation/roms-stream"
 TAGS = re.compile(r"\s*\[[^\]]*\]")
 PS2_BIOS = "PS2 ROMs/ps2 bios"
 BIOS = "~/Emulation/bios"
+# Links whose games a full scan no longer finds. They stay until someone confirms removing them
+REMOVALS = SHARE / "rom-links-removals.json"
+# What was attached to each game whose link was removed
+REMOVED = SHARE / "removed-game-links"
 
 
 def load(path):
@@ -32,6 +38,7 @@ def load(path):
         import rom_keep
 
         conf["kept_dir"], conf["kept"] = str(rom_keep.KEPT), rom_keep.ready()
+    conf["removals"] = str(REMOVALS) if Path(path) == Path(DEFAULT_CONFIG) else ""
     conf.setdefault("rule", [])
     conf.setdefault("skip", [])
     conf.setdefault("renames", {})
@@ -123,21 +130,36 @@ def default_name(rule, rel, is_dir):
     return PurePosixPath(rel).name
 
 
+# A file check that reports a share failure instead of calling the file missing
+def has_file(path):
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def stop_scan(error):
+    raise error
+
+
 # Yields the share relative path of every game a rule finds, whether that game is a folder,
 # and whether its disc header could not be read this time, so the rule cannot tell if the game is its own
 def candidates(share, rule):
     base = os.path.join(share, *rule["folder"].split("/"))
     if not os.path.isdir(base):
+        # A folder the share still lists but can't be read means the share is failing, not that its games are gone
+        if rule["folder"].split("/")[0] in os.listdir(share):
+            raise OSError(f"couldn't read {rule['folder']}")
         return
     exclude = rule.get("exclude", [])
     marker = rule.get("dirs")
-    for root, dirs, files in os.walk(base):
+    for root, dirs, files in os.walk(base, onerror=stop_scan):
         rel_root = os.path.relpath(root, base).replace(os.sep, "/")
         rel_root = "" if rel_root == "." else rel_root + "/"
         dirs.sort()
         if marker:
             for d in list(dirs):
-                if os.path.isfile(os.path.join(root, d, marker)):
+                if has_file(os.path.join(root, d, marker)):
                     dirs.remove(d)
                     if matches(d, rule.get("match", ["*"])) and not matches(rel_root + d, exclude):
                         yield f"{rule['folder']}/{rel_root}{d}", True, False
@@ -202,28 +224,139 @@ def existing(conf):
     return found
 
 
+# The links a complete scan wants, which raises OSError when any part of the share couldn't be read
+def full_plan(conf, have):
+    want = plan(conf, have)
+    if not any(os.scandir(conf["share"])):
+        raise OSError("the shared folder looks empty")
+    return want
+
+
+# Adds and repoints links. A link whose game is gone is only noted, since only a person can confirm it should go
 def apply(conf, dry_run=False):
     have = existing(conf)
-    want = plan(conf, have)
-    made = removed = 0
-    for link, target in have.items():
-        if want.get(link) != target:
-            print(f"remove {link}")
-            removed += 1
-            if not dry_run:
-                os.remove(link)
+    try:
+        want = full_plan(conf, have)
+    except OSError as e:
+        print(f"Couldn't read the whole shared folder, so no links changed: {e}")
+        return False
+    gone = sorted(link for link in have if link not in want)
+    made = 0
     for link, target in sorted(want.items()):
         if have.get(link) == target:
             continue
-        if os.path.lexists(link):
+        if os.path.lexists(link) and link not in have:
             print(f"  left alone since it is not a share link: {link}", file=sys.stderr)
             continue
         print(f"link {link}")
         made += 1
         if not dry_run:
+            if link in have:
+                os.remove(link)
             os.makedirs(os.path.dirname(link), exist_ok=True)
             os.symlink(target, link, target_is_directory=os.path.isdir(target))
-    print(f"{len(want)} games linked with {made} new and {removed} removed")
+    if conf.get("removals") and not dry_run:
+        write_json(conf["removals"], {"links": gone})
+    print(f"{len(want)} games linked with {made} new and {len(gone)} waiting for you to confirm removing them")
+    return True
+
+
+def removals(path=REMOVALS):
+    return read_json(path).get("links", [])
+
+
+def same_path(path):
+    return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+
+
+# The link behind a game file when the share is connected and a full scan confirms that game is gone, or None
+def dead_link(conf, path):
+    if not share_ready(conf["share"]):
+        return None
+    have = existing(conf)
+    links = {same_path(link): link for link in have}
+    here, link = path, None
+    while not link and here != os.path.dirname(here):
+        link = links.get(same_path(here))
+        here = os.path.dirname(here)
+    if not link or os.path.exists(link):
+        return None
+    try:
+        return None if link in full_plan(conf, have) else link
+    except OSError:
+        return None
+
+
+# Copies what belongs to a game before its link goes: its saves by name, Steam art, shortcut details and playtime
+def backup_game(link, target):
+    import save_sync
+    import steam_games
+    import text_vdf
+    import vdf
+
+    name = os.path.basename(link)
+    stem = os.path.splitext(name)[0]
+    folder = REMOVED / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}"
+    info = {"link": link, "target": target, "shortcuts": [], "saves": [], "notes": []}
+    for set_name, root, *_ in save_sync.save_sets():
+        for dirpath, _, files in os.walk(root):
+            for f in files:
+                if f == stem or f.startswith(stem + "."):
+                    source = Path(dirpath) / f
+                    rel = source.relative_to(root)
+                    dest = folder / "saves" / set_name / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, dest)
+                    info["saves"].append(f"{set_name}/{rel.as_posix()}")
+    try:
+        for account in steam_games.accounts():
+            try:
+                config = text_vdf.loads((account / "config/localconfig.vdf").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                config = {}
+            apps = config.get("UserLocalConfigStore", {}).get("Software", {}).get("Valve", {}).get("Steam", {}).get("apps", {})
+            for entry in steam_games.read_shortcuts(account)[1].values():
+                launch = f"{entry.get('Exe', '')} {entry.get('LaunchOptions', '')}"
+                if name not in launch:
+                    continue
+                appid = vdf.unsigned(entry["appid"])
+                info["shortcuts"].append(
+                    {
+                        "account": account.name,
+                        "appid": appid,
+                        "name": entry.get("AppName") or entry.get("appname") or "",
+                        "launch": launch.strip(),
+                        "minutes_played": int(apps.get(str(vdf.signed(entry["appid"])), {}).get("Playtime", 0) or 0),
+                    }
+                )
+                for art in (account / "config/grid").glob(f"{appid}*"):
+                    if art.is_file():
+                        dest = folder / "art" / account.name / art.name
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(art, dest)
+    except (OSError, ValueError, KeyError) as e:
+        info["notes"].append(f"Couldn't read every Steam detail: {e}")
+    info["notes"].append("Saves stay in their folders. Emulators that name saves by title ID can't be matched by file name")
+    write_json(folder / "game.json", info)
+    return folder
+
+
+# Removes links a person confirmed, once a fresh scan agrees each game is gone and its details are backed up
+def remove_links(conf, links):
+    have = existing(conf)
+    want = full_plan(conf, have)
+    done = []
+    for link in links:
+        if link not in have or link in want or os.path.exists(link):
+            print(f"kept {link} since its game is there")
+            continue
+        folder = backup_game(link, have[link])
+        os.remove(link)
+        done.append(link)
+        print(f"removed {link}, backup in {folder}")
+    if conf.get("removals"):
+        write_json(conf["removals"], {"links": [l for l in removals(conf["removals"]) if l not in done]})
+    return done
 
 
 # Copies the PS2 BIOS dump on the share into the EmuDeck bios folder and its ROM0 main image also under the bin name PCSX2 is set to
@@ -269,10 +402,27 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="show what would change")
     parser.add_argument("--capture", action="store_true", help="print a skip list and renames that match the current links")
     parser.add_argument("--scan", action="store_true", help="link new games without adding any to Steam, for the tray app's manual scan")
+    parser.add_argument("--dead", metavar="GAME", help="print the link of a game whose file is confirmed gone from the share")
+    parser.add_argument("--remove", nargs="+", metavar="LINK", help="back up and remove links whose games are confirmed gone")
     args = parser.parse_args()
     conf = load(args.config)
     if args.roms:
         conf["roms"] = expand(args.roms)
+    if args.dead:
+        link = dead_link(conf, args.dead)
+        if link:
+            print(link)
+        return 0 if link else 1
+    if args.remove:
+        if not share_ready(conf["share"]):
+            print("The shared folder isn't connected, so no links were removed")
+            return 1
+        try:
+            remove_links(conf, args.remove)
+        except OSError as e:
+            print(f"Couldn't remove the links: {e}")
+            return 1
+        return 0
     if not share_ready(conf["share"]):
         print(f"{conf['share']} is not mounted or is empty so nothing was changed")
         return 0
@@ -285,7 +435,8 @@ def main():
 
             rom_keep.fetch()
             conf["kept"] = rom_keep.ready()
-        apply(conf, args.dry_run)
+        if not apply(conf, args.dry_run):
+            return 0
         if keep:
             rom_keep.drop()  # pyright: ignore[reportPossiblyUnboundVariable]
         if not args.dry_run and not args.roms:

@@ -635,7 +635,16 @@ def phase_cli():
     check(not (ROMS / "n3ds/notes.txt").exists(), "files that are not games left out")
     (FAKE_SHARE / "N64 ROMs/Keep/Mario Kart 64 (U) [!].z64").unlink()
     run("systemctl", "--user", "start", "rom-links.service")
-    check(wait_for(lambda: not os.path.lexists(ROMS / "n64/Mario Kart 64 (U) [!].z64")), "a game gone from the share loses its link")
+    gone = ROMS / "n64/Mario Kart 64 (U) [!].z64"
+    removals = SHARE / "rom-links-removals.json"
+    check(wait_for(lambda: removals.exists() and "Mario Kart 64" in removals.read_text()), "a game gone from the share waits for review")
+    check(os.path.lexists(gone), "a scan keeps the link of a game gone from the share")
+    check(run(str(HOME / ".local/bin/htpc-rom-links"), "--dead", str(gone)).returncode == 0, "starting that game can tell it is really gone")
+    check(
+        run(str(HOME / ".local/bin/htpc-rom-links"), "--remove", str(gone)).returncode == 0 and not os.path.lexists(gone),
+        "a confirmed removal takes the link away",
+    )
+    check(any((SHARE / "removed-game-links").glob("*/game.json")), "a removed link leaves a backup of the game's details")
     check(HAND_ROM.read_text() == "rom", "hand made ROM files left alone")
 
     subprocess.run(["setsid", "-f", "steam"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

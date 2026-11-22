@@ -51,9 +51,17 @@ if [ -z "$found" ]; then
     fi
     title="Couldn't start $name"
     steps='["In the HTPC Suite tray app, press Restart services to reconnect the shared folder.", "Then start the game again."]'
+    remove=""
+    # Only a full scan of a connected share can say the game is really gone
+    dead=$(timeout -k 1 15 "$HOME/.local/bin/htpc-rom-links" --dead "$game" 2>/dev/null) || dead=""
+    if [ -n "$dead" ]; then
+        detail="This game is no longer in the shared ROM folder."
+        steps='["Remove the link to back up its saves and Steam details first. Your saves stay where they are.", "Keep the link if the game is coming back."]'
+        remove=", \"remove_link\": $(json "$dead")"
+    fi
     mkdir -p "$(dirname "$EVENTS")"
-    printf '{"time": %s, "session": null, "title": %s, "detail": %s, "steps": %s}\n' \
-        "$(date +%s)" "$(json "$title")" "$(json "$detail")" "$steps" >> "$EVENTS"
+    printf '{"time": %s, "session": null, "title": %s, "detail": %s, "steps": %s%s}\n' \
+        "$(date +%s)" "$(json "$title")" "$(json "$detail")" "$steps" "$remove" >> "$EVENTS"
     notify-send -a "HTPC Suite" -i input-gaming "$title" "$detail" 2>/dev/null || true
     echo "$title: $detail" >&2
     exit 1
