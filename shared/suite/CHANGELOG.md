@@ -1,0 +1,67 @@
+# Changelog
+
+What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered afterward, and each one names the commit it matches.
+
+## Version 0.5.1
+
+In testing on the `stable` branch. The date and commit are added when it's released.
+
+### Fixed
+
+* Kept games no longer freeze when the shared folder stops answering.
+* A shared folder that fails during a scan no longer removes game links.
+
+## Version 0.5.0
+
+November 21, 2026, commit `d65d9b5`.
+
+* Adds console bezels with a region choice and an off switch. These are untested on Windows.
+* Windows runs on the suite's own pinned Python, and failed kiosk updates are no longer hidden.
+
+## Version 0.4.0
+
+November 19, 2026, commit `acccc6b`.
+
+* Linux runs on the suite's own pinned Python, so an OS Python upgrade can't break the tray app.
+* Banners close with the controller, show kiosk errors and appear over full screen windows on KDE Wayland.
+* Adds **Where things are**, which lists the suite's folders and logs.
+* Updates install a missing program that a part that's turned on needs.
+* The Linux kiosk starts again after a fix to its client hints files.
+* Tray part toggles are grouped into submenus.
+* A lost ROM share no longer hangs a game launch, and saves sync when it returns.
+* The Azahar bottom screen stays on the phone.
+
+## Version 0.3.0
+
+November 16, 2026, commit `faa5a71`.
+
+* The laptop no longer hangs at sleep with the shared ROM folder mounted.
+* Linux games start in seconds by syncing only that emulator's saves first.
+* The Steam session ends as soon as a Linux game closes.
+* Adds a manual game scan, a switch for automatic game detection, and a choice of which games get Steam shortcuts.
+* Adds tentative GNOME GDM support to automatic sign in.
+* L3 + R3 closes DS and 3DS games reliably, and the laptop panel turns off after a game.
+* Linux Steam shortcuts have their own ids, so another PC's shortcuts can't take them over.
+
+## Version 0.2.0
+
+November 5, 2026, commit `b0ffd2e`.
+
+* Updates can be installed from Steam with a controller, with update notices over Big Picture on Windows.
+* Programs an update changes restart while open, through Steam when Steam started them.
+* The password is asked for once per setup instead of at every system step.
+* The shared ROM folder reconnects by itself, and says so when a game's file is missing.
+* Adds Screen stays on, Steam Remote Play off, Keep games on this PC and the Virtual test controller.
+* Save sync logs its results live, and Steam Input problems are detected and logged.
+
+## Version 0.1.0
+
+October 29, 2026, commit `cde0136`.
+
+* The suite installs Steam, Decky Loader, EmuDeck and Developer Mode.
+* Adds the game streaming cache with a size limit, games to keep and a cache size display.
+* Adds Motion controls, the phone bottom screen and patched Azahar.
+* Every emulator game gets a Nintendo pad layout, so both pad types land on the same buttons.
+* The suite asks before changing programs installed before it.
+* Adds Sync all saves, Fill in missing art, SteamGridDB key settings and Restart services.
+* Flatpak Steam is replaced with native Steam, so controller layouts reach emulators.
