@@ -49,6 +49,10 @@ DEFAULT_LIMIT_GB = 5
 NET_WAIT = 600
 # After the share failed a lookup, folders that kept games can answer skip it this long so offline lookups stay quick
 DOWN_SECONDS = 30
+# A hung share can hold a lookup for minutes, so lookups a kept game doesn't need stop waiting after this long
+ASK_SECONDS = 3
+# Lookups still stuck on a hung share, past which no more are started
+MAX_ASKS = 4
 # A chosen game that could not be downloaded is tried again after this long
 RETRY_SECONDS = 300
 # An update replaces these files under the running service, which then restarts on them once no game is open or copying
@@ -252,6 +256,7 @@ class Stream:
         self.handles = {}
         self.next_fh = 1
         self.down_until = 0
+        self.asking = 0
         # Games chosen in HTPC Suite, which never make room for other games
         self.pinned = set()
         self.fetcher = None
@@ -282,6 +287,39 @@ class Stream:
     def down(self):
         return time.time() < self.down_until
 
+    # Emulators look for extras named after the game, like Azahar's Game.cci.exefsdir patches
+    def beside_kept(self, rel):
+        name = game_of(rel)
+        return any(g.done and name.startswith(g.rel + ".") for g in list(self.games.values()))
+
+    # Runs a share lookup without letting a hung share hold the caller, and notes the share as down when it doesn't answer
+    def ask_share(self, call, *args):
+        with self.lock:
+            if self.asking >= MAX_ASKS:
+                raise OSError(errno.ETIMEDOUT, "the share is not answering")
+            self.asking += 1
+        result = []
+        answered = threading.Event()
+
+        def run():
+            try:
+                result.append((call(*args), None))
+            except OSError as e:
+                result.append((None, e))
+            finally:
+                with self.lock:
+                    self.asking -= 1
+                answered.set()
+
+        threading.Thread(target=run, daemon=True).start()
+        if not answered.wait(ASK_SECONDS):
+            self.down_until = time.time() + DOWN_SECONDS
+            raise OSError(errno.ETIMEDOUT, "the share is not answering")
+        value, error = result[0]
+        if error:
+            raise error
+        return value
+
     # A folder that only kept games answer for while the share is away
     def offline_folder(self, path):
         return self.attrs.get(path) or self.attrs_of(os.stat(self.cache))
@@ -294,9 +332,14 @@ class Stream:
             return self.attrs_of(os.stat(local))
         if self.down() and (not rel or self.kept_under(rel)):
             return self.offline_folder(path)
+        beside = self.beside_kept(rel)
+        if beside and self.down():
+            raise OSError(errno.ENOENT, "the share is away")
         try:
-            st = os.stat(self.src(path))
+            st = self.ask_share(os.stat, self.src(path)) if beside else os.stat(self.src(path))
         except OSError as e:
+            if beside and e.errno == errno.ETIMEDOUT:
+                raise OSError(errno.ENOENT, "the share is away") from e
             # A share that went away can also answer that nothing is there, which only counts for games not in play
             game = self.games.get(game_of(rel))
             if path in self.attrs and (e.errno != errno.ENOENT or (game and (game.opens > 0 or game.copies))):
@@ -617,8 +660,10 @@ class Stream:
 
     # A file that cannot be reached on the share counts as unchanged so kept games survive the share being away
     def unchanged(self, f, size, mtime):
+        if self.down():
+            return True
         try:
-            st = (self.source / f).stat()
+            st = self.ask_share(os.stat, self.source / f)
         except OSError:
             return True
         return (st.st_size, st.st_mtime_ns) == (size, mtime)

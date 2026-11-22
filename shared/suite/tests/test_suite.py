@@ -3094,6 +3094,50 @@ class RomStream(unittest.TestCase):
         with self.assertRaises(OSError):
             st.getattr("/GC ROMs/Pikmin.iso")
 
+    def hung_share(self):
+        import threading
+
+        freed = threading.Event()
+        self.addCleanup(freed.set)
+        real = os.stat
+        share = str(self.tmp / "share")
+
+        def stat(path, *args, **kwargs):
+            if str(path).startswith(share):
+                freed.wait(10)
+            return real(path, *args, **kwargs)
+
+        return mock.patch.multiple(self.rs, ASK_SECONDS=0.05), mock.patch.object(self.rs.os, "stat", stat)
+
+    def test_a_lookup_beside_a_kept_game_does_not_wait_on_a_hung_share(self):
+        import errno
+        import time
+
+        self.play(self.st, "GC ROMs/Melee.iso")
+        self.wait_copied()
+        short, stat = self.hung_share()
+        with short, stat:
+            began = time.time()
+            for _ in range(2):
+                with self.assertRaises(OSError) as caught:
+                    self.st.getattr("/GC ROMs/Melee.iso.exefsdir/code.bps")
+                self.assertEqual(caught.exception.errno, errno.ENOENT)
+            self.assertLess(time.time() - began, 2)
+            self.assertEqual(self.st.getattr("/GC ROMs/Melee.iso")["st_size"], len(self.data))
+
+    def test_kept_games_come_back_quickly_with_a_hung_share(self):
+        import time
+
+        self.play(self.st, "GC ROMs/Melee.iso")
+        self.wait_copied()
+        again = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
+        short, stat = self.hung_share()
+        with short, stat:
+            began = time.time()
+            again.restore()
+            self.assertLess(time.time() - began, 2)
+        self.assertTrue(again.games["GC ROMs/Melee.iso"].done)
+
     def test_an_incomplete_copy_is_dropped_at_restart(self):
         unfinished = self.tmp / "cache/1/GC ROMs"
         unfinished.mkdir(parents=True)
