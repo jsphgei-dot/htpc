@@ -2,7 +2,7 @@
 # cifs-utils, python3-venv and libxcb-cursor0 are left out on purpose, since install.sh should get them itself
 FROM docker.io/linuxmintd/mint22.2-amd64
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        systemd systemd-sysv udev dbus dbus-user-session polkitd pkexec sudo procps diffutils findutils ca-certificates \
+        systemd systemd-sysv udev dbus dbus-user-session polkitd pkexec sudo git procps diffutils findutils ca-certificates \
         python3 python3-evdev python3-dbus python3-gi python3-xlib python3-pip \
         xvfb xdotool curl unzip libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 \
     && rm -rf /var/lib/apt/lists/*

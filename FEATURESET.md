@@ -36,6 +36,7 @@ Platforms: **L** Linux, **W** Windows.
 |---|---|---|---|---|
 | Shared ROM folder | `rom-share` | L W | Mounts an SMB share of games (on another PC, reached over Tailscale by device name) at `~/Emulation/roms-share`. Mounts on use, retries and heals itself after boot failures | `docs/shared-roms.md` |
 | ROM library links | `rom-links` | L W | Every 15 minutes, links games on the share into the emulator folders with clean names, by the rules in `rom-links.toml`. A link is never removed by a scan. Missing games wait for review in the suite window, and starting one shows a banner to remove or keep its link. Removing backs up its saves, art, shortcut details and playtime to `removed-game-links` | `docs/shared-roms.md` |
+| Safe updates | `update_guard.py` | L W | A failed update returns to the previous version and isn't offered again. Stable checks release signatures once a key is listed in `release-signers`, what runs as root is pinned by hash, saves are flushed to disk, and each save keeps its five newest backups |
 | Steam game shortcuts | `steam-games` | L W | A Steam shortcut per game with pinned titles, SteamGridDB art and collections | `docs/steam-games.md` |
 | Game streaming cache | `rom-stream` | L | Games start from the share at once and copy to disk while played, so a dropped network doesn't stop them. Cache limit, and games picked to keep | `docs/shared-roms.md` |
 | Keep games on this PC | `rom-keep` | W | Copies picked games locally so they play offline | `docs/shared-roms.md` |

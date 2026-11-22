@@ -30,6 +30,8 @@ LOG = SHARE / "save-sync.log"
 BACKUPS = SHARE / "save-backups"
 TMP = ".htpc-sync-tmp"
 BACKUP_DAYS = 30
+# How many of each save's newest backups stay however old they are
+BACKUP_KEEP = 5
 # A launcher that died without saying so stops holding back the background sync after this long
 PLAYING_HOURS = 12
 # Program names as the system lists them, like pcsx2-qt and dolphin-emu on Linux or Dolphin.exe on Windows
@@ -343,11 +345,25 @@ def backup(path, key, when):
         copy(path, BACKUPS / when / key)
 
 
+# Old backups go by age, except each save's newest few, so a problem noticed months later still has something to restore
 def prune_backups():
     cutoff = time.time() - BACKUP_DAYS * 86400
-    for d in BACKUPS.glob("*"):
-        if d.is_dir() and d.stat().st_mtime < cutoff:
-            shutil.rmtree(d, ignore_errors=True)
+    runs = [(d, d.stat().st_mtime) for d in sorted(BACKUPS.glob("*"), reverse=True) if d.is_dir()]
+    copies = {}
+    for d, changed in runs:
+        for f in d.rglob("*"):
+            if f.is_file():
+                copies.setdefault(f.relative_to(d), []).append((f, changed))
+    for versions in copies.values():
+        for f, changed in versions[BACKUP_KEEP:]:
+            if changed < cutoff:
+                f.unlink(missing_ok=True)
+    for d, _ in runs:
+        for folder in sorted((p for p in d.rglob("*") if p.is_dir()), reverse=True):
+            if not any(folder.iterdir()):
+                folder.rmdir()
+        if not any(d.iterdir()):
+            d.rmdir()
 
 
 # The share counts only when it is really mounted or linked, so saves never land in an empty local folder of the same name

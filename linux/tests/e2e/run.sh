@@ -85,5 +85,6 @@ echo "rebooting the container"
 podman restart -t 5 "$name" >/dev/null
 wait_boot
 check after-reboot
+check update-safety
 check uninstall
 echo "e2e passed"

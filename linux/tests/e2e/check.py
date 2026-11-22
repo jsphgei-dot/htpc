@@ -924,6 +924,53 @@ def phase_update(old_app):
     tray.trigger("Close HTPC Suite")
 
 
+def phase_update_safety():
+    import shutil
+
+    # A bundle that isn't the pinned release never reaches flatpak as root
+    fake = Path("/tmp/not-azahar.flatpak")
+    fake.write_text("not the release")
+    out = run("sudo", "/usr/local/libexec/htpc-suite-helper", "flatpak-bundle", str(fake))
+    check(out.returncode != 0 and "pinned" in out.stderr, "the root helper refuses a bundle that isn't the pinned release")
+
+    # A real update whose installer fails goes back to the commit before it and runs the old installer again
+    root = Path("/tmp/rollback")
+    repo = root / "htpc"
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir()
+    shutil.copytree("/src", repo)
+    (root / "youtube-tv-kiosk").symlink_to("/youtube-tv-kiosk")
+    git = lambda *a: run("git", "-C", str(repo), "-c", "user.email=t@example.invalid", "-c", "user.name=t", *a)
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-qm", "good")
+    good = git("rev-parse", "HEAD").stdout.strip()
+    script = repo / "linux/install.sh"
+    script.write_text(script.read_text().replace("set -euo pipefail", "set -euo pipefail\nexit 7", 1))
+    git("commit", "-qam", "bad")
+    bad = git("rev-parse", "HEAD").stdout.strip()
+    plan = Path("/tmp/rollback-plan.json")
+    result, skip, log = Path("/tmp/rollback-result"), Path("/tmp/rollback-skip.json"), Path("/tmp/rollback.log")
+    plan.write_text(
+        json.dumps(
+            {
+                "repos": [{"repo": str(repo), "branch": "main", "from": good, "to": bad}],
+                "command": ["bash", str(script), "--kiosk-zip", "/kiosk-release.zip", "--from-tray"],
+                "health": [str(BIN), "--list"],
+                "log": str(log),
+                "result": str(result),
+                "skip": str(skip),
+            }
+        )
+    )
+    out = run(sys.executable, str(SHARE / "update_guard.py"), str(plan))
+    check(out.returncode == 1 and git("rev-parse", "HEAD").stdout.strip() == good, "a failed update moves the checkout back")
+    check("went back to the previous version" in result.read_text(), "a failed update says it went back")
+    check(json.loads(skip.read_text()) == {str(repo): bad}, "the version that failed isn't offered again")
+    check(run(str(BIN), "--list").returncode == 0, "the suite still runs after going back")
+    check(installer().returncode == 0, "the normal install is put back after the test")
+
+
 def phase_uninstall():
     out = run("bash", str(SRC / "install.sh"), "--uninstall")
     print(out.stdout + out.stderr)
@@ -966,6 +1013,13 @@ def phase_uninstall():
     check(HAND_ROM.read_text() == "rom", "hand made ROM files untouched")
 
 
-phase = {"install": phase_install, "cli": phase_cli, "gui": phase_gui, "after-reboot": phase_after_reboot, "uninstall": phase_uninstall}[sys.argv[1]]
+phase = {
+    "install": phase_install,
+    "cli": phase_cli,
+    "gui": phase_gui,
+    "after-reboot": phase_after_reboot,
+    "update-safety": phase_update_safety,
+    "uninstall": phase_uninstall,
+}[sys.argv[1]]
 phase()
 print(f"{sys.argv[1]}: {passed} checks passed", flush=True)

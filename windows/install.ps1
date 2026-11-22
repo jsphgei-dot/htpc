@@ -50,7 +50,7 @@ $StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'HTPC Suite.ln
 $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HTPC Suite.lnk'
 $KioskRepo = 'jsphgei-dot/youtube-tv-kiosk'
 $KioskAsset = 'youtube-tv-kiosk-windows.zip'
-$SuitePy = 'htpc_suite.py', 'bezels.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
+$SuitePy = 'update_guard.py', 'htpc_suite.py', 'bezels.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
     'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py', 'save_sync.py', 'ps2_cards.py', 'rom_stream.py', 'mfusepy.py', 'settings_merge.py', 'rom_keep.py', 'restart.py',
     'steam_input_check.py', 'steam_update.py'
 $script:Failed = $false
@@ -470,7 +470,7 @@ function Install-Suite {
     Install-TestTools $Py
 
     Say 'Staging the opt in parts'
-    foreach ($f in @($SuitePy) + 'CHANGELOG.md') { Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination $Share -Force }
+    foreach ($f in @($SuitePy) + 'CHANGELOG.md', 'release-signers') { Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination $Share -Force }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'suite\htpc-suite-helper.ps1') -Destination $Share -Force
     New-Item -ItemType Directory -Force -Path (Join-Path $Files 'config'), (Join-Path $Files 'l3r3-quit'), (Join-Path $Files 'controller-wake') | Out-Null
     foreach ($f in 'rom-links.toml', 'steam-games.toml') {

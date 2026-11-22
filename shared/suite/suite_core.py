@@ -3413,8 +3413,19 @@ def git(repo, *args):
 
 
 # Counts the commits in a checkout or on its upstream branch that the installed copy does not have yet
+# A version that failed to install and was rolled back isn't offered again, and the next newer one is
+UPDATE_SKIP = SHARE / "update-skip.json"
+
+
+def update_skipped(repo, ref):
+    commit = read_json(UPDATE_SKIP).get(repo)
+    return bool(commit) and git(repo, "rev-parse", ref).stdout.strip() == commit
+
+
 def commits_behind(src):
     git(src["repo"], "fetch", "--quiet")
+    if update_skipped(src["repo"], "@{u}"):
+        return 0
     return int(git(src["repo"], "rev-list", "--count", "HEAD", "@{u}", f"^{src['commit']}").stdout.strip() or 0)
 
 
@@ -3453,6 +3464,8 @@ def suite_behind():
     git(src["repo"], "fetch", "--quiet", "--tags")
     target = f"refs/remotes/origin/{want}"
     if not git(src["repo"], "for-each-ref", "--format=%(objectname)", target).stdout.strip():
+        return 0
+    if update_skipped(src["repo"], target):
         return 0
     # Anything here the channel doesn't have yet means this build is newer, and going back could break what it changed
     if int(git(src["repo"], "rev-list", "--count", "HEAD", f"^{target}").stdout.strip() or 0):
@@ -3535,6 +3548,54 @@ def take_update_result():
     return f"{problems}\n{text}" if problems else text
 
 
+# The keys allowed to sign Stable releases, from the version already installed so an update can't vouch for itself
+RELEASE_SIGNERS = Path(__file__).with_name("release-signers")
+
+
+def check_release_signature(repo):
+    if update_channel() != "stable" or git(repo, "branch", "--show-current").stdout.strip() not in CHANNELS.values():
+        return
+    try:
+        lines = RELEASE_SIGNERS.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    if not any(line.strip() and not line.startswith("#") for line in lines):
+        return
+    tags = git(repo, "tag", "--points-at", "refs/remotes/origin/stable", "--list", "v[0-9]*.[0-9]*.[0-9]*").stdout.split()
+    for tag in tags:
+        args = ["git", "-C", repo, "-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={RELEASE_SIGNERS}", "verify-tag", tag]
+        if run(args).returncode == 0:
+            return
+    raise SuiteError("The new Stable release isn't signed by a trusted key, so it wasn't installed")
+
+
+# Starts the installer under a guard that goes back to the version in `before` if the update fails
+def start_guarded(before, command):
+    repos = [{"repo": repo, "branch": branch, "from": old, "to": git(repo, "rev-parse", "HEAD").stdout.strip()} for repo, branch, old in before]
+    health = (
+        [str(SHARE / "venv/Scripts/python.exe"), str(SHARE / "htpc_suite.py"), "--list"]
+        if WINDOWS
+        else [str(HOME / ".local/bin/htpc-suite"), "--list"]
+    )
+    plan = UPDATE_LOG.with_name("suite-update-plan.json")
+    write_json(
+        plan, {"repos": repos, "command": command, "health": health, "log": str(UPDATE_LOG), "result": str(UPDATE_RESULT), "skip": str(UPDATE_SKIP)}
+    )
+    UPDATE_LOG.write_text("", encoding="utf-8")
+    guard = [sys.executable, str(Path(__file__).with_name("update_guard.py")), str(plan)]
+    if WINDOWS:
+        subprocess.Popen(
+            guard,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
+    else:
+        # Its own session keeps the update going when the installer stops the tray app that started it
+        subprocess.Popen(guard, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 # Fast forwards main or moves its local commits to a pushed wip branch and resets main to its upstream
 def fast_forward(repo):
     if git(repo, "rev-list", "--count", "@{u}..HEAD").stdout.strip() == "0":
@@ -3570,41 +3631,31 @@ def update_suite():
     # A kiosk linked to its checkout changes as the checkout moves on, so it restarts here instead of in the installer
     kiosk_part = BY_KEY.get("youtube-tv-kiosk")
     kiosk_moves = bool(kiosk and kiosk_repo and kiosk_part and linked(kiosk_part))
+    if behind:
+        check_release_signature(src["repo"])
+    before = [(repo, git(repo, "branch", "--show-current").stdout.strip(), git(repo, "rev-parse", "HEAD").stdout.strip()) for repo in repos]
     with restart.restarting(file_targets(kiosk_part) if kiosk_moves else []):
         for repo in repos:
             if repo == src["repo"]:
                 move_to_channel(repo)
             fast_forward(repo)
     UPDATE_RESULT.unlink(missing_ok=True)
-    log = open(UPDATE_LOG, "w")
     if WINDOWS:
-        subprocess.Popen(
-            [
-                "powershell",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-File",
-                str(Path(src["repo"]) / "windows/install.ps1"),
-                "-NoUpdate",
-                "-FromTray",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
-        )
+        command = [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+            str(Path(src["repo"]) / "windows/install.ps1"),
+            "-NoUpdate",
+            "-FromTray",
+        ]
     else:
-        # Its own session keeps the installer going when it stops the tray app that started it
-        subprocess.Popen(
-            ["bash", str(Path(src["repo"]) / "linux/install.sh"), "--from-tray"],
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        command = ["bash", str(Path(src["repo"]) / "linux/install.sh"), "--from-tray"]
+    start_guarded(before, command)
     what = ([f"{behind} new HTPC Suite change{'s' if behind != 1 else ''}"] if behind else []) + (
         [f"the YouTube TV kiosk ({kiosk})"] if kiosk else []
     )

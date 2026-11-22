@@ -11,6 +11,9 @@ In testing on the `feat/separable-suite` branch. These changes reach `main` once
 * The suite keeps its own copies of programs, so it leaves the ones already on the PC alone. Windows gets portable emulators, Switchfin, Brave and AntiMicroX. Linux gets its own Flatpak installation and emulator settings profile.
 * The Windows kiosk keeps its data in the suite's folders.
 * Starting a game that's gone from the shared folder now offers to remove or keep its link.
+* A failed update now goes back to the previous version automatically and isn't offered again.
+* Stable releases can be signed, and an update that isn't signed by a trusted key isn't installed.
+* Each save keeps its five newest backups, however old they are.
 * Stable and Nightly update channels. Stable is the default and gets tested releases, and Nightly gets every change on `main`.
 * A changelog, opened with the **What's new** button in the suite window.
 * The app's text follows the Microsoft Writing Style Guide. Some names change, including **Close HTPC Suite**, **L3 + R3 close** and **Automatic sign in**.

@@ -1821,6 +1821,96 @@ class GameBarOff(unittest.TestCase):
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
 @unittest.skipIf(sys.platform == "win32", "evdev is Linux only")
 class RiskyProcedures(unittest.TestCase):
+    def repo(self, tmp):
+        import subprocess
+
+        def sh(*args, cwd=tmp):
+            return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+        sh("git", "init", "-q", "-b", "main")
+        sh("git", "config", "user.email", "t@example.invalid")
+        sh("git", "config", "user.name", "t")
+        (tmp / "f").write_text("old")
+        sh("git", "add", "f")
+        sh("git", "commit", "-qm", "old")
+        old = sh("git", "rev-parse", "HEAD")
+        (tmp / "f").write_text("new")
+        sh("git", "commit", "-qam", "new")
+        return old, sh("git", "rev-parse", "HEAD"), sh
+
+    def guard_plan(self, tmp, repo, old, new, command):
+        plan = tmp / "plan.json"
+        plan.write_text(
+            json.dumps(
+                {
+                    "repos": [{"repo": str(repo), "branch": "main", "from": old, "to": new}],
+                    "command": command,
+                    "health": [sys.executable, "-c", ""],
+                    "log": str(tmp / "log"),
+                    "result": str(tmp / "result"),
+                    "skip": str(tmp / "skip.json"),
+                }
+            )
+        )
+        return plan
+
+    def test_a_failed_update_goes_back_and_is_not_offered_again(self):
+        import update_guard
+
+        tmp = Path(tempfile.mkdtemp())
+        repo = tmp / "repo"
+        repo.mkdir()
+        old, new, _ = self.repo(repo)
+        # The installer fails on the new version and works once the checkout is back on the old one
+        code = "import pathlib, sys; sys.exit(pathlib.Path(sys.argv[1]).read_text() == 'new')"
+        plan = self.guard_plan(tmp, repo, old, new, [sys.executable, "-c", code, str(repo / "f")])
+        self.assertEqual(update_guard.main(plan), 1)
+        self.assertEqual((repo / "f").read_text(), "old")
+        self.assertIn("went back", (tmp / "result").read_text())
+        self.assertEqual(json.loads((tmp / "skip.json").read_text()), {str(repo): new})
+
+    def test_a_good_update_stays(self):
+        import update_guard
+
+        tmp = Path(tempfile.mkdtemp())
+        repo = tmp / "repo"
+        repo.mkdir()
+        old, new, _ = self.repo(repo)
+        plan = self.guard_plan(tmp, repo, old, new, [sys.executable, "-c", ""])
+        self.assertEqual(update_guard.main(plan), 0)
+        self.assertEqual((repo / "f").read_text(), "new")
+        self.assertFalse((tmp / "skip.json").exists())
+
+    def test_a_checkout_moved_since_the_update_is_left_alone(self):
+        import update_guard
+
+        tmp = Path(tempfile.mkdtemp())
+        repo = tmp / "repo"
+        repo.mkdir()
+        old, new, sh = self.repo(repo)
+        (repo / "f").write_text("later")
+        sh("git", "commit", "-qam", "later", cwd=repo)
+        self.assertEqual(update_guard.move_back([{"repo": str(repo), "branch": "main", "from": old, "to": new}]), {})
+        self.assertEqual((repo / "f").read_text(), "later")
+
+    def test_backups_keep_each_saves_newest_few_however_old(self):
+        import save_sync
+
+        tmp = Path(tempfile.mkdtemp())
+        old = time.time() - 90 * 86400
+        for n in range(8):
+            run = tmp / f"2026-01-0{n + 1}_000000"
+            touch(run / "psx/card.mcd", str(n))
+            if n == 0:
+                touch(run / "gba/only.srm", "only")
+            os.utime(run, (old, old))
+        with mock.patch.object(save_sync, "BACKUPS", tmp):
+            save_sync.prune_backups()
+        self.assertEqual(len(list(tmp.glob("*/psx/card.mcd"))), 5)
+        self.assertFalse((tmp / "2026-01-03_000000").exists())
+        self.assertTrue((tmp / "2026-01-08_000000/psx/card.mcd").exists())
+        self.assertEqual((tmp / "2026-01-01_000000/gba/only.srm").read_text(), "only")
+
     def test_a_replaced_file_is_flushed_before_and_after_the_rename(self):
         import suite_common
 
@@ -1830,6 +1920,38 @@ class RiskyProcedures(unittest.TestCase):
             suite_common.durable_replace(tmp / "a.tmp", tmp / "a")
         self.assertEqual((tmp / "a").read_text(), "new")
         self.assertEqual(sync.call_count, 1 if os.name == "nt" else 2)
+
+    @unittest.skipUnless(shutil.which("ssh-keygen") and sys.platform != "win32", "needs ssh-keygen")
+    def test_stable_needs_a_tag_signed_by_a_listed_key(self):
+        import subprocess
+
+        import suite_core as core
+
+        tmp = Path(tempfile.mkdtemp())
+        repo = tmp / "repo"
+        repo.mkdir()
+        _, _, sh = self.repo(repo)
+        sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp / "key"), cwd=tmp)
+        pub = " ".join((tmp / "key.pub").read_text().split()[:2])
+        signers = tmp / "signers"
+        signers.write_text(f"# keys\nrelease {pub}\n")
+        sh("git", "branch", "-m", "stable", cwd=repo)
+        sh("git", "update-ref", "refs/remotes/origin/stable", "HEAD", cwd=repo)
+        sh("git", "tag", "-a", "v9.9.9", "-m", "unsigned", cwd=repo)
+        with (
+            mock.patch.object(core, "RELEASE_SIGNERS", signers),
+            mock.patch.object(core, "update_channel", return_value="stable"),
+        ):
+            with self.assertRaisesRegex(core.SuiteError, "isn't signed"):
+                core.check_release_signature(str(repo))
+            sh("git", "tag", "-d", "v9.9.9", cwd=repo)
+            subprocess.run(
+                ["git", "-c", "gpg.format=ssh", "-c", f"user.signingkey={tmp / 'key.pub'}", "tag", "-s", "v9.9.9", "-m", "signed"],
+                cwd=repo,
+                check=True,
+                capture_output=True,
+            )
+            core.check_release_signature(str(repo))
 
     def test_the_helper_pins_what_it_installs_as_root(self):
         helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
@@ -2963,7 +3085,9 @@ class Updates(unittest.TestCase):
         ):
             self.assertTrue(core.update_suite())
         ff.assert_called_once_with("/k")
-        self.assertEqual(popen.call_args.args[0], ["bash", str(Path("/h/linux/install.sh")), "--from-tray"])
+        plan = json.loads((tmp / "suite-update-plan.json").read_text())
+        self.assertEqual(plan["command"], ["bash", str(Path("/h/linux/install.sh")), "--from-tray"])
+        self.assertTrue(popen.call_args.args[0][1].endswith("update_guard.py"))
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
     def test_local_commits_move_to_a_pushed_branch_before_main_follows_upstream(self):

@@ -1,0 +1,2 @@
+# Keys allowed to sign Stable releases, in the format of git's gpg.ssh.allowedSignersFile
+# Add a key with tools/setup_release_signing.sh. While this lists no key, Stable updates aren't signature checked
