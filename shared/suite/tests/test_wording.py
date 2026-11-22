@@ -28,8 +28,7 @@ COMPILED = [(re.compile(p, re.IGNORECASE), why) for p, why in RULES]
 LABELS = {"Quit", "Exit", "Login", "Autologin"}
 # Names other things depend on: the installed Windows task, and a command to type
 KEPT = ("L3R3 Quit", "gh auth login")
-MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
-DATE_HEADING = re.compile(rf"(In testing|({MONTHS}) \d{{1,2}}( to (({MONTHS}) )?\d{{1,2}})?, \d{{4}})")
+VERSION_HEADING = re.compile(r"Version \d+\.\d+\.\d+")
 
 
 def problems(text):
@@ -101,9 +100,9 @@ class Wording(unittest.TestCase):
         lines = (HERE / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
         found = [f"{n}: {why}: {l[:90]}" for n, l in enumerate(lines, 1) for why in problems(l)]
         found += [
-            f"{n}: use a date like November 20, 2026: {l}"
+            f"{n}: use a heading like Version 1.2.0: {l}"
             for n, l in enumerate(lines, 1)
-            if l.startswith("## ") and not DATE_HEADING.fullmatch(l[3:])
+            if l.startswith("## ") and not VERSION_HEADING.fullmatch(l[3:])
         ]
         self.assertEqual(found, [], "\n" + "\n".join(found))
 

@@ -1,10 +1,10 @@
 # Changelog
 
-What changed in HTPC Suite, newest first. The suite has no version numbers yet, so changes are listed by date.
+What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered afterward, and each one names the commit it matches.
 
-## In testing
+## Version 0.6.0
 
-These are on the `feat/separable-suite` branch and reach `main` once its testing is finished.
+In testing on the `feat/separable-suite` branch. These changes reach `main` once testing is finished.
 
 ### New
 
@@ -25,12 +25,16 @@ These are on the `feat/separable-suite` branch and reach `main` once its testing
 * PS2 memory cards that hold saves are kept out of automatic conversion.
 * Share sleep options stay on fstab mounts, and save sync gathers RetroArch core saves.
 
-## November 20, 2026
+## Version 0.5.0
+
+November 21, 2026, commit `d65d9b5`.
 
 * Adds console bezels with a region choice and an off switch. These are untested on Windows.
 * Windows runs on the suite's own pinned Python, and failed kiosk updates are no longer hidden.
 
-## November 17 to 19, 2026
+## Version 0.4.0
+
+November 19, 2026, commit `acccc6b`.
 
 * Linux runs on the suite's own pinned Python, so an OS Python upgrade can't break the tray app.
 * Banners close with the controller, show kiosk errors and appear over full screen windows on KDE Wayland.
@@ -41,7 +45,9 @@ These are on the `feat/separable-suite` branch and reach `main` once its testing
 * A lost ROM share no longer hangs a game launch, and saves sync when it returns.
 * The Azahar bottom screen stays on the phone.
 
-## November 8 to 16, 2026
+## Version 0.3.0
+
+November 16, 2026, commit `faa5a71`.
 
 * The laptop no longer hangs at sleep with the shared ROM folder mounted.
 * Linux games start in seconds by syncing only that emulator's saves first.
@@ -51,7 +57,9 @@ These are on the `feat/separable-suite` branch and reach `main` once its testing
 * L3 + R3 closes DS and 3DS games reliably, and the laptop panel turns off after a game.
 * Linux Steam shortcuts have their own ids, so another PC's shortcuts can't take them over.
 
-## November 3 to 5, 2026
+## Version 0.2.0
+
+November 5, 2026, commit `b0ffd2e`.
 
 * Updates can be installed from Steam with a controller, with update notices over Big Picture on Windows.
 * Programs an update changes restart while open, through Steam when Steam started them.
@@ -60,7 +68,9 @@ These are on the `feat/separable-suite` branch and reach `main` once its testing
 * Adds Screen stays on, Steam Remote Play off, Keep games on this PC and the Virtual test controller.
 * Save sync logs its results live, and Steam Input problems are detected and logged.
 
-## October 26 to 29, 2026
+## Version 0.1.0
+
+October 29, 2026, commit `cde0136`.
 
 * The suite installs Steam, Decky Loader, EmuDeck and Developer Mode.
 * Adds the game streaming cache with a size limit, games to keep and a cache size display.
