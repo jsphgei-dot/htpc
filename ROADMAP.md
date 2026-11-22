@@ -1,6 +1,6 @@
 # HTPC Suite Roadmap
 
-Updated 21 November 2026
+Updated 22 November 2026
 
 These are current plans, not promises. Items may change, move or be dropped, and nothing here has a delivery date. For planned items, the technologies listed are the current design and may change.
 
@@ -48,6 +48,13 @@ These are current plans, not promises. Items may change, move or be dropped, and
 | **Online play**<br>Play 3DS, GameCube, Wii and retro games online. | Later (exploring) | Linux, Windows | An Azahar room server on the share PC<br>Dolphin and RetroArch netplay<br>One player name and room address set in every emulator | Needs automatic updates and matching emulator versions on every PC first. Plan in [`docs/netplay.md`](docs/netplay.md) |
 | **Screen stays on**<br>The TV doesn't dim during controller only use. | Shipped 4 Nov | Linux | KDE power settings that keep the display from dimming or turning off while plugged in | Nothing |
 | **Remote Play off**<br>Games always run on this PC. | Shipped 3 Nov | Linux, Windows | Steam's streaming setting switched off for each Steam account | Nothing |
+
+## Media apps
+
+| Feature | Horizon | Platform | Adds | Replaces or changes |
+|---|---|---|---|---|
+| **Video kiosk add-on**<br>A couch video app that sits beside Jellyfin. | Later | Linux, Windows | An optional add-on from its own repo, installed by the suite, with a neutral name and no bundled ad blocker<br>Launched from a Steam shortcut and closed with L3+R3 | Leaves the first public release of the suite |
+| **More media server clients**<br>Controller friendly apps for Plex and other self hosted servers. | Later | Linux first | Choices to evaluate: Plex HTPC, Kodi, Emby Theater and Jellyfin Desktop<br>Steam shortcuts and L3+R3 for the ones that work with a controller | Switchfin stays the Jellyfin client unless another one proves better |
 
 ## The suite
 
