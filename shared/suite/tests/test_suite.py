@@ -1967,6 +1967,10 @@ class BannerPadPresses(unittest.TestCase):
 
         import suite_gui
 
+        # This covers the evdev path, which Windows replaces with XInput
+        patcher = mock.patch.object(suite_gui.core, "WINDOWS", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         ecodes = types.SimpleNamespace(EV_KEY=1, EV_ABS=3, ABS_HAT0X=16, ABS_HAT0Y=17)
         event = types.SimpleNamespace
 
