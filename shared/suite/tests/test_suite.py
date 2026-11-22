@@ -207,6 +207,16 @@ class RomLinks(unittest.TestCase):
         with mock.patch.object(rom_links, "share_ready", return_value=False):
             self.assertIsNone(rom_links.dead_link(conf, link))
 
+    @unittest.skipIf(sys.platform == "win32", "symlinks need Developer Mode on Windows")
+    def test_a_share_that_looks_empty_changes_no_links(self):
+        conf = self.conf()
+        rom_links.apply(conf)
+        before = rom_links.existing(conf)
+        shutil.rmtree(self.share)
+        self.share.mkdir()
+        self.assertFalse(rom_links.apply(conf))
+        self.assertEqual(rom_links.existing(conf), before)
+
 
 def disc(path, magic_at, magic, rvz=False):
     head = bytearray(0x100)

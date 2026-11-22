@@ -17,8 +17,7 @@ In testing on the `feat/separable-suite` branch. These changes reach `main` once
 
 ### Fixed
 
-* Kept games no longer freeze when the shared folder stops answering.
-* A dropped shared folder no longer removes game links. Links are removed only after you confirm it, and their saves and Steam details are backed up first.
+* Game links are removed only after you confirm it, and their saves and Steam details are backed up first.
 * Updates started from Steam finish properly, end their Steam session and restart the kiosk on its own copies.
 * Cemu installs correctly from its zip release.
 * A false controller banner no longer appears.
@@ -28,6 +27,15 @@ In testing on the `feat/separable-suite` branch. These changes reach `main` once
 * The suite finds the real Documents folder on Windows when it has been moved.
 * PS2 memory cards that hold saves are kept out of automatic conversion.
 * Share sleep options stay on fstab mounts, and save sync gathers RetroArch core saves.
+
+## Version 0.5.1
+
+In testing on the `stable` branch. The date and commit are added when it's released.
+
+### Fixed
+
+* Kept games no longer freeze when the shared folder stops answering.
+* A shared folder that fails during a scan no longer removes game links.
 
 ## Version 0.5.0
 
