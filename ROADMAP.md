@@ -53,6 +53,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 
 | Feature | Horizon | Platform | Adds | Replaces or changes |
 |---|---|---|---|---|
+| **Stable and Nightly updates**<br>PCs get tested releases by default, or every change if they choose. | Now | Linux, Windows | An update channel setting<br>A `stable` branch on the newest release tag<br>A written release checklist | Updates stop following `main` by default |
 | **Faster container tests**<br>The Linux end to end test runs every distro at once. | Next | Linux | A container name per distro so Fedora, Fedora with SDDM and Linux Mint run side by side<br>A host cache for the dnf and apt packages the installer adds | Replaces running the distros one after another, about 9 minutes a round with the Python and pip cache already in place |
 | **Controller friendly error banners**<br>Banners close with any controller button. | Shipped 18 Nov | Linux, Windows | Controller input read through evdev on Linux and XInput on Windows<br>A Where things are view with the suite's folders and logs | Banners no longer need a mouse or a timeout to close |
 | **One password prompt**<br>Setup asks for your password once. | Shipped 5 Nov | Linux | A root helper that handles every system step of a setup | Replaces a separate password prompt at every system step |

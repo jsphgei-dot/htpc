@@ -723,6 +723,17 @@ class Window(QWidget):
         whats_new.setObjectName("whats-new")
         whats_new.setToolTip(tip("Shows what changed in each update of the suite"))
         whats_new.clicked.connect(lambda: Changelog.open(self))
+        self.channel = WheelSafeComboBox()
+        self.channel.setObjectName("update-channel")
+        self.channel.addItems([name.capitalize() for name in core.CHANNELS])
+        self.channel.setCurrentIndex(list(core.CHANNELS).index(core.update_channel()))
+        self.channel.setToolTip(
+            tip(
+                "Stable gets tested releases. Nightly gets every change on main and might break. "
+                "After moving back to Stable, this PC keeps its build until Stable catches up."
+            )
+        )
+        self.channel.activated.connect(self.change_channel)
         quit_button = QPushButton("Close HTPC Suite")
         quit_button.clicked.connect(self.quit)
 
@@ -754,6 +765,8 @@ class Window(QWidget):
         buttons.addWidget(check)
         buttons.addWidget(where)
         buttons.addWidget(whats_new)
+        buttons.addWidget(QLabel("Update channel"))
+        buttons.addWidget(self.channel)
         buttons.addStretch()
         buttons.addWidget(quit_button)
         layout.addLayout(buttons)
@@ -1139,6 +1152,10 @@ class Window(QWidget):
         # The suite's polkit rule lets this user start that one unit without a password
         heal = "systemctl start --no-ask-password htpc-share-heal.service || code=$?; " if os.path.exists(core.HELPER) else ""
         proc.start("bash", ["-c", f'code=0; systemctl --user try-restart "$@" || code=$?; {heal}exit $code', "restart", *SERVICES])
+
+    def change_channel(self, index):
+        core.set_update_channel(list(core.CHANNELS)[index])
+        self.check_updates()
 
     def check_updates(self):
         self.show_window(refresh=False)

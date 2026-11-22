@@ -147,6 +147,9 @@ def main():
         "--update-suite", action="store_true", help="pull the newest HTPC Suite and YouTube TV kiosk into their checkouts and install them"
     )
     parser.add_argument("--update-all", action="store_true", help="update the parts, then HTPC Suite and the YouTube TV kiosk")
+    parser.add_argument(
+        "--channel", nargs="?", const="", choices=["", *core.CHANNELS], help="show the update channel, or set it to stable or nightly"
+    )
     parser.add_argument("--confirmed", action="store_true", help="allow changes to programs and files that were on this PC before HTPC Suite")
     parser.add_argument("--params-stdin", action="store_true", help="read details like the share's user name and password as JSON from stdin")
     parser.add_argument("--refresh-files", action="store_true", help=argparse.SUPPRESS)
@@ -174,6 +177,11 @@ def main():
         return 1 if problems else 0
     if args.list:
         cli_list()
+        return 0
+    if args.channel is not None:
+        if args.channel:
+            core.set_update_channel(args.channel)
+        print(f"Update channel: {core.update_channel().capitalize()}")
         return 0
     if args.update is not None:
         return cli_update(args.update, args.confirmed)

@@ -1638,7 +1638,7 @@ class WindowsComponents(unittest.TestCase):
 
         with mock.patch.object(core, "SOURCE", tmp / "source.json"), mock.patch.object(core, "git", side_effect=git):
             self.assertEqual(core.suite_behind(), 3)
-        self.assertEqual(calls, [("fetch", "--quiet"), ("rev-list", "--count", "HEAD", "@{u}", "^abc")])
+        self.assertEqual(calls[-2:], [("fetch", "--quiet"), ("rev-list", "--count", "HEAD", "@{u}", "^abc")])
 
     def test_suite_without_a_recorded_checkout_says_so(self):
         core = self.load_as("win32")
@@ -2884,6 +2884,79 @@ class Updates(unittest.TestCase):
         branch = sh(tmp / "mine", "branch", "--list", "wip/auto-*", "--format=%(refname:short)")
         self.assertEqual(sh(tmp / "mine", "rev-parse", branch), local)
         self.assertEqual(sh(tmp / "origin.git", "rev-parse", branch), local)
+
+    def channel_repos(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+
+        def sh(repo, *args):
+            return core.git(str(repo), *args).stdout.strip()
+
+        core.check(["git", "init", "--quiet", "--bare", "-b", "main", str(tmp / "origin.git")], "git init")
+        for name in ("dev", "pc"):
+            core.check(["git", "clone", "--quiet", str(tmp / "origin.git"), str(tmp / name)], "git clone")
+            sh(tmp / name, "config", "user.email", "t@t")
+            sh(tmp / name, "config", "user.name", "t")
+        sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "release")
+        sh(tmp / "dev", "push", "--quiet", "-u", "origin", "main")
+        sh(tmp / "dev", "push", "--quiet", "origin", "main:stable")
+        sh(tmp / "pc", "pull", "--quiet")
+        return tmp, sh
+
+    def behind_on(self, tmp, sh, channel, commit=None):
+        core = self.core
+        src = {"repo": str(tmp / "pc"), "commit": commit or sh(tmp / "pc", "rev-parse", "HEAD")}
+        with (
+            mock.patch.object(core, "source", return_value=src),
+            mock.patch.object(core, "CHANNEL_FILE", tmp / "update-channel"),
+        ):
+            core.set_update_channel(channel)
+            return core.suite_behind()
+
+    def test_stable_is_the_default_channel(self):
+        core = self.core
+        with mock.patch.object(core, "CHANNEL_FILE", Path(tempfile.mkdtemp()) / "missing"):
+            self.assertEqual(core.update_channel(), "stable")
+            with self.assertRaises(core.SuiteError):
+                core.set_update_channel("beta")
+
+    def test_stable_ignores_main_until_a_release_includes_it(self):
+        tmp, sh = self.channel_repos()
+        sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "nightly only")
+        sh(tmp / "dev", "push", "--quiet")
+        self.assertEqual(self.behind_on(tmp, sh, "stable"), 0)
+        self.assertEqual(self.behind_on(tmp, sh, "nightly"), 1)
+        sh(tmp / "dev", "push", "--quiet", "origin", "main:stable")
+        self.assertEqual(self.behind_on(tmp, sh, "stable"), 1)
+
+    def test_a_pc_ahead_of_stable_keeps_its_build(self):
+        tmp, sh = self.channel_repos()
+        sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "nightly only")
+        sh(tmp / "dev", "push", "--quiet")
+        sh(tmp / "pc", "pull", "--quiet")
+        self.assertEqual(self.behind_on(tmp, sh, "stable"), 0)
+
+    def test_moving_to_stable_tracks_its_branch_and_fast_forwards(self):
+        core = self.core
+        tmp, sh = self.channel_repos()
+        sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "release two")
+        sh(tmp / "dev", "push", "--quiet", "origin", "main", "main:stable")
+        self.assertEqual(self.behind_on(tmp, sh, "stable"), 1)
+        with mock.patch.object(core, "CHANNEL_FILE", tmp / "update-channel"):
+            core.move_to_channel(str(tmp / "pc"))
+            core.fast_forward(str(tmp / "pc"))
+        self.assertEqual(sh(tmp / "pc", "branch", "--show-current"), "stable")
+        self.assertEqual(sh(tmp / "pc", "rev-parse", "HEAD"), sh(tmp / "dev", "rev-parse", "HEAD"))
+
+    def test_a_feature_branch_stays_on_its_branch(self):
+        core = self.core
+        tmp, sh = self.channel_repos()
+        sh(tmp / "pc", "switch", "--quiet", "-c", "feat/mine")
+        with mock.patch.object(core, "CHANNEL_FILE", tmp / "update-channel"):
+            core.set_update_channel("stable")
+            self.assertEqual(core.channel_move(str(tmp / "pc")), "")
+            core.move_to_channel(str(tmp / "pc"))
+        self.assertEqual(sh(tmp / "pc", "branch", "--show-current"), "feat/mine")
 
     def test_uncommitted_changes_stop_the_update(self):
         core = self.core
