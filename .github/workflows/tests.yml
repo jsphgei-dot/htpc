@@ -11,6 +11,20 @@ permissions:
   contents: read
 
 jobs:
+  # The Stable channel installs whatever the stable branch holds, so it must sit on the newest release tag
+  stable:
+    if: github.ref == 'refs/heads/stable'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - run: |
+          tag=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
+          newest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
+          [ -n "$tag" ] && [ "$tag" = "$newest" ] || { echo "stable must be on the newest release tag ($newest), found ${tag:-no tag}"; exit 1; }
+
   format:
     runs-on: ubuntu-latest
     steps:

@@ -6,6 +6,10 @@ What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered af
 
 In testing on the `nightly` branch. The date and commit are added when it's released.
 
+### New
+
+* Stable and Nightly update channels, chosen in the suite window. Stable is the default and gets tested releases, and Nightly gets every change on the `nightly` branch.
+
 ### Fixed
 
 * On Windows, the YouTube TV kiosk installs and finds its updates with the GitHub sign in Git already has, so the GitHub CLI isn't needed.

@@ -2689,8 +2689,58 @@ def commits_behind(src):
     return int(git(src["repo"], "rev-list", "--count", "HEAD", "@{u}", f"^{src['commit']}").stdout.strip() or 0)
 
 
+# Stable follows release tags through the stable branch, and Nightly follows the nightly branch. Stable is the default
+CHANNELS = {"stable": "stable", "nightly": "nightly"}
+# Versions before 0.5.1 followed main, so a checkout still there moves to its channel too
+CHANNEL_BRANCHES = {*CHANNELS.values(), "main"}
+CHANNEL_FILE = SHARE / "update-channel"
+
+
+def update_channel():
+    try:
+        name = CHANNEL_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return "stable"
+    return name if name in CHANNELS else "stable"
+
+
+def set_update_channel(name):
+    if name not in CHANNELS:
+        raise SuiteError(f"{name} isn't an update channel. Use {' or '.join(CHANNELS)}")
+    CHANNEL_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CHANNEL_FILE.write_text(name + "\n", encoding="utf-8")
+
+
+# The branch this checkout has to move to for its channel. A feature branch is someone's work, so it stays where it is
+def channel_move(repo):
+    branch = git(repo, "branch", "--show-current").stdout.strip()
+    want = CHANNELS[update_channel()]
+    return want if branch in CHANNEL_BRANCHES and branch != want else ""
+
+
 def suite_behind():
-    return commits_behind(source())
+    src = source()
+    want = channel_move(src["repo"])
+    if not want:
+        return commits_behind(src)
+    git(src["repo"], "fetch", "--quiet", "--tags")
+    target = f"refs/remotes/origin/{want}"
+    if not git(src["repo"], "for-each-ref", "--format=%(objectname)", target).stdout.strip():
+        return 0
+    # Anything here the channel doesn't have yet means this build is newer, and going back could break what it changed
+    if int(git(src["repo"], "rev-list", "--count", "HEAD", f"^{target}").stdout.strip() or 0):
+        return 0
+    return int(git(src["repo"], "rev-list", "--count", target, f"^{src['commit']}").stdout.strip() or 0)
+
+
+def move_to_channel(repo):
+    want = channel_move(repo)
+    if not want:
+        return
+    if git(repo, "for-each-ref", "--format=%(refname)", f"refs/heads/{want}").stdout.strip():
+        git(repo, "switch", "--quiet", want)
+    else:
+        git(repo, "switch", "--quiet", "--track", f"origin/{want}")
 
 
 # The installers note where the kiosk files came from, a git checkout and its commit or a release tag
@@ -2808,6 +2858,8 @@ def update_suite():
     kiosk_moves = bool(kiosk and kiosk_repo and kiosk_part and linked(kiosk_part))
     with restart.restarting(file_targets(kiosk_part) if kiosk_moves else []):
         for repo in repos:
+            if repo == src["repo"]:
+                move_to_channel(repo)
             fast_forward(repo)
     UPDATE_RESULT.unlink(missing_ok=True)
     log = open(UPDATE_LOG, "w")
