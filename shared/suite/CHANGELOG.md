@@ -2,6 +2,14 @@
 
 What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered afterward, and each one names the commit it matches.
 
+## Version 0.5.2
+
+In testing on the `nightly` branch. The date and commit are added when it's released.
+
+### Fixed
+
+* On Windows, the YouTube TV kiosk installs and finds its updates with the GitHub sign in Git already has, so the GitHub CLI isn't needed.
+
 ## Version 0.5.1
 
 November 29, 2026, commit `2b83c5f`.

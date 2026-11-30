@@ -357,6 +357,31 @@ function Copy-Fresh([string]$From, [string]$To) {
     Copy-Item -LiteralPath $From -Destination $To -Recurse -Force
 }
 
+# Downloads the latest kiosk release with the GitHub token Git keeps and returns its tag, never asking for a sign in
+function Get-KioskWithGit([string]$To) {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return $null }
+    $saved = $env:GIT_TERMINAL_PROMPT, $env:GCM_INTERACTIVE
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $env:GCM_INTERACTIVE = 'never'
+    try {
+        $cred = "protocol=https`nhost=github.com`n`n" | git credential fill 2>$null
+        $token = "$($cred | Where-Object { $_ -like 'password=*' } | Select-Object -First 1)" -replace '^password=', ''
+        if (-not $token) { return $null }
+        $headers = @{ Authorization = "Bearer $token"; 'User-Agent' = 'htpc-suite' }
+        $release = Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/latest" -Headers $headers -TimeoutSec 15
+        $asset = $release.assets | Where-Object { $_.name -eq $KioskAsset } | Select-Object -First 1
+        if (-not $asset) { return $null }
+        $headers.Accept = 'application/octet-stream'
+        Invoke-WebRequest $asset.url -Headers $headers -OutFile $To -UseBasicParsing
+        return $release.tag_name
+    } catch {
+        Remove-Item -LiteralPath $To -Force -ErrorAction SilentlyContinue
+        return $null
+    } finally {
+        $env:GIT_TERMINAL_PROMPT, $env:GCM_INTERACTIVE = $saved
+    }
+}
+
 # Stages the kiosk from -KioskZip or the latest release and keeps the last copy when neither works
 function Save-Kiosk {
     $zip = Join-Path $env:TEMP 'htpc-suite-kiosk.zip'
@@ -367,6 +392,7 @@ function Save-Kiosk {
         Invoke-Probe gh 'release', 'download', '--repo', $KioskRepo, '--pattern', $KioskAsset, '--output', $zip | Out-Null
         $tag = Invoke-Probe gh 'release', 'view', '--repo', $KioskRepo, '--json', 'tagName', '--jq', '.tagName'
     }
+    if (-not (Test-Path -LiteralPath $zip)) { $tag = Get-KioskWithGit $zip }
     if (-not (Test-Path -LiteralPath $zip)) {
         try { Invoke-WebRequest "https://github.com/$KioskRepo/releases/latest/download/$KioskAsset" -OutFile $zip -UseBasicParsing } catch { }
     }
@@ -375,7 +401,7 @@ function Save-Kiosk {
         try { $tag = (Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/latest" -TimeoutSec 15).tag_name } catch { }
     }
     if (-not (Test-Path -LiteralPath $zip)) {
-        Write-Warning 'Could not get the YouTube TV kiosk release (log in with gh auth login or pass -KioskZip FILE)'
+        Write-Warning 'Could not get the YouTube TV kiosk release (sign in to GitHub in Git or with gh auth login, or pass -KioskZip FILE)'
         $script:Notes += "Couldn't download the YouTube TV kiosk, so the last copy was kept"
         return
     }

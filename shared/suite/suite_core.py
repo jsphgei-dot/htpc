@@ -2705,16 +2705,29 @@ def kiosk_source():
         return {}
 
 
+# The GitHub token Git keeps for github.com, read without ever asking for a sign in
+def git_github_token():
+    exe = which("git")
+    if not exe:
+        return ""
+    out = run([exe, "credential", "fill"], input="protocol=https\nhost=github.com\n\n", env=dict(os.environ, **GIT_QUIET))
+    if out.returncode:
+        return ""
+    return next((l.removeprefix("password=") for l in out.stdout.splitlines() if l.startswith("password=")), "")
+
+
 def latest_kiosk_release():
     gh = which("gh")
     if gh:
         out = run([gh, "release", "view", "--repo", KIOSK_REPO, "--json", "tagName", "--jq", ".tagName"])
         if out.returncode == 0 and out.stdout.strip():
             return out.stdout.strip()
+    token = git_github_token()
+    headers = {"Authorization": f"Bearer {token}"} if token else None
     try:
-        return fetch_json(f"https://api.github.com/repos/{KIOSK_REPO}/releases/latest", 10)["tag_name"]
+        return fetch_json(f"https://api.github.com/repos/{KIOSK_REPO}/releases/latest", 10, headers)["tag_name"]
     except (OSError, ValueError, KeyError):
-        raise SuiteError("couldn't reach the YouTube TV kiosk releases, so sign in with gh auth login and try again")
+        raise SuiteError("couldn't reach the YouTube TV kiosk releases, so sign in to GitHub in Git or with gh auth login and try again")
 
 
 # Says what is newer than the kiosk files the suite installed, or nothing when they are current or their source is unknown
