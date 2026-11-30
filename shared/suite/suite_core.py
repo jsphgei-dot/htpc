@@ -59,6 +59,8 @@ EMUDECK_NOTE = "Needs EmuDeck for its launchers in ~/Emulation/tools/launchers"
 HOOK_LINE = '[ -f "$HOME/.config/EmuDeck/htpc-couch.sh" ] && . "$HOME/.config/EmuDeck/htpc-couch.sh"  # htpc-suite'
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ROM_SHARE_LINK = HOME / "Emulation/roms-share"
+# The share details without the password, which stays in the root only login file or Windows Credential Manager
+SHARE_DETAILS = CONFIG / "rom-share.json"
 CONTROLLERS = r"controller|xbox|gamepad|xinput|game pad"
 USER_RELOAD = ("systemctl", "--user", "daemon-reload")
 VNC_BOX = "vnc-box"
@@ -2142,9 +2144,13 @@ class RomShareMount(SystemFile):
 
     @staticmethod
     def enable(c, params):
-        params = dict(params)
-        params["server"] = find_share_host(params.get("server", "").strip().lstrip("/\\"))
-        Elevated.enable(c, params)
+        Elevated.enable(c, {**params, "server": find_share_host(params.get("server", "").strip().lstrip("/\\"))})
+        save_share_details(params)
+
+    @staticmethod
+    def disable(c):
+        Elevated.disable(c)
+        SHARE_DETAILS.unlink(missing_ok=True)
 
 
 # Merges the suite's KWin window rules into kwinrulesrc and takes only those back out
@@ -2346,6 +2352,23 @@ def share_target():
     return read_link(ROM_SHARE_LINK)
 
 
+def save_share_details(params):
+    write_json(SHARE_DETAILS, {p.name: params.get(p.name, "").strip().lstrip("/\\") for p in SHARE_PARAMS if not p.secret})
+
+
+# The share as entered, or else what the mount unit or folder link points to and the user name of a live mount
+def share_where():
+    d = read_json(SHARE_DETAILS)
+    if not d and WINDOWS:
+        d = dict(zip(("server", "share"), share_target().lstrip("\\").split("\\")))
+    elif not d:
+        unit = Path("/etc/systemd/system") / rom_share_units()[0]
+        found = re.search(r"^What=//([^/\s]+)/(\S+)", unit.read_text() if unit.exists() else "", re.M)
+        mounted = re.search(rf" {re.escape(os.path.realpath(ROM_SHARE_LINK))} cifs \S*username=([^,\s]+)", Path("/proc/mounts").read_text())
+        d = {"server": found and found[1], "share": found and found[2], "username": mounted and mounted[1]}
+    return f"Server {d.get('server') or 'unknown'}, share {d.get('share') or 'unknown'}, user name {d.get('username') or 'unknown'}"
+
+
 class RomShareLink(Kind):
     @staticmethod
     def state(c):
@@ -2376,6 +2399,7 @@ class RomShareLink(Kind):
         except SuiteError:
             ROM_SHARE_LINK.unlink()
             raise
+        save_share_details(params)
 
     @staticmethod
     def disable(c):
@@ -2383,6 +2407,7 @@ class RomShareLink(Kind):
             server = share_target().lstrip("\\").split("\\")[0]
             ROM_SHARE_LINK.unlink()
             run(["cmdkey", f"/delete:{server}"])
+        SHARE_DETAILS.unlink(missing_ok=True)
 
 
 def save_secret(path, text):
