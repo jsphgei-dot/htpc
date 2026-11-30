@@ -4,7 +4,7 @@ What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered af
 
 ## Version 0.5.1
 
-In testing on the `stable` branch. The date and commit are added when it's released.
+November 29, 2026, commit `2b83c5f`.
 
 ### New
 
