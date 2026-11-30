@@ -1431,10 +1431,17 @@ class AddGames(QDialog):
         layout.addWidget(self.games, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Add to Steam")
+        select_all = buttons.addButton("Select all", QDialogButtonBox.ButtonRole.ActionRole)
+        select_all.setObjectName("add-games-all")
+        select_all.clicked.connect(self.select_all)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.resize(460, 520)
+
+    def select_all(self):
+        for i in range(self.games.count()):
+            self.games.item(i).setCheckState(Qt.CheckState.Checked)
 
     def checked(self):
         items = (self.games.item(i) for i in range(self.games.count()))

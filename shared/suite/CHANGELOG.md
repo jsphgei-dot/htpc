@@ -9,6 +9,7 @@ In testing on the `stable` branch. The date and commit are added when it's relea
 ### New
 
 * **Shared ROM folder** shows its server, share name and user name while it's on. The password stays hidden.
+* **Add games to Steam** has a **Select all** button.
 
 ### Fixed
 
