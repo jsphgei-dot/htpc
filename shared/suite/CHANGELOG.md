@@ -11,6 +11,7 @@ In testing on the `feat/separable-suite` branch. These changes reach `main` once
 * The suite keeps its own copies of programs, so it leaves the ones already on the PC alone. Windows gets portable emulators, Switchfin, Brave and AntiMicroX. Linux gets its own Flatpak installation and emulator settings profile.
 * The Windows kiosk keeps its data in the suite's folders.
 * **Shared ROM folder** shows its server, share name and user name while it's on. The password stays hidden.
+* **Add games to Steam** has a **Select all** button.
 * Starting a game that's gone from the shared folder now offers to remove or keep its link.
 * A failed update now goes back to the previous version automatically and isn't offered again.
 * Stable releases can be signed, and an update that isn't signed by a trusted key isn't installed.
