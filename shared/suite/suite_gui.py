@@ -509,9 +509,9 @@ class ScriptRow(QWidget):
         for w in self.below:
             layout.addWidget(w)
         add_captions(layout, c, indent=26)
-        # Where the phone connects, shown while the part is on and read again each time since the address can change
+        # Where the phone or the share connects, shown while the part is on and read again each time since it can change
         self.where = None
-        if core.VNC_PASSWORD in c.spec.params:
+        if core.VNC_PASSWORD in c.spec.params or c.key == "rom-share":
             self.where = QLabel()
             self.where.setObjectName(f"{c.key}-where")
             self.where.setWordWrap(True)
@@ -535,7 +535,7 @@ class ScriptRow(QWidget):
         if self.where:
             self.where.setVisible(enabled)
             if enabled:
-                self.where.setText(core.vnc_where())
+                self.where.setText(core.share_where() if self.c.key == "rom-share" else core.vnc_where())
 
     def show_cache_used(self):
         status = rom_stream.read_json(rom_stream.STATUS)

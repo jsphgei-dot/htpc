@@ -6,6 +6,10 @@ What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered af
 
 In testing on the `stable` branch. The date and commit are added when it's released.
 
+### New
+
+* **Shared ROM folder** shows its server, share name and user name while it's on. The password stays hidden.
+
 ### Fixed
 
 * Kept games no longer freeze when the shared folder stops answering.
