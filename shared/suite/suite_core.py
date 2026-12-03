@@ -206,10 +206,10 @@ def own_copy(key, repo, asset, portable, exe="", legacy_winget="", source="githu
 DOLPHIN = ".var/app/org.DolphinEmu.dolphin-emu/config/dolphin-emu"
 RETROARCH = ".var/app/org.libretro.RetroArch/config/retroarch"
 # Couch settings go in each emulator's own profile, so they never change the configs the owner uses on the desktop.
-# Saves, BIOS and cores stay in the shared folders the settings name. Cemu keeps the owner's config until its first run
-# with a profile is checked (TODO.md)
+# Saves, BIOS and cores stay in the shared folders the settings name
 DOLPHIN_PROFILE = PROFILE.format("org.DolphinEmu.dolphin-emu") + "/dolphin-emu"
 RETROARCH_PROFILE = PROFILE.format("org.libretro.RetroArch") + "/retroarch"
+CEMU_PROFILE = PROFILE.format("info.cemu.Cemu") + "/Cemu"
 # The bezels the RetroArch settings point at come from EmuDeck's RetroArch setup, which keeps its own copy of them
 EMUDECK_OVERLAYS = ".config/EmuDeck/backend/configs/org.libretro.RetroArch/config/retroarch/overlays/pegasus"
 SETTINGS_FILES = (
@@ -220,8 +220,8 @@ SETTINGS_FILES = (
     ("melonDS.toml", f"{PROFILE.format('net.kuribo64.melonDS')}/melonDS/melonDS.toml", 0o644),
     ("PCSX2.ini", f"{PROFILE.format('net.pcsx2.PCSX2')}/PCSX2/inis/PCSX2.ini", 0o600),
     ("qt-config.ini", f"{PROFILE.format('org.azahar_emu.Azahar')}/azahar-emu/qt-config.ini", 0o644),
-    ("settings.xml", ".config/Cemu/settings.xml", 0o644),
-    ("controller0.xml", ".config/Cemu/controllerProfiles/controller0.xml", 0o644),
+    ("settings.xml", f"{CEMU_PROFILE}/settings.xml", 0o644),
+    ("controller0.xml", f"{CEMU_PROFILE}/controllerProfiles/controller0.xml", 0o644),
     # Full screen with the bezels on the black bars, tuned by hand on the laptop past EmuDeck's own setup
     ("retroarch.cfg", f"{RETROARCH_PROFILE}/retroarch.cfg", 0o644),
     ("retroarch-snes.cfg", f"{RETROARCH_PROFILE}/config/Snes9x/snes.cfg", 0o644),
@@ -242,9 +242,10 @@ SETTINGS_FILES = (
     (None, "Applications/azahar.AppImage", 0o755),
     (None, "Applications/Cemu.AppImage", 0o755),
 )
-# Where an older suite placed each settings file, in the configs the owner uses
+# Where an older suite placed each settings file, in the configs the owner uses. Azahar and Cemu read ~/.config itself
+HOST_CONFIG = (PROFILE.format("org.azahar_emu.Azahar"), PROFILE.format("info.cemu.Cemu"))
 OLD_SETTINGS = {
-    rel: ".config/azahar-emu/qt-config.ini" if "azahar" in rel else rel.replace("/htpc/config/", "/config/")
+    rel: next((rel.replace(p, ".config") for p in HOST_CONFIG if rel.startswith(p)), rel.replace("/htpc/config/", "/config/"))
     for _, rel, _ in SETTINGS_FILES
     if "/htpc/config/" in rel
 }
@@ -501,8 +502,7 @@ COMPONENTS = [
             "those settings change, and turning it off restores what they were."
             if WINDOWS
             else "Couch games get their own settings in each emulator's ~/.var/app/<app>/htpc folder, so the settings you use on "
-            "the desktop never change, and a setting changed on the desktop doesn't reach the couch. Cemu still uses "
-            "~/.config/Cemu. Turning it off deletes those folders. Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so "
+            "the desktop never change, and a setting changed on the desktop doesn't reach the couch. Turning it off deletes those folders. Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so "
             "their flatpaks run"
         ),
     ),

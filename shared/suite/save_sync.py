@@ -142,7 +142,12 @@ def linux_sets():
         ),
         (
             "cemu",
-            folder(xml_value(HOME / ".config/Cemu/settings.xml", "mlc_path"), HOME, str(HOME / "Emulation/roms/wiiu/mlc01")) / "usr/save",
+            folder(
+                xml_value(settings("info.cemu.Cemu", "Cemu/settings.xml", HOME / ".config/Cemu/settings.xml"), "mlc_path"),
+                HOME,
+                str(HOME / "Emulation/roms/wiiu/mlc01"),
+            )
+            / "usr/save",
             *CEMU,
         ),
         (

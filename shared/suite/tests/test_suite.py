@@ -2952,10 +2952,13 @@ class Updates(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         ini = ".var/app/net.pcsx2.PCSX2/config/PCSX2/inis/PCSX2.ini"
         toml = ".var/app/net.kuribo64.melonDS/config/melonDS/melonDS.toml"
+        cemu = ".config/Cemu/settings.xml"
         touch(tmp / ini, "tuned on the couch")
+        touch(tmp / cemu, "cemu on the couch")
+        touch(tmp / f"{cemu}{core.BACKUP}", "the owner's cemu")
         touch(tmp / f"{ini}{core.BACKUP}", "the owner's own")
         touch(tmp / toml, "made by the suite")
-        touch(tmp / "owned", f"{tmp / ini}\n{tmp / toml}\n")
+        touch(tmp / "owned", f"{tmp / ini}\n{tmp / toml}\n{tmp / cemu}\n")
         with (
             mock.patch.object(core, "HOME", tmp),
             mock.patch.object(core, "OWNED", tmp / "owned"),
@@ -2966,7 +2969,10 @@ class Updates(unittest.TestCase):
             self.assertEqual(profile.read_text(), "tuned on the couch")
             self.assertEqual((tmp / ini).read_text(), "the owner's own")
             self.assertFalse(Path(f"{tmp / ini}{core.BACKUP}").exists())
-            self.assertEqual(owned, {str(profile), str(tmp / toml)})
+            cemu_profile = tmp / ".var/app/info.cemu.Cemu/htpc/config/Cemu/settings.xml"
+            self.assertEqual(cemu_profile.read_text(), "cemu on the couch")
+            self.assertEqual((tmp / cemu).read_text(), "the owner's cemu")
+            self.assertEqual(owned, {str(profile), str(cemu_profile), str(tmp / toml)})
             # melonDS is running, so its file waits for the next refresh
             self.assertEqual((tmp / toml).read_text(), "made by the suite")
 

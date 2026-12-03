@@ -50,6 +50,7 @@ MY_KWIN = "[General]\ncount=1\nrules=mine\n\n[mine]\nDescription=Mine\nwmclass=f
 DENY = Path("/tmp/pkexec-deny")
 FLATPAKS = HOME / ".flatpak-stub"
 CEMU = HOME / ".config/Cemu/settings.xml"
+CEMU_PROFILE = HOME / ".var/app/info.cemu.Cemu/htpc/config/Cemu/settings.xml"
 MY_CEMU = "<mine/>\n"
 CEMU_APPIMAGE = HOME / "Applications/Cemu.AppImage"
 EMUDECK = HOME / ".config/EmuDeck/settings.sh"
@@ -199,7 +200,7 @@ def system_state(key):
         return run(str(HOME / ".local/bin/htpc-steam-games"), "status").returncode == 0
     if key == "emulator-settings":
         owned = SHARE / "owned"
-        return owned.exists() and str(CEMU) in owned.read_text().splitlines()
+        return owned.exists() and str(CEMU_PROFILE) in owned.read_text().splitlines()
     if key == "emudeck-couch":
         return HOOK in EMUDECK.read_text()
     if key == "phone-screen":
@@ -574,8 +575,8 @@ def phase_cli():
         "the RetroArch that was already installed is left alone next to the suite's own",
     )
     check(access("net.kuribo64.melonDS") == ["--filesystem=~/Emulation", "--nosocket=wayland", "--socket=x11"], "melonDS runs through XWayland")
-    check(CEMU.read_text() == (SHARE / "files/emulator-settings/settings.xml").read_text(), "emulator settings placed")
-    check(Path(f"{CEMU}{BAK}").read_text() == MY_CEMU, "existing emulator settings kept as a backup")
+    check(CEMU_PROFILE.read_text() == (SHARE / "files/emulator-settings/settings.xml").read_text(), "emulator settings placed in the suite's profile")
+    check(CEMU.read_text() == MY_CEMU and not Path(f"{CEMU}{BAK}").exists(), "existing emulator settings left alone")
     check(not CEMU_APPIMAGE.exists() and Path(f"{CEMU_APPIMAGE}{BAK}").exists(), "EmuDeck AppImage moved aside so the flatpak runs")
     check(HOOK in EMUDECK.read_text() and "emudeck=1" in EMUDECK.read_text(), "EmuDeck settings hooked without losing what was there")
     check((HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "couch fixes placed next to EmuDeck settings")
@@ -589,8 +590,8 @@ def phase_cli():
 
     out = installer("--disable", "emulator-settings", "--confirmed")
     check(
-        out.returncode == 0 and CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage",
-        "switching emulator settings off puts the old files back",
+        out.returncode == 0 and not CEMU_PROFILE.exists() and CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage",
+        "switching emulator settings off deletes the profile and puts the AppImage back",
     )
     installer("--enable", "emulator-settings", "--confirmed")
     check(system_state("emulator-settings"), "emulator settings back on")
@@ -893,7 +894,7 @@ def phase_update(old_app):
     tampered = [app_py, quit_py, KIOSK]
     for path in tampered:
         path.write_text(path.read_text() + "\n# stale\n")
-    CEMU.write_text(CEMU.read_text() + "<!-- changed in Cemu -->\n")
+    CEMU_PROFILE.write_text(CEMU_PROFILE.read_text() + "<!-- changed in Cemu -->\n")
     run("systemctl", "--user", "start", "l3r3-quit.service")
     old_pid = main_pid("l3r3-quit.service")
     check(old_pid != "0", "l3r3-quit running before the update")
@@ -905,7 +906,7 @@ def phase_update(old_app):
     check(app_py.read_bytes() == (SUITE_SRC / "htpc_suite.py").read_bytes(), "update refreshes the tray app")
     check(quit_py.read_bytes() == (SRC / "bin/l3r3-quit.py").read_bytes(), "update refreshes l3r3-quit")
     check(KIOSK.read_bytes() == (KIOSK_SRC / "linux/youtube-tv-kiosk.sh").read_bytes(), "update refreshes the switched on kiosk")
-    check("changed in Cemu" in CEMU.read_text(), "update keeps changes made inside an emulator")
+    check("changed in Cemu" in CEMU_PROFILE.read_text(), "update keeps changes made inside an emulator")
     check(f'share = "{FAKE_SHARE}"' in (CONFIG / "rom-links.toml").read_text(), "update keeps an edited ROM link config")
     check(not STEAM_AUTOSTART.exists(), "update leaves a switched off script off")
     check(Path(f"{STEAM_AUTOSTART}{BAK}").read_text() == MY_STEAM, "update keeps the backup of an existing file")
