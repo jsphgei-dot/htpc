@@ -23,6 +23,7 @@ In testing on the `feat/separable-suite` branch. These changes reach Nightly onc
 ### Fixed
 
 * The YouTube TV kiosk updates again on Windows. Its download was refused because the check couldn't read the release's checksum, so every update ended with an error.
+* Steam no longer stops a game behind a Controller Conflict prompt after a suite update, since unchanged shortcuts and layouts aren't written again.
 * Saves and settings are flushed to disk when written, so a power cut can't leave a damaged file.
 * Decky Loader, patched Azahar and the kiosk are checked against their expected SHA-256 before they're installed.
 * Game links are removed only after you confirm it, and their saves and Steam details are backed up first.

@@ -304,8 +304,12 @@ def read_shortcuts(account):
 
 def write_shortcuts(path, shortcuts):
     ordered = {str(i): s for i, s in enumerate(shortcuts.values())}
+    raw = vdf.dumps({"shortcuts": ordered})
+    # Steam uploads any rewritten file to Steam Cloud and other PCs then see it as a conflict
+    if path.exists() and path.read_bytes() == raw:
+        return
     tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(vdf.dumps({"shortcuts": ordered}))
+    tmp.write_bytes(raw)
     durable_replace(tmp, path)
 
 
@@ -907,8 +911,11 @@ def move_to_local_ids(account, shortcuts, want, record):
 
 
 def write_text_vdf(path, data):
+    text = text_vdf.dumps(data)
+    if path.exists() and path.read_text(encoding="utf-8", errors="replace") == text:
+        return
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(text_vdf.dumps(data), encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
 

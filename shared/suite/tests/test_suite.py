@@ -1212,6 +1212,19 @@ class SteamGames(unittest.TestCase):
         moved = {"shortcuts": {"111": {"4001983925": {"how": "added"}}}}
         self.assertEqual(steam_games.move_to_local_ids(account, shortcuts, {suite_id: want[suite_id]}, moved), 1)
 
+    def test_unchanged_shortcuts_and_layouts_are_not_rewritten(self):
+        tmp = Path(tempfile.mkdtemp())
+        shortcuts, layouts = tmp / "shortcuts.vdf", tmp / "configset.vdf"
+        steam_games.write_shortcuts(shortcuts, {"0": steam_games.new_entry(4001983925, {"category": ""})})
+        steam_games.write_text_vdf(layouts, {"controller_config": {"a": {"autosave": "1"}}})
+        os.utime(shortcuts, (1, 1))
+        os.utime(layouts, (1, 1))
+        steam_games.write_shortcuts(shortcuts, {"0": steam_games.new_entry(4001983925, {"category": ""})})
+        steam_games.write_text_vdf(layouts, {"controller_config": {"a": {"autosave": "1"}}})
+        self.assertEqual((shortcuts.stat().st_mtime, layouts.stat().st_mtime), (1, 1))
+        steam_games.write_text_vdf(layouts, {"controller_config": {"b": {"autosave": "1"}}})
+        self.assertNotEqual(layouts.stat().st_mtime, 1)
+
     def test_a_suite_shortcut_under_an_unknown_id_moves_instead_of_getting_a_twin(self):
         tmp = Path(tempfile.mkdtemp())
         account = tmp / "userdata/111"
