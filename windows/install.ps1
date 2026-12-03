@@ -388,14 +388,16 @@ function Save-Kiosk {
     }
     # GitHub records a SHA-256 for each release file when it's uploaded, which a download has to match
     if (-not $KioskZip) {
-        $wanted = $null
+        $release = $null
         $where = if ($tag) { "tags/$("$tag".Trim())" } else { 'latest' }
         if (Get-Command gh -ErrorAction SilentlyContinue) {
-            $wanted = Invoke-Probe gh 'api', "repos/$KioskRepo/releases/$where", '--jq', ".assets[] | select(.name == `"$KioskAsset`") | .digest"
+            $json = Invoke-Probe gh 'api', "repos/$KioskRepo/releases/$where"
+            if ($json) { try { $release = $json | ConvertFrom-Json } catch { } }
         }
-        if (-not $wanted) {
-            try { $wanted = ((Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/$where" -TimeoutSec 15).assets | Where-Object name -eq $KioskAsset).digest } catch { }
+        if (-not $release) {
+            try { $release = Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/$where" -TimeoutSec 15 } catch { }
         }
+        $wanted = ($release.assets | Where-Object name -eq $KioskAsset).digest
         $found = 'sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
         if (-not $wanted -or "$wanted".Trim() -ne $found) {
             Write-Warning "The YouTube TV kiosk download didn't match its release, so it wasn't used"
