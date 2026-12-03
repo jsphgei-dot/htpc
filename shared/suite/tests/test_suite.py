@@ -4477,6 +4477,7 @@ class InstallLists(unittest.TestCase):
         source = (HERE / "steam_update.py").read_text(encoding="utf-8")
         self.assertNotIn('"-topmost", True', source)
         self.assertNotIn("focus_force", source)
+        self.assertIn('env.pop("LD_PRELOAD", None)', source)
         pads = steam_update.PadButtons.__new__(steam_update.PadButtons)
         pads.buttons, pads.xinput = {}, object()
         states = iter([[0, None, None, None], [0, None, None, None], [0x1000, None, None, None], [0x1000, None, None, None]])
