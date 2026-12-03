@@ -3365,7 +3365,7 @@ REPOINT_WAIT = 15 * 60
 
 
 def start_repoint_later():
-    python = Path(sys.executable).with_name("pythonw.exe")
+    python = Path(sys.executable).with_name("pythonw.exe") if WINDOWS else Path(sys.executable)
     restart.start_outside_job([str(python), str(Path(__file__).with_name("htpc_suite.py")), "--repoint-steam"], str(SHARE))
 
 

@@ -373,13 +373,9 @@ def start(r):
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
-    elif WINDOWS:
-        # Outside Steam's job, or an update run from the Update HTPC Suite shortcut keeps it playing (BUG-21)
-        start_outside_job(r.command, r.cwd)
     else:
-        subprocess.Popen(
-            r.argv, env=r.env, cwd=r.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
-        )
+        # Outside Steam's session, or an update run from the Update HTPC Suite shortcut keeps it playing (BUG-21)
+        start_outside_job(r.command if WINDOWS else r.argv, r.cwd, None if WINDOWS else r.env)
     print(f"Started {r.name} again")
 
 

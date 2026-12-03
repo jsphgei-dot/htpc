@@ -1630,7 +1630,7 @@ class WindowsComponents(unittest.TestCase):
             mock.patch.object(steam_games, "stale", return_value=["youtube-tv-kiosk"]),
             mock.patch.object(steam_games, "apply") as apply,
             mock.patch.object(core, "start_repoint_later") as later,
-            mock.patch.dict(os.environ, {"SteamGameId": str(steam_games.UPDATE_SHORTCUT)}),
+            mock.patch.dict(os.environ, {"SteamGameId": str(steam_games.local_id(steam_games.UPDATE_APPID))}),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(core.repoint_steam(), [])
@@ -1646,7 +1646,7 @@ class WindowsComponents(unittest.TestCase):
             mock.patch.object(core, "repoint_steam", return_value=[]) as repoint,
             mock.patch.object(steam_games, "game_running", side_effect=[True, False]),
             mock.patch.object(core.time, "sleep"),
-            mock.patch.dict(os.environ, {"SteamGameId": str(steam_games.UPDATE_SHORTCUT)}),
+            mock.patch.dict(os.environ, {"SteamGameId": str(steam_games.local_id(steam_games.UPDATE_APPID))}),
         ):
             self.assertEqual(core.repoint_when_steam_is_free(), 0)
             self.assertNotIn("SteamGameId", os.environ)
@@ -4405,7 +4405,7 @@ class InstallLists(unittest.TestCase):
         self.assertEqual(self.needs("htpc_suite.py") - listed - self.WINDOWS_ONLY, set())
 
     # Only Windows code paths import these, so Linux leaves them out
-    WINDOWS_ONLY = {"screens.py", "play.py", "emulator_settings.py", "steam_update.py"}
+    WINDOWS_ONLY = {"screens.py", "play.py", "emulator_settings.py"}
 
     def test_the_update_shortcut_and_its_summary(self):
         import steam_update
@@ -4413,7 +4413,7 @@ class InstallLists(unittest.TestCase):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
         app = next(a for a in m["app"] if a["title"] == "Update HTPC Suite")
         self.assertIn("steam_update.py", app["windows"]["options"])
-        self.assertNotIn("linux", app)
+        self.assertIn("htpc-suite-update", app["linux"]["exe"])
         self.assertEqual(steam_update.summary(0, ["melonDS updated"]), "Updates installed")
         # The live run on 4 November 2026 said "Updates installed" with nothing to update
         self.assertEqual(steam_update.summary(0, ["HTPC Suite and the YouTube TV kiosk are up to date"]), "Everything is already up to date")
@@ -4496,6 +4496,40 @@ class InstallLists(unittest.TestCase):
         pads.state[4:6] = (0x8000).to_bytes(2, "little")
         pads.state[8:10] = (-20000).to_bytes(2, "little", signed=True)
         self.assertEqual(pads.read(0), 0x8000 | s.PAD_LEFT)
+
+    def test_a_linux_pad_reads_a_and_the_stick_but_not_steams_copy(self):
+        import types
+
+        import steam_update as s
+
+        e = types.SimpleNamespace(EV_KEY=1, EV_ABS=3, BTN_SOUTH=304, BTN_EAST=305, ABS_X=0, ABS_HAT0X=16)
+        info = lambda value: types.SimpleNamespace(value=value, min=0, max=255)  # noqa: E731
+
+        class Dev:
+            def __init__(self, path, keys=(), x=128, vendor=0x045E, product=0x028E):
+                self.keys, self.x, self.info = list(keys), x, types.SimpleNamespace(vendor=vendor, product=product)
+
+            def capabilities(self):
+                return {e.EV_KEY: [e.BTN_SOUTH, e.BTN_EAST], e.EV_ABS: [(e.ABS_X, info(128))]}
+
+            def active_keys(self):
+                return self.keys
+
+            def absinfo(self, _code):
+                return info(self.x)
+
+            def close(self):
+                pass
+
+        pads = s.PadButtons.__new__(s.PadButtons)
+        pads.buttons, pads.xinput, pads.axes, pads.devices = {}, None, {}, []
+        fake = types.SimpleNamespace(ecodes=e, list_devices=lambda: ["real", "steam"])
+        fake.InputDevice = lambda path: Dev(path, vendor=0x28DE, product=0x11FF) if path == "steam" else Dev(path)
+        with mock.patch.dict(sys.modules, {"evdev": fake}):
+            pads.open_evdev()
+        self.assertEqual(len(pads.devices), 1)
+        self.assertEqual(pads.read_evdev(Dev("p", [e.BTN_SOUTH], 10)), s.PAD_A | s.PAD_LEFT)
+        self.assertEqual(pads.read_evdev(Dev("p")), 0)
 
     def test_a_cancel_stops_between_parts_and_before_the_installer(self):
         import types
@@ -4590,7 +4624,7 @@ class Requirements(unittest.TestCase):
         "Xlib": ("the e2e containers install python3-xlib", "linux/tests/e2e/"),
     }
     # Programs that only run on one platform. Every other file in shared/suite runs on both
-    WINDOWS_ONLY = {"shared/suite/screens.py", "shared/suite/play.py", "shared/suite/emulator_settings.py", "shared/suite/steam_update.py"}
+    WINDOWS_ONLY = {"shared/suite/screens.py", "shared/suite/play.py", "shared/suite/emulator_settings.py"}
 
     def pins(self):
         import re
@@ -5359,6 +5393,25 @@ class GitIgnoresHookContext(unittest.TestCase):
 # update from the Update HTPC Suite shortcut restarted the tray app inside that job, and Steam showed the shortcut as
 # playing for 5 days, from 15 to 20 November 2026 (BUG-21)
 class OutsideSteamsJob(unittest.TestCase):
+    def test_under_steam_on_linux_the_user_manager_starts_it(self):
+        import suite_common
+
+        with (
+            mock.patch.object(suite_common, "WINDOWS", False),
+            mock.patch.object(suite_common.shutil, "which", return_value="/usr/bin/systemd-run"),
+            mock.patch.object(suite_common.subprocess, "Popen") as popen,
+        ):
+            with mock.patch.dict(os.environ, {"SteamGameId": "1"}):
+                suite_common.start_outside_job(["/bin/tray", "--hidden"], "/x", {"A": "1"})
+            self.assertEqual(
+                popen.call_args.args[0],
+                ["systemd-run", "--user", "--collect", "--quiet", "--working-directory=/x", "--setenv=A=1", "--", "/bin/tray", "--hidden"],
+            )
+            self.assertIsNone(popen.call_args.kwargs["env"])
+            with mock.patch.dict(os.environ, {}, clear=True):
+                suite_common.start_outside_job(["/bin/tray"], None, {"A": "1"})
+            self.assertEqual((popen.call_args.args[0], popen.call_args.kwargs["env"]), (["/bin/tray"], {"A": "1"}))
+
     # Steam still tracked a child that had left its job on 20 November 2026, so only WMI gets a program out of its session
     def test_a_program_always_starts_through_wmi(self):
         import suite_common
@@ -5378,7 +5431,11 @@ class OutsideSteamsJob(unittest.TestCase):
         r = restart.Running("Kiosk", 1, [1], command='"C:\\k\\youtube-tv-kiosk.exe"', cwd="C:\\k")
         with mock.patch.object(restart, "WINDOWS", True), mock.patch.object(restart, "start_outside_job") as start:
             restart.start(r)
-        start.assert_called_once_with('"C:\\k\\youtube-tv-kiosk.exe"', "C:\\k")
+        start.assert_called_once_with('"C:\\k\\youtube-tv-kiosk.exe"', "C:\\k", None)
+        r = restart.Running("Tray", 1, [1], argv=["/bin/tray"], env={"A": "1"}, cwd="/k")
+        with mock.patch.object(restart, "WINDOWS", False), mock.patch.object(restart, "start_outside_job") as start:
+            restart.start(r)
+        start.assert_called_once_with(["/bin/tray"], "/k", {"A": "1"})
 
     def test_the_installer_starts_the_tray_app_outside_the_job(self):
         script = installer("windows")
@@ -5386,6 +5443,8 @@ class OutsideSteamsJob(unittest.TestCase):
         self.assertEqual(script.count("Start-TrayApp\n"), 2)
         self.assertIn(". (Join-Path $PSScriptRoot 'suite\\start-outside-job.ps1')", script)
         self.assertIn("Win32_Process -MethodName Create", (HERE.parent.parent / "windows/suite/start-outside-job.ps1").read_text())
+        script = installer("linux")
+        self.assertEqual(script.count("        start_tray\n"), 2)
 
 
 # On 20 November 2026 winget export left out Brave, so the kiosk looked behind on every check, its update ran

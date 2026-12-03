@@ -40,6 +40,10 @@ PAD_A = 0x1000
 PAD_B = 0x2000
 # How far the left stick has to move to count as a press on the directional pad
 STICK_PUSH = 16000
+# The pad Steam Input makes on Linux repeats the real one, so reading both would count each press twice
+STEAM_VIRTUAL_PAD = (0x28DE, 0x11FF)
+# Segoe UI and Consolas are Windows fonts, and Tk falls back to its default for a family it can't find
+SANS, MONO = ("Segoe UI", "Consolas") if os.name == "nt" else ("Noto Sans", "Noto Sans Mono")
 
 # The on screen buttons in each phase. The first is highlighted, so a stray press never cancels or closes anything
 ACTIONS = {
@@ -107,10 +111,12 @@ class Menu:
         return self.keys[self.index]
 
 
-# Reads the controllers through XInput, so the window can be used from the couch with no keyboard
+# Reads the controllers through XInput on Windows and evdev on Linux, so the window can be used from the couch with no keyboard
 class PadButtons:
     def __init__(self):
         self.buttons = {}
+        self.devices = []
+        self.axes = {}
         try:
             import ctypes
 
@@ -119,11 +125,50 @@ class PadButtons:
             self.state = (ctypes.c_ubyte * 16)()
         except (AttributeError, OSError):
             self.xinput = None
-            return
+            self.open_evdev()
         self.newly()
+
+    def open_evdev(self):
+        try:
+            import evdev
+        except ImportError:
+            return
+        self.evdev = evdev
+        for path in evdev.list_devices():
+            try:
+                dev = evdev.InputDevice(path)
+            except OSError:
+                continue
+            steams = (dev.info.vendor, dev.info.product) == STEAM_VIRTUAL_PAD
+            if not steams and evdev.ecodes.BTN_SOUTH in dev.capabilities().get(evdev.ecodes.EV_KEY, []):
+                self.devices.append(dev)
+            else:
+                dev.close()
+
+    def slots(self):
+        return range(4) if self.xinput else range(len(self.devices))
+
+    # The same bits as XInput from what an evdev pad holds right now
+    def read_evdev(self, dev):
+        e = self.evdev.ecodes
+        # What a pad has doesn't change, so its axes are looked up once instead of on every poll
+        abs_codes = self.axes.setdefault(id(dev), dict(dev.capabilities().get(e.EV_ABS, [])))
+        try:
+            keys = set(dev.active_keys())
+            x = dev.absinfo(e.ABS_HAT0X).value if e.ABS_HAT0X in abs_codes else 0
+            stick = dev.absinfo(e.ABS_X) if e.ABS_X in abs_codes else None
+        except OSError:
+            return None
+        if stick and stick.max > stick.min:
+            middle, half = (stick.max + stick.min) / 2, (stick.max - stick.min) / 2
+            x = x or (-1 if stick.value - middle < -half / 2 else 1 if stick.value - middle > half / 2 else 0)
+        held = (PAD_A if e.BTN_SOUTH in keys else 0) | (PAD_B if e.BTN_EAST in keys else 0)
+        return held | (PAD_LEFT if x < 0 else 0) | (PAD_RIGHT if x > 0 else 0)
 
     # The buttons held, with the left stick counted as the left and right of the directional pad
     def read(self, n):
+        if not self.xinput:
+            return self.read_evdev(self.devices[n])
         if self.xinput.XInputGetState(n, self.state) != 0:
             return None
         held = int.from_bytes(bytes(self.state[4:6]), "little")
@@ -132,10 +177,8 @@ class PadButtons:
 
     # The buttons that went down since the last look. A pad seen for the first time only sets its starting state
     def newly(self):
-        if not self.xinput:
-            return 0
         hit = 0
-        for n in range(4):
+        for n in self.slots():
             now = self.read(n)
             if now is None:
                 self.buttons.pop(n, None)
@@ -270,12 +313,12 @@ def main():
     # Not kept on top and never given the focus again, so Alt+Tab and other windows work the whole time
     root.attributes("-fullscreen", True)
     fonts = {
-        "heading": tkfont.Font(family="Segoe UI", size=sizes["heading"], weight="bold"),
-        "status": tkfont.Font(family="Segoe UI", size=sizes["status"]),
-        "activity": tkfont.Font(family="Consolas", size=sizes["activity"]),
-        "hint": tkfont.Font(family="Segoe UI", size=sizes["hint"]),
-        "button": tkfont.Font(family="Segoe UI", size=sizes["button"], weight="bold"),
-        "body": tkfont.Font(family="Consolas", size=sizes["body"]),
+        "heading": tkfont.Font(family=SANS, size=sizes["heading"], weight="bold"),
+        "status": tkfont.Font(family=SANS, size=sizes["status"]),
+        "activity": tkfont.Font(family=MONO, size=sizes["activity"]),
+        "hint": tkfont.Font(family=SANS, size=sizes["hint"]),
+        "button": tkfont.Font(family=SANS, size=sizes["button"], weight="bold"),
+        "body": tkfont.Font(family=MONO, size=sizes["body"]),
     }
     # The footer is packed first, so the buttons stay on screen however small the window gets
     footer = tk.Frame(root, bg=bg)

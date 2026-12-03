@@ -135,10 +135,24 @@ def saved_path():
 # while anything it started runs, so a program an update from the Update HTPC Suite shortcut started again kept it playing
 # for days (BUG-21). Steam still tracked a child that left its job on 20 November 2026, so WMI's Win32_Process.Create
 # starts it, which a system service carries out. Returns the new process id
-def start_outside_job(command, cwd=None):
+def start_outside_job(command, cwd=None, env=None):
     if not WINDOWS:
+        # Steam's reaper adopts a detached child the same way, so under Steam the user manager starts it instead
+        if os.environ.get("SteamGameId") and shutil.which("systemd-run"):
+            where = [f"--working-directory={cwd}"] if cwd else []
+            command = [
+                "systemd-run",
+                "--user",
+                "--collect",
+                "--quiet",
+                *where,
+                *(f"--setenv={k}={v}" for k, v in (env or {}).items()),
+                "--",
+                *command,
+            ]
+            env = None
         return subprocess.Popen(
-            command, cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            command, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         ).pid
     line = command if isinstance(command, str) else subprocess.list2cmdline(command)
     quote = lambda text: "'" + str(text).replace("'", "''") + "'"  # noqa: E731
