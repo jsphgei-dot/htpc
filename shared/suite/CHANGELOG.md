@@ -17,6 +17,8 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * Stable and Nightly update channels. Stable is the default and gets tested releases, and Nightly gets every change as soon as it's merged.
 * A changelog, opened with the **What's new** button in the suite window.
 * An **Apps** collection in the Steam library holds the YouTube TV kiosk, Switchfin, Update HTPC Suite and the other apps the suite adds, next to the console collections.
+* The Update HTPC Suite window has buttons you can select with a controller, and **Cancel** stops an update before it installs anything else.
+* The **Update HTPC Suite** shortcut in Steam works on Linux too, so updates install from Big Picture with the controller on every PC.
 * The app's text follows the Microsoft Writing Style Guide. Some names change, including **Close HTPC Suite**, **L3 + R3 close** and **Automatic sign in**.
 
 ### Fixed

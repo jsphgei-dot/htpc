@@ -18,8 +18,8 @@ SYSTEM_UNITS=(usb-wake.service)
 SWITCHABLE_UNITS=(usb-wake.service)
 UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer htpc-stream.service)
-SUITE_PY=(htpc_suite.py bezels.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py)
-declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py [htpc-save-sync]=save_sync.py [htpc-rom-stream]=rom_stream.py)
+SUITE_PY=(htpc_suite.py bezels.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py steam_update.py)
+declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py [htpc-save-sync]=save_sync.py [htpc-rom-stream]=rom_stream.py [htpc-suite-update]=steam_update.py)
 BACKUP=.htpc-suite.bak
 KIOSK_REPO=jsphgei-dot/youtube-tv-kiosk
 KIOSK_URL=https://github.com/$KIOSK_REPO/releases/latest/download/youtube-tv-kiosk-linux.zip
@@ -258,6 +258,15 @@ pinned_pyside() {
     "$1" install --quiet --only-binary=:all: --require-hashes -r "$pins" || code=$?
     rm -f "$pins"
     return "$code"
+}
+
+# Steam's reaper adopts a detached tray and keeps the Update HTPC Suite shortcut playing, so under Steam the user
+# manager starts it
+start_tray() {
+    if [ -n "${SteamGameId:-}" ] && command -v systemd-run >/dev/null && systemd-run --user --collect --quiet "$BIN/htpc-suite" --hidden 2>/dev/null; then
+        return
+    fi
+    setsid -f "$BIN/htpc-suite" --hidden >/dev/null 2>&1
 }
 
 stop_tray_app() {
@@ -509,7 +518,7 @@ finish_from_tray() {
         echo "HTPC Suite could not update, see $SHARE/suite-update.log" > "$SHARE/suite-update.result"
     fi
     if ! pgrep -u "$USER" -f 'htpc_suite[.]py' >/dev/null && [ -x "$BIN/htpc-suite" ]; then
-        setsid -f "$BIN/htpc-suite" --hidden >/dev/null 2>&1
+        start_tray
     fi
 }
 
@@ -634,7 +643,7 @@ install_suite() {
         say "Restarting the running tray app"
     fi
     if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
-        setsid -f "$BIN/htpc-suite" --hidden >/dev/null 2>&1
+        start_tray
     fi
     # After the restarts above, so the tray app and L3 + R3 quit no longer hold an old runtime
     case "$python" in "$RUNTIMES"/*) prune_runtimes "${python%/bin/python3}" ;; esac

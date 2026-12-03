@@ -374,11 +374,12 @@ def steam_command():
 
 
 # The Update HTPC Suite shortcut in steam-games.toml, as the game id Steam gives what it starts
-UPDATE_SHORTCUT = (2840515135 << 32) | 0x02000000
+UPDATE_APPID = 2840515135
 
 
 def in_update_shortcut():
-    return os.environ.get("SteamGameId", "") == str(UPDATE_SHORTCUT)
+    appid = local_id(UPDATE_APPID)
+    return os.environ.get("SteamGameId", "") in {str((appid << 32) | 0x02000000), str(appid)}
 
 
 # A game Steam started, which closing Steam would end: on Linux its reaper wrapper stays open for the whole game

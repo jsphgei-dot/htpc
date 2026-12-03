@@ -13,6 +13,8 @@ WINDOWS = sys.platform == "win32"
 HOME = Path.home()
 LOCALAPPDATA = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData/Local")
 SHARE = LOCALAPPDATA / "htpc-suite" if WINDOWS else HOME / ".local/share/htpc-suite"
+# Printed once an update can no longer stop safely, so the Steam update window greys out its Cancel button
+PAST_SAFE_POINT = "Installing now, this step can't be canceled"
 CONFIG = HOME / ".config/htpc-suite"
 # The suite's own copies of programs, which updates replace whole, and the data each keeps apart from any copy the owner
 # has, which updates never touch. Keeping both inside the suite's folder is what lets it come out without a trace
@@ -133,10 +135,24 @@ def saved_path():
 # while anything it started runs, so a program an update from the Update HTPC Suite shortcut started again kept it playing
 # for days (BUG-21). Steam still tracked a child that left its job on 20 November 2026, so WMI's Win32_Process.Create
 # starts it, which a system service carries out. Returns the new process id
-def start_outside_job(command, cwd=None):
+def start_outside_job(command, cwd=None, env=None):
     if not WINDOWS:
+        # Steam's reaper adopts a detached child the same way, so under Steam the user manager starts it instead
+        if os.environ.get("SteamGameId") and shutil.which("systemd-run"):
+            where = [f"--working-directory={cwd}"] if cwd else []
+            command = [
+                "systemd-run",
+                "--user",
+                "--collect",
+                "--quiet",
+                *where,
+                *(f"--setenv={k}={v}" for k, v in (env or {}).items()),
+                "--",
+                *command,
+            ]
+            env = None
         return subprocess.Popen(
-            command, cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            command, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         ).pid
     line = command if isinstance(command, str) else subprocess.list2cmdline(command)
     quote = lambda text: "'" + str(text).replace("'", "''") + "'"  # noqa: E731

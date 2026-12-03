@@ -26,6 +26,7 @@ from suite_common import (
     KIOSK_OLD_DIR,
     LOCALAPPDATA,
     NO_WINDOW,
+    PAST_SAFE_POINT,
     PROFILE,
     PROGRAM_DATA,
     SHARE,
@@ -3364,7 +3365,7 @@ REPOINT_WAIT = 15 * 60
 
 
 def start_repoint_later():
-    python = Path(sys.executable).with_name("pythonw.exe")
+    python = Path(sys.executable).with_name("pythonw.exe") if WINDOWS else Path(sys.executable)
     restart.start_outside_job([str(python), str(Path(__file__).with_name("htpc_suite.py")), "--repoint-steam"], str(SHARE))
 
 
@@ -3567,6 +3568,13 @@ UPDATE_RESULT = SHARE / "suite-update.result"
 UPDATE_PROBLEMS = SHARE / "suite-update.problems"
 
 
+# The Steam update window asks to stop through a file only its own update is told about. Parts are only checked between
+# steps, so a cancel never leaves one half installed
+def update_cancelled():
+    path = os.environ.get("HTPC_UPDATE_CANCEL")
+    return bool(path) and os.path.exists(path)
+
+
 def save_update_problems(problems):
     if problems:
         UPDATE_PROBLEMS.write_text("".join(f"Couldn't update {p}\n" for p in problems), encoding="utf-8")
@@ -3674,6 +3682,11 @@ def update_suite():
     if behind:
         check_release_signature(src["repo"])
     before = [(repo, git(repo, "branch", "--show-current").stdout.strip(), git(repo, "rev-parse", "HEAD").stdout.strip()) for repo in repos]
+    # The last safe place to stop, since the checkouts move and the installer starts after this
+    if update_cancelled():
+        print("Stopped before installing HTPC Suite")
+        return False
+    print(PAST_SAFE_POINT, flush=True)
     with restart.restarting(file_targets(kiosk_part) if kiosk_moves else []):
         for repo in repos:
             if repo == src["repo"]:
@@ -3710,6 +3723,9 @@ def update(keys=None, confirmed=False):
     kinds, needs = kinds_outdated(components), needs_outdated(components)
     newer = newer_packages() if needs else set()
     for key in sorted(kinds | needs):
+        if update_cancelled():
+            print("Stopped before the next part")
+            break
         c = BY_KEY[key]
         if not confirmed and key in kinds and existing_change(c, "update"):
             print(
