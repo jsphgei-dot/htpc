@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Starts a Flatpak for a Steam shortcut so Steam gives it the shortcut's controller layout
+#
+# Steam only gives a game its controller layout in windows of processes it tracks, and the 64 bit Steam client doesn't
+# track the ones inside a Flatpak. The program's X11 connection goes through a relay that Steam does track (see
+# htpc-x11-relay). Without the relay the program still starts, on the Desktop layout, where Steam turns the pad into mouse
+# and keyboard input on top of what the program reads itself. A native Wayland window never matches, so the program is
+# kept on X11
+#
+# Usage: htpc-steam-app FLATPAK_RUN_ARGS...
+# htpc-emu sources it for the relay alone and starts the emulator itself
+relay="$HOME/.local/bin/htpc-x11-relay"
+if [ -n "${SteamGameId:-}" ] && [ -n "${DISPLAY:-}" ] && [ -x "$relay" ]; then
+    exec {relay_out}< <("$relay" $$ 2>/dev/null)
+    if read -r -t 5 n <&"$relay_out" && [ -n "$n" ]; then
+        cookie=$(xauth list "$DISPLAY" 2>/dev/null | awk 'NR == 1 {print $3}')
+        if [ -n "$cookie" ]; then
+            auth="${XDG_RUNTIME_DIR:-/tmp}/htpc-x11-relay-$n.xauth"
+            xauth -f "$auth" add ":$n" MIT-MAGIC-COOKIE-1 "$cookie" 2>/dev/null && export XAUTHORITY="$auth"
+        fi
+        export DISPLAY=":$n"
+    fi
+    exec {relay_out}<&-
+fi
+
+[ "${BASH_SOURCE[0]}" != "$0" ] && return 0
+exec flatpak run --nosocket=wayland --socket=x11 "$@"

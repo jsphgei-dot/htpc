@@ -552,6 +552,7 @@ install_suite() {
     put "$here/bin/l3r3-quit.py" "$BIN/l3r3-quit.py" 0755
     put "$here/bin/htpc-emu" "$BIN/htpc-emu" 0755
     put "$here/bin/htpc-x11-relay" "$BIN/htpc-x11-relay" 0755
+    put "$here/bin/htpc-steam-app" "$BIN/htpc-steam-app" 0755
     for u in "${USER_UNIT_FILES[@]}"; do
         put "$here/systemd-user/$u" "$USER_UNITS/$u" 0644
     done
@@ -670,6 +671,7 @@ uninstall_suite() {
     restore "$BIN/l3r3-quit.py"
     restore "$BIN/htpc-emu"
     restore "$BIN/htpc-x11-relay"
+    restore "$BIN/htpc-steam-app"
     for u in "${USER_UNIT_FILES[@]}"; do restore "$USER_UNITS/$u"; done
     for u in "${SYSTEM_UNITS[@]}"; do restore "/etc/systemd/system/$u" sudo; done
     if [ -e "$SHARE/vnc-box-created" ] && command -v distrobox >/dev/null; then

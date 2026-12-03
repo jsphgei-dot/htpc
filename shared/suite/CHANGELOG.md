@@ -20,6 +20,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 
+* On Linux, Switchfin gets its own controller layout from Steam, so the controller no longer moves the mouse in Steam while you browse.
 * On Windows, the YouTube TV kiosk installs and finds its updates with the GitHub sign in Git already has, so the GitHub CLI isn't needed.
 * The YouTube TV kiosk updates again on Windows. Its download was refused because the check couldn't read the release's checksum, so every update ended with an error.
 * Steam no longer stops a game behind a Controller Conflict prompt after a suite update, since unchanged shortcuts and layouts aren't written again.

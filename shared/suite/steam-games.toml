@@ -66,7 +66,8 @@ windows = { exe = '"{localappdata}/htpc-suite/venv/Scripts/pythonw.exe"', option
 [[app]]
 title = "Switchfin"
 appid = 3372764245
-linux = { exe = '"/usr/bin/flatpak"', start = "/usr/bin/", options = '"run" "--installation=htpc-suite" "--branch=stable" "--arch=x86_64" "--command=/app/bin/Switchfin" "fun.dragonfly.switchfin"', flatpak = "fun.dragonfly.switchfin" }
+# Through the X11 relay and off Wayland so Steam gives it the shortcut layout instead of the Desktop one
+linux = { exe = '"{home}/.local/bin/htpc-steam-app"', options = '"--installation=htpc-suite" "--branch=stable" "--arch=x86_64" "--command=/app/bin/Switchfin" "fun.dragonfly.switchfin"', flatpak = "fun.dragonfly.switchfin" }
 windows = { exe = '"{exe:Switchfin.exe}"' }
 # SteamGridDB has no Switchfin, and searching for it finds an unrelated game, so it uses Jellyfin's art
 sgdb = 5321114
