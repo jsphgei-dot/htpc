@@ -4,7 +4,7 @@ What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered af
 
 ## Version 0.6.0
 
-In testing on the `nightly` branch. The date and commit are added when it's released.
+December 6, 2026, commit `292fbb0`.
 
 ### New
 

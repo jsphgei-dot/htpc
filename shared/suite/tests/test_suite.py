@@ -2132,7 +2132,7 @@ class WhereThingsAre(unittest.TestCase):
 
         suite_gui.QApplication.instance() or suite_gui.QApplication([])
         window = suite_gui.Changelog(None)
-        self.assertIn("In testing", window.text.toPlainText())
+        self.assertIn("Version 0.5.1", window.text.toPlainText())
         self.assertNotIn("# Changelog", window.text.toPlainText())
         window.close()
         with mock.patch.object(suite_gui.Changelog, "FILE", HERE / "no-such-changelog.md"):
