@@ -3343,12 +3343,15 @@ def repoint_steam():
     steam_games.find_exe.cache_clear()
     try:
         moved = steam_games.stale()
-        pads = not moved and steam_games.pads_missing()
+        added = not moved and steam_games.new_apps()
+        pads = not moved and not added and steam_games.pads_missing()
         if moved:
             print(f"Updating the Steam shortcuts for the new location of {', '.join(moved)}")
+        elif added:
+            print(f"Adding {', '.join(added)} to Steam")
         elif pads:
             print("Giving the games the Nintendo pad layout")
-        if moved or pads:
+        if moved or added or pads:
             # Steam can't be closed from inside its own running shortcut (BUG-31), so this waits for that to end
             if steam_games.in_update_shortcut():
                 start_repoint_later()

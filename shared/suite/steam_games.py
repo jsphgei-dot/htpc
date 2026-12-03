@@ -1065,6 +1065,18 @@ def stale(manifest=MANIFEST):
     return sorted(out)
 
 
+# Apps never placed on an account the suite already wrote. One the owner deleted stays in the record so it stays gone
+def new_apps(manifest=MANIFEST):
+    want = wanted(load_manifest(manifest))
+    record = read_json(RECORD).get("shortcuts", {})
+    out = set()
+    for account in accounts():
+        mine = record.get(account.name, {})
+        if mine:
+            out.update(w["fields"]["appname"] for appid, w in want.items() if w.get("collection") == APPS and str(appid) not in mine)
+    return sorted(out)
+
+
 def is_applied():
     record = read_json(RECORD).get("shortcuts", {})
     if not any(record.values()):

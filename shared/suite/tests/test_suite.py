@@ -1632,10 +1632,40 @@ class WindowsComponents(unittest.TestCase):
         with (
             mock.patch.object(core, "is_enabled", return_value=True),
             mock.patch.object(steam_games, "stale", side_effect=lambda: seen.append(steam_games.find_exe.cache_info().currsize) or []),
+            mock.patch.object(steam_games, "new_apps", return_value=[]),
             mock.patch.object(steam_games, "pads_missing", return_value=False),
         ):
             core.repoint_steam()
         self.assertEqual(seen, [0])
+
+    # On 3 December 2026 an update brought the Linux Update HTPC Suite shortcut, and nothing added it to Steam
+    def test_an_update_adds_apps_the_manifest_gained(self):
+        import types
+
+        core = self.load_as("win32")
+        app = {"fields": {"appname": "Update HTPC Suite"}, "collection": steam_games.APPS}
+        game = {"fields": {"appname": "Melee"}, "collection": "GameCube"}
+        account = lambda name: types.SimpleNamespace(name=name)  # noqa: E731
+        record = {"shortcuts": {"1": {"5": {"how": "added"}}, "2": {}}}
+        with (
+            mock.patch.object(steam_games, "load_manifest"),
+            mock.patch.object(steam_games, "wanted", return_value={5: dict(app, fields={"appname": "Switchfin"}), 7: app, 8: game}),
+            mock.patch.object(steam_games, "read_json", return_value=record),
+            mock.patch.object(steam_games, "accounts", return_value=[account("1"), account("2")]),
+        ):
+            # A placed app, a game and an account the suite never wrote are all left alone
+            self.assertEqual(steam_games.new_apps(), ["Update HTPC Suite"])
+        out = io.StringIO()
+        with (
+            mock.patch.object(core, "is_enabled", return_value=True),
+            mock.patch.object(steam_games, "stale", return_value=[]),
+            mock.patch.object(steam_games, "new_apps", return_value=["Update HTPC Suite"]),
+            mock.patch.object(steam_games, "apply") as apply,
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(core.repoint_steam(), [])
+        apply.assert_called_once_with(str(steam_games.MANIFEST), art=False)
+        self.assertIn("Adding Update HTPC Suite to Steam", out.getvalue())
 
     # On 20 November 2026 an update from the Update HTPC Suite shortcut refused to write shortcuts because the shortcut
     # itself counted as the open game (BUG-31)
