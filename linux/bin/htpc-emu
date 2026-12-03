@@ -51,9 +51,17 @@ if [ -z "$found" ]; then
     fi
     title="Couldn't start $name"
     steps='["In the HTPC Suite tray app, press Restart services to reconnect the shared folder.", "Then start the game again."]'
+    remove=""
+    # Only a full scan of a connected share can say the game is really gone
+    dead=$(timeout -k 1 15 "$HOME/.local/bin/htpc-rom-links" --dead "$game" 2>/dev/null) || dead=""
+    if [ -n "$dead" ]; then
+        detail="This game is no longer in the shared ROM folder."
+        steps='["Remove the link to back up its saves and Steam details first. Your saves stay where they are.", "Keep the link if the game is coming back."]'
+        remove=", \"remove_link\": $(json "$dead")"
+    fi
     mkdir -p "$(dirname "$EVENTS")"
-    printf '{"time": %s, "session": null, "title": %s, "detail": %s, "steps": %s}\n' \
-        "$(date +%s)" "$(json "$title")" "$(json "$detail")" "$steps" >> "$EVENTS"
+    printf '{"time": %s, "session": null, "title": %s, "detail": %s, "steps": %s%s}\n' \
+        "$(date +%s)" "$(json "$title")" "$(json "$detail")" "$steps" "$remove" >> "$EVENTS"
     notify-send -a "HTPC Suite" -i input-gaming "$title" "$detail" 2>/dev/null || true
     echo "$title: $detail" >&2
     exit 1
@@ -76,4 +84,53 @@ if [ -n "${SteamGameId:-}" ] && [ -n "${DISPLAY:-}" ] && [ -x "$relay" ]; then
     exec {relay_out}<&-
 fi
 
+# The suite's own copy of the emulator, with the folder access the suite gives it, and the owner's copy only while an
+# older suite's install has not been replaced yet. The flatpak run options come before the app and its own after it.
+# Never exec it, since this shell has to outlive the game for the couch fixes to reset the screens and sync the saves
+app=""
+before=()
+after=()
+for arg in "$@"; do
+    if [ -n "$app" ]; then
+        after+=("$arg")
+    elif [[ $arg == -* ]]; then
+        before+=("$arg")
+    else
+        app=$arg
+    fi
+done
+access="$HOME/.local/share/htpc-suite/flatpak-access/$app"
+# Flatpak can pick a branch only the owner's copy has, so the branch is always named. The patched Azahar is master
+branch=$(flatpak list --installation=htpc-suite --app --columns=application,branch 2>/dev/null |
+    awk -v a="$app" '$1 == a {b = $2; if (b == "master") exit} END {if (b) print b}')
+branch_flag=()
+[ -n "$branch" ] && branch_flag=("--branch=$branch")
+if [ -n "$app" ] && [ -f "$access" ] && info=$(flatpak info --installation=htpc-suite -m "$app" $branch 2>/dev/null); then
+    mapfile -t flags < "$access"
+    command=$(sed -n 's/^command=//p' <<< "$info" | head -n 1)
+    # The suite's settings profile, set inside the sandbox since Flatpak sets XDG_CONFIG_HOME over an --env flag
+    if [ -d "$HOME/.var/app/$app/htpc/config" ] && [ -n "$command" ]; then
+        # shellcheck disable=SC2016 # Expanded inside the sandbox
+        flatpak run --installation=htpc-suite "${branch_flag[@]}" "${flags[@]}" "${before[@]}" --command=sh "$app" \
+            -c 'export XDG_CONFIG_HOME="$HOME/.var/app/$FLATPAK_ID/htpc/config"; exec "$@"' sh "$command" "${after[@]}"
+        exit $?
+    fi
+    flatpak run --installation=htpc-suite "${branch_flag[@]}" "${flags[@]}" "$@"
+    exit $?
+fi
+# With no copy of the suite's, the owner's copy runs on the suite's settings profile, which leaves the owner's own
+# config alone. Flatpak needs the installation and branch named when the owner has more than one
+if [ -n "$app" ] && [ -d "$HOME/.var/app/$app/htpc/config" ]; then
+    read -r scope owner_branch < <(flatpak list --app --columns=application,branch,installation 2>/dev/null |
+        awk -F '\t' -v a="$app" '$1 == a && $3 ~ /^(user|system)$/ && (!b || $2 == "master") {b = $2; s = $3} END {if (b) print s, b}')
+    if [ -n "${owner_branch:-}" ]; then
+        command=$(flatpak info "--$scope" -m "$app" "$owner_branch" 2>/dev/null | sed -n 's/^command=//p' | head -n 1)
+        if [ -n "$command" ]; then
+            # shellcheck disable=SC2016 # Expanded inside the sandbox
+            flatpak run "--$scope" "--branch=$owner_branch" "${before[@]}" --command=sh "$app" \
+                -c 'export XDG_CONFIG_HOME="$HOME/.var/app/$FLATPAK_ID/htpc/config"; exec "$@"' sh "$command" "${after[@]}"
+            exit $?
+        fi
+    fi
+fi
 flatpak run "$@"

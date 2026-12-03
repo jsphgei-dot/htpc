@@ -1,12 +1,25 @@
 #!/bin/sh
 # Fake flatpak that records installs in a file so the e2e run needs no flathub download
-state=$HOME/.flatpak-stub
+# The suite's own installation is system wide, so root and the user share one state file for it, like the real one
+user=$HOME/.flatpak-stub
+suite=/var/tmp/flatpak-stub-suite
+umask 000
 echo "$*" >> "$HOME/.flatpak-calls"
-for arg in "$@"; do app=$arg; done
+state=$user
+scoped=""
+for arg in "$@"; do
+    case "$arg" in
+        --installation=htpc-suite) state=$suite; scoped=1 ;;
+        --user|--system) scoped=1 ;;
+    esac
+    app=$arg
+done
+# Without an installation flag, info and list look in every installation
+everywhere() { if [ -n "$scoped" ]; then cat "$state" 2>/dev/null; else cat "$user" "$suite" 2>/dev/null; fi; }
 case "$1" in
-    info) grep -qxF "$app" "$state" 2>/dev/null ;;
-    list) cat "$state" 2>/dev/null ;;
-    remote-add) exit 0 ;;
+    info) everywhere | grep -qxF "$app" ;;
+    list) everywhere ;;
+    remote-add|remote-ls|update) exit 0 ;;
     # Keeps each program's override flags and shows them back in flatpak's own key=value form
     override)
         mkdir -p "$HOME/.flatpak-overrides"
@@ -17,9 +30,15 @@ case "$1" in
                     END { split("filesystem=filesystems socket=sockets share=shared device=devices", m, " ")
                           for (i in m) { split(m[i], kv, "="); if (kv[1] in v) print kv[2] "=" v[kv[1]] } }' \
                     "$HOME/.flatpak-overrides/$app" 2>/dev/null ;;
+            *" --reset "*) rm -f "$HOME/.flatpak-overrides/$app" ;;
             *) for arg in "$@"; do case "$arg" in --*=*) echo "$arg" >> "$HOME/.flatpak-overrides/$app" ;; esac; done ;;
         esac ;;
     install) echo "$app" >> "$state" ;;
-    uninstall) grep -qxF "$app" "$state" || exit 1; grep -vxF "$app" "$state" > "$state.new"; mv "$state.new" "$state" ;;
+    uninstall)
+        case " $* " in *" --all "*) rm -f "$state"; exit 0 ;; esac
+        grep -qxF "$app" "$state" 2>/dev/null || exit 1
+        grep -vxF "$app" "$state" > "$state.new"
+        cat "$state.new" > "$state"
+        rm -f "$state.new" ;;
     *) exit 1 ;;
 esac

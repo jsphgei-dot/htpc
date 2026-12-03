@@ -12,7 +12,6 @@ import time
 import urllib.parse
 from pathlib import Path
 
-import dbus
 
 SRC = Path("/src/linux")
 SUITE_SRC = Path("/src/shared/suite")
@@ -51,6 +50,7 @@ MY_KWIN = "[General]\ncount=1\nrules=mine\n\n[mine]\nDescription=Mine\nwmclass=f
 DENY = Path("/tmp/pkexec-deny")
 FLATPAKS = HOME / ".flatpak-stub"
 CEMU = HOME / ".config/Cemu/settings.xml"
+CEMU_PROFILE = HOME / ".var/app/info.cemu.Cemu/htpc/config/Cemu/settings.xml"
 MY_CEMU = "<mine/>\n"
 CEMU_APPIMAGE = HOME / "Applications/Cemu.AppImage"
 EMUDECK = HOME / ".config/EmuDeck/settings.sh"
@@ -62,6 +62,7 @@ HAND_ROM = ROMS / "nes/Hand Made.nes"
 STEAM_USER = HOME / ".local/share/Steam/userdata/4242/config"
 GRID = STEAM_USER / "grid"
 WIPEOUT, SMASH, MY_GAME = 2404586707, 2851778552, 2222222222
+# Linux shortcuts the suite places get ids of their own, made from the manifest's
 SUITE_WIPEOUT, SMASH = steam_games.local_id(WIPEOUT), steam_games.local_id(SMASH)
 OLD_WIPEOUT_EXE = '"/old/azahar.sh" "/old/Wipeout 3.cci"'
 WHERE = HOME / "Emulation/roms-share"
@@ -85,10 +86,10 @@ EXPECTED = {
     "window-rules": True,
 }
 NAMES = {
-    "l3r3-quit": "L3 + R3 quit",
-    "steam-autostart": "Steam Big Picture at login",
+    "l3r3-quit": "L3 + R3 close",
+    "steam-autostart": "Steam Big Picture at sign in",
     "youtube-tv-kiosk": "YouTube TV kiosk",
-    "autologin": "Autologin",
+    "autologin": "Automatic sign in",
     "usb-wake": "USB wake",
     "controller-wake": "Controller wake rule",
     "rom-share": "Shared ROM folder",
@@ -142,17 +143,14 @@ def unit_active(unit, user=False):
     return run("systemctl", *(["--user"] if user else []), "is-active", unit).stdout.strip() == "active"
 
 
-def flatpak_installed(app):
-    return run("flatpak", "info", app).returncode == 0
+SUITE_FLATPAK_CONF = Path("/etc/flatpak/installations.d/htpc-suite.conf")
 
 
-def share_unit():
-    return run("systemd-escape", "--path", str(WHERE)).stdout.strip()
-
-
-def shortcuts():
-    data = vdf.loads((STEAM_USER / "shortcuts.vdf").read_bytes())["shortcuts"]
-    return {s["appid"] & 0xFFFFFFFF: s for s in data.values()}
+def access(app):
+    try:
+        return (SHARE / "flatpak-access" / app).read_text().split()
+    except OSError:
+        return []
 
 
 def elevator_answers():
@@ -164,6 +162,19 @@ def elevator_answers():
         except OSError:
             return False
     return True
+
+
+def flatpak_installed(app):
+    return run("flatpak", "info", app).returncode == 0
+
+
+def share_unit():
+    return run("systemd-escape", "--path", str(WHERE)).stdout.strip()
+
+
+def shortcuts():
+    data = vdf.loads((STEAM_USER / "shortcuts.vdf").read_bytes())["shortcuts"]
+    return {s["appid"] & 0xFFFFFFFF: s for s in data.values()}
 
 
 def system_state(key):
@@ -189,7 +200,7 @@ def system_state(key):
         return run(str(HOME / ".local/bin/htpc-steam-games"), "status").returncode == 0
     if key == "emulator-settings":
         owned = SHARE / "owned"
-        return owned.exists() and str(CEMU) in owned.read_text().splitlines()
+        return owned.exists() and str(CEMU_PROFILE) in owned.read_text().splitlines()
     if key == "emudeck-couch":
         return HOOK in EMUDECK.read_text()
     if key == "phone-screen":
@@ -252,16 +263,49 @@ def window_visible():
     return run("xdotool", "search", "--onlyvisible", "--name", TITLE).returncode == 0
 
 
+WATCHER = "org.kde.StatusNotifierWatcher"
+ITEM = "org.kde.StatusNotifierItem"
+MENU = "com.canonical.dbusmenu"
+
+
+# Strips busctl's type and data wrapping from every value, so a reply reads like plain Python values
+def plain(value):
+    if isinstance(value, dict) and set(value) == {"type", "data"}:
+        return plain(value["data"])
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    return value
+
+
+# A session bus call through busctl, which every container has with systemd, so the checks need no D-Bus bindings
+# built for the suite's own Python
+def bus(*args):
+    # The -- keeps a negative argument like GetLayout's -1 from reading as an option
+    out = run("busctl", "--user", "--json=short", "--", *args)
+    if out.returncode != 0:
+        raise RuntimeError(f"busctl {' '.join(args)}: {out.stderr.strip()}")
+    return plain(json.loads(out.stdout)) if out.stdout.strip() else None
+
+
+def watcher_up():
+    try:
+        return bus("call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "s", WATCHER) == [True]
+    except RuntimeError:
+        return False
+
+
 def start_display():
     os.environ["DISPLAY"] = ":99"
     if run("pgrep", "-x", "Xvfb").returncode != 0:
         subprocess.Popen(["Xvfb", ":99", "-screen", "0", "1280x800x24"], stderr=subprocess.DEVNULL)
     SNI_LOG.unlink(missing_ok=True)
     SNI_LOG.touch()
-    subprocess.Popen([sys.executable, str(SRC / "tests/e2e/sni_watcher.py"), str(SNI_LOG)])
+    # The stand in tray host needs D-Bus and GLib bindings the suite's own Python doesn't have, and no suite code
+    subprocess.Popen(["/usr/bin/python3", str(SRC / "tests/e2e/sni_watcher.py"), str(SNI_LOG)])
     check(wait_for(lambda: run("xdotool", "getdisplaygeometry").returncode == 0), "virtual display is up")
-    bus = dbus.SessionBus()
-    check(wait_for(lambda: bus.name_has_owner("org.kde.StatusNotifierWatcher")), "fake tray host is up")
+    check(wait_for(watcher_up), "fake tray host is up")
 
 
 def tray_from_log():
@@ -277,19 +321,16 @@ def start_app(*args):
 
 class Tray:
     def __init__(self, service, path):
-        bus = dbus.SessionBus()
-        self.item = bus.get_object(service, path)
-        props = dbus.Interface(self.item, dbus.PROPERTIES_IFACE)
-        self.tooltip = props.Get("org.kde.StatusNotifierItem", "ToolTip")
-        menu_path = props.Get("org.kde.StatusNotifierItem", "Menu")
-        self.menu = dbus.Interface(bus.get_object(service, menu_path), "com.canonical.dbusmenu")
+        self.service, self.path = service, path
+        self.tooltip = bus("get-property", service, path, ITEM, "ToolTip")
+        self.menu = bus("get-property", service, path, ITEM, "Menu")
 
     def click(self):
-        dbus.Interface(self.item, "org.kde.StatusNotifierItem").Activate(0, 0)
+        bus("call", self.service, self.path, ITEM, "Activate", "ii", "0", "0")
 
     def entries(self):
-        self.menu.AboutToShow(0)
-        _, (_, _, children) = self.menu.GetLayout(0, -1, [])
+        bus("call", self.service, self.menu, MENU, "AboutToShow", "i", "0")
+        _, (_, _, children) = bus("call", self.service, self.menu, MENU, "GetLayout", "iias", "0", "-1", "0")
         found = {}
         # Part toggles sit in one submenu per group
         while children:
@@ -308,7 +349,7 @@ class Tray:
 
     def trigger(self, name):
         cid = self.entries()[name][0]
-        self.menu.Event(cid, "clicked", dbus.String("", variant_level=1), dbus.UInt32(0))
+        bus("call", self.service, self.menu, MENU, "Event", "isvu", str(cid), "clicked", "s", "", "0")
 
 
 def send_close():
@@ -514,19 +555,28 @@ def phase_cli():
     out = run("bash", str(SRC / "install.sh"), "--list")
     print(out.stdout)
     check(
-        out.returncode == 0 and re.search(r"off\s+dolphin", out.stdout) and re.search(r"on\s+retroarch", out.stdout),
-        "installer lists every part with its state",
+        out.returncode == 0 and re.search(r"off\s+dolphin", out.stdout) and re.search(r"off\s+retroarch", out.stdout),
+        "installer lists every part with its state, and a RetroArch the owner installed isn't the suite's",
     )
 
     out = installer("--enable", "dolphin,melonds,retroarch,emulator-settings,emudeck-couch,phone-screen", "--sgdb-key", "testkey", "--confirmed")
     check(out.returncode == 0, "installer switches on parts by name")
     check(flatpak_installed("org.DolphinEmu.dolphin-emu"), "installer installs Dolphin")
     calls = (HOME / ".flatpak-calls").read_text()
-    check("override --user --filesystem=~/Emulation org.DolphinEmu.dolphin-emu" in calls, "Dolphin gets access to the Emulation folder")
-    check("install --user -y --noninteractive flathub org.libretro.RetroArch" not in calls, "an installed program is not installed again")
-    check("override --user --filesystem=~/Emulation --nosocket=wayland --socket=x11 net.kuribo64.melonDS" in calls, "melonDS runs through XWayland")
-    check(CEMU.read_text() == (SHARE / "files/emulator-settings/settings.xml").read_text(), "emulator settings placed")
-    check(Path(f"{CEMU}{BAK}").read_text() == MY_CEMU, "existing emulator settings kept as a backup")
+    check(SUITE_FLATPAK_CONF.exists(), "the suite's own Flatpak installation is set up")
+    check(
+        "install --installation=htpc-suite -y --noninteractive flathub org.DolphinEmu.dolphin-emu" in calls,
+        "Dolphin goes into the suite's installation",
+    )
+    check(access("org.DolphinEmu.dolphin-emu") == ["--filesystem=~/Emulation"], "Dolphin gets access to the Emulation folder")
+    check(
+        "install --installation=htpc-suite -y --noninteractive flathub org.libretro.RetroArch" in calls
+        and not any(line.startswith(("override --user", "uninstall --user", "update --user")) for line in calls.splitlines()),
+        "the RetroArch that was already installed is left alone next to the suite's own",
+    )
+    check(access("net.kuribo64.melonDS") == ["--filesystem=~/Emulation", "--nosocket=wayland", "--socket=x11"], "melonDS runs through XWayland")
+    check(CEMU_PROFILE.read_text() == (SHARE / "files/emulator-settings/settings.xml").read_text(), "emulator settings placed in the suite's profile")
+    check(CEMU.read_text() == MY_CEMU and not Path(f"{CEMU}{BAK}").exists(), "existing emulator settings left alone")
     check(not CEMU_APPIMAGE.exists() and Path(f"{CEMU_APPIMAGE}{BAK}").exists(), "EmuDeck AppImage moved aside so the flatpak runs")
     check(HOOK in EMUDECK.read_text() and "emudeck=1" in EMUDECK.read_text(), "EmuDeck settings hooked without losing what was there")
     check((HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "couch fixes placed next to EmuDeck settings")
@@ -540,8 +590,8 @@ def phase_cli():
 
     out = installer("--disable", "emulator-settings", "--confirmed")
     check(
-        out.returncode == 0 and CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage",
-        "switching emulator settings off puts the old files back",
+        out.returncode == 0 and not CEMU_PROFILE.exists() and CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage",
+        "switching emulator settings off deletes the profile and puts the AppImage back",
     )
     installer("--enable", "emulator-settings", "--confirmed")
     check(system_state("emulator-settings"), "emulator settings back on")
@@ -586,7 +636,16 @@ def phase_cli():
     check(not (ROMS / "n3ds/notes.txt").exists(), "files that are not games left out")
     (FAKE_SHARE / "N64 ROMs/Keep/Mario Kart 64 (U) [!].z64").unlink()
     run("systemctl", "--user", "start", "rom-links.service")
-    check(wait_for(lambda: not os.path.lexists(ROMS / "n64/Mario Kart 64 (U) [!].z64")), "a game gone from the share loses its link")
+    gone = ROMS / "n64/Mario Kart 64 (U) [!].z64"
+    removals = SHARE / "rom-links-removals.json"
+    check(wait_for(lambda: removals.exists() and "Mario Kart 64" in removals.read_text()), "a game gone from the share waits for review")
+    check(os.path.lexists(gone), "a scan keeps the link of a game gone from the share")
+    check(run(str(HOME / ".local/bin/htpc-rom-links"), "--dead", str(gone)).returncode == 0, "starting that game can tell it is really gone")
+    check(
+        run(str(HOME / ".local/bin/htpc-rom-links"), "--remove", str(gone)).returncode == 0 and not os.path.lexists(gone),
+        "a confirmed removal takes the link away",
+    )
+    check(any((SHARE / "removed-game-links").glob("*/game.json")), "a removed link leaves a backup of the game's details")
     check(HAND_ROM.read_text() == "rom", "hand made ROM files left alone")
 
     subprocess.run(["setsid", "-f", "steam"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -598,10 +657,12 @@ def phase_cli():
     found = shortcuts()
     check(found[MY_GAME]["appname"] == "My Game", "a shortcut the suite does not manage is kept")
     check(
-        found[SUITE_WIPEOUT]["exe"] == f'"{HOME}/.local/bin/htpc-emu"'
+        found[SUITE_WIPEOUT]["appname"] == "Wipeout 3 (Nintendo 3DS)"
+        and found[SUITE_WIPEOUT]["exe"] == f'"{HOME}/.local/bin/htpc-emu"'
         and found[SUITE_WIPEOUT]["LaunchOptions"] == f'org.azahar_emu.Azahar "{ROMS}/n3ds/Wipeout 3.cci"',
-        "an existing shortcut is brought in line with the manifest",
+        "a game gets the suite's own shortcut, named after its collection too since one of the owner's has its name",
     )
+    check(found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE, "a shortcut for the same game that was already there is left alone")
     check(found[SMASH]["appname"] == "Super Smash Bros. for Nintendo 3DS", "a linked game gets its pinned title")
     check(found[SMASH]["tags"] == {"0": "Nintendo 3DS - Azahar (Standalone)"}, "new shortcut sorted into its system")
     check(not any("Mario Kart 64" in s["exe"] for s in found.values()), "no shortcut for a game that is not linked")
@@ -615,8 +676,10 @@ def phase_cli():
     check(found[SMASH]["icon"].endswith(f"{SMASH}_icon.png"), "shortcut icon points at its art")
     out = installer("--disable", "steam-games", "--confirmed")
     found = shortcuts()
-    check(out.returncode == 0 and SMASH not in found, "switching shortcuts off removes the ones it added")
-    check(found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE and found[MY_GAME]["appname"] == "My Game", "switching shortcuts off restores the ones it changed")
+    check(out.returncode == 0 and SMASH not in found and SUITE_WIPEOUT not in found, "switching shortcuts off removes the ones it added")
+    check(
+        found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE and found[MY_GAME]["appname"] == "My Game", "switching shortcuts off keeps the ones that were there"
+    )
     check(
         not (GRID / f"{SMASH}p.png").exists() and (GRID / f"{WIPEOUT}p.png").read_text() == "OLD",
         "switching shortcuts off removes its art and keeps the old art",
@@ -663,7 +726,7 @@ def phase_gui():
     check(wait_for(window_visible), "window reopens from the tray")
     for key, want in EXPECTED.items():
         check(wait_for(lambda: tray.checked(NAMES[key]) == want), f"running app reflects {key} after refresh")
-    tray.trigger("Quit")
+    tray.trigger("Close HTPC Suite")
     check(wait_for(lambda: proc.poll() is not None), "quit from the tray menu exits")
 
 
@@ -773,8 +836,8 @@ def drive_window():
     settle()
     check(flatpak_installed("fun.dragonfly.switchfin"), "install button installs Switchfin")
     check(
-        "install --user -y --noninteractive flathub fun.dragonfly.switchfin" in (HOME / ".flatpak-calls").read_text(),
-        "Switchfin installs per user without root",
+        "install --installation=htpc-suite -y --noninteractive flathub fun.dragonfly.switchfin" in (HOME / ".flatpak-calls").read_text(),
+        "Switchfin installs into the suite's own installation",
     )
     check(row.button.text() == "Installed" and not row.button.isEnabled(), "install button greys out once installed")
     check(row.trash.isVisibleTo(win), "trash icon appears once installed")
@@ -792,6 +855,7 @@ def drive_window():
     settle()
     check(flatpak_installed("fun.dragonfly.switchfin"), "Switchfin installed again")
 
+    # Switchfin's installs went through the root helper, and the elevator they started would answer without asking
     run("sudo", "pkill", "-f", "/usr/local/share/htpc-suite/elevator.py")
     check(wait_for(lambda: not elevator_answers()), "the elevator from earlier steps has stopped")
     DENY.touch()
@@ -830,7 +894,7 @@ def phase_update(old_app):
     tampered = [app_py, quit_py, KIOSK]
     for path in tampered:
         path.write_text(path.read_text() + "\n# stale\n")
-    CEMU.write_text(CEMU.read_text() + "<!-- changed in Cemu -->\n")
+    CEMU_PROFILE.write_text(CEMU_PROFILE.read_text() + "<!-- changed in Cemu -->\n")
     run("systemctl", "--user", "start", "l3r3-quit.service")
     old_pid = main_pid("l3r3-quit.service")
     check(old_pid != "0", "l3r3-quit running before the update")
@@ -842,7 +906,7 @@ def phase_update(old_app):
     check(app_py.read_bytes() == (SUITE_SRC / "htpc_suite.py").read_bytes(), "update refreshes the tray app")
     check(quit_py.read_bytes() == (SRC / "bin/l3r3-quit.py").read_bytes(), "update refreshes l3r3-quit")
     check(KIOSK.read_bytes() == (KIOSK_SRC / "linux/youtube-tv-kiosk.sh").read_bytes(), "update refreshes the switched on kiosk")
-    check("changed in Cemu" in CEMU.read_text(), "update keeps changes made inside an emulator")
+    check("changed in Cemu" in CEMU_PROFILE.read_text(), "update keeps changes made inside an emulator")
     check(f'share = "{FAKE_SHARE}"' in (CONFIG / "rom-links.toml").read_text(), "update keeps an edited ROM link config")
     check(not STEAM_AUTOSTART.exists(), "update leaves a switched off script off")
     check(Path(f"{STEAM_AUTOSTART}{BAK}").read_text() == MY_STEAM, "update keeps the backup of an existing file")
@@ -858,7 +922,54 @@ def phase_update(old_app):
     tray = tray_from_log()
     for key, want in EXPECTED.items():
         check(wait_for(lambda: tray.checked(NAMES[key]) == want), f"updated app shows {key} {onoff(want)}")
-    tray.trigger("Quit")
+    tray.trigger("Close HTPC Suite")
+
+
+def phase_update_safety():
+    import shutil
+
+    # A bundle that isn't the pinned release never reaches flatpak as root
+    fake = Path("/tmp/not-azahar.flatpak")
+    fake.write_text("not the release")
+    out = run("sudo", "/usr/local/libexec/htpc-suite-helper", "flatpak-bundle", str(fake))
+    check(out.returncode != 0 and "pinned" in out.stderr, "the root helper refuses a bundle that isn't the pinned release")
+
+    # A real update whose installer fails goes back to the commit before it and runs the old installer again
+    root = Path("/tmp/rollback")
+    repo = root / "htpc"
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir()
+    shutil.copytree("/src", repo)
+    (root / "youtube-tv-kiosk").symlink_to("/youtube-tv-kiosk")
+    git = lambda *a: run("git", "-C", str(repo), "-c", "user.email=t@example.invalid", "-c", "user.name=t", *a)
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-qm", "good")
+    good = git("rev-parse", "HEAD").stdout.strip()
+    script = repo / "linux/install.sh"
+    script.write_text(script.read_text().replace("set -euo pipefail", "set -euo pipefail\nexit 7", 1))
+    git("commit", "-qam", "bad")
+    bad = git("rev-parse", "HEAD").stdout.strip()
+    plan = Path("/tmp/rollback-plan.json")
+    result, skip, log = Path("/tmp/rollback-result"), Path("/tmp/rollback-skip.json"), Path("/tmp/rollback.log")
+    plan.write_text(
+        json.dumps(
+            {
+                "repos": [{"repo": str(repo), "branch": "main", "from": good, "to": bad}],
+                "command": ["bash", str(script), "--kiosk-zip", "/kiosk-release.zip", "--from-tray"],
+                "health": [str(BIN), "--list"],
+                "log": str(log),
+                "result": str(result),
+                "skip": str(skip),
+            }
+        )
+    )
+    out = run(sys.executable, str(SHARE / "update_guard.py"), str(plan))
+    check(out.returncode == 1 and git("rev-parse", "HEAD").stdout.strip() == good, "a failed update moves the checkout back")
+    check("went back to the previous version" in result.read_text(), "a failed update says it went back")
+    check(json.loads(skip.read_text()) == {str(repo): bad}, "the version that failed isn't offered again")
+    check(run(str(BIN), "--list").returncode == 0, "the suite still runs after going back")
+    check(installer().returncode == 0, "the normal install is put back after the test")
 
 
 def phase_uninstall():
@@ -887,6 +998,7 @@ def phase_uninstall():
         "programs the suite installed are removed",
     )
     check(flatpak_installed("org.libretro.RetroArch"), "a program that was already installed is kept")
+    check(not SUITE_FLATPAK_CONF.exists() and not Path("/var/lib/htpc-suite/flatpak").exists(), "the suite's own Flatpak installation is removed")
     check(CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage", "emulator settings and AppImages put back")
     check(EMUDECK.read_text() == "emudeck=1\n" and not (HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "EmuDeck settings put back")
     check(not (HOME / ".local/bin/ds-bottom-screen").exists(), "phone bottom screen scripts removed")
@@ -896,12 +1008,19 @@ def phase_uninstall():
     check(run("sudo", "test", "-e", "/etc/htpc-suite/rom-share.cred").returncode != 0, "share login removed")
     found = shortcuts()
     check(set(found) == {MY_GAME, WIPEOUT} and found[WIPEOUT]["exe"] == OLD_WIPEOUT_EXE, "Steam shortcuts back how they were")
-    check((GRID / f"{WIPEOUT}p.png").read_text() == "OLD" and not (GRID / f"{WIPEOUT}_hero.jpg").exists(), "Steam art back how it was")
+    check((GRID / f"{WIPEOUT}p.png").read_text() == "OLD" and not (GRID / f"{SUITE_WIPEOUT}_hero.jpg").exists(), "Steam art back how it was")
     check((CONFIG / "rom-links.toml").exists(), "an edited ROM link config is kept")
     check((ROMS / "n3ds/Super Smash Bros. for Nintendo 3DS.cci").is_symlink(), "the linked library is left in place")
     check(HAND_ROM.read_text() == "rom", "hand made ROM files untouched")
 
 
-phase = {"install": phase_install, "cli": phase_cli, "gui": phase_gui, "after-reboot": phase_after_reboot, "uninstall": phase_uninstall}[sys.argv[1]]
+phase = {
+    "install": phase_install,
+    "cli": phase_cli,
+    "gui": phase_gui,
+    "after-reboot": phase_after_reboot,
+    "update-safety": phase_update_safety,
+    "uninstall": phase_uninstall,
+}[sys.argv[1]]
 phase()
 print(f"{sys.argv[1]}: {passed} checks passed", flush=True)

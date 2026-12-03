@@ -1,4 +1,5 @@
 # Paths and small helpers shared by the suite modules on Linux and Windows
+import errno
 import json
 import os
 import shutil
@@ -13,6 +14,28 @@ HOME = Path.home()
 LOCALAPPDATA = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData/Local")
 SHARE = LOCALAPPDATA / "htpc-suite" if WINDOWS else HOME / ".local/share/htpc-suite"
 CONFIG = HOME / ".config/htpc-suite"
+# The suite's own copies of programs, which updates replace whole, and the data each keeps apart from any copy the owner
+# has, which updates never touch. Keeping both inside the suite's folder is what lets it come out without a trace
+PROGRAMS = SHARE / "programs"
+PROGRAM_DATA = SHARE / "program-data"
+# The Windows YouTube TV kiosk, its data in the suite's folder, and where older suites and the kiosk itself kept them
+KIOSK_DIR = PROGRAMS / "youtube-tv-kiosk"
+KIOSK_DATA = PROGRAM_DATA / "youtube-tv-kiosk"
+KIOSK_OLD_DIR = LOCALAPPDATA / "Programs/youtube-tv-kiosk"
+KIOSK_OLD_DATA = LOCALAPPDATA / "YouTubeTVKiosk"
+
+
+# The launch option that keeps the kiosk's data in the suite's folder. Only once the kiosk takes -DataRoot (kiosk v1.10
+# and later), since an older one stops at an option it doesn't know, and only once the data has moved there, since
+# the kiosk would otherwise start with an empty profile and lose the YouTube login
+def kiosk_data_option():
+    try:
+        takes_it = "$DataRoot" in (KIOSK_DIR / "youtube-tv-kiosk.ps1").read_text(encoding="utf-8-sig")
+    except OSError:
+        return ""
+    return f'-DataRoot "{KIOSK_DATA}" ' if takes_it and (KIOSK_DATA.exists() or not KIOSK_OLD_DATA.exists()) else ""
+
+
 # The tray app has no console, so without this every console program it starts opens a window of its own
 NO_WINDOW: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 
@@ -40,12 +63,34 @@ def read_json(path, default=None):
         return {} if default is None else default
 
 
+# Puts a finished temporary file in place so a power cut leaves either the old file or the whole new one. Its data and
+# then its folder entry are flushed to disk, since a rename alone can reach the disk before the data does
+def durable_replace(tmp, path):
+    with open(tmp, "rb+") as f:
+        try:
+            os.fsync(f.fileno())
+        except OSError as e:
+            if e.errno not in (errno.EINVAL, errno.ENOTSUP):
+                raise
+    os.replace(tmp, path)
+    if os.name == "nt":
+        return
+    folder = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    except OSError as e:
+        if e.errno not in (errno.EINVAL, errno.ENOTSUP):
+            raise
+    finally:
+        os.close(folder)
+
+
 def write_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
-    os.replace(tmp, path)
+    durable_replace(tmp, path)
 
 
 # Downloads to a partial file first so a failed download never leaves a broken file in place
@@ -84,12 +129,38 @@ def saved_path():
     return os.pathsep.join(parts)
 
 
+# Starts a long running program outside the session of the Steam shortcut that led here. Steam shows a shortcut as playing
+# while anything it started runs, so a program an update from the Update HTPC Suite shortcut started again kept it playing
+# for days (BUG-21). Steam still tracked a child that left its job on 20 November 2026, so WMI's Win32_Process.Create
+# starts it, which a system service carries out. Returns the new process id
+def start_outside_job(command, cwd=None):
+    if not WINDOWS:
+        return subprocess.Popen(
+            command, cwd=cwd, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ).pid
+    line = command if isinstance(command, str) else subprocess.list2cmdline(command)
+    quote = lambda text: "'" + str(text).replace("'", "''") + "'"  # noqa: E731
+    script = (
+        f"$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = {quote(line)}; "
+        f"CurrentDirectory = {quote(cwd or os.getcwd())} }}; if ($r.ReturnValue -ne 0) {{ exit 1 }}; $r.ProcessId"
+    )
+    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, **NO_WINDOW)
+    if out.returncode != 0 or not out.stdout.strip().isdigit():
+        raise OSError(f"Windows could not start {line}")
+    return int(out.stdout.strip())
+
+
 def which(name):
     return shutil.which(name) or (shutil.which(name, path=saved_path()) if WINDOWS else None)
 
 
-def installed_flatpaks():
+# Every installation, or only the one a scope flag like --user or --installation=NAME names
+# The suite's own settings profile of an emulator flatpak, which htpc-emu points the emulator's config folder at
+PROFILE = ".var/app/{}/htpc/config"
+
+
+def installed_flatpaks(scope=None):
     if not shutil.which("flatpak"):
         return set()
-    out = subprocess.run(["flatpak", "list", "--app", "--columns=application"], capture_output=True, text=True)
+    out = subprocess.run(["flatpak", "list", *([scope] if scope else []), "--app", "--columns=application"], capture_output=True, text=True)
     return set(out.stdout.split())

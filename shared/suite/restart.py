@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from suite_common import HOME, NO_WINDOW, WINDOWS
+from suite_common import HOME, NO_WINDOW, WINDOWS, start_outside_job
 
 # How long a program gets to close before it is left running
 CLOSE_WAIT = 30
@@ -44,6 +44,9 @@ class Target:
     flatpak: str = ""
     script: str = ""
     exes: tuple = ()
+    # Only processes running from this folder, for the suite's own copy of a program, so an update never closes the
+    # copy the owner runs from somewhere else
+    folder: str = ""
 
 
 @dataclass
@@ -69,15 +72,15 @@ class Running:
     command: str = ""
 
 
-def package_target(key, name, package):
+def package_target(key, name, package, folder=""):
     if WINDOWS:
         exes = WINDOWS_EXES.get(key) or WINDOWS_EXES.get(package)
-        return Target(name, exes=exes) if exes else None
+        return Target(name, exes=exes, folder=str(folder) if folder else "") if exes else None
     return Target(name, flatpak=package)
 
 
-def need_target(package):
-    return package_target(package, NAMES.get(package, package), package)
+def need_target(package, folder=""):
+    return package_target(package, NAMES.get(package, package), package, folder)
 
 
 def kiosk_target():
@@ -127,14 +130,26 @@ def windows_table():
     }
 
 
-# The bwrap process of each flatpak app instance and the app it runs
+# Where the suite's own Flatpak installation keeps its apps, which tells its copies from the owner's
+SUITE_FLATPAK_DIR = "/var/lib/htpc-suite/flatpak/"
+
+
+def suite_instance(instance):
+    try:
+        info = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), ".flatpak", instance, "info").read_text()
+    except OSError:
+        return False
+    return any(line.startswith("app-path=" + SUITE_FLATPAK_DIR) for line in info.splitlines())
+
+
+# The bwrap process of each flatpak app instance, the app it runs and whether it is the suite's own copy
 def flatpak_instances():
-    out = subprocess.run(["flatpak", "ps", "--columns=pid,application"], capture_output=True, text=True).stdout
+    out = subprocess.run(["flatpak", "ps", "--columns=instance,pid,application"], capture_output=True, text=True).stdout
     found = []
     for line in out.splitlines():
         parts = line.split()
-        if len(parts) == 2 and parts[0].isdigit():
-            found.append((int(parts[0]), parts[1]))
+        if len(parts) == 3 and parts[1].isdigit():
+            found.append((int(parts[1]), parts[2], suite_instance(parts[0])))
     return found
 
 
@@ -221,14 +236,16 @@ def linux_origin(name, table, start, app):
     inner = inner[inner.index("--") + 1 :] if "--" in inner else []
     if not app or not inner:
         return None
-    return Running(name, start, [], argv=["flatpak", "run", f"--command={inner[0]}", app, *inner[1:]], env=environ(table[start].ppid), cwd=cwd(start))
+    argv = ["flatpak", "run", "--installation=htpc-suite", f"--command={inner[0]}", app, *inner[1:]]
+    return Running(name, start, [], argv=argv, env=environ(table[start].ppid), cwd=cwd(start))
 
 
 def find_linux(target, table, instances):
     portal = {pid for pid, p in table.items() if p.name == "flatpak-portal"}
     # Sandboxes a program opens for its own helpers, like Brave's, belong to the program and close with it
-    instances = [(pid, app) for pid, app in instances if pid in table and table[pid].ppid not in portal]
-    starts = [(pid, app) for pid, app in instances if app == target.flatpak] if target.flatpak else []
+    instances = [(pid, app, own) for pid, app, own in instances if pid in table and table[pid].ppid not in portal]
+    # Only the suite's own copy restarts after its update, never a copy the owner runs
+    starts = [(pid, app) for pid, app, own in instances if own and app == target.flatpak] if target.flatpak else []
     if target.script:
         starts += [(p.pid, "") for p in table.values() if is_launcher(p, target.script)]
     kids = children(table)
@@ -237,7 +254,7 @@ def find_linux(target, table, instances):
         r = linux_origin(target.name, table, pid, app)
         if not r or r.root in found:
             continue
-        inside = [i for i, _ in instances if any(a.pid == r.root for a in ancestors(table, i))]
+        inside = [i for i, _, _ in instances if any(a.pid == r.root for a in ancestors(table, i))]
         r.close = [app_process(table, kids, i) for i in inside] or [pid]
         found[r.root] = r
     return list(found.values())
@@ -262,12 +279,30 @@ def windows_origin(name, table, start, appid):
     return Running(name, root.pid, [root.pid], command=root.command, cwd=ntpath.dirname(root.path) or None)
 
 
+# The kiosk's launcher has no window, so asking it to close does nothing (BUG-32). Brave is what has the window, and the
+# launcher ends by itself once Brave closes
+def windows_close_list(table, r):
+    if table[r.root].name not in WINDOWS_LAUNCHERS:
+        return r.close
+    browsers = [
+        p.pid
+        for p in table.values()
+        if p.name == "brave.exe" and table.get(p.ppid, Proc(0, 0, "")).name != "brave.exe" and any(a.pid == r.root for a in ancestors(table, p.pid))
+    ]
+    return browsers or r.close
+
+
 def find_windows(target, table, appid=0):
     found = {}
+    inside = target.folder.rstrip("\\/").lower() + "\\" if target.folder else ""
     for p in table.values():
         parent = table.get(p.ppid)
+        # A program whose path can't be read never counts as the suite's own copy
+        if inside and not p.path.replace("/", "\\").lower().startswith(inside.replace("/", "\\")):
+            continue
         if p.name in target.exes and not (parent and parent.name == p.name) and p.command:
             r = windows_origin(target.name, table, p.pid, appid)
+            r.close = windows_close_list(table, r)
             found.setdefault(r.root, r)
     return list(found.values())
 
@@ -286,13 +321,27 @@ def alive(pid):
     return save_sync.pid_alive(pid)
 
 
+# Sends the program's visible windows the close message. taskkill without /F left the full screen kiosk's Brave open on
+# 20 November 2026 (BUG-32). True when it had a window to close
+def close_windows(pid):
+    import ctypes
+
+    import screens
+
+    handles = [hwnd for hwnd, _ in screens.windows({pid})]
+    for hwnd in handles:
+        ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+    return bool(handles)
+
+
 # Asks each program to close the way its window's close button would, and waits for it to finish
 def close(found, wait=CLOSE_WAIT):
     for r in found:
         print(f"Closing {r.name} to start the new version")
         for pid in r.close:
             if WINDOWS:
-                subprocess.run(["taskkill", "/PID", str(pid), "/T"], capture_output=True, **NO_WINDOW)
+                if not close_windows(pid):
+                    subprocess.run(["taskkill", "/PID", str(pid), "/T"], capture_output=True, **NO_WINDOW)
             else:
                 with contextlib.suppress(OSError):
                     os.kill(pid, signal.SIGTERM)
@@ -325,7 +374,8 @@ def start(r):
                 start_new_session=True,
             )
     elif WINDOWS:
-        subprocess.Popen(r.command, cwd=r.cwd, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+        # Outside Steam's job, or an update run from the Update HTPC Suite shortcut keeps it playing (BUG-21)
+        start_outside_job(r.command, r.cwd)
     else:
         subprocess.Popen(
             r.argv, env=r.env, cwd=r.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True

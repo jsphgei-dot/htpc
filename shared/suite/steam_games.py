@@ -27,11 +27,14 @@ from suite_common import (
     HOME,
     LOCALAPPDATA,
     NO_WINDOW,
+    PROGRAMS,
     SHARE,
     WINDOWS,
     download,
+    durable_replace,
     expand,
     installed_flatpaks,
+    kiosk_data_option,
     read_json,
     toml_string,
     which,
@@ -127,7 +130,16 @@ def accounts():
 # An update can leave the old copy behind next to the new one, so the newest copy wins
 # which also looks through the PATH Windows has saved now, since winget adds portable programs to it later
 @functools.cache
-def find_exe(name):
+def find_exe(name, suite=True):
+    # The suite's own copy wins over the PATH and every shared install folder, so couch games never run the owner's
+    # copy. Folders set aside during an update (.old, .remove) don't count. suite=False finds the shared copy, whose
+    # data the suite's copy starts from
+    if WINDOWS and suite:
+        # AntiMicroX keeps its exe in a bin folder
+        found = glob.glob(os.path.join(str(PROGRAMS), "*", name)) + glob.glob(os.path.join(str(PROGRAMS), "*", "bin", name))
+        hits = [h for h in found if "." not in Path(h).relative_to(PROGRAMS).parts[0]]
+        if hits:
+            return max(hits, key=os.path.getmtime).replace("/", "\\")
     found = which(name)
     if found:
         return found
@@ -158,7 +170,10 @@ def fill(template, values):
 
 
 def template_values(m):
-    return {"launchers": m["launchers"], "home": str(HOME), "localappdata": str(LOCALAPPDATA)}
+    values = {"launchers": m["launchers"], "home": str(HOME), "localappdata": str(LOCALAPPDATA)}
+    if WINDOWS:
+        values["kiosk_data"] = kiosk_data_option()
+    return values
 
 
 def load_manifest(path=MANIFEST):
@@ -182,12 +197,23 @@ def local_id(appid):
     return (zlib.crc32(f"linux:{appid}".encode()) & 0xFFFFFFFF) | 0x80000000
 
 
+OWN_INSTALLATION = "--installation=htpc-suite"
+
+
 # Builds the shortcuts this machine can run as appid to shortcut fields plus the art pins
 def wanted(m):
     values = template_values(m)
     specs = [x.get(PLATFORM, {}) for x in [*m["app"], *m["systems"].values()]]
     flatpaks = installed_flatpaks() if any(s.get("flatpak") for s in specs) else set()
     runnable = lambda spec: spec and spec.get("flatpak", "") in flatpaks | {""}
+    own = installed_flatpaks(OWN_INSTALLATION) if any(OWN_INSTALLATION in s.get("options", "") for s in specs) else set()
+
+    # A shortcut naming the suite's copy runs the owner's until the suite has its own, so it never points at nothing
+    def own_or_owners(spec):
+        if OWN_INSTALLATION in spec.get("options", "") and spec.get("flatpak") not in own:
+            return {**spec, "options": spec["options"].replace(f'"{OWN_INSTALLATION}" ', "")}
+        return spec
+
     out = {}
     for g in m["game"]:
         system = m["systems"].get(g["system"], {})
@@ -208,7 +234,7 @@ def wanted(m):
         spec = a.get(PLATFORM)
         if not runnable(spec):
             continue
-        entry = shortcut(a, spec, values, a.get("category", ""))
+        entry = shortcut(a, own_or_owners(spec), values, a.get("category", ""))
         if entry:
             # AntiMicroX only sees the controller while Steam Input leaves it alone
             if "-AntiMicroX" in entry["fields"]["LaunchOptions"]:
@@ -278,13 +304,35 @@ def read_shortcuts(account):
 
 def write_shortcuts(path, shortcuts):
     ordered = {str(i): s for i, s in enumerate(shortcuts.values())}
+    raw = vdf.dumps({"shortcuts": ordered})
+    # Steam uploads any rewritten file to Steam Cloud and other PCs then see it as a conflict
+    if path.exists() and path.read_bytes() == raw:
+        return
     tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(vdf.dumps({"shortcuts": ordered}))
-    os.replace(tmp, path)
+    tmp.write_bytes(raw)
+    durable_replace(tmp, path)
 
 
 def by_appid(shortcuts):
     return {vdf.unsigned(s["appid"]): k for k, s in shortcuts.items()}
+
+
+# A suite shortcut named like a shortcut of the owner's on the same account gets its collection after its name, as in
+# "Wipeout 3 (Nintendo 3DS)", so the two tell apart in Steam. Steam keys a shortcut's layouts by its name, so everything
+# placed for an account uses these names, and the label goes again once the owner's shortcut does
+def for_account(want, shortcuts, mine):
+    taken = {
+        (s.get(key_of(s, "appname")) or "").lower()
+        for appid, s in ((vdf.unsigned(s["appid"]), s) for s in shortcuts.values())
+        if str(appid) not in mine and appid not in want
+    }
+    out = {}
+    for appid, w in want.items():
+        name = w["fields"]["appname"]
+        if name.lower() in taken:
+            w = dict(w, fields=dict(w["fields"], appname=f"{name} ({w.get('collection') or 'HTPC Suite'})"), title=name)
+        out[appid] = w
+    return out
 
 
 # Lists a grid folder once and keys each art file by its name without the extension
@@ -314,6 +362,14 @@ def steam_command():
     if WINDOWS:
         return [str(steam_root() / "steam.exe")]
     return ["steam"] if shutil.which("steam") else ["flatpak", "run", "com.valvesoftware.Steam"]
+
+
+# The Update HTPC Suite shortcut in steam-games.toml, as the game id Steam gives what it starts
+UPDATE_SHORTCUT = (2840515135 << 32) | 0x02000000
+
+
+def in_update_shortcut():
+    return os.environ.get("SteamGameId", "") == str(UPDATE_SHORTCUT)
 
 
 # A game Steam started, which closing Steam would end: on Linux its reaper wrapper stays open for the whole game
@@ -514,8 +570,8 @@ def configset_entry(folder):
 
 
 # Places the shipped layout for a shortcut that has none yet, so a layout changed in Steam's own settings is never replaced
-def place_layout(account, folder, record):
-    src = LAYOUTS / folder
+def place_layout(account, folder, record, shipped=None):
+    src = LAYOUTS / (shipped or folder)
     dest = controller_configs(account) / folder
     if not src.is_dir() or dest.exists():
         return
@@ -638,9 +694,11 @@ def pads_missing(manifest=MANIFEST):
     if not NINTENDO_PAD.exists():
         return False
     record = read_json(RECORD)
+    want = wanted(load_manifest(manifest))
     for account in accounts():
         mine = record.get("nintendo_pads", {}).get(account.name, {})
-        for w in wanted(load_manifest(manifest)).values():
+        named = for_account(want, read_shortcuts(account)[1], record.get("shortcuts", {}).get(account.name, {}))
+        for w in named.values():
             if w.get("nintendo_pad") and configset_key(w["fields"]["appname"]) not in mine:
                 return True
     return False
@@ -801,6 +859,8 @@ def move_to_local_ids(account, shortcuts, want, record):
     for appid, w in want.items():
         old = w.get("manifest_id", appid)
         name = w["fields"]["appname"].lower()
+        # A stray may carry the collection label for_account gives a duplicate name
+        name = next((n for n in (name, f"{name} ({(w.get('collection') or 'HTPC Suite').lower()})") if n in strays), name)
         if appid in index:
             continue
         if old != appid and str(old) in mine and old in index:
@@ -846,13 +906,16 @@ def move_to_local_ids(account, shortcuts, want, record):
                     changed = True
         if changed:
             write_text_vdf(path, data)
-    print(f"  moved {len(moves)} shortcuts to this machine's own ids, so another PC's shortcuts can't take them over")
+    print(f"  moved {len(moves)} shortcuts to this PC's own ids, so another PC's shortcuts can't take them over")
     return len(moves)
 
 
 def write_text_vdf(path, data):
+    text = text_vdf.dumps(data)
+    if path.exists() and path.read_text(encoding="utf-8", errors="replace") == text:
+        return
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(text_vdf.dumps(data), encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -865,7 +928,7 @@ def apply(manifest, art=True, only=None):
     fresh = set(new_accounts()) if only is not None else set()
     key = api_key() if art else ""
     if art and not key:
-        print("no SteamGridDB API key so only art already on this machine is used")
+        print("no SteamGridDB API key so only art already on this PC is used")
     # A turned down key only costs the art, so the shortcuts still go in with the art already on this machine
     if key:
         try:
@@ -881,7 +944,7 @@ def apply(manifest, art=True, only=None):
             move_to_local_ids(account, shortcuts, want, record)
             index = by_appid(shortcuts)
             mine = record.setdefault("shortcuts", {}).setdefault(account.name, {})
-            todo = want if account.name in fresh else picked
+            todo = for_account(want if account.name in fresh else picked, shortcuts, mine)
             for appid, w in todo.items():
                 slot = index.get(appid)
                 if slot is None:
@@ -916,7 +979,7 @@ def apply(manifest, art=True, only=None):
                     entry["icon"] = str(icons[0])
             write_shortcuts(path, shortcuts)
             for w in todo.values():
-                place_layout(account, layout_folder(w["fields"]["appname"]), record)
+                place_layout(account, layout_folder(w["fields"]["appname"]), record, layout_folder(w.get("title", w["fields"]["appname"])))
             place_nintendo_pads(account, todo, record)
             # Collections take every game since a game left out would be taken out of its collection
             missing = [
@@ -980,8 +1043,9 @@ def stale(manifest=MANIFEST):
     for account in accounts():
         mine = record.get(account.name, {})
         shortcuts = read_shortcuts(account)[1]
+        named = for_account(want, shortcuts, mine)
         for appid, slot in by_appid(shortcuts).items():
-            entry, w = shortcuts[slot], want.get(appid)
+            entry, w = shortcuts[slot], named.get(appid)
             if w and str(appid) in mine and any(entry.get(key_of(entry, k)) != v for k, v in w["fields"].items()):
                 out.add(w["fields"]["appname"])
         for appid, w in want.items():
@@ -1130,7 +1194,7 @@ def pending():
     return read_json(PENDING).get("games", [])
 
 
-# Steam accounts that logged in here after the shortcuts went in, which get them the same way the first account did
+# Steam accounts that signed in here after the shortcuts went in, which get them the same way the first account did
 def new_accounts():
     done = read_json(RECORD).get("shortcuts", {})
     if not any(done.values()):
@@ -1247,7 +1311,7 @@ def review(manifest):
     rows = []
     for e in (m := load_manifest(manifest))["game"] + m["app"]:
         if not e.get("sgdb"):
-            rows.append((0.0, e["title"], "no game picked yet"))
+            rows.append((0.0, e["title"], "no game selected yet"))
             continue
         name = sgdb_get(f"games/id/{e['sgdb']}", key).get("data", {}).get("name", "?")
         score = difflib.SequenceMatcher(None, clean_title(e["title"]).lower(), name.lower()).ratio()
@@ -1269,7 +1333,7 @@ def main():
     a.add_argument("--no-art", action="store_true")
     sub.add_parser("remove", help="take back every shortcut and art file the suite placed")
     sub.add_parser("status", help="exit 0 when the shortcuts are in place")
-    sub.add_parser("new-accounts", help="list Steam accounts that logged in here after the shortcuts went in")
+    sub.add_parser("new-accounts", help="list Steam accounts that signed in here after the shortcuts went in")
     sub.add_parser("stale", help="list shortcuts whose programs moved, and exit 1 when there are any")
     y = sub.add_parser("sync", help="pin newly linked games and write their shortcuts when Steam is closed")
     y.add_argument("--no-art", action="store_true")

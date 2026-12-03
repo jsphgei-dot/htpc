@@ -126,6 +126,10 @@ def bring_to_front(hwnd):
     finally:
         if attached:
             user32.AttachThreadInput(mine, theirs, False)
+    # Windows refuses SetForegroundWindow for up to ForegroundLockTimeout (200 s here) after someone used another window, and
+    # on 20 November 2026 emulators sat behind a terminal for up to 45 s. This call isn't held back by that lock
+    if foreground()[0] != hwnd:
+        user32.SwitchToThisWindow(hwnd, True)
 
 
 # Moves and sizes a window and leaves its frame as it is

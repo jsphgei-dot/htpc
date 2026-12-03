@@ -7,11 +7,55 @@ import shutil
 from pathlib import Path
 
 import bezels
-from suite_common import HOME, LOCALAPPDATA, SHARE, download, read_json, write_json
+from suite_common import HOME, LOCALAPPDATA, PROGRAM_DATA, PROGRAMS, SHARE, download, read_json, write_json
 
 RECORD = SHARE / "emulator-settings.json"
 APPDATA = Path(os.environ.get("APPDATA") or HOME / "AppData/Roaming")
-DOCUMENTS = HOME / "Documents"
+FOLDER_PROFILE = "{5E6C858F-0E22-4760-9AFE-EA3317B67173}"
+FOLDER_DOCUMENTS = "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}"
+
+
+# A folder as Windows itself reports it, or None when it can't say
+def known_folder(folder_id):
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+
+    guid, path = GUID(), ctypes.c_wchar_p()
+    ole32, shell32 = ctypes.windll.ole32, ctypes.windll.shell32
+    ole32.CLSIDFromString.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(GUID)]
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    ole32.CoTaskMemFree.restype = None
+    shell32.SHGetKnownFolderPath.argtypes = [
+        ctypes.POINTER(GUID),
+        wintypes.DWORD,
+        wintypes.HANDLE,
+        ctypes.POINTER(ctypes.c_wchar_p),
+    ]
+    if ole32.CLSIDFromString(folder_id, ctypes.byref(guid)) != 0:
+        return None
+    if shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(path)) != 0:
+        return None
+    try:
+        return path.value
+    finally:
+        ole32.CoTaskMemFree(path)
+
+
+# Windows lets people move Documents to another drive, and emulators follow that move. The moved folder only counts
+# while HOME is the real profile, so a run with a test HOME can never reach the owner's real files
+def documents_dir(known=known_folder, home=HOME):
+    profile, documents = known(FOLDER_PROFILE), known(FOLDER_DOCUMENTS)
+    if profile and documents and os.path.normcase(os.path.normpath(profile)) == os.path.normcase(os.path.normpath(home)):
+        return Path(documents)
+    return Path(home) / "Documents"
+
+
+DOCUMENTS = documents_dir()
 
 # How each file style writes a key: separator, whether a section is needed, and how a value is quoted
 STYLES = {
@@ -122,7 +166,18 @@ def restore_file(path, saved):
 # Dolphin --------------------------------------------------------------------------------------------------------------
 
 
+# The suite's own portable Dolphin keeps its data in the suite's data folder, apart from any Dolphin the owner runs
+SUITE_DOLPHIN = PROGRAMS / "dolphin"
+
+
 def dolphin_dir():
+    if (SUITE_DOLPHIN / "portable.txt").exists():
+        return PROGRAM_DATA / "dolphin"
+    return dolphin_shared_dir()
+
+
+# Where every other Dolphin on this PC keeps its data, the owner's own included
+def dolphin_shared_dir():
     import winreg
 
     exe_dir = LOCALAPPDATA / "Programs/Dolphin-x64"
@@ -233,7 +288,11 @@ def dolphin_files():
 # PCSX2 ----------------------------------------------------------------------------------------------------------------
 
 
-def pcsx2_dir():
+# The suite's own portable PCSX2 keeps everything in the suite's data folder. shared=True gives where every other PCSX2
+# on this PC keeps its data
+def pcsx2_dir(shared=False):
+    if not shared and (PROGRAMS / "pcsx2/portable.txt").exists():
+        return PROGRAM_DATA / "pcsx2"
     exe_dir = Path(r"C:\Program Files\PCSX2")
     if (exe_dir / "portable.ini").exists() or (exe_dir / "portable.txt").exists():
         return exe_dir
@@ -366,7 +425,9 @@ AZAHAR_PAD = {
 }
 
 
-def azahar_ini():
+def azahar_ini(shared=False):
+    if not shared and (PROGRAMS / "azahar/user").is_dir():
+        return PROGRAM_DATA / "azahar/config/qt-config.ini"
     portable = Path(r"C:\Program Files\Azahar\user")
     return (portable if portable.is_dir() else APPDATA / "Azahar") / "config/qt-config.ini"
 
@@ -483,6 +544,39 @@ def restore_whole(path, saved):
 # RetroArch ------------------------------------------------------------------------------------------------------------
 
 RETROARCH = Path(r"C:\RetroArch-Win64")
+SUITE_RETROARCH = PROGRAMS / "retroarch"
+
+
+# The suite's own RetroArch keeps its retroarch.cfg next to its exe, with the folders it fills linked to the suite's
+# data folder. shared=True gives the RetroArch winget or the installer put in place
+def retroarch_dir(shared=False):
+    if not shared and (SUITE_RETROARCH / "retroarch.exe").exists():
+        return SUITE_RETROARCH
+    return RETROARCH
+
+
+# A ":\" path is the folder next to retroarch.exe, which is where the suite links each of these to its data folder
+RETROARCH_DIRS = {
+    "savefile_directory": "saves",
+    "savestate_directory": "states",
+    "system_directory": "system",
+    "libretro_directory": "cores",
+    "rgui_config_directory": "config",
+    "playlist_directory": "playlists",
+    "thumbnails_directory": "thumbnails",
+    "input_remapping_directory": "remaps",
+    "screenshot_directory": "screenshots",
+    "core_assets_directory": "downloads",
+}
+
+
+# A retroarch.cfg copied from the owner's RetroArch can name the owner's folders, which would make the suite's copy
+# save into them. Each install points them back at the suite's own folders
+def own_retroarch_dirs(cfg):
+    text = cfg.read_text(encoding="utf-8-sig") if cfg.exists() else ""
+    for key, folder in RETROARCH_DIRS.items():
+        text = set_value(text, None, key, STYLES["cfg"][1](f":\\{folder}"), "cfg")
+    cfg.write_text(text, encoding="utf-8")
 
 
 # Its own autoconfig maps every XInput pad, so it only needs fullscreen and a controller way back to its menu
@@ -495,8 +589,8 @@ def retroarch_files():
         (None, "input_menu_toggle_gamepad_combo"): "4",
         (None, "pause_on_disconnect"): "true",
     }
-    cfg = RETROARCH / "retroarch.cfg"
-    if not cfg.exists() and (APPDATA / "RetroArch/retroarch.cfg").exists():
+    cfg = retroarch_dir() / "retroarch.cfg"
+    if retroarch_dir() == RETROARCH and not cfg.exists() and (APPDATA / "RetroArch/retroarch.cfg").exists():
         cfg = APPDATA / "RetroArch/retroarch.cfg"
     return [(cfg, "cfg", wanted)]
 
@@ -509,7 +603,7 @@ def fetch_cores(names, record):
     import zipfile
 
     for name in sorted(names):
-        dest = RETROARCH / "cores" / f"{name}.dll"
+        dest = retroarch_dir() / "cores" / f"{name}.dll"
         if dest.exists():
             continue
         archive = SHARE / "downloads" / f"{name}.dll.zip"
@@ -660,6 +754,13 @@ def apply(find_exe, manifest, bios=None):
         files += melonds
     if find_exe("azahar.exe"):
         files += azahar_files()
+    # A config the suite set before and no longer uses, like the owner's own Dolphin.ini once the suite runs its own
+    # Dolphin, gets the owner's values back
+    targets = {str(Path(path)) for path, _, _ in files}
+    for path, saved in list(record.items()):
+        if isinstance(saved, dict) and saved.get("style") in STYLES and path not in targets:
+            restore_file(path, saved)
+            del record[path]
     for path, style, wanted in files:
         patch_file(path, style, wanted, record)
     if find_exe("Cemu.exe"):

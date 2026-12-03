@@ -50,7 +50,7 @@ $StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'HTPC Suite.ln
 $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HTPC Suite.lnk'
 $KioskRepo = 'jsphgei-dot/youtube-tv-kiosk'
 $KioskAsset = 'youtube-tv-kiosk-windows.zip'
-$SuitePy = 'htpc_suite.py', 'bezels.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
+$SuitePy = 'update_guard.py', 'htpc_suite.py', 'bezels.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
     'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py', 'save_sync.py', 'ps2_cards.py', 'rom_stream.py', 'mfusepy.py', 'settings_merge.py', 'rom_keep.py', 'restart.py',
     'steam_input_check.py', 'steam_update.py'
 $script:Failed = $false
@@ -351,6 +351,13 @@ function Stop-TrayApp {
     return $procs.Count -gt 0
 }
 
+# Starts the tray app outside Steam's job, since an install run from the Update HTPC Suite shortcut is inside it and
+# Steam showed that shortcut as playing for as long as the tray app it restarted ran (BUG-21)
+. (Join-Path $PSScriptRoot 'suite\start-outside-job.ps1')
+function Start-TrayApp {
+    Start-OutsideJob -CommandLine "`"$PyW`" `"$App`" --hidden" -Directory $Share | Out-Null
+}
+
 function Copy-Fresh([string]$From, [string]$To) {
     if (Test-Path -LiteralPath $To) { Remove-Item -LiteralPath $To -Recurse -Force }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $To) | Out-Null
@@ -369,6 +376,7 @@ function Get-KioskWithGit([string]$To) {
         if (-not $token) { return $null }
         $headers = @{ Authorization = "Bearer $token"; 'User-Agent' = 'htpc-suite' }
         $release = Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/latest" -Headers $headers -TimeoutSec 15
+        $script:KioskRelease = $release
         $asset = $release.assets | Where-Object { $_.name -eq $KioskAsset } | Select-Object -First 1
         if (-not $asset) { return $null }
         $headers.Accept = 'application/octet-stream'
@@ -386,11 +394,12 @@ function Get-KioskWithGit([string]$To) {
 function Save-Kiosk {
     $zip = Join-Path $env:TEMP 'htpc-suite-kiosk.zip'
     Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+    $script:KioskRelease = $null
     if ($KioskZip) {
         Copy-Item -LiteralPath $KioskZip -Destination $zip
     } elseif (Get-Command gh -ErrorAction SilentlyContinue) {
-        Invoke-Probe gh 'release', 'download', '--repo', $KioskRepo, '--pattern', $KioskAsset, '--output', $zip | Out-Null
-        $tag = Invoke-Probe gh 'release', 'view', '--repo', $KioskRepo, '--json', 'tagName', '--jq', '.tagName'
+        $tag = Invoke-Probe gh 'api', "repos/$KioskRepo/releases/latest", '--jq', '.tag_name'
+        if ($tag) { Invoke-Probe gh 'release', 'download', "$tag".Trim(), '--repo', $KioskRepo, '--pattern', $KioskAsset, '--output', $zip | Out-Null }
     }
     if (-not (Test-Path -LiteralPath $zip)) { $tag = Get-KioskWithGit $zip }
     if (-not (Test-Path -LiteralPath $zip)) {
@@ -404,6 +413,26 @@ function Save-Kiosk {
         Write-Warning 'Could not get the YouTube TV kiosk release (sign in to GitHub in Git or with gh auth login, or pass -KioskZip FILE)'
         $script:Notes += "Couldn't download the YouTube TV kiosk, so the last copy was kept"
         return
+    }
+    # GitHub records a SHA-256 for each release file when it's uploaded, which a download has to match
+    if (-not $KioskZip) {
+        $release = $script:KioskRelease
+        $where = if ($tag) { "tags/$("$tag".Trim())" } else { 'latest' }
+        if (-not $release -and (Get-Command gh -ErrorAction SilentlyContinue)) {
+            $json = Invoke-Probe gh 'api', "repos/$KioskRepo/releases/$where"
+            if ($json) { try { $release = $json | ConvertFrom-Json } catch { } }
+        }
+        if (-not $release) {
+            try { $release = Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/$where" -TimeoutSec 15 } catch { }
+        }
+        $wanted = ($release.assets | Where-Object name -eq $KioskAsset).digest
+        $found = 'sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (-not $wanted -or "$wanted".Trim() -ne $found) {
+            Write-Warning "The YouTube TV kiosk download didn't match its release, so it wasn't used"
+            $script:Notes += "Couldn't verify the YouTube TV kiosk download, so the last copy was kept"
+            Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+            return
+        }
     }
     $unpacked = Join-Path $env:TEMP 'htpc-suite-kiosk'
     Remove-Item -LiteralPath $unpacked -Recurse -Force -ErrorAction SilentlyContinue
@@ -452,7 +481,7 @@ function Enable-RomShare {
     $details.username = Read-Host "User name for $spec"
     $secure = Read-Host 'Password' -AsSecureString
     $details.password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-    Say 'Switching on the shared ROM folder'
+    Say 'Turning on the shared ROM folder'
     $details | ConvertTo-Json -Compress | & $Py $App --enable rom-share --params-stdin
     if ($LASTEXITCODE -ne 0) { $script:Failed = $true }
 }
@@ -471,7 +500,7 @@ function Install-Suite {
     Install-TestTools $Py
 
     Say 'Staging the opt in parts'
-    foreach ($f in $SuitePy) { Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination $Share -Force }
+    foreach ($f in @($SuitePy) + 'CHANGELOG.md', 'release-signers') { Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination $Share -Force }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'suite\htpc-suite-helper.ps1') -Destination $Share -Force
     New-Item -ItemType Directory -Force -Path (Join-Path $Files 'config'), (Join-Path $Files 'l3r3-quit'), (Join-Path $Files 'controller-wake') | Out-Null
     foreach ($f in 'rom-links.toml', 'steam-games.toml') {
@@ -494,7 +523,7 @@ function Install-Suite {
     New-Shortcut $StartMenu ''
     New-Shortcut $Startup '--hidden'
 
-    Say 'Refreshing the parts that are switched on'
+    Say 'Refreshing the parts that are turned on'
     Invoke-Suite --refresh-files
     Set-Content -LiteralPath (Join-Path $Share '.installed') -Value 'installed'
 
@@ -512,24 +541,24 @@ function Install-Suite {
     }
     if ($RomShare) { Enable-RomShare }
     if ($All) {
-        Say 'Switching on every part'
+        Say 'Turning on every part'
         Invoke-Suite --all
     } elseif ($Enable) {
-        Say "Switching on $Enable"
+        Say "Turning on $Enable"
         Invoke-Suite --enable $Enable
     }
     if ($Disable) {
-        Say "Switching off $Disable"
+        Say "Turning off $Disable"
         Invoke-Suite --disable $Disable
     }
 
     if (Stop-TrayApp) { Say 'Restarting the running tray app' }
-    Start-Process -FilePath $PyW -ArgumentList "`"$App`" --hidden" -WorkingDirectory $Share
+    Start-TrayApp
     if ($script:Failed) {
         Write-Warning 'Some parts could not be changed, see above'
         exit 1
     } elseif ($first -and -not ($Enable -or $All -or $RomShare)) {
-        Say 'Done. Everything starts off, so open HTPC Suite from the Start menu or run this with -List to pick what to switch on'
+        Say 'Done. Everything starts off, so open HTPC Suite from the Start menu or run this with -List to choose what to turn on'
     } else {
         Say 'Done. Your on and off choices were kept'
     }
@@ -573,7 +602,7 @@ if ($Uninstall) {
         Set-Content -LiteralPath (Join-Path $Share 'suite-update.result') -Value $outcome -Encoding UTF8
         $running = Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*htpc_suite.py*' }
         if (-not $running -and (Test-Path -LiteralPath $PyW)) {
-            Start-Process -FilePath $PyW -ArgumentList "`"$App`" --hidden" -WorkingDirectory $Share
+            Start-TrayApp
         }
     }
 } else {

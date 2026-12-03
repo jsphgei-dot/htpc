@@ -1,6 +1,6 @@
 FROM registry.fedoraproject.org/fedora:44
 RUN dnf install -y --setopt=install_weak_deps=False \
-        systemd systemd-udev dbus-broker polkit sudo procps-ng diffutils findutils \
+        git-core systemd systemd-udev dbus-broker polkit sudo procps-ng diffutils findutils \
         python3-pyside6 python3-evdev python3-dbus python3-gobject python3-xlib \
         xorg-x11-server-Xvfb xdotool curl unzip \
     && dnf clean all
@@ -13,7 +13,7 @@ RUN mkdir -p /home/tester/homebrew/plugins && chown tester:tester /home/tester/h
 RUN mkdir -p /etc/systemd/system/user@.service.d \
     && printf '[Service]\nEnvironment=XDG_RUNTIME_DIR=/run/user/%%i\n' > /etc/systemd/system/user@.service.d/e2e.conf \
     && systemctl mask systemd-oomd.service systemd-oomd.socket
-COPY flatpak-stub /usr/local/bin/flatpak
+COPY flatpak-stub /usr/bin/flatpak
 COPY distrobox-stub /usr/local/bin/distrobox
 COPY pkexec-stub /usr/local/bin/pkexec
 COPY steam-stub /usr/local/bin/steam

@@ -21,13 +21,13 @@ Platforms: **L** Linux, **W** Windows.
 | Steam | `steam` | L W | Big Picture, where everything is used from | Comes with Bazzite, RPM Fusion on Fedora; winget `Valve.Steam`. Replaces Flatpak Steam with native Steam | `docs/boot-to-couch.md` |
 | Decky Loader | `decky-loader` | L | Plugin loader for Big Picture, needed by Panel in Steam | Decky's own scripts | `docs/apps.md` |
 | EmuDeck | `emudeck` | L | Emulator launchers and folders the Linux game parts build on | Opens EmuDeck's own setup | `docs/apps.md` |
-| Switchfin | `switchfin` | L W | Jellyfin client for controllers | Flatpak; winget | `docs/apps.md` |
-| RetroArch | `retroarch` | L W | NES, SNES, N64, GBA | Flatpak; winget | `docs/apps.md` |
-| Dolphin | `dolphin` | L W | GameCube, Wii | Flatpak; Dolphin's beta release on Windows | `docs/apps.md` |
-| melonDS | `melonds` | L W | DS | Flatpak; winget | `docs/apps.md` |
-| Azahar | `azahar` | L W | 3DS | Flatpak, then swapped for the patched build from the private `azahar-htpc` repo when `gh` is logged in; winget `AzaharEmu.Azahar` (upstream, unpatched) | `docs/apps.md` |
-| PCSX2 | `pcsx2` | L W | PS2 | Flatpak; winget | `docs/apps.md` |
-| Cemu | `cemu` | L W | Wii U | Flatpak; winget | `docs/apps.md` |
+| Switchfin | `switchfin` | L W | Jellyfin client for controllers | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own copy from its GitHub releases (its settings stay in `%LOCALAPPDATA%\Switchfin`) | `docs/apps.md` |
+| RetroArch | `retroarch` | L W | NES, SNES, N64, GBA | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy of the stable build from libretro's buildbot | `docs/apps.md`, `docs/windows.md` |
+| Dolphin | `dolphin` | L W | GameCube, Wii | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy of Dolphin's beta release | `docs/apps.md`, `docs/windows.md` |
+| melonDS | `melonds` | L W | DS | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy from melonDS's GitHub releases | `docs/apps.md`, `docs/windows.md` |
+| Azahar | `azahar` | L W | 3DS | Flatpak in the suite's own `htpc-suite` installation, then swapped for the patched build from the private `azahar-htpc` repo when `gh` is logged in; on Windows the suite's own portable copy of the upstream MXE build (unpatched) | `docs/apps.md`, `docs/windows.md` |
+| PCSX2 | `pcsx2` | L W | PS2 | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy from PCSX2's GitHub releases | `docs/apps.md`, `docs/windows.md` |
+| Cemu | `cemu` | L W | Wii U | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy from Cemu's GitHub releases | `docs/apps.md`, `docs/windows.md` |
 | Virtual test controller | `vigembus` | W | Virtual Xbox 360 pad for automated Steam Input tests | winget ViGEmBus | `CLAUDE.md` |
 
 ### Games
@@ -35,12 +35,13 @@ Platforms: **L** Linux, **W** Windows.
 | Part | Key | On | What it gives you | Doc |
 |---|---|---|---|---|
 | Shared ROM folder | `rom-share` | L W | Mounts an SMB share of games (on another PC, reached over Tailscale by device name) at `~/Emulation/roms-share`. Mounts on use, retries and heals itself after boot failures | `docs/shared-roms.md` |
-| ROM library links | `rom-links` | L W | Every 15 minutes, links games on the share into the emulator folders with clean names, by the rules in `rom-links.toml` | `docs/shared-roms.md` |
+| ROM library links | `rom-links` | L W | Every 15 minutes, links games on the share into the emulator folders with clean names, by the rules in `rom-links.toml`. A link is never removed by a scan. Missing games wait for review in the suite window, and starting one shows a banner to remove or keep its link. Removing backs up its saves, art, shortcut details and playtime to `removed-game-links` | `docs/shared-roms.md` |
+| Safe updates | `update_guard.py` | L W | A failed update returns to the previous version and isn't offered again. Stable checks release signatures once a key is listed in `release-signers`, what runs as root is pinned by hash, saves are flushed to disk, and each save keeps its five newest backups |
 | Steam game shortcuts | `steam-games` | L W | A Steam shortcut per game with pinned titles, SteamGridDB art and collections | `docs/steam-games.md` |
 | Game streaming cache | `rom-stream` | L | Games start from the share at once and copy to disk while played, so a dropped network doesn't stop them. Cache limit, and games picked to keep | `docs/shared-roms.md` |
 | Keep games on this PC | `rom-keep` | W | Copies picked games locally so they play offline | `docs/shared-roms.md` |
 | Save sync | `save-sync` | L W | Saves for all six emulators synced through a `Saves` folder on the share, before and after each game, with conflict prompts. Save states stay local | `docs/shared-roms.md` |
-| Emulator settings | `emulator-settings` | L W | Tuned controller, display and path settings for the six emulators, merged into their configs. NES, SNES and N64 console bezels with an American or Japanese choice and an off switch (untested on Windows) | `docs/apps.md` |
+| Emulator settings | `emulator-settings` | L W | Tuned controller, display and path settings for the six emulators. On Linux they live in a settings profile of the suite's own in `~/.var/app/<app>/htpc/config`, which `htpc-emu` points couch games at, and on Windows they are merged into the suite's portable copies NES, SNES and N64 console bezels with an American or Japanese choice and an off switch (untested on Windows) | `docs/apps.md` |
 | Emulator window rules | `window-rules` | L | KWin rules: games full screen on the TV, DS, 3DS and GamePad bottom screens on the laptop panel | `docs/input.md` |
 | EmuDeck couch fixes | `emudeck-couch` | L | Keeps Steam controller layouts in emulators, runs the phone bottom screen | `docs/input.md` |
 | Motion controls | `motion` | L | Gyro from Switch, DualShock 4 or DualSense pads to Azahar and Cemu through evdevhook2 (DSU on `127.0.0.1:26760`) | `docs/input.md` |
@@ -50,14 +51,14 @@ Platforms: **L** Linux, **W** Windows.
 
 | Part | Key | On | What it gives you | Doc |
 |---|---|---|---|---|
-| L3 + R3 quit | `l3r3-quit` | L W | Both sticks close the focused window | `docs/input.md` |
-| Steam Big Picture at login | `steam-autostart` | L W | Steam starts in Big Picture | `docs/boot-to-couch.md` |
+| L3 + R3 close | `l3r3-quit` | L W | Both sticks close the focused window | `docs/input.md` |
+| Steam Big Picture at sign in | `steam-autostart` | L W | Steam starts in Big Picture | `docs/boot-to-couch.md` |
 | Xbox Game Bar off | `game-bar-off` | W | Xbox button goes to Steam | `docs/windows.md` |
 | Steam Remote Play off | `remote-play-off` | L W | Steam never streams a game from another PC | `docs/boot-to-couch.md` |
 | Screen stays on | `screen-on` | L | TV doesn't dim while only the controller is used (KDE) | `docs/boot-to-couch.md` |
-| YouTube TV kiosk | `youtube-tv-kiosk` | L W | `youtube.com/tv` in Brave kiosk mode as a Steam shortcut, driven from any number of controllers, including ones switched on later | `docs/apps.md` |
+| YouTube TV kiosk | `youtube-tv-kiosk` | L W | `youtube.com/tv` in Brave kiosk mode as a Steam shortcut, driven from any number of controllers, including ones switched on later. On Windows it runs the suite's own portable Brave and AntiMicroX | `docs/apps.md` |
 | Panel in Steam | `decky-panel` | L | Save sync, game cache, phone screen and updates in Big Picture's quick access menu | `docs/apps.md` |
-| Autologin | `autologin` | L | Desktop sign in at boot (Plasma login, SDDM, LightDM; GDM untested) | `docs/boot-to-couch.md` |
+| Automatic sign in | `autologin` | L | Desktop sign in at startup (Plasma sign in screen, SDDM, LightDM; GDM untested) | `docs/boot-to-couch.md` |
 | Developer Mode | `developer-mode` | W | Lets the suite make links without admin rights | `docs/windows.md` |
 | USB wake | `usb-wake` | L | USB devices wake the PC from sleep | `docs/boot-to-couch.md` |
 | Controller wake rule | `controller-wake` | W | The wired controller wakes the PC from sleep | `docs/windows.md` |
@@ -66,10 +67,12 @@ Platforms: **L** Linux, **W** Windows.
 
 * **Installer:** `linux/install.sh` and `windows/install.ps1`, also built into a single installer (`linux/build-installer.sh`). Flags switch parts on and off (`--enable`, `--rom-share`, `-Enable`, `-RomShare`).
 * **Suite updates:** the suite updates itself by fast forwarding its git checkout, saving any local commits on a `wip/auto-*` branch first (see `CLAUDE.md`). Updating a program part runs `flatpak update` or `winget upgrade`, so programs move to the newest release on each channel. Versions are **not pinned**: two PCs match only when both channels have the same release. Linux Azahar follows the `azahar-htpc` release tag (now `2126.2-htpc1`, built on Flathub 2126.2).
-* **The suite's own Python (Linux):** the installer puts a pinned, hash checked CPython 3.14 with PySide6 and evdev in `~/.local/share/htpc-suite/runtime/`, and the tray app, the `htpc-*` commands and L3 + R3 quit run on it, so OS Python upgrades can't break them (`linux/README.md`).
+* **The suite's own Python (Linux):** the installer puts a pinned, hash checked CPython 3.14 with PySide6 and evdev in `~/.local/share/htpc-suite/runtime/`, and the tray app, the `htpc-*` commands and L3 + R3 close run on it, so OS Python upgrades can't break them (`linux/README.md`).
 * **Pinned packages, checked on every commit:** every third party package is pinned with hashes in `shared/requirements.txt` for both installers. Unit tests fail on an import that isn't pinned, and a git hook (`.githooks/pre-commit`) and CI on Linux and Windows (`.github/workflows/tests.yml`) run them.
 * **Restart services:** a button in the tray app restarts the share mount, heal timer and other services.
 * **Where things are:** a button in the tray app lists the suite's folders and logs (install, settings, checkouts, error logs, shared ROM folder, saves, cache, kiosk files) with an Open button each. Paths read as text and turn into links while Ctrl is held, and a Ctrl+click opens one.
+* **Update channels:** Stable, the default, updates only to release tags through the `stable` branch. Nightly follows `nightly`. Set it in the suite window or with `htpc-suite --channel`. Feature branch checkouts stay on their branch. Fixes can be backported to the current Stable as patch releases without the unreleased work on `nightly`. The release and backport rules are in `CLAUDE.md`.
+* **What's new:** a button in the tray app shows `shared/suite/CHANGELOG.md`, which both installers copy with the suite. The README links the same file.
 * **Error banners:** issues show as a notification and a banner over Big Picture that never takes the focus. It closes on any controller button or D-pad press (read through evdev on Linux and XInput on Windows), a click, after 30 s or when its game closes. On KDE Wayland, where an active full screen window sits above every kept-above window, the banner runs as its own X11 window that the window manager leaves on top, so it shows over a full screen game or the kiosk without taking its focus. The YouTube TV kiosk keeps its own error log (`~/.local/state/youtube-tv-kiosk/errors.jsonl`), and the tray shows each new error from it as a banner with the suite's steps.
 * **`play.py` (Windows):** starts each emulator game for Steam so Steam Input attaches, handles one or two screens, keeps focus on the game.
 * **`steam_input_check.py` (Windows):** scripted launch tests and virtual pad tests (see `CLAUDE.md`).

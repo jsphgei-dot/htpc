@@ -21,6 +21,16 @@ Harmless, since wake works, but the unit shows as failed. Details and the fixed 
 
 A capability free copy of the KDE Connect daemon, from the workaround below. No longer needed since Bazzite 44.20260929, and safe to delete.
 
+### Wii U games stall when the CPU cores' clocks disagree (Linux)
+
+On `redacted` (Ryzen 7 4700U, BIOS V1.06) the kernel's clock watchdog wrongly rejected the CPU clock (TSC) at every boot and left the cores unaligned. After a deep sleep, CPU 0 kept its count while the other seven restarted from zero, 18.9 hours apart. Cemu's emulated clock never runs backward, so it froze whenever its reading moved off CPU 0. Games stalled on their first screen or near 0 FPS, Kirby 64 was unplayable, and Cemu could hang on close.
+
+The kernel setting `tsc=nowatchdog` keeps the cores aligned. Set it with `sudo rpm-ostree kargs --append-if-missing=tsc=nowatchdog` and reboot. To check for the problem, read `/sys/devices/system/clocksource/clocksource0/current_clocksource`, which should say `tsc`. The suite doesn't detect or apply this yet (`BUG-49`), and only one short deep sleep has been checked.
+
+### The laptop can't sleep while the game share is not answering
+
+With Tailscale on and the share not answering, the kernel waits on the share's close work, freezing fails after 20 s and the laptop wakes straight back up (`BUG-50`). Turning Tailscale off before sleeping avoids it.
+
 ## Lessons
 
 ### Another PC's shortcut took over the kiosk on the laptop (Linux)
@@ -66,6 +76,10 @@ To test that a game takes controller input, turn on **Virtual test controller** 
 ### Emulator Flatpaks got the Desktop controller layout (Linux, Steam 64 bit client)
 
 Steam's update to its 64 bit client on 13 November 2026 changed how it matches windows to games. It gives a game its layout only while a window of a process it tracks has the focus, and it finds that process from the window's X11 connection (it discards `_NET_WM_PID` 2 from a sandbox as invalid). It registers processes as they start through its launcher, which never reaches the processes inside a Flatpak sandbox. The old 32 bit client gave a running game its layout anyway; the new one gave the Desktop layout (413080). Setting `STEAM_GAME` or `_NET_WM_PID` on the window, or moving the sandbox into Steam's game scope, changed nothing. `htpc-emu` now routes the emulator's X11 connection through `htpc-x11-relay`, a process Steam tracks (`BUG-14`). To check a launch: `~/.local/share/Steam/logs/controller.txt` should show `Queueing activation for controller: N app: <the shortcut's signed appid>`, not 413080.
+
+### melonDS froze and L3 + R3 couldn't close it (Linux)
+
+An emulator holds several X11 connections, and all of them pass through `htpc-x11-relay`. The relay used to wait on a full connection, which stopped the replies on the others, so melonDS froze waiting on XWayland (`BUG-43`). The relay must never wait on one connection. To diagnose a similar freeze, compare the queues in `ss -xnp` and read the emulator's stacks with `gdb`, using `set sysroot /proc/<pid>/root` for a Flatpak.
 
 ### A game showing as playing after it closed (Linux)
 

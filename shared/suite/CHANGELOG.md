@@ -2,17 +2,39 @@
 
 What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered afterward, and each one names the commit it matches.
 
-## Version 0.5.2
+## Version 0.6.0
 
 In testing on the `nightly` branch. The date and commit are added when it's released.
 
 ### New
 
-* Stable and Nightly update channels, chosen in the suite window. Stable is the default and gets tested releases, and Nightly gets every change on the `nightly` branch.
+* The suite keeps its own copies of programs, so it leaves the ones already on the PC alone. Windows gets portable emulators, Switchfin, Brave and AntiMicroX. Linux gets its own Flatpak installation and emulator settings profile.
+* The Windows kiosk keeps its data in the suite's folders.
+* Starting a game that's gone from the shared folder now offers to remove or keep its link.
+* A failed update now goes back to the previous version automatically and isn't offered again.
+* Stable releases can be signed, and an update that isn't signed by a trusted key isn't installed.
+* Each save keeps its five newest backups, however old they are.
+* Stable and Nightly update channels. Stable is the default and gets tested releases, and Nightly gets every change as soon as it's merged.
+* A changelog, opened with the **What's new** button in the suite window.
+* The app's text follows the Microsoft Writing Style Guide. Some names change, including **Close HTPC Suite**, **L3 + R3 close** and **Automatic sign in**.
 
 ### Fixed
 
 * On Windows, the YouTube TV kiosk installs and finds its updates with the GitHub sign in Git already has, so the GitHub CLI isn't needed.
+* The YouTube TV kiosk updates again on Windows. Its download was refused because the check couldn't read the release's checksum, so every update ended with an error.
+* Steam no longer stops a game behind a Controller Conflict prompt after a suite update, since unchanged shortcuts and layouts aren't written again.
+* Saves and settings are flushed to disk when written, so a power cut can't leave a damaged file.
+* Decky Loader, patched Azahar and the kiosk are checked against their expected SHA-256 before they're installed.
+* Game links are removed only after you confirm it, and their saves and Steam details are backed up first.
+* Updates started from Steam finish properly, end their Steam session and restart the kiosk on its own copies.
+* Cemu installs correctly from its zip release.
+* A false controller banner no longer appears.
+* Screens reset after games, and patched Azahar starts correctly.
+* One stuck X11 connection no longer freezes the others in the relay.
+* PCSX2 closes on Linux without a shutdown prompt.
+* The suite finds the real Documents folder on Windows when it has been moved.
+* PS2 memory cards that hold saves are kept out of automatic conversion.
+* Share sleep options stay on fstab mounts, and save sync gathers RetroArch core saves.
 
 ## Version 0.5.1
 

@@ -5,6 +5,7 @@
 # Only save files are synced, never save states or installed games, and a file is never deleted by a sync
 # Usage: save_sync.py before-game [PID [SET,SET]] | after-game [SET,SET] | hand-off [SET,SET] | background | sync | status | resolve KEY here|shared | resolve-all here|shared
 import datetime
+import filecmp
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from suite_common import HOME, LOCALAPPDATA, SHARE, WINDOWS, read_json, read_link, write_json  # noqa: E402
+from suite_common import HOME, LOCALAPPDATA, PROFILE, SHARE, WINDOWS, durable_replace, read_json, read_link, write_json  # noqa: E402
 
 SHARE_LINK = HOME / "Emulation/roms-share"
 REMOTE = SHARE_LINK / "Saves"
@@ -29,6 +30,8 @@ LOG = SHARE / "save-sync.log"
 BACKUPS = SHARE / "save-backups"
 TMP = ".htpc-sync-tmp"
 BACKUP_DAYS = 30
+# How many of each save's newest backups stay however old they are
+BACKUP_KEEP = 5
 # A launcher that died without saying so stops holding back the background sync after this long
 PLAYING_HOURS = 12
 # Program names as the system lists them, like pcsx2-qt and dolphin-emu on Linux or Dolphin.exe on Windows
@@ -93,11 +96,18 @@ def pcsx2_paths():
         base = es.pcsx2_dir()
         ini = base / "inis/PCSX2.ini"
     else:
-        ini = HOME / ".var/app/net.pcsx2.PCSX2/config/PCSX2/inis/PCSX2.ini"
+        ini = settings("net.pcsx2.PCSX2", "PCSX2/inis/PCSX2.ini")
         if not ini.exists():
             ini = HOME / ".config/PCSX2/inis/PCSX2.ini"
-        base = ini.parent.parent
+        # A folder named relative to the profile is still PCSX2's own folder
+        base = HOME / ".var/app/net.pcsx2.PCSX2/config/PCSX2"
     return ini, folder(conf_value(ini, "MemoryCards"), base, "memcards")
+
+
+# Couch games run on the suite's settings profile when there is one, so its save folders are the ones that sync
+def settings(app, rel, fallback=None):
+    profile = HOME / PROFILE.format(app) / rel
+    return profile if profile.exists() else fallback or HOME / ".var/app" / app / "config" / rel
 
 
 def linux_sets():
@@ -112,20 +122,40 @@ def linux_sets():
         (
             "melonds",
             folder(
-                conf_value(var / "net.kuribo64.melonDS/config/melonDS/melonDS.toml", "SaveFilePath"),
+                conf_value(settings("net.kuribo64.melonDS", "melonDS/melonDS.toml"), "SaveFilePath"),
                 HOME,
                 str(HOME / "Emulation/saves/melonds/saves"),
             ),
             ["*.sav"],
             [],
         ),
-        ("azahar", folder(conf_value(HOME / ".config/azahar-emu/qt-config.ini", "sdmc_directory"), azahar, "sdmc"), *AZAHAR),
+        (
+            "azahar",
+            folder(
+                conf_value(
+                    settings("org.azahar_emu.Azahar", "azahar-emu/qt-config.ini", HOME / ".config/azahar-emu/qt-config.ini"), "sdmc_directory"
+                ),
+                azahar,
+                "sdmc",
+            ),
+            *AZAHAR,
+        ),
         (
             "cemu",
-            folder(xml_value(HOME / ".config/Cemu/settings.xml", "mlc_path"), HOME, str(HOME / "Emulation/roms/wiiu/mlc01")) / "usr/save",
+            folder(
+                xml_value(settings("info.cemu.Cemu", "Cemu/settings.xml", HOME / ".config/Cemu/settings.xml"), "mlc_path"),
+                HOME,
+                str(HOME / "Emulation/roms/wiiu/mlc01"),
+            )
+            / "usr/save",
             *CEMU,
         ),
-        ("retroarch", folder(conf_value(retroarch / "retroarch.cfg", "savefile_directory"), retroarch, "saves"), ["**"], []),
+        (
+            "retroarch",
+            folder(conf_value(settings("org.libretro.RetroArch", "retroarch/retroarch.cfg"), "savefile_directory"), retroarch, "saves"),
+            ["**"],
+            [],
+        ),
     ]
 
 
@@ -133,6 +163,8 @@ def windows_sets():
     import emulator_settings as es
     from steam_games import find_exe
 
+    # The tray runs for days and programs come and go meanwhile, so each sync looks for them again
+    find_exe.cache_clear()
     dolphin = es.dolphin_dir()
     melonds_exe = find_exe("melonDS.exe")
     melonds = conf_value(es.melonds_toml(melonds_exe), "SaveFilePath") if melonds_exe else ""
@@ -140,17 +172,21 @@ def windows_sets():
     azahar = conf_value(azahar_ini, "sdmc_directory") if conf_value(azahar_ini, "use_custom_storage") == "true" else ""
     cemu_exe = find_exe("Cemu.exe")
     cemu = es.cemu_dir(cemu_exe) if cemu_exe else LOCALAPPDATA / "Cemu"
-    cfg = es.RETROARCH / "retroarch.cfg"
-    return [
-        ("dolphin-gc", dolphin / "GC", *DOLPHIN_GC),
-        ("dolphin-wii", dolphin / "Wii", *DOLPHIN_WII),
-        ("pcsx2", pcsx2_paths()[1], *PCSX2),
+    retroarch = es.retroarch_dir()
+    cfg = retroarch / "retroarch.cfg"
+    sets = [
+        ("Dolphin.exe", ("dolphin-gc", dolphin / "GC", *DOLPHIN_GC)),
+        ("Dolphin.exe", ("dolphin-wii", dolphin / "Wii", *DOLPHIN_WII)),
+        ("pcsx2-qt.exe", ("pcsx2", pcsx2_paths()[1], *PCSX2)),
         # Without a save folder melonDS keeps each save next to its game, which is the local ROM link folder
-        ("melonds", folder(melonds, HOME, str(HOME / "Emulation/roms/nds")), ["*.sav"], []),
-        ("azahar", folder(azahar, azahar_ini.parent.parent, "sdmc"), *AZAHAR),
-        ("cemu", folder(xml_value(cemu / "settings.xml", "mlc_path"), cemu, "mlc01") / "usr/save", *CEMU),
-        ("retroarch", folder(conf_value(cfg, "savefile_directory"), es.RETROARCH, "saves"), ["**"], []),
+        ("melonDS.exe", ("melonds", folder(melonds, HOME, str(HOME / "Emulation/roms/nds")), ["*.sav"], [])),
+        ("azahar.exe", ("azahar", folder(azahar, azahar_ini.parent.parent, "sdmc"), *AZAHAR)),
+        ("Cemu.exe", ("cemu", folder(xml_value(cemu / "settings.xml", "mlc_path"), cemu, "mlc01") / "usr/save", *CEMU)),
+        ("retroarch.exe", ("retroarch", folder(conf_value(cfg, "savefile_directory"), retroarch, "saves"), ["**"], [])),
     ]
+    # Saves only go where an emulator is installed. On 20 November 2026 a sync brought RetroArch saves back into
+    # C:\RetroArch-Win64 minutes after the owner uninstalled that RetroArch, recreating the folder they had removed
+    return [entry for exe, entry in sets if find_exe(exe)]
 
 
 def save_sets():
@@ -292,7 +328,7 @@ def copy(src, dest):
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + TMP)
     shutil.copy2(src, tmp)
-    os.replace(tmp, dest)
+    durable_replace(tmp, dest)
 
 
 # A rename where it can be one, else a whole copy before the original goes
@@ -314,11 +350,25 @@ def backup(path, key, when):
         copy(path, BACKUPS / when / key)
 
 
+# Old backups go by age, except each save's newest few, so a problem noticed months later still has something to restore
 def prune_backups():
     cutoff = time.time() - BACKUP_DAYS * 86400
-    for d in BACKUPS.glob("*"):
-        if d.is_dir() and d.stat().st_mtime < cutoff:
-            shutil.rmtree(d, ignore_errors=True)
+    runs = [(d, d.stat().st_mtime) for d in sorted(BACKUPS.glob("*"), reverse=True) if d.is_dir()]
+    copies = {}
+    for d, changed in runs:
+        for f in d.rglob("*"):
+            if f.is_file():
+                copies.setdefault(f.relative_to(d), []).append((f, changed))
+    for versions in copies.values():
+        for f, changed in versions[BACKUP_KEEP:]:
+            if changed < cutoff:
+                f.unlink(missing_ok=True)
+    for d, _ in runs:
+        for folder in sorted((p for p in d.rglob("*") if p.is_dir()), reverse=True):
+            if not any(folder.iterdir()):
+                folder.rmdir()
+        if not any(d.iterdir()):
+            d.rmdir()
 
 
 # The share counts only when it is really mounted or linked, so saves never land in an empty local folder of the same name
@@ -396,7 +446,7 @@ def switch(old, new, report):
     write_owner(journal["to"])
     journal_path.unlink(missing_ok=True)
     report["switched"] = [journal["from"], journal["to"]]
-    log(f"switched the saves on this machine from Steam account {journal['from']} to {journal['to']}")
+    log(f"switched the saves on this PC from Steam account {journal['from']} to {journal['to']}")
     if journal["to"] != new:
         switch(journal["to"], new, report)
 
@@ -445,6 +495,9 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
         key = f"{name}/{rel}"
         if key in conflicts:
             continue
+        # A card file kept on this PC stands where the share's folder card would land
+        if name == "pcsx2" and (root / rel.split("/")[0]).is_file():
+            continue
         try:
             here = digest(local[rel], lcache, key) if rel in local else None
         except OSError as e:
@@ -486,7 +539,8 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
 
 
 # PCSX2 card files become folder cards first, so two machines' PS2 saves merge per game instead of one card winning
-def convert_cards(report):
+# A card that already holds saves may be someone's only copy, so only the convert-cards command changes it
+def convert_cards(report, with_saves=False):
     import ps2_cards
 
     ini, cards = pcsx2_paths()
@@ -495,10 +549,51 @@ def convert_cards(report):
         return
     for card in targets:
         try:
+            if not with_saves and not ps2_cards.is_blank(card.read_bytes()):
+                log(f"left the PCSX2 card {card.name} as it is, since it holds saves. Its saves don't sync until save_sync.py convert-cards is run")
+                continue
             saves = ps2_cards.convert(card)
             log(f"turned the PCSX2 card {card.name} into a folder card with {saves} saves, the old card is {card.name}{ps2_cards.BACKUP}")
         except (ps2_cards.CardError, OSError) as e:
             note(report, "errors", f"pcsx2/{card.name}: left as a card file, since {e}")
+
+
+def retroarch_cfg():
+    if WINDOWS:
+        import emulator_settings as es
+
+        return es.retroarch_dir() / "retroarch.cfg"
+    return settings("org.libretro.RetroArch", "retroarch/retroarch.cfg")
+
+
+# A RetroArch that sorts saves into core folders hands this one saves like Snes9x/Game.srm, which it never reads when it
+# keeps saves in one folder. Each is copied up unless that name is taken, so a save already in use is never replaced
+def gather_retroarch_saves(report):
+    root = next((Path(s[1]) for s in save_sets() if s[0] == "retroarch"), None)
+    if root is None or not root.is_dir():
+        return
+    cfg = retroarch_cfg()
+    if any(conf_value(cfg, k) != "false" for k in ("sort_savefiles_enable", "sort_savefiles_by_content_enable")):
+        return
+    if emulator_running(("retroarch",)):
+        return
+    found = {}
+    for save in sorted(root.glob("*/*.srm")):
+        if save.is_file() and not save.is_symlink():
+            found.setdefault(save.name, []).append(save)
+    for name, saves in found.items():
+        dest = root / name
+        try:
+            if dest.exists():
+                if any(not filecmp.cmp(s, dest, shallow=False) for s in saves):
+                    log(f"left retroarch/{name} as it is, and a different copy stays in {', '.join(s.parent.name for s in saves)}")
+            elif any(not filecmp.cmp(s, saves[0], shallow=False) for s in saves[1:]):
+                log(f"retroarch/{name} differs between {', '.join(s.parent.name for s in saves)}, so none was copied up")
+            else:
+                copy(saves[0], dest)
+                log(f"copied retroarch/{saves[0].parent.name}/{name} to where this RetroArch reads it")
+        except OSError as e:
+            note(report, "errors", f"retroarch/{name}: {e}")
 
 
 # The logged in account syncs the emulator folders, and every stashed account syncs its stash
@@ -539,7 +634,7 @@ def sync(timeout=15, only=None):
     owner = read_owner()
     active = steam_account() or owner
     if active is None:
-        log("no Steam account has logged in on this machine, so nothing synced")
+        log("no Steam account has signed in on this PC, so nothing synced")
         report["errors"].append("no Steam account")
         return report
     name = steam_users().get(active, {}).get("name")
@@ -552,6 +647,8 @@ def sync(timeout=15, only=None):
     report["account"] = active
     if not only or "pcsx2" in only:
         convert_cards(report)
+    if not only or "retroarch" in only:
+        gather_retroarch_saves(report)
     online = reachable(timeout)
     report["offline"] = not online
     sets = [s for s in save_sets() if not only or s[0] in only]
@@ -766,7 +863,7 @@ def resolve(key, keep):
     copy_path.unlink(missing_ok=True)
     del state["conflicts"][key]
     save_state(acct, state)
-    log(f"resolved {key} keeping {'this machine' if keep == 'here' else 'the shared copy'}")
+    log(f"resolved {key} keeping {'this PC' if keep == 'here' else 'the shared copy'}")
     return True
 
 
@@ -827,6 +924,17 @@ def main(argv):
             }
         else:
             report = run_locked(wait=60, timeout=30)
+    elif cmd == "convert-cards":
+        report = {"errors": []}
+        if playing() or emulator_running():
+            report["errors"].append("Close the game first, since its saves are open while it runs")
+        elif not locked(60):
+            report["errors"].append("A save sync is running, so try again when it ends")
+        else:
+            try:
+                convert_cards(report, with_saves=True)
+            finally:
+                LOCK.unlink(missing_ok=True)
     elif cmd == "status":
         print(json.dumps(status(), indent=1))
         return 0
@@ -834,7 +942,7 @@ def main(argv):
         keys = list(status()["conflicts"]) if cmd == "resolve-all" else argv[1:-1]
         return 0 if all(resolve(k, argv[-1]) for k in keys) else 1
     else:
-        print(__doc__ or "usage: save_sync.py before-game|after-game|background|sync|status|resolve KEY here|shared", file=sys.stderr)
+        print(__doc__ or "usage: save_sync.py before-game|after-game|background|sync|convert-cards|status|resolve KEY here|shared", file=sys.stderr)
         return 2
     if report:
         print(json.dumps(report))

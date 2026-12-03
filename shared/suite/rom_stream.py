@@ -30,9 +30,9 @@ STATUS = SHARE / "rom-stream-status.json"
 CHUNK = 1 << 20
 # The copy holds off this long at most while the game waits on the network so it never starves
 YIELD_SECONDS = 2
-# A game counts as played once this much of it was read or it stayed open this long
+# A game counts as played once this much of it was read while it stayed open. Time open proves nothing, since Cemu's game
+# list scan holds every file of a Wii U game open while it reads a few small ones
 START_BYTES = 16 << 20
-START_SECONDS = 15
 # An unfinished copy is deleted this long after the game's last file closed, which covers an emulator reopening it
 IDLE_SECONDS = 120
 # Never copy a game that would leave less free space than this
@@ -396,7 +396,7 @@ class Stream:
             game.opens += 1
             fh = self.next_fh
             self.next_fh += 1
-            self.handles[fh] = [rel, fd, game, time.time()]
+            self.handles[fh] = [rel, fd, game]
         return fh
 
     def copied(self, rel):
@@ -404,11 +404,11 @@ class Stream:
         c = game and game.copies.get(rel)
         return bool(c and c.left == 0)
 
-    # A game list scan opens a game for a moment and reads a few KB, while playing keeps it open and reads far more
+    # A game list scan reads a little of a game, while playing reads far more
     def read(self, path, size, offset, fh):
-        rel, fd, game, opened = self.handles[fh]
+        rel, fd, game = self.handles[fh]
         game.read += size
-        if not game.started and (game.read > START_BYTES or time.time() - opened > START_SECONDS):
+        if not game.started and game.read > START_BYTES:
             self.start(game)
         c = game.copies.get(rel)
         if c and c.has(offset, size):
@@ -445,7 +445,7 @@ class Stream:
                 time.sleep(1)
 
     def release(self, path, fh):
-        rel, fd, game, _ = self.handles.pop(fh)
+        rel, fd, game = self.handles.pop(fh)
         if fd is not None:
             try:
                 os.close(fd)
@@ -456,6 +456,9 @@ class Stream:
             closed = game.opens <= 0
             if closed:
                 game.last_close = time.time()
+                # Each launch scans the game list again, and those small reads must not add up to playing
+                if not game.started:
+                    game.read = 0
         if closed and game.done:
             with contextlib.suppress(OSError):
                 os.utime(game.dir / MANIFEST)

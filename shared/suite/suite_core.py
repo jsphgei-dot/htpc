@@ -8,9 +8,11 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,13 +20,20 @@ import restart
 from suite_common import (
     CONFIG,
     HOME,
+    KIOSK_DATA,
+    KIOSK_DIR,
+    KIOSK_OLD_DATA,
+    KIOSK_OLD_DIR,
     LOCALAPPDATA,
     NO_WINDOW,
+    PROFILE,
+    PROGRAM_DATA,
     SHARE,
     WINDOWS,
     download,
     fetch_json,
     installed_flatpaks,
+    kiosk_data_option,
     read_json,
     read_link,
     which,
@@ -39,6 +48,12 @@ LEDGER = SHARE / "ledger.json"
 HELPER = str(SHARE / "htpc-suite-helper.ps1") if WINDOWS else "/usr/local/libexec/htpc-suite-helper"
 BACKUP = ".htpc-suite.bak"
 FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+# The suite's own Flatpak installation, which the root helper sets up, so the suite never updates, overrides or removes
+# a copy the owner installs (TODO.md, Keep the suite separable)
+SUITE_FLATPAK = "--installation=htpc-suite"
+SUITE_FLATPAK_CONF = Path("/etc/flatpak/installations.d/htpc-suite.conf")
+# The folder access each program in it gets, passed by htpc-emu on every launch instead of a lasting override
+FLATPAK_ACCESS = SHARE / "flatpak-access"
 BIOS_NOTE = "Needs USB wake from sleep (S3) turned on in your PC's firmware settings (BIOS or UEFI)"
 EMUDECK_NOTE = "Needs EmuDeck for its launchers in ~/Emulation/tools/launchers"
 HOOK_LINE = '[ -f "$HOME/.config/EmuDeck/htpc-couch.sh" ] && . "$HOME/.config/EmuDeck/htpc-couch.sh"  # htpc-suite'
@@ -99,6 +114,24 @@ class Spec:
     dest: str = ""
     command: str = ""
     stamp: tuple = ()
+    # A program's portable mode: the marker file that turns it on ("" when the data folder itself is the marker), the
+    # folder next to the exe it then keeps its data in, which the suite links to its own data folder so updates never
+    # touch it, and optionally the text the marker holds. A tuple of folders instead links each one to a folder of the
+    # same name in the data folder, for programs that keep their data in several folders next to the exe
+    portable: tuple = ()
+    # Data files a program keeps next to its exe, carried from the old copy to the new one on update and kept in the
+    # data folder while the program is off
+    keep: tuple = ()
+    # The winget package an older suite installed this program as, removed once the suite's own copy is in place if the
+    # suite installed it, and never touched if the owner had it first
+    legacy_winget: str = ""
+    # Where an older suite installed this program, moved from on the next update
+    legacy: str = ""
+    # Where a release kind finds its latest release (a key of RELEASE_SOURCES) and the program's exe in it
+    source: str = "dolphin"
+    exe: str = ""
+    # The release publishes a .sha256 file beside each download, which the download has to match
+    checksum: bool = False
 
 
 @dataclass(frozen=True)
@@ -121,6 +154,16 @@ class Component:
     def program(self):
         return self.group == "Programs"
 
+    # What the suite window shows under the description
+    @property
+    def full_note(self):
+        own = (
+            f"HTPC Suite runs its own copy, so one you install yourself is never updated or removed. Both use the data in ~/.var/app/{self.spec.target}."
+            if self.spec and self.spec.kind == "flatpak"
+            else ""
+        )
+        return " ".join(n for n in (self.note, own) if n)
+
     @property
     def params(self):
         return [p for p in self.spec.params if p.wanted()]
@@ -138,40 +181,74 @@ def winget(app):
     return Spec("winget", app)
 
 
+# The folders a portable RetroArch keeps what it makes and downloads in. Its own folders (assets, autoconfig, info,
+# shaders, overlays, database) come with each release instead
+RETROARCH_DATA = ("saves", "states", "system", "cores", "config", "playlists", "thumbnails", "remaps", "screenshots", "downloads")
+
+
+# The suite's own portable copy of an emulator on Windows, from the project's GitHub releases, kept apart from any copy
+# the owner installs and replacing the winget copy older suites installed (TODO.md, Keep the suite separable)
+def own_copy(key, repo, asset, portable, exe="", legacy_winget="", source="github", keep=(), checksum=False):
+    return Spec(
+        "release",
+        repo,
+        source=source,
+        asset=asset,
+        dest=f"{{share}}/programs/{key}",
+        portable=portable,
+        exe=exe,
+        keep=keep,
+        legacy_winget=legacy_winget,
+        checksum=checksum,
+    )
+
+
 DOLPHIN = ".var/app/org.DolphinEmu.dolphin-emu/config/dolphin-emu"
 RETROARCH = ".var/app/org.libretro.RetroArch/config/retroarch"
+# Couch settings go in each emulator's own profile, so they never change the configs the owner uses on the desktop.
+# Saves, BIOS and cores stay in the shared folders the settings name
+DOLPHIN_PROFILE = PROFILE.format("org.DolphinEmu.dolphin-emu") + "/dolphin-emu"
+RETROARCH_PROFILE = PROFILE.format("org.libretro.RetroArch") + "/retroarch"
+CEMU_PROFILE = PROFILE.format("info.cemu.Cemu") + "/Cemu"
 # The bezels the RetroArch settings point at come from EmuDeck's RetroArch setup, which keeps its own copy of them
 EMUDECK_OVERLAYS = ".config/EmuDeck/backend/configs/org.libretro.RetroArch/config/retroarch/overlays/pegasus"
 SETTINGS_FILES = (
-    ("Dolphin.ini", f"{DOLPHIN}/Dolphin.ini", 0o644),
-    ("GCPadNew.ini", f"{DOLPHIN}/GCPadNew.ini", 0o644),
-    ("Hotkeys.ini", f"{DOLPHIN}/Hotkeys.ini", 0o644),
-    ("WiimoteNew.ini", f"{DOLPHIN}/WiimoteNew.ini", 0o644),
-    ("melonDS.toml", ".var/app/net.kuribo64.melonDS/config/melonDS/melonDS.toml", 0o644),
-    ("PCSX2.ini", ".var/app/net.pcsx2.PCSX2/config/PCSX2/inis/PCSX2.ini", 0o600),
-    ("qt-config.ini", ".config/azahar-emu/qt-config.ini", 0o644),
-    ("settings.xml", ".config/Cemu/settings.xml", 0o644),
-    ("controller0.xml", ".config/Cemu/controllerProfiles/controller0.xml", 0o644),
+    ("Dolphin.ini", f"{DOLPHIN_PROFILE}/Dolphin.ini", 0o644),
+    ("GCPadNew.ini", f"{DOLPHIN_PROFILE}/GCPadNew.ini", 0o644),
+    ("Hotkeys.ini", f"{DOLPHIN_PROFILE}/Hotkeys.ini", 0o644),
+    ("WiimoteNew.ini", f"{DOLPHIN_PROFILE}/WiimoteNew.ini", 0o644),
+    ("melonDS.toml", f"{PROFILE.format('net.kuribo64.melonDS')}/melonDS/melonDS.toml", 0o644),
+    ("PCSX2.ini", f"{PROFILE.format('net.pcsx2.PCSX2')}/PCSX2/inis/PCSX2.ini", 0o600),
+    ("qt-config.ini", f"{PROFILE.format('org.azahar_emu.Azahar')}/azahar-emu/qt-config.ini", 0o644),
+    ("settings.xml", f"{CEMU_PROFILE}/settings.xml", 0o644),
+    ("controller0.xml", f"{CEMU_PROFILE}/controllerProfiles/controller0.xml", 0o644),
     # Full screen with the bezels on the black bars, tuned by hand on the laptop past EmuDeck's own setup
-    ("retroarch.cfg", f"{RETROARCH}/retroarch.cfg", 0o644),
-    ("retroarch-snes.cfg", f"{RETROARCH}/config/Snes9x/snes.cfg", 0o644),
-    ("retroarch-snesna.cfg", f"{RETROARCH}/config/Snes9x/snesna.cfg", 0o644),
-    ("retroarch-nes.cfg", f"{RETROARCH}/config/Mesen/nes.cfg", 0o644),
-    ("retroarch-gba.cfg", f"{RETROARCH}/config/mGBA/gba.cfg", 0o644),
-    ("retroarch-n64.cfg", f"{RETROARCH}/config/Mupen64Plus-Next/n64.cfg", 0o644),
-    ("Snes9x.opt", f"{RETROARCH}/config/Snes9x/Snes9x.opt", 0o644),
-    ("Mesen.opt", f"{RETROARCH}/config/Mesen/Mesen.opt", 0o644),
-    ("mGBA.opt", f"{RETROARCH}/config/mGBA/mGBA.opt", 0o644),
-    ("Mupen64Plus-Next.opt", f"{RETROARCH}/config/Mupen64Plus-Next/Mupen64Plus-Next.opt", 0o644),
+    ("retroarch.cfg", f"{RETROARCH_PROFILE}/retroarch.cfg", 0o644),
+    ("retroarch-snes.cfg", f"{RETROARCH_PROFILE}/config/Snes9x/snes.cfg", 0o644),
+    ("retroarch-snesna.cfg", f"{RETROARCH_PROFILE}/config/Snes9x/snesna.cfg", 0o644),
+    ("retroarch-nes.cfg", f"{RETROARCH_PROFILE}/config/Mesen/nes.cfg", 0o644),
+    ("retroarch-gba.cfg", f"{RETROARCH_PROFILE}/config/mGBA/gba.cfg", 0o644),
+    ("retroarch-n64.cfg", f"{RETROARCH_PROFILE}/config/Mupen64Plus-Next/n64.cfg", 0o644),
+    ("Snes9x.opt", f"{RETROARCH_PROFILE}/config/Snes9x/Snes9x.opt", 0o644),
+    ("Mesen.opt", f"{RETROARCH_PROFILE}/config/Mesen/Mesen.opt", 0o644),
+    ("mGBA.opt", f"{RETROARCH_PROFILE}/config/mGBA/mGBA.opt", 0o644),
+    ("Mupen64Plus-Next.opt", f"{RETROARCH_PROFILE}/config/Mupen64Plus-Next/Mupen64Plus-Next.opt", 0o644),
     # Core overrides that read the pad through SDL so Steam hides the real controller behind its virtual one
-    ("retroarch-core.cfg", f"{RETROARCH}/config/Mesen/Mesen.cfg", 0o644),
-    ("retroarch-core.cfg", f"{RETROARCH}/config/Snes9x/Snes9x.cfg", 0o644),
-    ("retroarch-core.cfg", f"{RETROARCH}/config/Mupen64Plus-Next/Mupen64Plus-Next.cfg", 0o644),
-    ("retroarch-core.cfg", f"{RETROARCH}/config/mGBA/mGBA.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH_PROFILE}/config/Mesen/Mesen.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH_PROFILE}/config/Snes9x/Snes9x.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH_PROFILE}/config/Mupen64Plus-Next/Mupen64Plus-Next.cfg", 0o644),
+    ("retroarch-core.cfg", f"{RETROARCH_PROFILE}/config/mGBA/mGBA.cfg", 0o644),
     (None, "Applications/pcsx2-Qt.AppImage", 0o755),
     (None, "Applications/azahar.AppImage", 0o755),
     (None, "Applications/Cemu.AppImage", 0o755),
 )
+# Where an older suite placed each settings file, in the configs the owner uses. Azahar and Cemu read ~/.config itself
+HOST_CONFIG = (PROFILE.format("org.azahar_emu.Azahar"), PROFILE.format("info.cemu.Cemu"))
+OLD_SETTINGS = {
+    rel: next((rel.replace(p, ".config") for p in HOST_CONFIG if rel.startswith(p)), rel.replace("/htpc/config/", "/config/"))
+    for _, rel, _ in SETTINGS_FILES
+    if "/htpc/config/" in rel
+}
 # The program each settings file belongs to, since a running emulator writes its settings back over a merge, and
 # every other one is RetroArch's
 SETTINGS_EMULATOR = {
@@ -221,7 +298,7 @@ COMPONENTS = [
         if WINDOWS
         else "Comes with Bazzite. Fedora gets it from RPM Fusion and Linux Mint from its own packages. "
         "Flatpak Steam can't see emulators outside its sandbox, so your controller layouts don't reach them. "
-        "Update replaces it with native Steam and moves your games and sign-in over.",
+        "Update replaces it with native Steam and moves your games and account over.",
         tools=(("/usr/lib/udev/rules.d/60-steam-input.rules", "steam-devices"),),
     ),
     Component(
@@ -238,7 +315,7 @@ COMPONENTS = [
         "Emulator launchers and folders that the Linux game parts build on",
         "Programs",
         Spec("emudeck", "https://api.github.com/repos/EmuDeck/emudeck-electron/releases/latest", dest="Applications/EmuDeck.AppImage"),
-        note="Linux only. Opens EmuDeck's own setup for you to click through. Select Internal storage and the Highest "
+        note="Linux only. Opens EmuDeck's own setup. Select Internal storage and the Highest "
         "integration, but close Steam ROM Manager without saving, since Steam game shortcuts adds the games. "
         "Then turn on Emulator settings for the tuned configs.",
     ),
@@ -248,7 +325,15 @@ COMPONENTS = [
         "Jellyfin client built for controllers",
         "Programs",
         Spec("flatpak", "fun.dragonfly.switchfin"),
-        winget("dragonflylee.switchfin"),
+        # The suite's own copy of the program. Switchfin has no portable mode and always keeps its settings in
+        # %LOCALAPPDATA%\Switchfin, so that one folder is the one thing it can't keep apart (TODO.md)
+        own_copy(
+            "switchfin", "dragonflylee/switchfin", r"Switchfin-windows-x64\.zip", (), exe="Switchfin.exe", legacy_winget="dragonflylee.switchfin"
+        ),
+        note="On Windows its settings and Jellyfin account are kept in %LOCALAPPDATA%\\Switchfin, which a Switchfin you install "
+        "yourself shares, since Switchfin has no portable mode."
+        if WINDOWS
+        else "",
     ),
     Component(
         "retroarch",
@@ -256,7 +341,18 @@ COMPONENTS = [
         "NES, SNES, N64 and Game Boy Advance cores",
         "Programs",
         flatpak("org.libretro.RetroArch", *XWAYLAND),
-        winget("Libretro.RetroArch"),
+        # RetroArch uses the retroarch.cfg next to its exe, or one in %APPDATA% when that is missing, so the suite's copy
+        # always keeps its own cfg there and links the folders it fills to the suite's data folder
+        own_copy(
+            "retroarch",
+            "libretro/RetroArch",
+            "RetroArch.7z",
+            ("", RETROARCH_DATA),
+            exe="retroarch.exe",
+            legacy_winget="Libretro.RetroArch",
+            source="retroarch",
+            keep=("retroarch.cfg",),
+        ),
     ),
     # winget only has Dolphin 5.0 from 2016 and its download is gone, so Windows takes Dolphin's own releases
     Component(
@@ -265,7 +361,15 @@ COMPONENTS = [
         "GameCube and Wii",
         "Programs",
         flatpak("org.DolphinEmu.dolphin-emu"),
-        Spec("release", "https://dolphin-emu.org/update/latest/beta/", asset="Windows x64", dest="{localappdata}/Programs/Dolphin-x64"),
+        # The suite's own portable Dolphin, so it never shares settings or saves with a Dolphin the owner runs
+        Spec(
+            "release",
+            "https://dolphin-emu.org/update/latest/beta/",
+            asset="Windows x64",
+            dest="{share}/programs/dolphin",
+            portable=("portable.txt", "User"),
+            legacy="{localappdata}/Programs/Dolphin-x64",
+        ),
     ),
     Component(
         "melonds",
@@ -273,7 +377,15 @@ COMPONENTS = [
         "Nintendo DS",
         "Programs",
         flatpak("net.kuribo64.melonDS", *XWAYLAND),
-        winget("melonDS.melonDS"),
+        # The official build is portable, and a portable folder next to the exe holds all of its data
+        own_copy(
+            "melonds",
+            "melonDS-emu/melonDS",
+            r"melonDS-[\w.]+-windows-x86_64\.zip",
+            ("", "portable"),
+            exe="melonDS.exe",
+            legacy_winget="melonDS.melonDS",
+        ),
     ),
     Component(
         "azahar",
@@ -281,7 +393,8 @@ COMPONENTS = [
         "Nintendo 3DS",
         "Programs",
         flatpak("org.azahar_emu.Azahar", "--filesystem=xdg-config/azahar-emu", "--filesystem=xdg-data/azahar-emu", *XWAYLAND),
-        winget("AzaharEmu.Azahar"),
+        # A user folder next to the exe holds all of its data. Azahar's own README suggests the MXE build
+        own_copy("azahar", "azahar-emu/azahar", r"azahar-windows-mxe-[\w.]+\.zip", ("", "user"), exe="azahar.exe", legacy_winget="AzaharEmu.Azahar"),
     ),
     Component(
         "pcsx2",
@@ -289,7 +402,15 @@ COMPONENTS = [
         "PlayStation 2",
         "Programs",
         flatpak("net.pcsx2.PCSX2", "--nofilesystem=xdg-config/PCSX2", *XWAYLAND),
-        winget("PCSX2Team.PCSX2"),
+        # portable.txt turns portable mode on and names the folder next to the exe that holds all of its data
+        own_copy(
+            "pcsx2",
+            "PCSX2/pcsx2",
+            r"pcsx2-v[\w.]+-windows-x64-Qt\.7z",
+            ("portable.txt", "data", "data"),
+            exe="pcsx2-qt.exe",
+            legacy_winget="PCSX2Team.PCSX2",
+        ),
     ),
     Component(
         "cemu",
@@ -297,7 +418,8 @@ COMPONENTS = [
         "Wii U",
         "Programs",
         flatpak("info.cemu.Cemu", "--filesystem=xdg-config/Cemu", "--filesystem=xdg-data/Cemu", "--filesystem=xdg-cache/Cemu", *XWAYLAND),
-        winget("Cemu.Cemu"),
+        # A portable folder next to the exe holds all of its data
+        own_copy("cemu", "cemu-project/Cemu", r"cemu-[\w.]+-windows-x64\.zip", ("", "portable"), exe="Cemu.exe", legacy_winget="Cemu.Cemu"),
     ),
     Component(
         "vigembus",
@@ -316,7 +438,7 @@ COMPONENTS = [
         "Games",
         Spec("rom-share-mount", params=SHARE_PARAMS),
         Spec("rom-share-link", params=SHARE_PARAMS),
-        note="Asks for the server, share name and sign-in details" + (", and needs Developer Mode for the folder link" if WINDOWS else ""),
+        note="Asks for the server, share name, user name and password" + (", and needs Developer Mode for the folder link" if WINDOWS else ""),
         tools=(("mount.cifs", "cifs-utils"),),
     ),
     Component(
@@ -351,11 +473,11 @@ COMPONENTS = [
     Component(
         "rom-keep",
         "Keep games on this PC",
-        "Copies the games you pick from the shared folder to this PC, so they play without the network. The rest still play from the shared folder.",
+        "Copies the games you select from the shared folder to this PC, so they play without the network. The rest still play from the shared folder.",
         "Games",
         None,
         Spec("rom-keep"),
-        note="Windows only. A picked game is copied straight away, which needs the network for a while, and is copied again "
+        note="Windows only. A selected game is copied straight away, which needs the network for a while, and is copied again "
         "if it changes on the shared folder. Copies go in ~/Emulation/roms-kept.",
     ),
     Component(
@@ -379,7 +501,9 @@ COMPONENTS = [
             "Sets Steam Input controllers as players 1 to 4 (1 and 2 on PS2), full screen and no first-run prompts. Only "
             "those settings change, and turning it off restores what they were."
             if WINDOWS
-            else "Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so their flatpaks run"
+            else "Couch games get their own settings in each emulator's ~/.var/app/<app>/htpc folder, so the settings you use on "
+            "the desktop never change, and a setting changed on the desktop doesn't reach the couch. Turning it off deletes those folders. Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so "
+            "their flatpaks run"
         ),
     ),
     Component(
@@ -433,7 +557,7 @@ COMPONENTS = [
     ),
     Component(
         "l3r3-quit",
-        "L3 + R3 quit",
+        "L3 + R3 close",
         "Pressing both sticks closes the focused window",
         "System",
         Spec("user-unit", "l3r3-quit.service"),
@@ -441,7 +565,7 @@ COMPONENTS = [
     ),
     Component(
         "steam-autostart",
-        "Steam Big Picture at login",
+        "Steam Big Picture at sign in",
         "Starts Steam straight into Big Picture",
         "System",
         Spec("user-files", files=(("steam.desktop", ".config/autostart/steam.desktop", 0o644),)),
@@ -463,7 +587,7 @@ COMPONENTS = [
         "System",
         Spec("remote-play-off"),
         Spec("remote-play-off"),
-        note="Applies to every Steam account here, including ones that log in later. Steam closes for a moment while it's "
+        note="Applies to every Steam account here, including ones that sign in later. Steam closes for a moment while it's "
         "changed, and this PC can't be streamed to a phone or Steam Link while it's on",
     ),
     Component(
@@ -494,8 +618,9 @@ COMPONENTS = [
                 ("youtube-tv-kiosk.desktop", ".local/share/applications/youtube-tv-kiosk.desktop", 0o644),
             ),
         ),
-        Spec("kiosk", files=(("youtube-tv-kiosk", "{localappdata}/Programs/youtube-tv-kiosk", 0o755),)),
-        note="Needs Brave and AntiMicroX" + (", with Steam Input set to Forced Off for the shortcut" if WINDOWS else " from Flathub"),
+        Spec("kiosk", files=(("youtube-tv-kiosk", "{share}/programs/youtube-tv-kiosk", 0o755),)),
+        note="Needs Brave and AntiMicroX"
+        + (", with Steam Input set to Forced Off for the shortcut" if WINDOWS else " in the suite's own Flatpak installation"),
         needs=("Brave.Brave", "AntiMicroX.antimicrox") if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
     ),
     Component(
@@ -508,11 +633,11 @@ COMPONENTS = [
     ),
     Component(
         "autologin",
-        "Autologin",
+        "Automatic sign in",
         "Signs you in to the desktop at startup",
         "System",
         Spec("autologin", "/etc/plasmalogin.conf"),
-        note="Works with Plasma's login screen, SDDM and LightDM. GNOME's GDM is new and untested",
+        note="Works with the Plasma sign in screen, SDDM and LightDM. GNOME's GDM is new and untested",
     ),
     Component(
         "developer-mode",
@@ -543,6 +668,40 @@ COMPONENTS = [
 
 AVAILABLE = [c for c in COMPONENTS if c.spec]
 BY_KEY = {c.key: c for c in AVAILABLE}
+
+# Programs a part needs that the suite keeps its own portable copies of on Windows, by the winget id older suites used.
+# Each comes and goes with the part, and a winget copy is never upgraded or removed, since the owner may use it and the
+# suite never recorded whether it installed it
+OWN_NEEDS = (
+    {
+        "AntiMicroX.antimicrox": Component(
+            "antimicrox",
+            "AntiMicroX",
+            "Maps the controller to keys for the YouTube TV kiosk",
+            "Needs",
+            # The portable build always keeps its settings in an ini next to its exe
+            windows=own_copy(
+                "antimicrox",
+                "AntiMicroX/antimicrox",
+                r"antimicrox-[\w.]+-PortableWindows-AMD64\.zip",
+                (),
+                exe="bin/antimicrox.exe",
+                keep=("bin/antimicrox_settings.ini",),
+            ),
+        ),
+        # Brave's own zip build runs without installing and brings no updater. The kiosk gives it its own profile
+        # folder, so it never shares anything with the owner's Brave
+        "Brave.Brave": Component(
+            "brave",
+            "Brave",
+            "Runs the YouTube TV kiosk",
+            "Needs",
+            windows=own_copy("brave", "brave/brave-browser", r"brave-v[\d.]+-win32-x64\.zip", (), exe="brave.exe", checksum=True),
+        ),
+    }
+    if WINDOWS
+    else {}
+)
 SCRIPTS = [c for c in AVAILABLE if not c.program]
 GROUPS = [g for g in ("Programs", "Games", "System") if any(c.group == g for c in AVAILABLE)]
 
@@ -564,6 +723,8 @@ def check(cmd, what, ok=(), **kw):
 
 
 def dest_path(rel):
+    if rel.startswith("{share}"):
+        return Path(rel.replace("{share}", str(SHARE)))
     return Path(rel.replace("{localappdata}", str(LOCALAPPDATA))) if rel.startswith("{") else HOME / rel
 
 
@@ -587,8 +748,9 @@ def installed_winget():
     return {p["PackageIdentifier"] for s in data.get("Sources", []) for p in s.get("Packages", [])}
 
 
+# On Linux only the suite's own Flatpak installation counts, whatever the owner has installed
 def installed_packages():
-    return installed_winget() if WINDOWS else installed_flatpaks()
+    return installed_winget() if WINDOWS else installed_flatpaks(SUITE_FLATPAK)
 
 
 # winget has no machine readable upgrade list, so an id counts when it shows up as a whole word in the table
@@ -661,6 +823,7 @@ def set_state(c, enable, params=None, before=None):
         kind.enable(c, params or {})
     else:
         kind.disable(c)
+        remove_own_needs(c)
     if is_enabled(c) != enable:
         raise SuiteError("the change didn't take effect, so try again")
 
@@ -668,10 +831,15 @@ def set_state(c, enable, params=None, before=None):
 def missing_needs(c, installed=None):
     if not c.needs:
         return []
-    missing = sorted(set(c.needs) - (installed_packages() if installed is None else installed))
+    # The suite's own copy is what counts, whatever the owner has installed
+    own = [app for app in c.needs if app in OWN_NEEDS and not Release.installed(OWN_NEEDS[app])]
+    shared = [app for app in c.needs if app not in OWN_NEEDS]
+    if not shared:
+        return sorted(own)
+    missing = sorted(set(shared) - (installed_packages() if installed is None else installed))
     # winget export leaves out a program it can't match to a source ("Installed package is not available from any
     # source: Brave"), which made the kiosk look behind forever and its update fail. winget list has the last word
-    return [app for app in missing if not (WINDOWS and winget_listed(app))]
+    return sorted(own + [app for app in missing if not (WINDOWS and winget_listed(app))])
 
 
 def winget_listed(app):
@@ -699,8 +867,26 @@ def install_tools(c):
 
 def install_needs(c):
     for app in missing_needs(c):
-        (Winget if WINDOWS else Flatpak).install(app, app)
+        if app in OWN_NEEDS:
+            Release.enable(OWN_NEEDS[app], {})
+        elif WINDOWS:
+            Winget.install(app, app)
+        else:
+            Flatpak.install(app, app, SUITE_FLATPAK)
     install_tools(c)
+
+
+# The suite's own copies a part needs go with it, keeping their data like any own copy
+def remove_own_needs(c):
+    if not WINDOWS:
+        own = installed_flatpaks(SUITE_FLATPAK)
+        for app in set(c.needs) & own:
+            check(["flatpak", "uninstall", SUITE_FLATPAK, "-y", "--noninteractive", app], f"uninstalling {app}")
+        drop_empty_installation()
+        return
+    for app in c.needs:
+        if app in OWN_NEEDS and Release.state(OWN_NEEDS[app]):
+            Release.disable(OWN_NEEDS[app])
 
 
 def _owned():
@@ -790,6 +976,9 @@ class UserFiles(Kind):
             elif not enable and c.spec.settings and os.path.lexists(backup):
                 backup.rename(dest)
         _save_owned(owned)
+        if c.spec.settings and not enable:
+            for profile in {HOME / rel.split("/htpc/config/")[0] / "htpc" for _, rel, _ in c.spec.files if "/htpc/config/" in rel}:
+                shutil.rmtree(profile, ignore_errors=True)
         if c.spec.settings:
             _save_base(c, enable)
             if enable:
@@ -839,7 +1028,7 @@ def apply_bezels(force=False):
     if part is None or not UserFiles.state(part) or (bezels.is_default(prefs) and not force):
         return
     for core in bezels.ART:
-        for path in bezels.overrides(HOME / RETROARCH / "config" / core):
+        for path in bezels.overrides(HOME / RETROARCH_PROFILE / "config" / core):
             bezels.write_keys(path, bezels.wanted(core, prefs, f"~/{RETROARCH}/overlays/pegasus"))
 
 
@@ -882,6 +1071,7 @@ def file_targets(c):
 
 
 def refresh_user_files():
+    moved = move_kiosk()
     owned = _owned()
     for c in file_components():
         if c.spec.settings:
@@ -893,13 +1083,46 @@ def refresh_user_files():
             for src, dest, mode in _files(c)
             if src is not None and (str(dest) in owned or _same(src, dest) or on and not os.path.lexists(dest))
         ]
-        changed = any(not _same_tree(src, dest) for src, dest, _ in files)
+        # Only what changed is replaced, since Windows can't replace the files of an open kiosk that has no reason to
+        # close (BUG-32)
+        changed = [(src, dest, mode) for src, dest, mode in files if not _same_tree(src, dest)]
         with restart.restarting(file_targets(c) if changed else []):
-            for src, dest, mode in files:
+            for src, dest, mode in changed:
                 _remove(dest)
                 _copy(src, dest, mode)
-                owned.add(str(dest))
+        owned.update(str(dest) for _, dest, _ in files)
     _save_owned(owned)
+    # The kiosk's Start menu entry and Steam shortcut follow it to its new place and data folder
+    kiosk = BY_KEY.get("youtube-tv-kiosk")
+    if moved and kiosk and UserFiles.state(kiosk):
+        Kiosk.add_launcher(kiosk)
+        for problem in repoint_steam():
+            print(f"Couldn't update {problem}")
+
+
+# Moves the settings an older suite placed in the owner's configs into the suite's profiles, keeping what was changed
+# in them since, and gives the owner's configs back what they had before. A file the suite made where there was none
+# stays as it is, since it may be what the owner's desktop runs on now. Each file waits while its emulator runs
+def move_settings(owned):
+    import save_sync
+
+    if WINDOWS:
+        return owned
+    for src_name, rel, mode in SETTINGS_FILES:
+        old = HOME / OLD_SETTINGS.get(rel, rel)
+        if old == HOME / rel or str(old) not in owned or save_sync.emulator_running((SETTINGS_EMULATOR.get(src_name, "retroarch"),)):
+            continue
+        new = HOME / rel
+        if old.is_file() and not new.exists():
+            _copy(old, new, mode)
+        owned.add(str(new))
+        backup = Path(f"{old}{BACKUP}")
+        if os.path.lexists(backup):
+            _remove(old)
+            backup.rename(old)
+        owned.discard(str(old))
+        _save_owned(owned)
+    return owned
 
 
 # Brings a newer suite's settings into settings files that are on, keeping whatever people changed since
@@ -907,7 +1130,7 @@ def refresh_settings():
     import save_sync
     import settings_merge
 
-    owned = _owned()
+    owned = move_settings(_owned())
     for c in file_components():
         if not c.spec.settings:
             continue
@@ -964,7 +1187,10 @@ def refresh_settings():
 def place_launchers():
     for c in AVAILABLE:
         kind = KINDS[c.spec.kind]
-        if hasattr(kind, "launcher") and not kind.launcher(c).exists() and kind.state(c):
+        if not hasattr(kind, "launcher"):
+            continue
+        # The kiosk's entry names the Brave and AntiMicroX it runs, so it is written again in case they moved (BUG-33)
+        if (kind is Kiosk or not kind.launcher(c).exists()) and kind.state(c):
             try:
                 kind.add_launcher(c)
             except (SuiteError, OSError) as e:
@@ -1021,97 +1247,121 @@ class Package(Kind):
         return {c.key: c.spec.target in installed for c in components}
 
 
-# Updates are listed per installation, so each app is updated in the one it is installed in
+# The apps in the suite's own installation with an update. Updates of the owner's copies are theirs to take
 def flatpak_updates():
     if not shutil.which("flatpak"):
-        return {}
-    found = {}
-    for scope in ("--user", "--system"):
-        for app in run(["flatpak", "remote-ls", scope, "--updates", "--app", "--columns=application"]).stdout.split():
-            found.setdefault(app, scope)
-    return found
+        return set()
+    return set(run(["flatpak", "remote-ls", SUITE_FLATPAK, "--updates", "--app", "--columns=application"]).stdout.split())
 
 
-OVERRIDE_KEYS = {"filesystem": "filesystems", "socket": "sockets", "share": "shared", "device": "devices"}
+def access_file(spec):
+    return FLATPAK_ACCESS / spec.target
 
 
-# The override flags whose setting is not in the user override file yet
-def missing_overrides(spec):
-    if not spec.overrides:
-        return []
-    have = set()
-    for line in run(["flatpak", "override", "--user", "--show", spec.target]).stdout.splitlines():
-        key, _, values = line.partition("=")
-        have |= {(key, v) for v in values.split(";") if v}
-    wanted = {}
-    for flag in spec.overrides:
-        name, _, value = flag.lstrip("-").partition("=")
-        if name == "talk-name":
-            wanted[flag] = (value, "talk")
-            continue
-        if name.startswith("no"):
-            name, value = name[2:], "!" + value
-        wanted[flag] = (OVERRIDE_KEYS[name], value)
-    return [flag for flag, setting in wanted.items() if setting not in have and not covered(setting, have)]
+def access_text(spec):
+    return "".join(f"{flag}\n" for flag in spec.overrides)
 
 
-# Full host or home access a program already has also reaches the folders under home
-def covered(setting, have):
-    key, value = setting
-    if key != "filesystems" or value.startswith("!"):
+def access_current(spec):
+    try:
+        return access_file(spec).read_text() == access_text(spec)
+    except OSError:
         return False
-    return ("filesystems", "host") in have or (("filesystems", "home") in have and value.startswith(("~/", "xdg-")))
 
 
-def apply_overrides(spec, name):
-    if spec.overrides:
-        check(["flatpak", "override", "--user", *spec.overrides, spec.target], f"setting {name} folder access")
+def write_access(spec):
+    FLATPAK_ACCESS.mkdir(parents=True, exist_ok=True)
+    access_file(spec).write_text(access_text(spec))
 
 
-def update_flatpaks(apps, updates=None):
-    updates = flatpak_updates() if updates is None else updates
-    for app in apps:
-        if app in updates:
-            check(["flatpak", "update", updates[app], "-y", "--noninteractive", app], f"updating {app}")
+# Programs an older suite installed into the user installation before it had its own. Worked out once, before any part
+# is switched on with this suite, so a copy the owner installs later is never taken for one
+def legacy_flatpaks():
+    ledger = read_json(LEDGER)
+    if "flatpak-legacy" not in ledger:
+        user = installed_flatpaks("--user")
+        before = ledger.get("before", {})
+        ledger["flatpak-legacy"] = sorted(
+            c.key for c in AVAILABLE if c.spec.kind == "flatpak" and before.get(c.key) is False and c.spec.target in user
+        )
+        write_json(LEDGER, ledger)
+    return set(ledger["flatpak-legacy"])
+
+
+# The user copy an older suite installed goes, with the access it gave it, once the suite's own copy is in place. Its
+# data in ~/.var/app stays, since both copies use that folder
+def release_legacy(c):
+    ledger = read_json(LEDGER)
+    if c.key not in ledger.get("flatpak-legacy", []):
+        return
+    run(["flatpak", "uninstall", "--user", "-y", "--noninteractive", c.spec.target])
+    run(["flatpak", "override", "--user", "--reset", c.spec.target])
+    ledger["flatpak-legacy"].remove(c.key)
+    write_json(LEDGER, ledger)
+
+
+# The installation goes with the last program in it, runtimes and all
+def drop_empty_installation():
+    if SUITE_FLATPAK_CONF.exists() and not installed_flatpaks(SUITE_FLATPAK):
+        elevate(["disable", "flatpak-installation"])
 
 
 class Flatpak(Package):
     @staticmethod
-    def install(app, name):
-        check(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB], "adding Flathub")
-        check(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", app], f"installing {name}")
+    def install(app, name, scope="--user"):
+        if scope == SUITE_FLATPAK:
+            # The root helper adds Flathub to the installation when it makes it
+            if not SUITE_FLATPAK_CONF.exists():
+                elevate(["enable", "flatpak-installation"])
+        else:
+            check(["flatpak", "remote-add", scope, "--if-not-exists", "flathub", FLATHUB], "adding Flathub")
+        check(["flatpak", "install", scope, "-y", "--noninteractive", "flathub", app], f"installing {name}")
+
+    # A part counts as on while an older suite's copy is all there is, so the next update gives it its own copy
+    @staticmethod
+    def states(components):
+        own = installed_flatpaks(SUITE_FLATPAK)
+        legacy = legacy_flatpaks()
+        return {c.key: c.spec.target in own or c.key in legacy for c in components}
 
     @classmethod
     def enable(cls, c, params):
         s = c.spec
-        cls.install(s.target, c.name)
-        apply_overrides(c.spec, c.name)
+        cls.install(s.target, c.name, SUITE_FLATPAK)
+        write_access(s)
+        release_legacy(c)
         if s.target == "org.libretro.RetroArch":
             restore_overlays()
 
-    # An installed program counts as behind while it has an update or is missing its access settings
+    # An installed program counts as behind while it has an update, its access settings changed or it is still an older
+    # suite's copy
     @classmethod
     def outdated(cls, components):
-        updates, states = flatpak_updates(), cls.states(components)
-        return {c.key for c in components if c.spec.target in updates or (states[c.key] and missing_overrides(c.spec))}
+        updates, own = flatpak_updates(), installed_flatpaks(SUITE_FLATPAK)
+        legacy = legacy_flatpaks()
+        return {c.key for c in components if c.key in legacy or c.spec.target in own and (c.spec.target in updates or not access_current(c.spec))}
+
+    # Only the suite's own copy is ever uninstalled, so a copy the owner has stays whatever happens here
+    @staticmethod
+    def change(c, action):
+        return None
 
     @classmethod
-    def change(cls, c, action):
-        if action == "update" and existed_before(c) and missing_overrides(c.spec):
-            return f"{c.name} was installed before HTPC Suite. Updating it also gives it access to the folders and services HTPC Suite uses with it."
-        return super().change(c, action)
-
-    @staticmethod
-    def update(c):
-        update_flatpaks([c.spec.target])
-        apply_overrides(c.spec, c.name)
+    def update(cls, c):
+        if c.spec.target not in installed_flatpaks(SUITE_FLATPAK):
+            cls.enable(c, {})
+            return
+        if c.spec.target in flatpak_updates():
+            check(["flatpak", "update", SUITE_FLATPAK, "-y", "--noninteractive", c.spec.target], f"updating {c.name}")
+        write_access(c.spec)
 
     @staticmethod
     def disable(c):
-        for scope in ("--user", "--system"):
-            if run(["flatpak", "uninstall", scope, "-y", "--noninteractive", c.spec.target]).returncode == 0:
-                return
-        raise SuiteError(f"uninstalling {c.name} failed")
+        if c.spec.target in installed_flatpaks(SUITE_FLATPAK):
+            check(["flatpak", "uninstall", SUITE_FLATPAK, "-y", "--noninteractive", c.spec.target], f"uninstalling {c.name}")
+        release_legacy(c)
+        access_file(c.spec).unlink(missing_ok=True)
+        drop_empty_installation()
 
 
 class Winget(Package):
@@ -1184,6 +1434,246 @@ def add_to_start_menu(name, target, args=""):
     )
 
 
+# A junction on Windows or a symlink elsewhere. Both are found without following them, so code that deletes a program
+# folder never walks into the data a link points at
+def _is_link(path):
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+
+
+def make_link(target, link):
+    if WINDOWS:
+        import _winapi
+
+        # A junction needs no Developer Mode or admin rights, unlike a symlink
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+# Removes only the link, never what it points at
+def _drop_link(path):
+    if _is_link(path):
+        os.rmdir(path) if WINDOWS else os.unlink(path)
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
+def _clear_program(folder):
+    if not folder.is_dir():
+        return
+    for child in folder.iterdir():
+        if _is_link(child):
+            _drop_link(child)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+# Windows' tar exits with an error on a zip entry whose name it can't convert, and Cemu 2.6's zip has one (an Arabic
+# translation with invisible marks in its name), so zips unpack with Python. tar stays for the 7z releases
+def _unpack(archive, dest, name):
+    if archive.suffix.lower() != ".zip":
+        tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/tar.exe"
+        check([str(tar), "-xf", str(archive), "-C", str(dest)], f"unpacking {name}")
+        return
+    try:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(dest)
+    except (zipfile.BadZipFile, OSError) as e:
+        raise SuiteError(f"unpacking {name} failed: {e}")
+
+
+# Moves the folder aside first, which fails while a program in it runs, then drops its data links before deleting, so a
+# running program never loses its data and the data itself is never deleted with the program
+def _remove_program(folder, strict=False):
+    if not folder.exists():
+        return
+    aside = folder.with_name(folder.name + ".remove")
+    _clear_program(aside)
+    try:
+        folder.rename(aside)
+    except OSError:
+        if strict:
+            raise
+        return
+    _clear_program(aside)
+
+
+# Dolphin's update feed names each build's downloads by system
+def _dolphin_release(c, timeout):
+    info = fetch_json(c.spec.target, timeout)
+    url = next((a["url"] for a in info.get("artifacts", []) if a.get("system") == c.spec.asset), None)
+    return info.get("shortrev"), url
+
+
+# A GitHub project's latest release, with the download whose file name matches the spec's asset pattern
+def _github_release(c, timeout):
+    info = fetch_json(f"https://api.github.com/repos/{c.spec.target}/releases/latest", timeout)
+    url = next((a["browser_download_url"] for a in info.get("assets", []) if re.fullmatch(c.spec.asset, a.get("name", ""))), None)
+    return info.get("tag_name"), url
+
+
+# RetroArch's GitHub releases carry only source, so the version comes from there and the Windows build from libretro's
+# buildbot, where stable builds sit in a folder per version
+def _retroarch_release(c, timeout):
+    tag = fetch_json(f"https://api.github.com/repos/{c.spec.target}/releases/latest", timeout).get("tag_name", "")
+    version = tag.lstrip("v")
+    return tag, f"https://buildbot.libretro.com/stable/{version}/windows/x86_64/{c.spec.asset}" if version else None
+
+
+RELEASE_SOURCES = {"dolphin": _dolphin_release, "github": _github_release, "retroarch": _retroarch_release}
+
+
+def _merge_missing(source, dest):
+    for path in source.rglob("*"):
+        target = dest / path.relative_to(source)
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        elif not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+
+
+# Caches, logs and dumps the program makes again by itself, and the suite's own backups
+SEED_SKIP = ("Cache", "cache", "Logs", "logs", "log", "Dump", "dump", "ScreenShots", "shaderCache", "shaders", "*.htpc-suite.bak")
+
+
+# Copies the data the shared copy of a program had into the suite's copy, never the program itself. ONLY limits it to
+# these names, for a shared copy that keeps its data among its program files
+def _seed_copy(source, data, only=None):
+    if not source or not Path(source).is_dir():
+        return
+    source = Path(source)
+    for entry in source.iterdir():
+        if (only is not None and entry.name not in only) or any(Path(entry.name).match(p) for p in SEED_SKIP):
+            continue
+        if entry.is_dir() and not _is_link(entry):
+            shutil.copytree(entry, data / entry.name, ignore=shutil.ignore_patterns(*SEED_SKIP), dirs_exist_ok=True)
+        elif entry.is_file():
+            shutil.copy2(entry, data / entry.name)
+
+
+def _seed_dolphin(data):
+    import emulator_settings as es
+
+    _seed_copy(es.dolphin_shared_dir(), data)
+
+
+def _shared_exe(name):
+    import steam_games
+
+    return steam_games.find_exe(name, suite=False)
+
+
+# A portable melonDS keeps its data in a portable folder or among its program files
+def _seed_melonds(data):
+    exe = _shared_exe("melonDS.exe")
+    if exe:
+        folder = Path(os.path.realpath(exe)).parent
+        portable = folder / "portable"
+        _seed_copy(portable if portable.is_dir() else folder, data, None if portable.is_dir() else MELONDS_DATA)
+
+
+def _seed_azahar(data):
+    import emulator_settings as es
+
+    _seed_copy(es.azahar_ini(shared=True).parent.parent, data)
+
+
+def _seed_pcsx2(data):
+    import emulator_settings as es
+
+    source = es.pcsx2_dir(shared=True)
+    # A portable PCSX2 keeps its data among its program files
+    _seed_copy(source, data, None if source == es.DOCUMENTS / "PCSX2" else PCSX2_DATA)
+
+
+def _seed_cemu(data):
+    import emulator_settings as es
+
+    exe = _shared_exe("Cemu.exe")
+    source = es.cemu_dir(exe) if exe else es.APPDATA / "Cemu"
+    # Cemu's old layout kept its settings among its program files
+    _seed_copy(source, data, CEMU_DATA if exe and source == Path(os.path.realpath(exe)).parent else None)
+
+
+def _seed_retroarch(data):
+    import emulator_settings as es
+
+    _seed_copy(es.retroarch_dir(shared=True), data, RETROARCH_DATA + ("retroarch.cfg",))
+
+
+MELONDS_DATA = ("melonDS.toml", "melonDS.ini", "rtc.bin", "wfcsettings.bin")
+PCSX2_DATA = ("inis", "bios", "memcards", "sstates", "cheats", "patches", "covers", "gamesettings", "textures", "inputprofiles")
+CEMU_DATA = ("settings.xml", "network_services.xml", "controllerProfiles", "mlc01", "sdcard", "keys.txt", "otp.bin", "seeprom.bin", "graphicPacks")
+
+
+def _fix_retroarch(folder):
+    import emulator_settings as es
+
+    es.own_retroarch_dirs(folder / "retroarch.cfg")
+
+
+# AntiMicroX keeps its command line settings in the registry even when portable, under a company name it never sets,
+# so the key is shared with any AntiMicroX the owner runs. Whether it was there before the suite's copy is noted once
+ANTIMICROX_KEY = r"Software\Unknown Organization\antimicrox"
+
+
+def _registry_key_exists(path):
+    import winreg
+
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, path))
+        return True
+    except OSError:
+        return False
+
+
+def _fix_antimicrox(folder):
+    if not WINDOWS:
+        return
+    ledger = read_json(LEDGER)
+    before = ledger.setdefault("registry-before", {})
+    if ANTIMICROX_KEY not in before:
+        before[ANTIMICROX_KEY] = _registry_key_exists(ANTIMICROX_KEY)
+        before[ANTIMICROX_KEY.rsplit("\\", 1)[0]] = _registry_key_exists(ANTIMICROX_KEY.rsplit("\\", 1)[0])
+        write_json(LEDGER, ledger)
+
+
+# Takes the key back out when the suite's copy made it, and its parent once nothing else is in it
+def _clean_antimicrox():
+    if not WINDOWS:
+        return
+    import winreg
+
+    before = read_json(LEDGER).get("registry-before", {})
+    for path in (ANTIMICROX_KEY, ANTIMICROX_KEY.rsplit("\\", 1)[0]):
+        if before.get(path, True):
+            continue
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+        except OSError:
+            # Missing, or it holds something now, in which case it stays
+            pass
+
+
+# Changes a program's own copy needs after every install so it stays apart from the owner's copy, and what switching
+# it off takes back out
+PORTABLE_FIXES = {"retroarch": _fix_retroarch, "antimicrox": _fix_antimicrox}
+PORTABLE_CLEANUPS = {"antimicrox": _clean_antimicrox}
+# Where a program's data was before it got its own, copied in the first time so its saves carry over
+PORTABLE_SEEDS = {
+    "dolphin": _seed_dolphin,
+    "melonds": _seed_melonds,
+    "azahar": _seed_azahar,
+    "pcsx2": _seed_pcsx2,
+    "cemu": _seed_cemu,
+    "retroarch": _seed_retroarch,
+}
+
+
 # A program unpacked from its project's own latest release into one folder that keeps its path across updates
 # The folder notes which release it holds, and the program keeps its settings outside it
 class Release(Kind):
@@ -1200,20 +1690,96 @@ class Release(Kind):
         except OSError:
             return ""
 
+    # A copy an older suite put in the shared Programs folder, which still counts as on until an update moves it
+    @classmethod
+    def legacy(cls, c):
+        folder = dest_path(c.spec.legacy) if c.spec.legacy else None
+        return folder if folder and (folder / cls.VERSION).exists() else None
+
+    # A part counts as on while an older suite's copy is all there is, so the next update gives it its own copy. A
+    # winget copy the owner had before the suite is theirs, not the part's
+    @classmethod
+    def legacy_winget(cls, c, packages):
+        return bool(c.spec.legacy_winget) and c.spec.legacy_winget in packages and not existed_before(c)
+
+    @classmethod
+    def states(cls, components):
+        packages = installed_packages() if any(c.spec.legacy_winget for c in components) else set()
+        return {c.key: bool(cls.installed(c) or cls.legacy(c) or cls.legacy_winget(c, packages)) for c in components}
+
     @classmethod
     def state(cls, c):
-        return bool(cls.installed(c))
+        return cls.states([c])[c.key]
 
+    # Switching off the suite's own copy never touches a copy the owner has, so there is nothing to warn about
+    @staticmethod
+    def change(c, action):
+        return None if Release.own(c) else Kind.change(c, action)
+
+    @staticmethod
+    def data(c):
+        return PROGRAM_DATA / c.key
+
+    # Turns on the program's portable mode and links its data folder to the suite's, copying in the data the shared
+    # copy had the first time, so saves carry over and the owner's own copy keeps its files untouched
+    # The suite's own copy of a program, kept in the suite's folder apart from any copy the owner has
+    @staticmethod
+    def own(c):
+        return c.spec.dest.startswith("{share}/programs/")
+
+    @classmethod
+    def make_portable(cls, c, folder, old=None):
+        if not cls.own(c):
+            return
+        data = cls.data(c)
+        if not data.exists():
+            data.mkdir(parents=True)
+            seed = PORTABLE_SEEDS.get(c.key)
+            if seed:
+                seed(data)
+        marker, sub, *text = c.spec.portable or ("", ())
+        if marker:
+            (folder / marker).write_text(text[0] if text else "")
+        links = [(folder / sub, data)] if isinstance(sub, str) else [(folder / s, data / s) for s in sub]
+        for link, target in links:
+            target.mkdir(parents=True, exist_ok=True)
+            # A folder the release ships (RetroArch's system files, say) adds what the data folder lacks, never more
+            if link.is_dir() and not _is_link(link):
+                _merge_missing(link, target)
+            if link.exists() or _is_link(link):
+                _drop_link(link)
+            make_link(target, link)
+        for name in c.spec.keep:
+            (data / name).parent.mkdir(parents=True, exist_ok=True)
+            if old is not None and (old / name).is_file():
+                shutil.copy2(old / name, data / name)
+            if (data / name).is_file():
+                shutil.copy2(data / name, folder / name)
+            else:
+                # RetroArch with no retroarch.cfg next to it would read the owner's from %APPDATA%
+                (folder / name).write_text("")
+        fix = PORTABLE_FIXES.get(c.key)
+        if fix:
+            fix(folder)
+
+    # Files the program changed next to its exe go back to the data folder before the program folder goes
+    @classmethod
+    def save_kept(cls, c, folder):
+        for name in c.spec.keep:
+            if (folder / name).is_file():
+                (cls.data(c) / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(folder / name, cls.data(c) / name)
+
+    # The latest version and its download, from wherever the project publishes its releases
     @staticmethod
     def latest(c, timeout=30):
         try:
-            info = fetch_json(c.spec.target, timeout)
-        except (OSError, ValueError) as e:
+            version, url = RELEASE_SOURCES[c.spec.source](c, timeout)
+        except (OSError, ValueError, KeyError) as e:
             raise SuiteError(f"couldn't reach the {c.name} releases ({e}), so check your network and try again")
-        url = next((a["url"] for a in info.get("artifacts", []) if a.get("system") == c.spec.asset), None)
-        if not info.get("shortrev") or not url:
+        if not version or not url:
             raise SuiteError(f"the latest {c.name} release has no {c.spec.asset} download yet, so try again later")
-        return info["shortrev"], url
+        return version, url
 
     @classmethod
     def enable(cls, c, params):
@@ -1223,53 +1789,115 @@ class Release(Kind):
         archive = work / url.rsplit("/", 1)[-1]
         try:
             download(url, archive)
+            if c.spec.checksum:
+                download(url + ".sha256", work / "sha256")
         except OSError as e:
             raise SuiteError(f"downloading {c.name} {version} failed ({e})")
-        tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/tar.exe"
-        check([str(tar), "-xf", str(archive), "-C", str(work)], f"unpacking {c.name}")
-        unpacked = [p for p in work.iterdir() if p.is_dir()]
-        if len(unpacked) != 1:
-            raise SuiteError(f"the {c.name} download didn't contain a single program folder, so try again later")
+        if c.spec.checksum:
+            wanted = (work / "sha256").read_text().split()
+            (work / "sha256").unlink()
+            if not wanted or wanted[0].lower() != _digest(archive):
+                shutil.rmtree(work, ignore_errors=True)
+                raise SuiteError(f"the {c.name} {version} download didn't match its published checksum, so nothing was changed")
+        _unpack(archive, work, c.name)
+        archive.unlink(missing_ok=True)
+        # Some projects put the program in one top folder of the archive, others put its files at the top
+        entries = list(work.iterdir())
+        source = entries[0] if len(entries) == 1 and entries[0].is_dir() else work
+        if not (source / cls.exe(c)).exists():
+            raise SuiteError(f"the {c.name} download has no {cls.exe(c)}, so try again later")
         folder = cls.folder(c)
         old = folder.with_name(folder.name + ".old")
-        shutil.rmtree(old, ignore_errors=True)
+        _remove_program(old)
         folder.parent.mkdir(parents=True, exist_ok=True)
+        legacy = cls.legacy(c)
+        if legacy:
+            _clear_program(legacy.with_name(legacy.name + ".old"))
         try:
+            # Moving the older suite's copy aside first also proves nothing runs from it
+            if legacy:
+                legacy.rename(legacy.with_name(legacy.name + ".old"))
             if folder.exists():
-                folder.rename(old)
+                try:
+                    folder.rename(old)
+                except OSError:
+                    if legacy:
+                        legacy.with_name(legacy.name + ".old").rename(legacy)
+                    raise
         except OSError:
             raise SuiteError(f"close {c.name} and try again, since Windows can't move a running program")
-        unpacked[0].rename(folder)
+        source.rename(folder)
+        cls.make_portable(c, folder, old if old.exists() else None)
         (folder / cls.VERSION).write_text(version + "\n")
-        shutil.rmtree(old, ignore_errors=True)
-        shutil.rmtree(work, ignore_errors=True)
+        _remove_program(old)
+        if work.exists():
+            shutil.rmtree(work, ignore_errors=True)
+        if legacy:
+            _remove_program(legacy.with_name(legacy.name + ".old"))
+            # The older suite's Start menu entry, which used the plain program name
+            start_menu(c.name).unlink(missing_ok=True)
         cls.add_launcher(c)
+        cls.release_winget(c)
 
+    # The copy an older suite installed through winget goes once the suite's own copy is in place. A copy the owner had
+    # before the suite is theirs and stays
+    @classmethod
+    def release_winget(cls, c):
+        app = c.spec.legacy_winget
+        if app and not existed_before(c) and winget_listed(app):
+            check(["winget", "uninstall", "--id", app, "-e", "--silent", "--disable-interactivity"], f"removing the older {c.name}")
+
+    # Named for the suite, so it never replaces or removes a Start menu entry the owner's own copy has
     @staticmethod
     def launcher(c):
-        return start_menu(c.name)
+        return start_menu(f"{c.name} (HTPC Suite)" if Release.own(c) else c.name)
 
+    @staticmethod
+    def exe(c):
+        return c.spec.exe or f"{c.name}.exe"
+
+    # A program only a part needs, like the kiosk's AntiMicroX, starts with that part, not from the Start menu
     @classmethod
     def add_launcher(cls, c):
-        add_to_start_menu(c.name, cls.folder(c) / f"{c.name}.exe")
+        if c.group != "Needs":
+            add_to_start_menu(cls.launcher(c).stem, cls.folder(c) / cls.exe(c))
 
+    # The program goes and its data stays in the suite's data folder, so switching it back on keeps the saves.
+    # Uninstalling the suite removes both
     @classmethod
     def disable(cls, c):
-        start_menu(c.name).unlink(missing_ok=True)
-        try:
-            shutil.rmtree(cls.folder(c))
-        except FileNotFoundError:
-            pass
-        except OSError:
-            raise SuiteError(f"close {c.name} and try again, since Windows can't remove a running program")
+        cls.launcher(c).unlink(missing_ok=True)
+        if cls.legacy(c):
+            start_menu(c.name).unlink(missing_ok=True)
+        cls.save_kept(c, cls.folder(c))
+        for folder in (cls.folder(c), cls.legacy(c)):
+            if folder is None:
+                continue
+            try:
+                _remove_program(folder, strict=True)
+            except OSError:
+                raise SuiteError(f"close {c.name} and try again, since Windows can't remove a running program")
+        cleanup = PORTABLE_CLEANUPS.get(c.key)
+        if cleanup:
+            cleanup()
+        cls.release_winget(c)
 
-    # An unreachable release server only means no update is known right now
+    # An unreachable release server only means no update is known right now. A copy still in the older suite's place is
+    # behind, so the next update moves it into the suite's own folder
     @classmethod
     def outdated(cls, components):
         behind = set()
+        packages = installed_packages() if any(c.spec.legacy_winget for c in components) else set()
         for c in components:
             have = cls.installed(c)
             if not have:
+                if cls.legacy(c) or cls.legacy_winget(c, packages):
+                    # Moving needs the release too, so it waits while the release server can't be reached
+                    try:
+                        cls.latest(c, timeout=5)
+                        behind.add(c.key)
+                    except SuiteError:
+                        pass
                 continue
             try:
                 if cls.latest(c, timeout=5)[0] != have:
@@ -1351,7 +1979,7 @@ def through_elevator(args, stdin=None):
             # A helper from before the elevator doesn't know serve, so the action runs through pkexec on its own
             if starter.wait() == 2:
                 return run(["pkexec", HELPER, *args], input=stdin)
-            raise SuiteError("the password prompt for system changes was cancelled or failed")
+            raise SuiteError("the password prompt for system changes was canceled or failed")
     return ask_elevator(args, stdin)
 
 
@@ -1767,7 +2395,7 @@ class RomShareLink(Kind):
                 )
             raise SuiteError(f"making the folder link failed ({e})")
         try:
-            check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share sign-in details")
+            check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share user name and password")
         except SuiteError:
             ROM_SHARE_LINK.unlink()
             raise
@@ -1959,7 +2587,7 @@ class Steam(Elevated):
         if action == "update" and cls.outdated([c]):
             return (
                 "Steam is installed as a Flatpak, which can't pass controller layouts to emulators. Updating replaces it "
-                "with the Steam package for this Linux system, moves your games, sign-in and shortcuts to "
+                "with the Steam package for this Linux system, moves your games, account and shortcuts to "
                 "~/.local/share/Steam, and removes the Flatpak. Steam closes while this happens."
             )
         return super().change(c, action)
@@ -2055,17 +2683,65 @@ class Kiosk(UserFiles):
     def launcher(c):
         return start_menu(c.name)
 
+    # The kiosk runs the suite's own Brave and AntiMicroX, which find_exe prefers over any the owner has
     @staticmethod
     def add_launcher(c):
         import steam_games
 
-        antimicrox = steam_games.find_exe("antimicrox.exe")
-        add_to_start_menu(c.name, dest_path(c.spec.files[0][1]) / "youtube-tv-kiosk.exe", f'-AntiMicroX "{antimicrox}"' if antimicrox else "")
+        # An update in this same process may just have installed the suite's own copies
+        steam_games.find_exe.cache_clear()
+        args = [kiosk_data_option().strip()] if kiosk_data_option() else []
+        for flag, exe in (("-BravePath", "brave.exe"), ("-AntiMicroX", "antimicrox.exe")):
+            found = steam_games.find_exe(exe)
+            if found:
+                args.append(f'{flag} "{found}"')
+        add_to_start_menu(c.name, dest_path(c.spec.files[0][1]) / "youtube-tv-kiosk.exe", " ".join(args))
 
     @classmethod
     def disable(cls, c):
         start_menu(c.name).unlink(missing_ok=True)
         super().disable(c)
+
+
+# Moves the kiosk an older suite put in %LOCALAPPDATA%\Programs, and the data the kiosk kept in
+# %LOCALAPPDATA%\YouTubeTVKiosk, into the suite's own folders. Each is one rename on the same drive, which Windows refuses
+# while the kiosk runs, so nothing is half moved and it tries again on the next refresh. True when anything moved
+def move_kiosk():
+    if not WINDOWS:
+        return False
+    moved = False
+    owned = _owned()
+    if str(KIOSK_OLD_DIR) in owned and KIOSK_OLD_DIR.is_dir() and not os.path.lexists(KIOSK_DIR):
+        try:
+            KIOSK_DIR.parent.mkdir(parents=True, exist_ok=True)
+            KIOSK_OLD_DIR.rename(KIOSK_DIR)
+        except OSError:
+            return False
+        owned.discard(str(KIOSK_OLD_DIR))
+        owned.add(str(KIOSK_DIR))
+        _save_owned(owned)
+        moved = True
+    # The data moves only once the kiosk there can be told where it is, and only data the suite's kiosk made. A kiosk
+    # the owner ran before the suite keeps its data, and the suite's kiosk starts from a copy of it
+    if KIOSK_OLD_DATA.is_dir() and not KIOSK_DATA.exists() and "$DataRoot" in _read_text(KIOSK_DIR / "youtube-tv-kiosk.ps1"):
+        KIOSK_DATA.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if existed_before(BY_KEY["youtube-tv-kiosk"]):
+                shutil.copytree(KIOSK_OLD_DATA, KIOSK_DATA)
+            else:
+                KIOSK_OLD_DATA.rename(KIOSK_DATA)
+            moved = True
+        except OSError:
+            # A copy that stopped halfway goes again, so the kiosk keeps its old data until a whole copy is there
+            shutil.rmtree(KIOSK_DATA, ignore_errors=True)
+    return moved
+
+
+def _read_text(path):
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return ""
 
 
 MOTION_RELEASES = "https://api.github.com/repos/v1993/evdevhook2/releases/latest"
@@ -2118,7 +2794,7 @@ def local_address():
 
 # Where the phone's VNC app connects, over WiFi and over USB through the adb forward
 def vnc_where():
-    address = local_address() or "this machine's address"
+    address = local_address() or "this PC's address"
     return f"Phone VNC app: {address}:{VNC_PORT} over WiFi, or 127.0.0.1:{VNC_PORT} with the phone plugged in over USB"
 
 
@@ -2302,7 +2978,7 @@ class RemotePlayOff(Kind):
         ledger = read_json(LEDGER)
         before = ledger.setdefault("remote-play", {})
         try:
-            with steam_games.SteamClosed("Remote Play is switched off"):
+            with steam_games.SteamClosed("Remote Play is turned off"):
                 for path in cls.configs():
                     data, streaming = cls.streaming(path)
                     before.setdefault(path.parent.parent.name, streaming.get("EnableStreaming"))
@@ -2593,23 +3269,34 @@ def needs_outdated(components=None):
     lacking = [c for c in components if missing_tools(c) or missing_needs(c, installed)]
     if not with_needs and not lacking:
         return set()
-    newer = (upgradable_winget() if WINDOWS else set(flatpak_updates())) if with_needs else set()
+    newer = newer_packages() if with_needs else set()
     wanted = [c for c in with_needs if newer & set(c.needs)] + lacking
     states = all_states(wanted) if wanted else {}
     return {c.key for c in wanted if states[c.key]}
 
 
+# Needs with an update: the suite's own copies with a newer release, and on Windows the winget programs it still uses
+# through winget. A winget copy of a need the suite keeps its own copy of is never upgraded, since it may be the owner's
 def newer_packages():
-    return upgradable_winget() if WINDOWS else set(flatpak_updates())
+    if not WINDOWS:
+        return flatpak_updates()
+    own = {app for app, c in OWN_NEEDS.items() if Release.installed(c) and Release.outdated([c])}
+    return own | (upgradable_winget() - set(OWN_NEEDS))
 
 
 def update_needs(c, newer=None):
     install_needs(c)
     if not WINDOWS:
-        update_flatpaks(c.needs)
+        newer = newer_packages() if newer is None else newer
+        for app in set(c.needs) & newer:
+            check(["flatpak", "update", SUITE_FLATPAK, "-y", "--noninteractive", app], f"updating {app}")
         return
-    newer = upgradable_winget() if newer is None else newer
+    newer = newer_packages() if newer is None else newer
     for app in c.needs:
+        if app in OWN_NEEDS:
+            if app in newer:
+                Release.update(OWN_NEEDS[app])
+            continue
         if app in newer:
             check(
                 [
@@ -2629,10 +3316,15 @@ def update_needs(c, newer=None):
 
 # The open programs an update of a part changes: the program the part installs, and the programs it needs that have updates
 def restart_targets(c, itself, newer):
-    targets = [restart.need_target(app) for app in c.needs if app in newer]
+    targets = [restart.need_target(app, own_folder(OWN_NEEDS.get(app))) for app in c.needs if app in newer]
     if itself and c.spec.kind in ("flatpak", "winget", "release"):
-        targets.append(restart.package_target(c.key, c.name, c.spec.target))
+        targets.append(restart.package_target(c.key, c.name, c.spec.target, own_folder(c)))
     return targets
+
+
+# The folder of the suite's own copy, so a restart only closes that copy and never the one the owner runs
+def own_folder(c):
+    return Release.folder(c) if c is not None and c.spec.kind == "release" and Release.own(c) else ""
 
 
 def outdated(components=None):
@@ -2646,6 +3338,8 @@ def repoint_steam():
         return []
     import steam_games
 
+    # Where programs are was cached before the updates moved them, and with the old paths nothing looked stale
+    steam_games.find_exe.cache_clear()
     try:
         moved = steam_games.stale()
         pads = not moved and steam_games.pads_missing()
@@ -2654,10 +3348,64 @@ def repoint_steam():
         elif pads:
             print("Giving the games the Nintendo pad layout")
         if moved or pads:
+            # Steam can't be closed from inside its own running shortcut (BUG-31), so this waits for that to end
+            if steam_games.in_update_shortcut():
+                start_repoint_later()
+                print("The Steam shortcuts update once this window closes")
+                return []
             steam_games.apply(str(steam_games.MANIFEST), art=False)
     except (RuntimeError, OSError, ValueError) as e:
         return [f"{c.name}: {e}"]
     return []
+
+
+REPOINT_PID = SHARE / "steam-repoint.pid"
+REPOINT_WAIT = 15 * 60
+
+
+def start_repoint_later():
+    python = Path(sys.executable).with_name("pythonw.exe")
+    restart.start_outside_job([str(python), str(Path(__file__).with_name("htpc_suite.py")), "--repoint-steam"], str(SHARE))
+
+
+def _repoint_note(text):
+    try:
+        with open(SHARE / "steam-update.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+    except OSError:
+        pass
+
+
+# Runs outside the update shortcut's session and rewrites the shortcuts once Steam has no game open. An update can ask
+# for this more than once, and only the first one stays
+def repoint_when_steam_is_free(wait=None):
+    import steam_games
+
+    # Inherited from the shortcut that started this, which has ended by the time the shortcuts are written
+    os.environ.pop("SteamGameId", None)
+    try:
+        other = int(REPOINT_PID.read_text().strip())
+        if other != os.getpid() and restart.alive(other):
+            return 0
+    except (OSError, ValueError):
+        pass
+    REPOINT_PID.write_text(str(os.getpid()))
+    try:
+        end = time.monotonic() + (REPOINT_WAIT if wait is None else wait)
+        while steam_games.game_running():
+            if time.monotonic() >= end:
+                _repoint_note("A game stayed open, so the Steam shortcuts update with the next update")
+                return 1
+            time.sleep(2)
+        time.sleep(restart.STEAM_SETTLE)
+        problems = repoint_steam()
+        for p in problems:
+            _repoint_note(f"Couldn't update {p}")
+        if not problems:
+            _repoint_note("Steam shortcuts checked after the update")
+        return 1 if problems else 0
+    finally:
+        REPOINT_PID.unlink(missing_ok=True)
 
 
 # The installer notes the git checkout and commit it installed from so the suite can tell when it is behind
@@ -2676,16 +3424,33 @@ def source():
     return src
 
 
+# Git's own variables, which git sets for hooks, would point every command at that repo instead of the one given with -C.
+# Unit tests run from the pre-commit hook in a linked worktree once committed into the real repo that way
+GIT_CONTEXT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX")
+
+
 def git(repo, *args):
     exe = which("git")
     if not exe:
         raise SuiteError("git isn't installed, so install it and try again")
-    return check([exe, "-C", repo, *args], f"git {args[0]}", env=dict(os.environ, **GIT_QUIET))
+    env = {k: v for k, v in os.environ.items() if k not in GIT_CONTEXT}
+    return check([exe, "-C", repo, *args], f"git {args[0]}", env={**env, **GIT_QUIET})
 
 
 # Counts the commits in a checkout or on its upstream branch that the installed copy does not have yet
+# A version that failed to install and was rolled back isn't offered again, and the next newer one is
+UPDATE_SKIP = SHARE / "update-skip.json"
+
+
+def update_skipped(repo, ref):
+    commit = read_json(UPDATE_SKIP).get(repo)
+    return bool(commit) and git(repo, "rev-parse", ref).stdout.strip() == commit
+
+
 def commits_behind(src):
     git(src["repo"], "fetch", "--quiet")
+    if update_skipped(src["repo"], "@{u}"):
+        return 0
     return int(git(src["repo"], "rev-list", "--count", "HEAD", "@{u}", f"^{src['commit']}").stdout.strip() or 0)
 
 
@@ -2726,6 +3491,8 @@ def suite_behind():
     git(src["repo"], "fetch", "--quiet", "--tags")
     target = f"refs/remotes/origin/{want}"
     if not git(src["repo"], "for-each-ref", "--format=%(objectname)", target).stdout.strip():
+        return 0
+    if update_skipped(src["repo"], target):
         return 0
     # Anything here the channel doesn't have yet means this build is newer, and going back could break what it changed
     if int(git(src["repo"], "rev-list", "--count", "HEAD", f"^{target}").stdout.strip() or 0):
@@ -2821,6 +3588,54 @@ def take_update_result():
     return f"{problems}\n{text}" if problems else text
 
 
+# The keys allowed to sign Stable releases, from the version already installed so an update can't vouch for itself
+RELEASE_SIGNERS = Path(__file__).with_name("release-signers")
+
+
+def check_release_signature(repo):
+    if update_channel() != "stable" or git(repo, "branch", "--show-current").stdout.strip() not in CHANNEL_BRANCHES:
+        return
+    try:
+        lines = RELEASE_SIGNERS.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    if not any(line.strip() and not line.startswith("#") for line in lines):
+        return
+    tags = git(repo, "tag", "--points-at", "refs/remotes/origin/stable", "--list", "v[0-9]*.[0-9]*.[0-9]*").stdout.split()
+    for tag in tags:
+        args = ["git", "-C", repo, "-c", "gpg.format=ssh", "-c", f"gpg.ssh.allowedSignersFile={RELEASE_SIGNERS}", "verify-tag", tag]
+        if run(args).returncode == 0:
+            return
+    raise SuiteError("The new Stable release isn't signed by a trusted key, so it wasn't installed")
+
+
+# Starts the installer under a guard that goes back to the version in `before` if the update fails
+def start_guarded(before, command):
+    repos = [{"repo": repo, "branch": branch, "from": old, "to": git(repo, "rev-parse", "HEAD").stdout.strip()} for repo, branch, old in before]
+    health = (
+        [str(SHARE / "venv/Scripts/python.exe"), str(SHARE / "htpc_suite.py"), "--list"]
+        if WINDOWS
+        else [str(HOME / ".local/bin/htpc-suite"), "--list"]
+    )
+    plan = UPDATE_LOG.with_name("suite-update-plan.json")
+    write_json(
+        plan, {"repos": repos, "command": command, "health": health, "log": str(UPDATE_LOG), "result": str(UPDATE_RESULT), "skip": str(UPDATE_SKIP)}
+    )
+    UPDATE_LOG.write_text("", encoding="utf-8")
+    guard = [sys.executable, str(Path(__file__).with_name("update_guard.py")), str(plan)]
+    if WINDOWS:
+        subprocess.Popen(
+            guard,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
+    else:
+        # Its own session keeps the update going when the installer stops the tray app that started it
+        subprocess.Popen(guard, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 # Fast forwards main or moves its local commits to a pushed wip branch and resets main to its upstream
 def fast_forward(repo):
     if git(repo, "rev-list", "--count", "@{u}..HEAD").stdout.strip() == "0":
@@ -2856,41 +3671,31 @@ def update_suite():
     # A kiosk linked to its checkout changes as the checkout moves on, so it restarts here instead of in the installer
     kiosk_part = BY_KEY.get("youtube-tv-kiosk")
     kiosk_moves = bool(kiosk and kiosk_repo and kiosk_part and linked(kiosk_part))
+    if behind:
+        check_release_signature(src["repo"])
+    before = [(repo, git(repo, "branch", "--show-current").stdout.strip(), git(repo, "rev-parse", "HEAD").stdout.strip()) for repo in repos]
     with restart.restarting(file_targets(kiosk_part) if kiosk_moves else []):
         for repo in repos:
             if repo == src["repo"]:
                 move_to_channel(repo)
             fast_forward(repo)
     UPDATE_RESULT.unlink(missing_ok=True)
-    log = open(UPDATE_LOG, "w")
     if WINDOWS:
-        subprocess.Popen(
-            [
-                "powershell",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-File",
-                str(Path(src["repo"]) / "windows/install.ps1"),
-                "-NoUpdate",
-                "-FromTray",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
-        )
+        command = [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+            str(Path(src["repo"]) / "windows/install.ps1"),
+            "-NoUpdate",
+            "-FromTray",
+        ]
     else:
-        # Its own session keeps the installer going when it stops the tray app that started it
-        subprocess.Popen(
-            ["bash", str(Path(src["repo"]) / "linux/install.sh"), "--from-tray"],
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        command = ["bash", str(Path(src["repo"]) / "linux/install.sh"), "--from-tray"]
+    start_guarded(before, command)
     what = ([f"{behind} new HTPC Suite change{'s' if behind != 1 else ''}"] if behind else []) + (
         [f"the YouTube TV kiosk ({kiosk})"] if kiosk else []
     )
@@ -2921,6 +3726,13 @@ def update(keys=None, confirmed=False):
             print(f"{c.name} updated")
         except (SuiteError, OSError, RuntimeError) as e:
             problems.append(f"{c.name}: {e}")
+    # A kiosk update may have installed the suite's own Brave or AntiMicroX, which its Start menu entry names (BUG-33)
+    kiosk = BY_KEY.get("youtube-tv-kiosk")
+    if kiosk and kiosk.key in kinds | needs and KINDS[kiosk.spec.kind] is Kiosk and Kiosk.state(kiosk):
+        try:
+            Kiosk.add_launcher(kiosk)
+        except (SuiteError, OSError) as e:
+            problems.append(f"{kiosk.name}: {e}")
     return problems + repoint_steam()
 
 
@@ -2944,6 +3756,7 @@ def reset():
                 KINDS[c.spec.kind].enable(c, {})
             else:
                 KINDS[c.spec.kind].disable(c)
+                remove_own_needs(c)
         except (SuiteError, OSError) as e:
             problems.append(f"{c.name}: {e}")
     release_user_files()

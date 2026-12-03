@@ -52,8 +52,8 @@ windows = { exe = '"{exe:pcsx2-qt.exe}"', options = '-batch -fullscreen -nogui "
 [[app]]
 title = "youtube-tv-kiosk"
 appid = 2499359185
-linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/" }
-windows = { exe = '"{localappdata}/Programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '-AntiMicroX "{exe?:antimicrox.exe}"' }
+linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/", options = "--flatpak-installation htpc-suite" }
+windows = { exe = '"{localappdata}/htpc-suite/programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '{kiosk_data}-BravePath "{exe?:brave.exe}" -AntiMicroX "{exe?:antimicrox.exe}"' }
 sgdb = 5329929
 
 # Installs HTPC Suite's updates from Big Picture with the controller. Windows only, since on Linux the HTPC Suite panel
@@ -66,7 +66,7 @@ windows = { exe = '"{localappdata}/htpc-suite/venv/Scripts/pythonw.exe"', option
 [[app]]
 title = "Switchfin"
 appid = 3372764245
-linux = { exe = '"/usr/bin/flatpak"', start = "/usr/bin/", options = '"run" "--branch=stable" "--arch=x86_64" "--command=/app/bin/Switchfin" "fun.dragonfly.switchfin"', flatpak = "fun.dragonfly.switchfin" }
+linux = { exe = '"/usr/bin/flatpak"', start = "/usr/bin/", options = '"run" "--installation=htpc-suite" "--branch=stable" "--arch=x86_64" "--command=/app/bin/Switchfin" "fun.dragonfly.switchfin"', flatpak = "fun.dragonfly.switchfin" }
 windows = { exe = '"{exe:Switchfin.exe}"' }
 # SteamGridDB has no Switchfin, and searching for it finds an unrelated game, so it uses Jellyfin's art
 sgdb = 5321114

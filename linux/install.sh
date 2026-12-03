@@ -18,7 +18,7 @@ SYSTEM_UNITS=(usb-wake.service)
 SWITCHABLE_UNITS=(usb-wake.service)
 UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer htpc-stream.service)
-SUITE_PY=(htpc_suite.py bezels.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py)
+SUITE_PY=(htpc_suite.py bezels.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py)
 declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py [htpc-save-sync]=save_sync.py [htpc-rom-stream]=rom_stream.py)
 BACKUP=.htpc-suite.bak
 KIOSK_REPO=jsphgei-dot/youtube-tv-kiosk
@@ -45,12 +45,12 @@ Usage: $0 [options]
   (no options)      install or update the suite and the HTPC Suite tray app
                     with every part left as it is
   --list            show every part and whether it is on
-  --enable A,B      also install or switch on these parts (names from --list)
-  --disable A,B     uninstall or switch off these parts
-  --all             install and switch on every part
+  --enable A,B      also install or turn on these parts (names from --list)
+  --disable A,B     uninstall or turn off these parts
+  --all             install and turn on every part
   --rom-share //SERVER/SHARE
-                    switch on the shared ROM folder for this share and ask
-                    for its login
+                    turn on the shared ROM folder for this share and ask
+                    for its user name and password
   --sgdb-key KEY    save a SteamGridDB API key for the Steam game art
   --vnc-box         same as --enable phone-screen, which sets up the vnc-box
                     distrobox and VNC password it needs
@@ -60,7 +60,7 @@ Usage: $0 [options]
   --switchfin       same as --enable switchfin
   --kargs           also add the kernel arguments from linux/README.md
   --confirmed       allow parts to change programs and files that were on
-                    this machine before the suite, without asking
+                    this PC before the suite, without asking
   --uninstall       remove the suite and put back everything it changed,
                     including programs it installed
   --from-tray       update with no terminal, as the tray app's Update now
@@ -164,6 +164,9 @@ runtime_dir() {
     echo "$RUNTIMES/cpython-$RUNTIME_PY+$RUNTIME_BUILD-$(sha256sum < "$shared/requirements.txt" | cut -c1-12)"
 }
 
+# The downloaded runtime matches its pinned hash
+runtime_ok() { echo "$RUNTIME_SHA256  $1" | sha256sum -c --quiet - >&2; }
+
 runtime_works() { [ -x "$1/bin/python3" ] && "$1/bin/python3" -I -c "$RUNTIME_CHECK" 2>/dev/null; }
 
 # Downloads the pinned standalone CPython, checks its hash and installs the hashed packages into it
@@ -181,9 +184,14 @@ install_runtime() {
     rm -rf "$RUNTIMES"/.partial-*
     # Built inside the runtimes folder so the finished runtime moves into place without a copy
     part=$(mktemp -d "$RUNTIMES/.partial-XXXXXX")
-    if curl -fsSL --retry 3 --connect-timeout 20 "$RUNTIME_URL" -o "$part/python.tar.gz" &&
-        echo "$RUNTIME_SHA256  $part/python.tar.gz" | sha256sum -c --quiet - >&2 &&
-        tar -xzf "$part/python.tar.gz" -C "$part" &&
+    local tarball=$part/python.tar.gz
+    # HTPC_RUNTIME_CACHE keeps the download between installs, which the container tests use so each run skips it
+    if [ -n "${HTPC_RUNTIME_CACHE:-}" ] && mkdir -p "$HTPC_RUNTIME_CACHE"; then
+        tarball=$HTPC_RUNTIME_CACHE/${RUNTIME_URL##*/}
+    fi
+    if { runtime_ok "$tarball" 2>/dev/null ||
+        { curl -fsSL --retry 3 --connect-timeout 20 "$RUNTIME_URL" -o "$tarball" && runtime_ok "$tarball"; }; } &&
+        tar -xzf "$tarball" -C "$part" &&
         "$part/python/bin/python3" -I -m pip install --quiet --disable-pip-version-check --no-warn-script-location \
             --only-binary=:all: --require-hashes -r "$shared/requirements.txt" >&2 &&
         runtime_works "$part/python"; then
@@ -226,7 +234,7 @@ pick_python() {
     done
     warn "using the system Python, so an OS update that changes its version can break the tray app"
     if [ -x "$SHARE/venv/bin/python3" ]; then
-        "$SHARE/venv/bin/python3" -c 'import PySide6' 2>/dev/null || "$SHARE/venv/bin/pip" install --quiet PySide6 >&2
+        "$SHARE/venv/bin/python3" -c 'import PySide6' 2>/dev/null || pinned_pyside "$SHARE/venv/bin/pip" >&2
         echo "$SHARE/venv/bin/python3"
     elif python3 -c 'import PySide6' 2>/dev/null; then
         command -v python3
@@ -236,9 +244,20 @@ pick_python() {
     else
         say "Installing PySide6 into $SHARE/venv (no layered packages)" >&2
         python3 -m venv --system-site-packages "$SHARE/venv"
-        "$SHARE/venv/bin/pip" install --quiet PySide6
+        pinned_pyside "$SHARE/venv/bin/pip"
         echo "$SHARE/venv/bin/python3"
     fi
+}
+
+# PySide6 with the same hashes as the suite's own Python, leaving out the evdev wheel that only fits that Python
+pinned_pyside() {
+    local pins
+    pins=$(mktemp)
+    sed '/^evdev-binary/,/[^\\]$/d' "$shared/requirements.txt" > "$pins"
+    local code=0
+    "$1" install --quiet --only-binary=:all: --require-hashes -r "$pins" || code=$?
+    rm -f "$pins"
+    return "$code"
 }
 
 stop_tray_app() {
@@ -271,34 +290,67 @@ fetch_kiosk_release() {
         cp "$kiosk_zip" "$zip"
     elif gh_ready; then
         say "Downloading the latest YouTube TV kiosk release with gh"
-        gh release download --repo "$KIOSK_REPO" --pattern "$(basename "$KIOSK_URL")" --output "$zip" >/dev/null 2>&1 || true
-        kiosk_tag=$(gh release view --repo "$KIOSK_REPO" --json tagName --jq .tagName 2>/dev/null || true)
+        kiosk_tag=$(gh api "repos/$KIOSK_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
+        if [ -n "$kiosk_tag" ]; then
+            gh release download "$kiosk_tag" --repo "$KIOSK_REPO" --pattern "$(basename "$KIOSK_URL")" --output "$zip" >/dev/null 2>&1 || true
+        fi
     else
         say "Downloading the latest YouTube TV kiosk release"
-        curl -fsSL "$KIOSK_URL" -o "$zip" 2>/dev/null || true
+        curl -fsSL --proto '=https' "$KIOSK_URL" -o "$zip" 2>/dev/null || true
+    fi
+    if [ -z "$kiosk_zip" ] && [ -s "$zip" ] && ! release_file_ok "$KIOSK_REPO" "${kiosk_tag:-latest}" "$(basename "$KIOSK_URL")" "$zip"; then
+        warn "the YouTube TV kiosk download didn't match its release, so it wasn't used"
+        rm -f "$zip"
     fi
     if [ -s "$zip" ] && unzip -q "$zip" -d "$release_dir" && [ -d "$release_dir/youtube-tv-kiosk-linux" ]; then
         release=$release_dir/youtube-tv-kiosk-linux
         return 0
     fi
-    warn "could not get the YouTube TV kiosk release (log in with gh auth login or pass --kiosk-zip FILE)"
+    warn "could not get the YouTube TV kiosk release (sign in with gh auth login or pass --kiosk-zip FILE)"
     return 1
+}
+
+# GitHub records a SHA-256 for each release file when it's uploaded, which a download has to match
+release_file_ok() {
+    local path=latest want
+    [ "$2" = latest ] || path=tags/$2
+    if gh_ready; then
+        want=$(gh api "repos/$1/releases/$path" --jq ".assets[] | select(.name == \"$3\") | .digest" 2>/dev/null || true)
+    else
+        want=$(curl -fsSL --proto '=https' "https://api.github.com/repos/$1/releases/$path" 2>/dev/null |
+            python3 -c 'import json, sys; print(next((a.get("digest") or "" for a in json.load(sys.stdin)["assets"] if a["name"] == sys.argv[1]), ""))' "$3" 2>/dev/null || true)
+    fi
+    [ -n "$want" ] && [ "$want" = "sha256:$(sha256sum < "$4" | cut -c1-64)" ]
+}
+
+# From the tray this goes through the elevator, so it shares the one password prompt with every other system step
+helper() {
+    if [ "$from_tray" = 1 ]; then
+        "$python" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import suite_core; suite_core.elevate(sys.argv[2:])' "$SHARE" "$@"
+    else
+        sudo "$HELPER" "$@"
+    fi
 }
 
 # Puts the latest patched Azahar release in place of Flathub Azahar once the Azahar part has installed it
 install_azahar_release() {
-    flatpak info "$AZAHAR_APP" >/dev/null 2>&1 || return 0
-    gh_ready || { warn "Azahar stays the Flathub build (log in with gh auth login for the patched release)"; return 0; }
+    # Only the suite's own copy, never one the owner installed. Flatpak asks for a password for any bundle install into
+    # a system wide installation, so the root helper installs it
+    flatpak list --installation=htpc-suite --app --columns=application 2>/dev/null | grep -qxF "$AZAHAR_APP" || return 0
+    gh_ready || { warn "Azahar stays the Flathub build (sign in with gh auth login for the patched release)"; return 0; }
     local tag dir
-    tag=$(gh release view --repo "$AZAHAR_REPO" --json tagName --jq .tagName 2>/dev/null) || tag=""
-    if [ -n "$tag" ] && [ "$tag" = "$(cat "$SHARE/azahar-release" 2>/dev/null)" ]; then
+    # The helper only installs the release it has pinned, so that's the one to fetch
+    tag=$(sed -n 's/^AZAHAR_TAG=//p' "$here/suite/htpc-suite-helper")
+    # The record alone isn't enough, since an older suite's patched build was in the user installation
+    if [ -n "$tag" ] && [ "$tag" = "$(cat "$SHARE/azahar-release" 2>/dev/null)" ] &&
+        flatpak info --installation=htpc-suite "$AZAHAR_APP" master >/dev/null 2>&1; then
         say "Patched Azahar $tag is up to date"
         return 0
     fi
     dir=$(mktemp -d)
     if [ -n "$tag" ] && say "Installing patched Azahar $tag" &&
         gh release download "$tag" --repo "$AZAHAR_REPO" --pattern azahar-htpc.flatpak --dir "$dir" >/dev/null 2>&1 &&
-        flatpak install --user -y --noninteractive --reinstall --bundle "$dir/azahar-htpc.flatpak" >/dev/null; then
+        helper flatpak-bundle "$dir/azahar-htpc.flatpak" >/dev/null; then
         echo "$tag" > "$SHARE/azahar-release"
     else
         warn "could not get the patched Azahar release, keeping the current Azahar"
@@ -410,7 +462,7 @@ switch_on_rom_share() {
     read -rp "User name for //$server/$share: " username
     read -rsp "Password: " password
     echo
-    say "Switching on the shared ROM folder"
+    say "Turning on the shared ROM folder"
     SHARE_SERVER=$server SHARE_NAME=$share SHARE_USER=$username SHARE_PASSWORD=$password python3 -c '
 import json, os
 keys = {"server": "SHARE_SERVER", "share": "SHARE_NAME", "username": "SHARE_USER", "password": "SHARE_PASSWORD"}
@@ -479,7 +531,7 @@ install_suite() {
     python3 -c 'import tomllib' 2>/dev/null || die "python3 is older than 3.11"
     if [ "$from_tray" = 0 ]; then install_packages; fi
     python=$(pick_python)
-    "$python" -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 quit will not run"
+    "$python" -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 close will not run"
 
     say "Staging the opt in parts"
     # Settings staged before the suite kept a copy to merge against, so the refresh can merge into files people changed
@@ -496,7 +548,7 @@ install_suite() {
     local units_before
     units_before=$(unit_digests)
 
-    say "Installing L3 + R3 quit and the ROM link timer (off until switched on)"
+    say "Installing L3 + R3 close and the ROM link timer (off until turned on)"
     put "$here/bin/l3r3-quit.py" "$BIN/l3r3-quit.py" 0755
     put "$here/bin/htpc-emu" "$BIN/htpc-emu" 0755
     put "$here/bin/htpc-x11-relay" "$BIN/htpc-x11-relay" 0755
@@ -505,7 +557,7 @@ install_suite() {
     done
 
     say "Installing the HTPC Suite tray app and commands"
-    for f in "${SUITE_PY[@]}"; do install -D -m 0644 "$shared/suite/$f" "$SHARE/$f"; done
+    for f in "${SUITE_PY[@]}" CHANGELOG.md release-signers; do install -D -m 0644 "$shared/suite/$f" "$SHARE/$f"; done
     for cmd in "${!COMMANDS[@]}"; do
         printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$python" "$SHARE/${COMMANDS[$cmd]}" | install -D -m 0755 /dev/stdin "$BIN/$cmd"
     done
@@ -524,17 +576,12 @@ install_suite() {
         system_digest > "$SHARE/system.sha256"
     fi
 
-    say "Refreshing the parts that are switched on"
+    say "Refreshing the parts that are turned on"
     "$BIN/htpc-suite" --refresh-files
     # After the refresh, since it also brings new unit files for parts that are on
     systemctl --user daemon-reload
     restart_changed_units "$units_before"
-    # From the tray this goes through the elevator, so it shares the one password prompt with every other system step
-    if [ "$from_tray" = 1 ]; then
-        "$python" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import suite_core; suite_core.elevate(["refresh"])' "$SHARE"
-    else
-        sudo "$HELPER" refresh
-    fi
+    helper refresh
     install_azahar_release
     systemctl --user try-restart l3r3-quit.service
     echo "$new" > "$SHARE/.installed"
@@ -550,14 +597,14 @@ install_suite() {
     local failed=0
     if [ -n "$rom_share" ]; then switch_on_rom_share || failed=1; fi
     if [ "$all" = 1 ]; then
-        say "Switching on every part"
+        say "Turning on every part"
         suite --all "${confirmed[@]}" || failed=1
     elif [ -n "$enable" ]; then
-        say "Switching on $enable"
+        say "Turning on $enable"
         suite --enable "$enable" "${confirmed[@]}" || failed=1
     fi
     if [ -n "$disable" ]; then
-        say "Switching off $disable"
+        say "Turning off $disable"
         suite --disable "$disable" "${confirmed[@]}" || failed=1
     fi
 
@@ -593,7 +640,7 @@ install_suite() {
     if [ "$failed" = 1 ]; then
         warn "some parts could not be changed, see above"
     elif [ "$first" = 1 ] && [ -z "$enable$rom_share" ] && [ "$all" = 0 ]; then
-        say "Done. Everything starts off, so open HTPC Suite or run $0 --list to pick what to switch on"
+        say "Done. Everything starts off, so open HTPC Suite or run $0 --list to choose what to turn on"
     else
         say "Done. Your on and off choices were kept"
     fi

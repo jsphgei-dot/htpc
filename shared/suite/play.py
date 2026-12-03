@@ -252,8 +252,38 @@ def missing_game(args):
     return None if found and found[0] else game
 
 
+# The link behind a missing game when a scan of the connected share confirms the game is gone, or None
+def gone_link(game):
+    import rom_links
+
+    found = []
+
+    def look():
+        try:
+            found.append(rom_links.dead_link(rom_links.load(rom_links.DEFAULT_CONFIG), game))
+        except (OSError, ValueError):
+            pass
+
+    t = threading.Thread(target=look, daemon=True)
+    t.start()
+    t.join(GAME_LOOK)
+    return found[0] if found else None
+
+
 def run(exe, args, session):
     game = missing_game(args)
+    link = gone_link(game) if game else None
+    if link:
+        session.issue(
+            "game_missing",
+            "This game is no longer in the shared ROM folder.",
+            [
+                "Remove the link to back up its saves and Steam details first. Your saves stay where they are.",
+                "Keep the link if the game is coming back.",
+            ],
+            remove_link=link,
+        )
+        return 1
     if game:
         session.issue(
             "game_missing",

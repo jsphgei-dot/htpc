@@ -34,11 +34,13 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QStyle,
     QSystemTrayIcon,
+    QTextBrowser,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+import rom_links
 import rom_stream
 import save_sync
 import steam_input_check
@@ -73,6 +75,7 @@ SERVICES = ("l3r3-quit.service", "htpc-motion.service", "ds-phone-vnc.service")
 # How often the tray looks for a game handing off its save sync and for Steam Input issues, and how long a banner shows
 GAME_CHECK_MS = 2000
 BANNER_MS = 30000
+XINPUT_X = 0x4000
 
 
 # Reads the controllers directly since the banner never has the focus, through evdev on Linux and XInput on Windows
@@ -112,13 +115,16 @@ class PadPresses:
             return None
         return int.from_bytes(bytes(self.state[4:6]), "little")
 
-    # True when a button or D-pad direction went down since the last look
+    # True when a button or D-pad direction went down since the last look, noting whether one of them was X
     def pressed(self):
+        self.x_pressed = False
         if core.WINDOWS:
             hit = False
             for n, before in list(self.buttons.items()):
                 now = self.read_slot(n)
-                hit = hit or bool(now and now & ~before)
+                down = (now or 0) & ~before
+                hit = hit or bool(down)
+                self.x_pressed = self.x_pressed or bool(down & XINPUT_X)
                 self.buttons[n] = before if now is None else now
             return hit
         ecodes, hit = self.evdev.ecodes, False
@@ -128,6 +134,7 @@ class PadPresses:
                     key = e.type == ecodes.EV_KEY and e.value == 1
                     hat = e.type == ecodes.EV_ABS and e.code in (ecodes.ABS_HAT0X, ecodes.ABS_HAT0Y) and e.value != 0
                     hit = hit or key or hat
+                    self.x_pressed = self.x_pressed or (key and e.code == getattr(ecodes, "BTN_X", 307))
             except BlockingIOError:
                 pass
             except OSError:
@@ -148,6 +155,7 @@ class Banner(QWidget):
         # An X11 window the window manager leaves alone sits above a fullscreen game and never takes its focus
         super().__init__(None, flags if core.WINDOWS else flags | Qt.WindowType.X11BypassWindowManagerHint)
         self.session = event.get("session")
+        self.link = event.get("remove_link")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setStyleSheet(
@@ -165,20 +173,47 @@ class Banner(QWidget):
         text.setFont(QFont(text.font().family(), 11))
         layout.addWidget(text)
         self.pads = PadPresses()
-        hint = QLabel("Press any button to continue" if self.pads.found() else "Click to close")
+        if self.link:
+            choices = QHBoxLayout()
+            keep = QPushButton("Keep link")
+            keep.clicked.connect(self.close)
+            remove = QPushButton("Remove link")
+            remove.setObjectName("remove-link")
+            remove.clicked.connect(self.remove_link)
+            for button in (keep, remove):
+                button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                choices.addWidget(button)
+            layout.addLayout(choices)
+            wording = "Press X to remove the link, or any other button to keep it" if self.pads.found() else "Select an option"
+        else:
+            wording = "Press any button to continue" if self.pads.found() else "Select to close"
+        hint = QLabel(wording)
         hint.setObjectName("hint")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hint.setFont(QFont(hint.font().family(), 10))
         layout.addWidget(hint)
         if self.pads.found():
             poll = QTimer(self)
-            poll.timeout.connect(lambda: self.pads.pressed() and self.close())
+            poll.timeout.connect(self.poll_pads)
             poll.start(100)
         screen = QApplication.primaryScreen().availableGeometry()
         self.setFixedWidth(min(900, screen.width() - 40))
         self.adjustSize()
         self.move(screen.x() + (screen.width() - self.width()) // 2, screen.y() + 30)
         QTimer.singleShot(BANNER_MS, self.close)
+
+    def poll_pads(self):
+        if not self.pads.pressed():
+            return
+        if self.link and self.pads.x_pressed:
+            self.remove_link()
+        else:
+            self.close()
+
+    # Runs apart from the banner, which closes at once. It checks again that the game is gone and backs it up first
+    def remove_link(self):
+        QProcess.startDetached(PYTHON, ["-u", ROM_LINKS, "--remove", self.link])
+        self.close()
 
     def mousePressEvent(self, _event):
         self.close()
@@ -323,7 +358,7 @@ def tip(text):
 
 
 def add_captions(layout, c, indent=0):
-    for text, style in ((c.description, ""), (c.note, "; font-style: italic")):
+    for text, style in ((c.description, ""), (c.full_note, "; font-style: italic")):
         if text:
             label = QLabel(text)
             label.setWordWrap(True)
@@ -402,7 +437,7 @@ class ScriptRow(QWidget):
         if c.key == "save-sync":
             self.sync_now = QPushButton("Sync all saves")
             self.sync_now.setObjectName(f"{c.key}-now")
-            self.sync_now.setToolTip(tip("Syncs every save on this machine with the shared folder now, then asks about any conflicts"))
+            self.sync_now.setToolTip(tip("Syncs every save on this PC with the shared folder now, then asks about any conflicts"))
             self.extras.append(self.sync_now)
             self.show_log = QPushButton("Show sync log")
             self.show_log.setObjectName(f"{c.key}-log")
@@ -422,12 +457,12 @@ class ScriptRow(QWidget):
             auto = QCheckBox("Find new games automatically")
             auto.setObjectName(f"{c.key}-auto")
             auto.setChecked(not steam_games.NO_AUTO_SCAN.exists())
-            auto.setToolTip(tip("Looks for new games on the shared folder every 15 minutes. Clear it to look only when you press Manual scan."))
+            auto.setToolTip(tip("Looks for new games on the shared folder every 15 minutes. Clear it to look only when you select Manual scan."))
             auto.toggled.connect(self.auto_scan)
             # The window connects this since the scan runs in the background and fills the add games button
             self.scan = QPushButton("Manual scan")
             self.scan.setObjectName(f"{c.key}-scan")
-            self.scan.setToolTip(tip("Lists the games without a Steam shortcut so you can pick which to add"))
+            self.scan.setToolTip(tip("Lists the games without a Steam shortcut so you can choose which to add"))
             line = QWidget()
             row = QHBoxLayout(line)
             row.setContentsMargins(26, 0, 0, 0)
@@ -483,7 +518,7 @@ class ScriptRow(QWidget):
             self.extras.append(limit)
             choose = QPushButton("Choose games to keep")
             choose.setObjectName(f"{c.key}-choose")
-            choose.setToolTip(tip("Pick games that stay on this PC so they play without the network"))
+            choose.setToolTip(tip("Select games that stay on this PC so they play without the network"))
             choose.clicked.connect(lambda: KeepGames(self).exec())
             self.extras.append(choose)
             if c.key == "rom-stream":
@@ -679,6 +714,12 @@ class Window(QWidget):
         self.add_games.setToolTip(tip("Steam closes for a moment while the shortcuts are added, then reopens in Big Picture"))
         self.add_games.clicked.connect(self.add_new_games)
         self.add_games.hide()
+        self.remove_games = QPushButton()
+        self.remove_games.setObjectName("remove-missing-games")
+        self.remove_games.setToolTip(tip("Lists games no longer in the shared folder. Nothing is removed until you confirm it"))
+        self.remove_games.clicked.connect(self.pick_removals)
+        self.remove_games.hide()
+        self.removals_seen = 0
         self.save_conflicts = QPushButton()
         self.save_conflicts.setObjectName("save-conflicts")
         self.save_conflicts.clicked.connect(self.choose_saves)
@@ -718,6 +759,10 @@ class Window(QWidget):
         where.setObjectName("where-things-are")
         where.setToolTip(tip("Lists the folders and logs the suite uses, with a button to open each one"))
         where.clicked.connect(lambda: SuitePaths.open(self))
+        whats_new = QPushButton("What's new")
+        whats_new.setObjectName("whats-new")
+        whats_new.setToolTip(tip("Shows what changed in each update of the suite"))
+        whats_new.clicked.connect(lambda: Changelog.open(self))
         self.channel = WheelSafeComboBox()
         self.channel.setObjectName("update-channel")
         self.channel.addItems([name.capitalize() for name in core.CHANNELS])
@@ -729,7 +774,7 @@ class Window(QWidget):
             )
         )
         self.channel.activated.connect(self.change_channel)
-        quit_button = QPushButton("Quit")
+        quit_button = QPushButton("Close HTPC Suite")
         quit_button.clicked.connect(self.quit)
 
         body = QWidget()
@@ -753,12 +798,14 @@ class Window(QWidget):
         layout.addWidget(self.update_suite)
         layout.addWidget(self.update_all)
         layout.addWidget(self.add_games)
+        layout.addWidget(self.remove_games)
         layout.addWidget(self.save_conflicts)
         layout.addWidget(self.status)
         buttons = QHBoxLayout()
         buttons.addWidget(restart)
         buttons.addWidget(check)
         buttons.addWidget(where)
+        buttons.addWidget(whats_new)
         buttons.addWidget(QLabel("Update channel"))
         buttons.addWidget(self.channel)
         buttons.addStretch()
@@ -790,7 +837,7 @@ class Window(QWidget):
         self.menu.addSeparator()
         self.menu.addAction("Show", lambda: self.show_window())
         self.menu.addAction("Check for updates", lambda: self.check_updates())
-        self.menu.addAction("Quit", self.quit)
+        self.menu.addAction("Close HTPC Suite", self.quit)
         self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip(APP_NAME)
         self.tray.setContextMenu(self.menu)
@@ -835,6 +882,7 @@ class Window(QWidget):
             if self.tray.isVisible():
                 failed = "couldn't" in result.lower() or "could not" in result.lower()
                 self.tray.showMessage(APP_NAME, result, QSystemTrayIcon.MessageIcon.Warning if failed else app_icon())
+        self.check_removals()
         if "shortcuts" in self.busy:
             return
         import steam_games
@@ -987,6 +1035,39 @@ class Window(QWidget):
         if SaveConflicts(self).exec() == QDialog.DialogCode.Accepted:
             self.check_conflicts()
             self.sync_saves()
+
+    # Games a full scan no longer finds wait here, since a link only goes once someone confirms it
+    def check_removals(self):
+        links = rom_links.removals()
+        if links:
+            self.remove_games.setText(f"Review {len(links)} missing game{'s' if len(links) != 1 else ''}")
+            if len(links) > self.removals_seen and self.tray.isVisible():
+                self.tray.showMessage(APP_NAME, "Some games are no longer in the shared folder. Open HTPC Suite to review them.", app_icon())
+        self.removals_seen = len(links)
+        self.remove_games.setVisible(bool(links) and "removals" not in self.busy)
+
+    def pick_removals(self):
+        picker = RemoveGames(self, rom_links.removals())
+        links = picker.checked() if picker.exec() == QDialog.DialogCode.Accepted else []
+        if not links or "removals" in self.busy:
+            return
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.busy["removals"] = proc
+        self.remove_games.hide()
+        self.follow(proc, "Backing up and removing links...")
+        proc.finished.connect(lambda code, _status: self.removals_done(proc, code))
+        proc.errorOccurred.connect(lambda _err: self.removals_done(proc, -1))
+        proc.start(PYTHON, ["-u", ROM_LINKS, "--remove", *links])
+
+    def removals_done(self, proc, code):
+        if self.busy.get("removals") is not proc:
+            return
+        del self.busy["removals"]
+        lines = [l for l in self.all_output(proc).splitlines() if l.strip()]
+        self.show_status("Finished removing links" if code == 0 else (lines[-1] if lines else proc.errorString()))
+        proc.deleteLater()
+        self.check_removals()
 
     def add_new_games(self):
         import steam_games
@@ -1375,7 +1456,7 @@ class Window(QWidget):
             self.told_tray = True
             self.tray.showMessage(
                 APP_NAME,
-                "HTPC Suite is still running in the system tray. On Windows, it might be under Show hidden icons. To close it, select Quit.",
+                "HTPC Suite is still running in the system tray. On Windows, it might be under Show hidden icons. To close it, select Close HTPC Suite.",
                 app_icon(),
             )
 
@@ -1465,6 +1546,45 @@ class AddGames(QDialog):
         return [item.data(Qt.ItemDataRole.UserRole) for item in items if item.checkState() == Qt.CheckState.Checked]
 
 
+# A checklist of links whose games are gone, with nothing selected so removing one is always a choice
+class RemoveGames(QDialog):
+    def __init__(self, parent, links):
+        super().__init__(parent)
+        self.setWindowTitle("Review missing games")
+        layout = QVBoxLayout(self)
+        intro = QLabel(
+            "These games are no longer in the shared folder. Select the links to remove. "
+            "HTPC Suite backs up their saves and Steam details first, and your saves stay where they are."
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.games = QListWidget()
+        self.games.setObjectName("remove-games")
+        for link in links:
+            item = QListWidgetItem(os.path.basename(link))
+            item.setData(Qt.ItemDataRole.UserRole, link)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            item.setToolTip(link)
+            self.games.addItem(item)
+        layout.addWidget(self.games, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Remove links")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.resize(460, 520)
+
+    def select_all(self):
+        for i in range(self.games.count()):
+            self.games.item(i).setCheckState(Qt.CheckState.Checked)
+
+    def checked(self):
+        items = (self.games.item(i) for i in range(self.games.count()))
+        return [item.data(Qt.ItemDataRole.UserRole) for item in items if item.checkState() == Qt.CheckState.Checked]
+
+
 # Streamed games as tiles, where the ones picked stay on this PC, most played first
 class KeepGames(QDialog):
     sized = Signal(str, object)
@@ -1476,10 +1596,10 @@ class KeepGames(QDialog):
         self.limit = rom_stream.limit_gb() << 30
         layout = QVBoxLayout(self)
         intro = QLabel(
-            f"Click the games that stay on this PC so they play without the network. They count toward the "
+            f"Select the games that stay on this PC so they play without the network. They count toward the "
             f"{rom_stream.limit_gb()} GB cache limit, and recently played games share the rest."
             if not core.WINDOWS
-            else f"Click the games that stay on this PC so they play without the network. They're copied as soon as "
+            else f"Select the games that stay on this PC so they play without the network. They're copied as soon as "
             f"you save, up to {rom_stream.limit_gb()} GB together, and the rest play from the shared folder."
         )
         intro.setWordWrap(True)
@@ -1664,7 +1784,7 @@ def important_paths():
         paths += [
             ("Errors", "Game launch log", steam_input_check.PLAY_LOG),
             ("Errors", "Steam Input log", steam_input_check.RESULTS),
-            ("Errors", "L3 + R3 quit log", steam_input_check.L3R3_LOG),
+            ("Errors", "L3 + R3 close log", steam_input_check.L3R3_LOG),
         ]
     else:
         paths += [
@@ -1792,6 +1912,40 @@ class SuitePaths(QDialog):
 
 # One row per save both machines changed, with when each copy was last written
 # Follows the save sync log while it's open, keeping to the end unless scrolled up to read something
+class Changelog(QDialog):
+    FILE = Path(__file__).with_name("CHANGELOG.md")
+    window = None
+
+    # Built again on every open so a tray left running through an update shows the new notes
+    @classmethod
+    def open(cls, parent):
+        if cls.window is not None:
+            cls.window.deleteLater()
+        cls.window = cls(parent.window())
+        cls.window.show()
+        cls.window.raise_()
+        cls.window.activateWindow()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("What's new")
+        self.resize(720, 560)
+        layout = QVBoxLayout(self)
+        self.text = QTextBrowser()
+        self.text.setOpenExternalLinks(True)
+        try:
+            self.text.setMarkdown(self.FILE.read_text(encoding="utf-8"))
+        except OSError:
+            self.text.setPlainText("The changelog isn't on this PC yet. Updating the suite adds it.")
+        layout.addWidget(self.text, 1)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        close = QPushButton("Close")
+        close.clicked.connect(self.close)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+
+
 class SyncLog(QDialog):
     LINES = 500
     window = None

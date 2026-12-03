@@ -11,6 +11,12 @@ BACKUP=.htpc-suite.bak
 RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 CRED=/etc/htpc-suite/rom-share.cred
 FSTAB_MARK='#htpc-suite# '
+# What this helper will install as root. These lines are only changed by tools/refresh_pins.py
+DECKY_TAG=v3.3.1
+DECKY_SHA256_X86_64=7bb73b0502c49e7194f34f9ce4ddb6777764e9277d7a5e54665f66460d50c315
+DECKY_SHA256_ARM64=6320bcf990aacc1c7a8aff67e17c98ece66601d1a7cc3d21d4259c7273adb2bb
+AZAHAR_TAG=2126.2-htpc2
+AZAHAR_SHA256=40205a549d25b5bff4855d5607d498122a5772b3edc90ef5b66c367398ce748e
 
 owned() { grep -qxF "$1" "$OWNED" 2>/dev/null; }
 own() { owned "$1" || echo "$1" >> "$OWNED"; }
@@ -185,14 +191,81 @@ unplace_decky() {
     fi
 }
 
-# Decky Loader's own install and uninstall scripts run as root for the login user the way its docs run them with sudo
+# Does what Decky Loader's installer does, with its pinned release checked before anything runs as root. Decky Loader
+# keeps itself up to date after this, so the pin only needs to change if a first install stops working
 decky_loader() {
-    local script name=install_release.sh
-    [ "$1" = enable ] || name=uninstall.sh
-    script=$(mktemp)
-    curl -fsSL "https://github.com/SteamDeckHomebrew/decky-installer/releases/latest/download/$name" -o "$script"
-    SUDO_USER=$(login_user) bash "$script"
-    rm -f "$script"
+    local user home folder services asset sha work steam
+    user=$(login_user)
+    home=$(getent passwd "$user" | cut -d: -f6)
+    [ -n "$home" ] || { echo "couldn't find the home folder of $user" >&2; exit 1; }
+    folder=$home/homebrew
+    services=$folder/services
+    if [ "$1" != enable ]; then
+        systemctl disable --now plugin_loader.service >/dev/null 2>&1 || true
+        rm -f "/etc/systemd/system/plugin_loader.service" "$services/PluginLoader" \
+            "$home/.steam/steam/.cef-enable-remote-debugging" \
+            "$home/.var/app/com.valvesoftware.Steam/data/Steam/.cef-enable-remote-debugging"
+        systemctl daemon-reload
+        return
+    fi
+    case "$(uname -m)" in
+        aarch64|arm64) asset=PluginLoader-arm64 sha=$DECKY_SHA256_ARM64 ;;
+        *) asset=PluginLoader sha=$DECKY_SHA256_X86_64 ;;
+    esac
+    work=$(mktemp -d)
+    if ! curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 -o "$work/PluginLoader" \
+        "https://github.com/SteamDeckHomebrew/decky-loader/releases/download/$DECKY_TAG/$asset" ||
+        ! echo "$sha  $work/PluginLoader" | sha256sum -c --quiet - >/dev/null 2>&1; then
+        rm -rf "$work"
+        echo "couldn't verify the Decky Loader download, so nothing was changed" >&2
+        exit 1
+    fi
+    systemctl disable --now plugin_loader.service >/dev/null 2>&1 || true
+    runuser -u "$user" -- mkdir -p "$folder/plugins" "$services/.systemd"
+    for steam in "$home/.steam/steam" "$home/.var/app/com.valvesoftware.Steam/data/Steam"; do
+        if [ -d "$steam" ]; then runuser -u "$user" -- touch "$steam/.cef-enable-remote-debugging"; fi
+    done
+    install -m 0755 "$work/PluginLoader" "$services/PluginLoader"
+    rm -rf "$work"
+    if command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]; then chcon -t bin_t "$services/PluginLoader"; fi
+    echo "$DECKY_TAG" > "$services/.loader.version"
+    cat > /etc/systemd/system/plugin_loader.service <<EOF
+[Unit]
+Description=SteamDeck Plugin Loader
+After=network.target
+[Service]
+Type=simple
+User=root
+Restart=always
+KillMode=process
+TimeoutStopSec=15
+ExecStart=$services/PluginLoader
+WorkingDirectory=$services
+Environment=UNPRIVILEGED_PATH=$folder
+Environment=PRIVILEGED_PATH=$folder
+Environment=LOG_LEVEL=INFO
+[Install]
+WantedBy=multi-user.target
+EOF
+    cp /etc/systemd/system/plugin_loader.service "$services/.systemd/plugin_loader-release.service"
+    cp /etc/systemd/system/plugin_loader.service "$services/.systemd/plugin_loader-backup.service"
+    systemctl daemon-reload
+    systemctl enable --now plugin_loader.service
+}
+
+# Installs only the pinned patched Azahar, from a private copy so the file can't change after it's checked
+install_azahar_bundle() {
+    local work
+    [ -f "${1:-}" ] && [ "${1##*.}" = flatpak ] && [ -e "$FLATPAK_CONF" ] || { echo "not a bundle for the suite's installation" >&2; exit 2; }
+    work=$(mktemp -d)
+    install -m 0600 "$1" "$work/azahar.flatpak"
+    if ! echo "$AZAHAR_SHA256  $work/azahar.flatpak" | sha256sum -c --quiet - >/dev/null 2>&1; then
+        rm -rf "$work"
+        echo "this isn't the pinned Azahar release, so it wasn't installed" >&2
+        exit 1
+    fi
+    flatpak install --installation=htpc-suite -y --noninteractive --reinstall --bundle "$work/azahar.flatpak" || { rm -rf "$work"; exit 1; }
+    rm -rf "$work"
 }
 
 # Installs distribution packages with dnf or apt since an image based system has to bring them in its image
@@ -284,6 +357,16 @@ fstab_lines() {
 
 SHARE_OPTS=nohandlecache,echo_interval=5
 
+# Adds the sleep options to a mount's options, replacing any echo interval it already had
+share_options() {
+    local option out=
+    local IFS=,
+    for option in $1; do
+        case $option in nohandlecache|echo_interval=*) ;; *) out+=$option, ;; esac
+    done
+    printf '%s%s\n' "$out" "$SHARE_OPTS"
+}
+
 # Reads the server, share, user name and password as four lines on stdin
 enable_rom_share() {
     local server share username password
@@ -338,6 +421,7 @@ HELPER_PATH=/usr/local/libexec/htpc-suite-helper
 HEAL=/etc/systemd/system/htpc-share-heal
 PREDOWN=/etc/NetworkManager/dispatcher.d/pre-down.d/50-htpc-share
 GUARD_CONF=htpc-suite-retry.conf
+SLEEP_CONF=htpc-suite-sleep.conf
 
 # Writes a file only when it differs and says whether it did, so systemd reloads only for a real change
 write_if_changed() {
@@ -364,11 +448,24 @@ share_name() {
 # gave up anyway
 guard_share() {
     share_name || return 0
-    local changed=0
+    local changed=0 options
     # A dead server must fail the share's requests before the kernel freeze gives up at 20 s, and cached directory
     # handles wait on it at teardown. Units from before these options get them here
     if [ -f "$UNIT.mount" ] && ! grep -q '^Options=.*nohandlecache' "$UNIT.mount"; then
         sed -i "/^Options=/s/,_netdev/,$SHARE_OPTS,_netdev/" "$UNIT.mount"
+        changed=1
+    fi
+    # A share from an fstab line gets the same options from a drop in, so the owner's fstab stays as it was. It applies
+    # the next time the share mounts
+    options=$(sed -n 's/^Options=//p' "/run/systemd/generator/$(basename "$UNIT").mount" 2>/dev/null | tail -n 1) || options=
+    if [ ! -f "$UNIT.mount" ] && [ -n "$options" ]; then
+        if write_if_changed "$UNIT.mount.d/$SLEEP_CONF" 0600 <<END
+[Mount]
+Options=$(share_options "$options" | sed 's/%/%%/g')
+END
+        then changed=1; fi
+    elif [ -e "$UNIT.mount.d/$SLEEP_CONF" ]; then
+        rm -f "$UNIT.mount.d/$SLEEP_CONF"
         changed=1
     fi
     if write_if_changed "$UNIT.mount.d/$GUARD_CONF" <<END
@@ -416,7 +513,7 @@ END
 unguard_share() {
     rom_share_paths
     systemctl disable --now htpc-share-heal.timer >/dev/null 2>&1 || true
-    rm -f "$HEAL.service" "$HEAL.timer" "$PREDOWN" "$UNIT.mount.d/$GUARD_CONF"
+    rm -f "$HEAL.service" "$HEAL.timer" "$PREDOWN" "$UNIT.mount.d/$GUARD_CONF" "$UNIT.mount.d/$SLEEP_CONF"
     rmdir "$UNIT.mount.d" 2>/dev/null || true
 }
 
@@ -460,6 +557,24 @@ purge_rom_share() {
     systemctl daemon-reload
 }
 
+# The suite's own Flatpak installation, so the programs it installs never replace or change the owner's copies. Flathub
+# is added here since a user can't add a remote to a system wide installation without a password
+FLATPAK_CONF=/etc/flatpak/installations.d/htpc-suite.conf
+FLATPAK_DIR=/var/lib/htpc-suite/flatpak
+
+flatpak_installation() {
+    if [ "$1" = enable ]; then
+        mkdir -p /etc/flatpak/installations.d "$FLATPAK_DIR"
+        printf '[Installation "htpc-suite"]\nPath=%s\nDisplayName=HTPC Suite\nStorageType=harddisk\n' "$FLATPAK_DIR" > "$FLATPAK_CONF"
+        flatpak remote-add --installation=htpc-suite --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    elif [ -e "$FLATPAK_CONF" ]; then
+        flatpak uninstall --installation=htpc-suite --all -y --noninteractive || true
+        rm -f "$FLATPAK_CONF"
+        rm -rf "$FLATPAK_DIR"
+        rmdir --ignore-fail-on-non-empty /var/lib/htpc-suite 2>/dev/null || true
+    fi
+}
+
 case "${1:-}" in
     enable|disable)
         case "${2:-}" in
@@ -477,6 +592,7 @@ case "${1:-}" in
             decky-panel) if [ "$1" = enable ]; then place_decky; else unplace_decky; fi ;;
             decky-loader) decky_loader "$1" ;;
             steam) steam_package "$1" ;;
+            flatpak-installation) flatpak_installation "$1" ;;
             *) echo "unknown component: ${2:-}" >&2; exit 2 ;;
         esac
         ;;
@@ -512,6 +628,8 @@ case "${1:-}" in
         fi
         ;;
     heal-share) heal_share ;;
+    # The patched Azahar the installer downloaded, only ever into the suite's own installation
+    flatpak-bundle) install_azahar_bundle "${2:-}" ;;
     # The elevator runs these same actions for one user after one password, until it sits idle for a while
     serve) exec /usr/bin/python3 -I "$SHARE/elevator.py" "${PKEXEC_UID:-${SUDO_UID:-}}" ;;
     purge)
@@ -524,6 +642,7 @@ case "${1:-}" in
         if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null; then (unplace_decky) || true; fi
         rm -f "$OWNED"
         purge_rom_share
+        flatpak_installation disable
         reload_udev
         ;;
     *) echo "unknown action: ${1:-}" >&2; exit 2 ;;

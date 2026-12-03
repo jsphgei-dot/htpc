@@ -1,6 +1,6 @@
 # HTPC Suite Roadmap
 
-Updated 18 November 2026
+Updated 22 November 2026
 
 These are current plans, not promises. Items may change, move or be dropped, and nothing here has a delivery date. For planned items, the technologies listed are the current design and may change.
 
@@ -27,7 +27,8 @@ These are current plans, not promises. Items may change, move or be dropped, and
 
 | Feature | Horizon | Platform | Adds | Replaces or changes |
 |---|---|---|---|---|
-| **Couch settings that leave your desktop alone**<br>Emulators launched from Steam use their own settings. | Now | Linux, Windows | A separate settings profile for each emulator, set with `XDG_CONFIG_HOME` inside its Flatpak sandbox<br>Windows: each emulator's portable or user folder option | Phases out writing the suite's settings into your own emulator configs<br>Switching it off deletes the profile instead of restoring old values |
+| **A suite that leaves your PC as it was**<br>Installing the suite never changes the rest of the PC for good. | Now, on Nightly | Linux, Windows | The suite's own copies of the emulators, Brave and AntiMicroX, next to any you already have<br>Windows: portable builds under the suite's folder<br>Linux: the suite's own `htpc-suite` Flatpak installation and emulator settings profiles<br>A clean PC test that installs, uses and uninstalls the suite and finds nothing left over | Stops installing, updating and adding overrides to programs you already had<br>Uninstall puts back everything the suite changed outside its own folders |
+| **Couch settings that leave your desktop alone**<br>Emulators launched from Steam use their own settings. | Now | Linux, Windows | A separate settings profile for each emulator, set with `XDG_CONFIG_HOME` inside its Flatpak sandbox (built on Linux for every emulator but Cemu, waiting for its live run)<br>Windows: each emulator's portable or user folder option | Phases out writing the suite's settings into your own emulator configs<br>Switching it off deletes the profile instead of restoring old values |
 | **Consistent saves on every PC**<br>One game's save keeps one name everywhere. | Now | Linux, Windows | One save name on the share for each game, whatever folder layout a PC uses<br>The same save layout set on every PC | Save sync stops copying each emulator's save paths as they are |
 
 ## Controls and screens
@@ -37,6 +38,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 | **Console bezels**<br>Console art instead of black bars in NES, SNES and N64 games, with a region choice and an off switch. | Now | Linux, Windows | Windows: EmuDeck's bezels fetched from a fixed commit and checked, with a RetroArch override for each core<br>An 8:7 picture for the American SNES art<br>American or Japanese art and a Show console bezels checkbox<br>Tested on Linux, untested on Windows | The Super Famicom art on SNES games is replaced. Black bars stay in emulators with no overlay support |
 | **Phone as a motion controller**<br>Use your phone's gyro for motion controls. | Later | Linux | A DSU (cemuhook) server app on the phone, over WiFi<br>A Controller or Phone choice for motion controls | Azahar, Cemu and Dolphin can point at the phone instead of the local `evdevhook2` |
 | **Smoother phone bottom screen**<br>The DS and 3DS bottom screen on your phone through game streaming. | Later | Linux | Sunshine on the PC and Moonlight on the phone<br>USB play kept through an `adb` forward | Phases out VNC: `x11vnc` in its distrobox, the tap relay, the virtual screen's VNC server and the VNC password |
+| **Controller friendly suite screen**<br>Use the suite from the couch through one Steam shortcut. | Next | Windows, then Linux | Status for the share, saves and errors<br>Updates, save sync and conflicts, games to keep, missing art and service restarts<br>Full controller navigation with safe confirm steps | Brings Panel in Steam's couch actions to Windows. Installing parts, Reset and sign in details stay in the desktop window |
 
 ## Couch system
 
@@ -47,9 +49,17 @@ These are current plans, not promises. Items may change, move or be dropped, and
 | **Screen stays on**<br>The TV doesn't dim during controller only use. | Shipped 4 Nov | Linux | KDE power settings that keep the display from dimming or turning off while plugged in | Nothing |
 | **Remote Play off**<br>Games always run on this PC. | Shipped 3 Nov | Linux, Windows | Steam's streaming setting switched off for each Steam account | Nothing |
 
+## Media apps
+
+| Feature | Horizon | Platform | Adds | Replaces or changes |
+|---|---|---|---|---|
+| **More media server clients**<br>Controller friendly apps for Plex and other self hosted servers. | Later | Linux first | Choices to evaluate: Plex HTPC, Kodi and Emby Theater<br>Steam shortcuts and L3+R3 for the ones that work with a controller | Switchfin stays the Jellyfin client |
+
 ## The suite
 
 | Feature | Horizon | Platform | Adds | Replaces or changes |
 |---|---|---|---|---|
+| **Stable and Nightly updates**<br>PCs get tested releases by default, or every change if they choose. | Now | Linux, Windows | An update channel setting<br>A `stable` branch on the newest release tag<br>A written release checklist | Updates stop following `main` by default |
+| **Faster container tests**<br>The Linux end to end test runs every distro at once. | Next | Linux | A container name per distro so Fedora, Fedora with SDDM and Linux Mint run side by side<br>A host cache for the dnf and apt packages the installer adds | Replaces running the distros one after another, about 9 minutes a round with the Python and pip cache already in place |
 | **Controller friendly error banners**<br>Banners close with any controller button. | Shipped 18 Nov | Linux, Windows | Controller input read through evdev on Linux and XInput on Windows<br>A Where things are view with the suite's folders and logs | Banners no longer need a mouse or a timeout to close |
 | **One password prompt**<br>Setup asks for your password once. | Shipped 5 Nov | Linux | A root helper that handles every system step of a setup | Replaces a separate password prompt at every system step |
