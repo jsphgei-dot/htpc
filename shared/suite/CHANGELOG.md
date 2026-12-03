@@ -16,6 +16,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * Each save keeps its five newest backups, however old they are.
 * Stable and Nightly update channels. Stable is the default and gets tested releases, and Nightly gets every change as soon as it's merged.
 * A changelog, opened with the **What's new** button in the suite window.
+* An **Apps** collection in the Steam library holds the YouTube TV kiosk, Switchfin, Update HTPC Suite and the other apps the suite adds, next to the console collections.
 * The app's text follows the Microsoft Writing Style Guide. Some names change, including **Close HTPC Suite**, **L3 + R3 close** and **Automatic sign in**.
 
 ### Fixed

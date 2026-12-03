@@ -73,6 +73,8 @@ CONSOLES = {
     "switch": "Switch",
 }
 BACKUP = SHARE / "steam-games-backup"
+# The Steam library collection every shortcut that isn't a console game goes in
+APPS = "Apps"
 # The Steam library collection each console's games go in
 COLLECTIONS = {
     "nes": "NES",
@@ -239,6 +241,7 @@ def wanted(m):
             # AntiMicroX only sees the controller while Steam Input leaves it alone
             if "-AntiMicroX" in entry["fields"]["LaunchOptions"]:
                 entry["steam_input"] = "0"
+            entry["collection"] = APPS
             entry["manifest_id"] = a["appid"]
             out[local_id(a["appid"])] = entry
     return out
@@ -317,6 +320,12 @@ def by_appid(shortcuts):
     return {vdf.unsigned(s["appid"]): k for k, s in shortcuts.items()}
 
 
+# The label a duplicate name gets which is HTPC Suite for every app
+def label(w):
+    collection = w.get("collection")
+    return collection if collection and collection != APPS else "HTPC Suite"
+
+
 # A suite shortcut named like a shortcut of the owner's on the same account gets its collection after its name, as in
 # "Wipeout 3 (Nintendo 3DS)", so the two tell apart in Steam. Steam keys a shortcut's layouts by its name, so everything
 # placed for an account uses these names, and the label goes again once the owner's shortcut does
@@ -330,7 +339,7 @@ def for_account(want, shortcuts, mine):
     for appid, w in want.items():
         name = w["fields"]["appname"]
         if name.lower() in taken:
-            w = dict(w, fields=dict(w["fields"], appname=f"{name} ({w.get('collection') or 'HTPC Suite'})"), title=name)
+            w = dict(w, fields=dict(w["fields"], appname=f"{name} ({label(w)})"), title=name)
         out[appid] = w
     return out
 
@@ -860,7 +869,7 @@ def move_to_local_ids(account, shortcuts, want, record):
         old = w.get("manifest_id", appid)
         name = w["fields"]["appname"].lower()
         # A stray may carry the collection label for_account gives a duplicate name
-        name = next((n for n in (name, f"{name} ({(w.get('collection') or 'HTPC Suite').lower()})") if n in strays), name)
+        name = next((n for n in (name, f"{name} ({label(w).lower()})") if n in strays), name)
         if appid in index:
             continue
         if old != appid and str(old) in mine and old in index:

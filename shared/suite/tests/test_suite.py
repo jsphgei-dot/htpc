@@ -897,6 +897,22 @@ class SteamGames(unittest.TestCase):
         with mock.patch.object(steam_games, "installed_flatpaks", return_value={"net.kuribo64.melonDS"}):
             self.assertEqual(list(steam_games.wanted(m)), [steam_games.local_id(2)])
 
+    def test_apps_go_in_their_own_collection_and_keep_their_duplicate_label(self):
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "gc/A.iso")
+        m = {
+            "roms": str(tmp),
+            "launchers": "",
+            "app": [{"title": "Switchfin", "appid": 3, steam_games.PLATFORM: {"exe": "switchfin"}}],
+            "systems": {"gc": {steam_games.PLATFORM: {"exe": "dolphin", "options": '"{rom}"'}}},
+            "game": [{"title": "A", "system": "gc", "rom": "A.iso", "appid": 1}],
+        }
+        want = steam_games.wanted(m)
+        self.assertEqual(want[steam_games.local_id(1)]["collection"], "GameCube")
+        app = want[steam_games.local_id(3)]
+        self.assertEqual(app["collection"], steam_games.APPS)
+        self.assertEqual(steam_games.label(app), "HTPC Suite")
+
     def test_missing_windows_program_skips_the_shortcut(self):
         with mock.patch.object(steam_games, "find_exe", return_value=None):
             self.assertIsNone(steam_games.fill('"{exe:Dolphin.exe}"', {}))
