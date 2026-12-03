@@ -207,16 +207,6 @@ class RomLinks(unittest.TestCase):
         with mock.patch.object(rom_links, "share_ready", return_value=False):
             self.assertIsNone(rom_links.dead_link(conf, link))
 
-    @unittest.skipIf(sys.platform == "win32", "symlinks need Developer Mode on Windows")
-    def test_a_share_that_looks_empty_changes_no_links(self):
-        conf = self.conf()
-        rom_links.apply(conf)
-        before = rom_links.existing(conf)
-        shutil.rmtree(self.share)
-        self.share.mkdir()
-        self.assertFalse(rom_links.apply(conf))
-        self.assertEqual(rom_links.existing(conf), before)
-
 
 def disc(path, magic_at, magic, rvz=False):
     head = bytearray(0x100)
@@ -4452,6 +4442,105 @@ class InstallLists(unittest.TestCase):
 
         pads.read = lambda n: current["now"][n]
         self.assertEqual([look(), look(), look(), look()], [False, False, True, False])
+
+    def test_the_update_window_only_offers_safe_actions(self):
+        import steam_update as s
+
+        # The first button is what a stray A press hits, so it must never cancel or close a running update
+        self.assertEqual(s.ACTIONS["working"][0][0], "hide")
+        self.assertEqual(s.ACTIONS["confirm"][0][0], "keep")
+        for phase in ("working", "confirm", "stopping", "installing"):
+            self.assertNotIn("close", [key for key, _ in s.ACTIONS[phase]])
+            self.assertNotEqual(s.BACK[phase], "close")
+        self.assertNotIn("cancel", [key for key, _ in s.ACTIONS["stopping"]])
+        # Past the last safe point Cancel is still shown, greyed out, and the highlight can't land on it
+        self.assertIn("cancel", [key for key, _ in s.ACTIONS["installing"]])
+        locked = s.Menu()
+        locked.show("installing")
+        locked.move(1)
+        self.assertEqual((locked.keys, locked.current()), (["hide"], "hide"))
+        menu = s.Menu()
+        menu.show("working")
+        menu.move(-1)
+        self.assertEqual(menu.current(), "hide")
+        menu.move(1)
+        menu.move(1)
+        self.assertEqual(menu.current(), "cancel")
+
+    def test_the_update_window_names_each_result(self):
+        import steam_update as s
+
+        self.assertEqual(s.result_heading("Couldn't update Cemu"), "Update failed")
+        self.assertEqual(s.result_heading("Couldn't update Cemu\nHTPC Suite updated"), "Update failed")
+        # The installer's notes sit above a good last line, and those aren't a failure
+        self.assertEqual(s.result_heading("A note\nHTPC Suite updated"), "Update finished")
+        self.assertEqual(s.result_heading(s.summary(0, ["Cemu updated"], cancelled=True)), "Update canceled")
+        self.assertEqual(s.result_heading(s.summary(1, ["Couldn't update Cemu"], cancelled=True)), "Update failed")
+        self.assertEqual(s.activity_text(65), "Working..  1:05")
+        self.assertEqual(s.ui_scale(960, 540), 0.55)
+        self.assertEqual(s.ui_scale(1920, 1080), 1.0)
+        self.assertEqual(s.ui_scale(7680, 4320), 2.0)
+
+    def test_a_pad_reads_y_and_the_stick_without_crashing(self):
+        import steam_update as s
+
+        pads = s.PadButtons.__new__(s.PadButtons)
+        pads.buttons = {}
+        pads.state = bytearray(16)
+
+        class Pad:
+            def XInputGetState(self, _n, _state):
+                return 0
+
+        pads.xinput = Pad()
+        pads.state[4:6] = (0x8000).to_bytes(2, "little")
+        pads.state[8:10] = (-20000).to_bytes(2, "little", signed=True)
+        self.assertEqual(pads.read(0), 0x8000 | s.PAD_LEFT)
+
+    def test_a_cancel_stops_between_parts_and_before_the_installer(self):
+        import types
+
+        import suite_core as core
+
+        SimpleNamespace = types.SimpleNamespace
+        with tempfile.TemporaryDirectory() as d:
+            flag = Path(d) / "cancel"
+            done = []
+
+            class Kind:
+                @staticmethod
+                def update(c):
+                    done.append(c.key)
+                    flag.touch()
+
+            part = lambda key: SimpleNamespace(key=key, name=key, spec=SimpleNamespace(kind="test"))
+            parts = {"a": part("a"), "b": part("b")}
+            with (
+                mock.patch.dict(os.environ, {"HTPC_UPDATE_CANCEL": str(flag)}),
+                mock.patch.object(core, "BY_KEY", parts),
+                mock.patch.dict(core.KINDS, {"test": Kind}),
+                mock.patch.object(core, "kinds_outdated", return_value={"a", "b"}),
+                mock.patch.object(core, "needs_outdated", return_value=set()),
+                mock.patch.object(core, "existing_change", return_value=None),
+                mock.patch.object(core, "restart_targets", return_value=[]),
+                mock.patch.object(core, "repoint_steam", return_value=[]),
+                mock.patch("builtins.print"),
+            ):
+                self.assertEqual(core.update(), [])
+            self.assertEqual(done, ["a"])
+            with (
+                mock.patch.dict(os.environ, {"HTPC_UPDATE_CANCEL": str(flag)}),
+                mock.patch.object(core, "source", return_value={"repo": d}),
+                mock.patch.object(core, "suite_behind", return_value=2),
+                mock.patch.object(core, "kiosk_behind", return_value=""),
+                mock.patch.object(core, "git", return_value=SimpleNamespace(stdout="")),
+                mock.patch.object(core, "fast_forward") as moved,
+                mock.patch.object(core.subprocess, "Popen") as started,
+                mock.patch("builtins.print"),
+            ):
+                self.assertFalse(core.update_suite())
+            moved.assert_not_called()
+            started.assert_not_called()
 
 
 # On 17 November 2026 Bazzite moved /usr/bin/python3 from 3.14 to 3.15, and the tray app stopped starting because

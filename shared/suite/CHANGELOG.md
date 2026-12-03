@@ -16,6 +16,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * Each save keeps its five newest backups, however old they are.
 * Stable and Nightly update channels. Stable is the default and gets tested releases, and Nightly gets every change as soon as it's merged.
 * A changelog, opened with the **What's new** button in the suite window.
+* The Update HTPC Suite window has buttons you can select with a controller, and **Cancel** stops an update before it installs anything else.
 * The app's text follows the Microsoft Writing Style Guide. Some names change, including **Close HTPC Suite**, **L3 + R3 close** and **Automatic sign in**.
 
 ### Fixed

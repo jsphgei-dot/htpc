@@ -13,6 +13,8 @@ WINDOWS = sys.platform == "win32"
 HOME = Path.home()
 LOCALAPPDATA = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData/Local")
 SHARE = LOCALAPPDATA / "htpc-suite" if WINDOWS else HOME / ".local/share/htpc-suite"
+# Printed once an update can no longer stop safely, so the Steam update window greys out its Cancel button
+PAST_SAFE_POINT = "Installing now, this step can't be canceled"
 CONFIG = HOME / ".config/htpc-suite"
 # The suite's own copies of programs, which updates replace whole, and the data each keeps apart from any copy the owner
 # has, which updates never touch. Keeping both inside the suite's folder is what lets it come out without a trace

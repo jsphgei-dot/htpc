@@ -89,7 +89,7 @@ class PadPresses:
                 self.xinput = ctypes.windll.xinput1_4
             except OSError:
                 return
-            self.state = (ctypes.c_byte * 16)()
+            self.state = (ctypes.c_ubyte * 16)()
             self.buttons = {n: b for n in range(4) if (b := self.read_slot(n)) is not None}
             return
         try:

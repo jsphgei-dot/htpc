@@ -2,7 +2,7 @@
 # It runs the tray's one click update (htpc_suite.py --update-all) full screen, and follows the suite's own installer,
 # which runs on after it and restarts the tray. Without --confirmed, an update that would change a program installed
 # before HTPC Suite is skipped with a note, since its confirmation needs the desktop. It never holds the focus, so other
-# windows stay reachable, and any controller button closes it once it is done.
+# windows stay reachable. Its on screen buttons work with a controller, the keyboard or a mouse.
 # Tk, not Qt, since the update can upgrade PySide6, whose files a running Qt window would hold open
 import os
 import queue
@@ -13,28 +13,101 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from suite_common import NO_WINDOW, SHARE  # noqa: E402
+from suite_common import NO_WINDOW, PAST_SAFE_POINT, SHARE  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 LOG = SHARE / "steam-update.log"
 SUITE_LOG = SHARE / "suite-update.log"
 SUITE_RESULT = SHARE / "suite-update.result"
+# This window's request to stop. Only its own update is told the path, so the tray's updates can never see it
+CANCEL_FILE = SHARE / "suite-update.cancel"
 # What --update-all prints when it starts the suite's installer, which keeps going after it
 INSTALLING = "HTPC Suite restarts in a moment"
+CANCELLED = "Update canceled. Anything already updated stays updated."
 # The installer is done when it writes its result, or when its log has been quiet this long
 QUIET = 45
 INSTALL_LIMIT = 15 * 60
 CLOSE_AFTER = 20
 # A failure stays up long enough to be read from the couch
 FAILED_CLOSE_AFTER = 5 * 60
+GOOD = ("Updates installed", "Everything is already up to date", "HTPC Suite updated", CANCELLED)
+# Often enough that a controller press feels immediate
+POLL_MS = 40
+# XInput's button bits
+PAD_LEFT = 0x0004
+PAD_RIGHT = 0x0008
+PAD_A = 0x1000
+PAD_B = 0x2000
+# How far the left stick has to move to count as a press on the directional pad
+STICK_PUSH = 16000
+
+# The on screen buttons in each phase. The first is highlighted, so a stray press never cancels or closes anything
+ACTIONS = {
+    "working": (("hide", "Use the PC"), ("cancel", "Cancel update")),
+    "confirm": (("keep", "Keep updating"), ("stop", "Yes, cancel")),
+    "stopping": (("hide", "Use the PC"),),
+    "installing": (("hide", "Use the PC"), ("cancel", "Cancel update")),
+    "retry": (("retry", "Try again"), ("close", "Close")),
+    "done": (("close", "Close"),),
+}
+# Shown greyed out and skipped by the highlight, since the update is past its last safe place to stop
+LOCKED = {"installing": {"cancel"}}
+# What B and Esc do in each phase. An update is only ever moved aside, since closing it could stop it halfway
+BACK = {"working": "hide", "confirm": "keep", "stopping": "hide", "installing": "hide", "retry": "close", "done": "close"}
+HINTS = {
+    "working": "Left and right to choose, A to select, B to use the PC. The update keeps running.",
+    "confirm": "Canceling stops after the current step, so nothing is left half installed.",
+    "stopping": "Stopping after the current step. B to use the PC meanwhile.",
+    "installing": "The final install can't be stopped safely, so Cancel is off. B to use the PC meanwhile.",
+}
 
 
 def close_delay(text):
-    good = text.startswith(("Updates installed", "Everything is already up to date", "HTPC Suite updated"))
-    return CLOSE_AFTER if good else FAILED_CLOSE_AFTER
+    return FAILED_CLOSE_AFTER if update_failed(text) else CLOSE_AFTER
 
 
-# Reads the controllers through XInput, so the window can be closed from the couch with no keyboard
+# The installer can put notes above its last line, so a good result is judged by that line and by no part having failed
+def update_failed(text):
+    lines = text.splitlines()
+    return not lines or not lines[-1].startswith(GOOD) or any(l.startswith("Couldn't") for l in lines)
+
+
+def result_heading(text):
+    if update_failed(text):
+        return "Update failed"
+    return "Update canceled" if text.startswith(CANCELLED) else "Update finished"
+
+
+# The dots move on every look, so a long quiet step doesn't look frozen
+def activity_text(seconds):
+    whole = int(seconds)
+    dots = int(seconds * 2) % 4
+    return f"Working{'.' * dots}{' ' * (3 - dots)} {whole // 60}:{whole % 60:02d}"
+
+
+# Keeps the text readable and the buttons on screen from a small window up to a 4K TV
+def ui_scale(width, height):
+    return max(0.55, min(2.0, min(width / 1920, height / 1080)))
+
+
+# Which on screen button is highlighted
+class Menu:
+    def __init__(self):
+        self.keys = []
+        self.index = 0
+
+    def show(self, phase):
+        self.keys = [key for key, _label in ACTIONS[phase] if key not in LOCKED.get(phase, ())]
+        self.index = 0
+
+    def move(self, step):
+        self.index = max(0, min(len(self.keys) - 1, self.index + step))
+
+    def current(self):
+        return self.keys[self.index]
+
+
+# Reads the controllers through XInput, so the window can be used from the couch with no keyboard
 class PadButtons:
     def __init__(self):
         self.buttons = {}
@@ -42,30 +115,50 @@ class PadButtons:
             import ctypes
 
             self.xinput = ctypes.windll.xinput1_4
-            self.state = (ctypes.c_byte * 16)()
+            # Unsigned, since a signed byte can't be turned back into bytes when Y or R3 is held
+            self.state = (ctypes.c_ubyte * 16)()
         except (AttributeError, OSError):
             self.xinput = None
             return
-        self.pressed()
+        self.newly()
 
+    # The buttons held, with the left stick counted as the left and right of the directional pad
     def read(self, n):
         if self.xinput.XInputGetState(n, self.state) != 0:
             return None
-        return int.from_bytes(bytes(self.state[4:6]), "little")
+        held = int.from_bytes(bytes(self.state[4:6]), "little")
+        stick = int.from_bytes(bytes(self.state[8:10]), "little", signed=True)
+        return held | (PAD_LEFT if stick < -STICK_PUSH else 0) | (PAD_RIGHT if stick > STICK_PUSH else 0)
 
-    # True when a button went down since the last look. A pad seen for the first time only sets its starting state
-    def pressed(self):
+    # The buttons that went down since the last look. A pad seen for the first time only sets its starting state
+    def newly(self):
         if not self.xinput:
-            return False
-        hit = False
+            return 0
+        hit = 0
         for n in range(4):
             now = self.read(n)
             if now is None:
                 self.buttons.pop(n, None)
                 continue
-            hit = hit or (n in self.buttons and bool(now & ~self.buttons[n]))
+            if n in self.buttons:
+                hit |= now & ~self.buttons[n]
             self.buttons[n] = now
         return hit
+
+    def pressed(self):
+        return bool(self.newly())
+
+
+# Asks Windows, since Tk can go on saying it has no focus after the window is minimized and restored
+def in_front(root):
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = ctypes.c_void_p
+        return (user32.GetForegroundWindow() or 0) == int(root.wm_frame(), 16)
+    except (AttributeError, OSError, ValueError):
+        return root.focus_displayof() is not None
 
 
 def write_log(text):
@@ -76,9 +169,18 @@ def write_log(text):
         pass
 
 
+def clear_cancel():
+    try:
+        CANCEL_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 # The last line the update printed that says how it went, for the big line at the end
-def summary(code, lines, result=None):
+def summary(code, lines, result=None, cancelled=False):
     problems = [l for l in lines if l.startswith("Couldn't")]
+    if cancelled:
+        return "\n".join(problems + [CANCELLED])
     # A part that failed before the installer ran still failed, even when the installer then says it updated
     if result:
         return "\n".join(problems + [result]) if code != 0 and problems else result
@@ -92,9 +194,20 @@ def summary(code, lines, result=None):
 
 
 def run_update(out):
+    clear_cancel()
     cmd = [sys.executable, str(HERE / "htpc_suite.py"), "--update-all"]
+    # Unbuffered, or a piped child holds its lines back and the window can't show progress or the last safe point
+    env = {**os.environ, "HTPC_UPDATE_CANCEL": str(CANCEL_FILE), "PYTHONUNBUFFERED": "1"}
     proc = subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", **NO_WINDOW
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        **NO_WINDOW,
     )
     lines = []
     for line in proc.stdout:
@@ -104,9 +217,15 @@ def run_update(out):
             out.put(("line", line))
     code = proc.wait()
     result = None
-    if any(INSTALLING in l for l in lines):
+    installing = any(INSTALLING in l for l in lines)
+    if installing:
+        # The checkouts have moved on by now, so a second run would find nothing to do and wrongly say all is up to date
+        out.put(("installer", ""))
         result = follow_installer(out)
-    out.put(("done", summary(code, lines, result)))
+    # A request that came after the last safe point didn't cancel anything
+    cancelled = CANCEL_FILE.exists() and not any(PAST_SAFE_POINT in l for l in lines)
+    clear_cancel()
+    out.put(("done", summary(code, lines, result, cancelled)))
 
 
 # The installer writes its log as it goes and its result at the end. The tray, restarted by it, takes the result file
@@ -140,68 +259,210 @@ def follow_installer(out):
 
 def main():
     import tkinter as tk
+    from tkinter import font as tkfont
 
+    bg, accent, soft, plain, good = "#101418", "#ffb74d", "#c8d0d8", "#232b33", "#9ccc65"
+    sizes = {"heading": 34, "status": 22, "activity": 18, "hint": 18, "button": 20, "body": 16}
     write_log("started from Steam")
     root = tk.Tk()
     root.title("Update HTPC Suite")
-    root.configure(bg="#101418")
+    root.configure(bg=bg)
     # Not kept on top and never given the focus again, so Alt+Tab and other windows work the whole time
     root.attributes("-fullscreen", True)
-    tk.Label(root, text="Updating HTPC Suite", fg="#ffb74d", bg="#101418", font=("Segoe UI", 34, "bold")).pack(pady=(80, 10))
-    status = tk.Label(root, text="Checking for updates...", fg="white", bg="#101418", font=("Segoe UI", 22))
-    status.pack(pady=(0, 30))
-    footer = tk.Frame(root, bg="#101418")
-    footer.pack(side="bottom", fill="x", pady=(0, 40))
-    hint = tk.Label(footer, text="Esc or Alt+Tab to use the PC. The update keeps running.", fg="#c8d0d8", bg="#101418", font=("Segoe UI", 18))
-    hint.pack()
-    body = tk.Text(root, bg="#101418", fg="#c8d0d8", font=("Consolas", 16), relief="flat", highlightthickness=0, wrap="word")
-    body.pack(fill="both", expand=True, padx=120, pady=(0, 30))
-    out = queue.Queue()
-    threading.Thread(target=lambda: guard(run_update, out), daemon=True).start()
-    closing = {"at": None}
-    pads = PadButtons()
+    fonts = {
+        "heading": tkfont.Font(family="Segoe UI", size=sizes["heading"], weight="bold"),
+        "status": tkfont.Font(family="Segoe UI", size=sizes["status"]),
+        "activity": tkfont.Font(family="Consolas", size=sizes["activity"]),
+        "hint": tkfont.Font(family="Segoe UI", size=sizes["hint"]),
+        "button": tkfont.Font(family="Segoe UI", size=sizes["button"], weight="bold"),
+        "body": tkfont.Font(family="Consolas", size=sizes["body"]),
+    }
+    # The footer is packed first, so the buttons stay on screen however small the window gets
+    footer = tk.Frame(root, bg=bg)
+    footer.pack(side="bottom", fill="x", pady=(10, 30))
+    bar = tk.Frame(footer, bg=bg)
+    bar.pack(pady=(0, 12))
+    hint = tk.Label(footer, fg=soft, bg=bg, font=fonts["hint"])
+    hint.pack(fill="x")
+    heading = tk.Label(root, text="Updating HTPC Suite", fg=accent, bg=bg, font=fonts["heading"])
+    heading.pack(pady=(50, 8))
+    status = tk.Label(root, text="Checking for updates...", fg="white", bg=bg, font=fonts["status"])
+    status.pack(pady=(0, 6))
+    activity = tk.Label(root, fg=soft, bg=bg, font=fonts["activity"])
+    activity.pack(pady=(0, 14))
+    # A small requested size, since the text box would otherwise push the buttons off a small screen
+    body = tk.Text(root, bg=bg, fg=soft, font=fonts["body"], relief="flat", highlightthickness=0, wrap="word", width=1, height=1)
+    body.configure(state="disabled", takefocus=0)
+    body.pack(fill="both", expand=True, padx=120, pady=(0, 10))
 
-    def close(_event=None):
+    out = queue.Queue()
+    pads = PadButtons()
+    menu = Menu()
+    widgets, locked = [], []
+    state = {"phase": "working", "at": None, "started": time.monotonic(), "open": True, "installer": False}
+
+    def append(text):
+        body.configure(state="normal")
+        body.insert("end", text + "\n")
+        body.configure(state="disabled")
+        body.see("end")
+
+    def fit(event=None):
+        if event is not None and event.widget is not root:
+            return
+        width, height = root.winfo_width(), root.winfo_height()
+        if width < 2 or height < 2:
+            return
+        scale = ui_scale(width, height)
+        for name, font in fonts.items():
+            font.configure(size=max(9, round(sizes[name] * scale)))
+        wrap = max(200, width - round(80 * scale))
+        status.configure(wraplength=wrap)
+        hint.configure(wraplength=wrap)
+        body.pack_configure(padx=round(120 * scale))
+        for w in widgets + locked:
+            w.configure(padx=round(34 * scale), pady=round(12 * scale))
+
+    def paint():
+        for n, w in enumerate(widgets):
+            chosen = n == menu.index
+            w.configure(bg=accent if chosen else plain, fg="#101418" if chosen else "white")
+
+    def show(phase):
+        state["phase"] = phase
+        menu.show(phase)
+        for w in widgets + locked:
+            w.destroy()
+        widgets.clear()
+        locked.clear()
+        for key, label in ACTIONS[phase]:
+            if key in LOCKED.get(phase, ()):
+                w = tk.Label(bar, text=label, font=fonts["button"], bg="#1a2026", fg="#59636d", highlightthickness=2, highlightbackground="#2c343c")
+                w.pack(side="left", padx=10)
+                locked.append(w)
+                continue
+            w = tk.Label(bar, text=label, font=fonts["button"], cursor="hand2", highlightthickness=2, highlightbackground=soft)
+            w.pack(side="left", padx=10)
+            w.bind("<Enter>", lambda _e, i=len(widgets): (setattr(menu, "index", i), paint()))
+            w.bind("<Button-1>", lambda _e, k=key: act(k))
+            widgets.append(w)
+        if phase in HINTS:
+            hint.configure(text=HINTS[phase])
+        paint()
+        fit()
+
+    def close():
+        state["open"] = False
+        clear_cancel()
         root.destroy()
 
-    # Closing the window mid update would stop the update, so until it is done this only gets the window out of the way
-    def leave(_event=None):
-        if closing["at"]:
-            close()
-        else:
-            root.iconify()
+    def begin():
+        threading.Thread(target=lambda: guard(run_update, out), daemon=True).start()
 
-    root.protocol("WM_DELETE_WINDOW", leave)
-    root.bind("<Escape>", leave)
+    def act(key):
+        if key == "hide":
+            root.iconify()
+        elif key == "cancel":
+            show("confirm")
+        elif key == "keep":
+            show("working")
+        elif key == "stop":
+            try:
+                CANCEL_FILE.touch()
+            except OSError as e:
+                append(f"Couldn't cancel: {e}")
+                return show("working")
+            status.configure(text="Stopping after the current step...")
+            write_log("cancel requested")
+            show("stopping")
+        elif key == "retry":
+            state.update(at=None, started=time.monotonic(), installer=False)
+            heading.configure(text="Updating HTPC Suite")
+            status.configure(text="Trying again...", fg="white")
+            root.title("Update HTPC Suite")
+            append("--- Trying again ---")
+            show("working")
+            begin()
+        elif key == "close":
+            close()
+
+    def back(_event=None):
+        act(BACK[state["phase"]])
+
+    def step(amount):
+        menu.move(amount)
+        paint()
+
+    # Closing the window during an update only moves it aside, the same as B
+    root.protocol("WM_DELETE_WINDOW", back)
+    root.bind("<Escape>", back)
+    root.bind("<Left>", lambda _e: step(-1))
+    root.bind("<Right>", lambda _e: step(1))
+    root.bind("<Return>", lambda _e: act(menu.current()))
+    root.bind("<space>", lambda _e: act(menu.current()))
+    root.bind("<Configure>", fit)
+    # Keys only reach Tk's focused widget, which it can forget while minimized. This never pulls the window to the front
+    root.bind("<Map>", lambda e: root.focus_set() if e.widget is root else None)
+
+    def finish(text):
+        failed = update_failed(text)
+        state["at"] = time.monotonic() + close_delay(text)
+        heading.configure(text=result_heading(text))
+        status.configure(text=text, fg=accent if failed else good)
+        activity.configure(text="")
+        show("retry" if failed and not state["installer"] else "done")
+
+    # The poll runs every 40 ms, so only a changed text is drawn again
+    def say(widget, text):
+        if widget.cget("text") != text:
+            widget.configure(text=text)
 
     def pump():
         while not out.empty():
             kind, text = out.get()
+            if kind == "installer":
+                if not state["installer"]:
+                    state["installer"] = True
+                    show("installing")
+                continue
             write_log(text)
             if kind == "line":
-                body.insert("end", text + "\n")
-                body.see("end")
-                status.config(text=text[:90])
+                append(text)
+                if PAST_SAFE_POINT in text and not state["installer"]:
+                    state["installer"] = True
+                    show("installing")
+                if state["phase"] != "stopping":
+                    status.configure(text=text[:90])
             else:
-                delay = close_delay(text)
-                status.config(text=text, fg="#9ccc65" if delay == CLOSE_AFTER else "#ffb74d")
-                closing["at"] = time.monotonic() + delay
-                # Not every key, since Alt+Tab to another window must not close this one
-                root.bind("<Return>", close)
-                root.bind("<space>", close)
-                tk.Button(footer, text="Close", command=close, font=("Segoe UI", 18), padx=30).pack(pady=(14, 0))
-        if closing["at"]:
-            left = int(closing["at"] - time.monotonic())
+                finish(text)
+        if state["at"]:
+            left = int(state["at"] - time.monotonic())
             if left <= 0:
                 return close()
-            hint.config(text=f"Press any controller button, Enter or Esc to close. Closes by itself in {left}s.")
-            root.title(f"Update HTPC Suite (closes in {left}s)")
-            # Only while this window is in use, so a button pressed in another program doesn't close it
-            if pads.pressed() and root.focus_displayof() is not None:
-                return close()
-        root.after(200, pump)
+            choose = "Left and right to choose, A to select. " if len(menu.keys) > 1 else "A or B to close. "
+            say(hint, f"{choose}Closes by itself in {left}s.")
+            title = f"Update HTPC Suite (closes in {left}s)"
+            if root.title() != title:
+                root.title(title)
+        else:
+            say(activity, activity_text(time.monotonic() - state["started"]))
+        hit = pads.newly()
+        # Only while this window is in use, so a button pressed in another program does nothing here
+        if hit and in_front(root):
+            if hit & PAD_LEFT:
+                step(-1)
+            if hit & PAD_RIGHT:
+                step(1)
+            if hit & PAD_A:
+                act(menu.current())
+            elif hit & PAD_B:
+                back()
+        if state["open"]:
+            root.after(POLL_MS, pump)
 
-    root.after(200, pump)
+    show("working")
+    begin()
+    root.after(POLL_MS, pump)
     root.mainloop()
     return 0
 
