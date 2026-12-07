@@ -2888,10 +2888,10 @@ class PowerSaving(Kind):
 
 
 # Saves the power saving choice from the suite window and applies it straight away
-def set_power_saving(mode, steam_games):
+def set_power_saving(mode, steam_games, idle_state=None):
     import power_saving
 
-    power_saving.save_prefs(mode, steam_games)
+    power_saving.save_prefs(mode, steam_games, idle_state)
     try:
         power_saving.tick()
     except OSError as e:

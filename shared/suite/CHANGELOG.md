@@ -9,6 +9,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### New
 
 * **Power saving** in the System group puts the PC in its power saver mode all the time, while gaming or while watching the YouTube TV kiosk or Switchfin. While gaming counts the games HTPC Suite added, and Steam store games too when **Include Steam games** is ticked. The mode from before comes back afterwards. **Choose apps** marks any Steam app or shortcut, including ones you added yourself, as a game, media or neither.
+* **Idle power state** in Power saving holds the PC in Power saver, Balanced or, on Linux, Performance whenever no game is playing, and gives it back its own state while a game runs.
 
 ## Version 0.6.1
 

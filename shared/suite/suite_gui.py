@@ -512,19 +512,32 @@ class ScriptRow(QWidget):
                 self.power_mode.addItem(name, key)
             self.power_mode.setCurrentIndex(self.power_mode.findData(prefs["mode"]))
             self.power_mode.setToolTip(
-                tip("While watching means the YouTube TV kiosk or Switchfin. While gaming means the games HTPC Suite added to Steam.")
+                tip(
+                    "While watching means the YouTube TV kiosk or Switchfin. While gaming means the games HTPC Suite added to Steam. "
+                    "Idle power state holds the PC in the state you choose whenever no game is playing, including while watching."
+                )
             )
             self.power_steam = QCheckBox("Include Steam games")
             self.power_steam.setObjectName(f"{c.key}-steam-games")
             self.power_steam.setChecked(prefs["steam_games"])
-            self.power_steam.setEnabled(prefs["mode"] == "gaming")
-            self.power_steam.setToolTip(tip("Also saves power in games from the Steam store and shortcuts HTPC Suite didn't add."))
+            self.power_steam.setEnabled(prefs["mode"] in power_saving.STEAM_MODES)
+            self.power_steam.setToolTip(tip("Counts games from the Steam store and shortcuts HTPC Suite didn't add as games too."))
+            self.power_idle = WheelSafeComboBox()
+            self.power_idle.setObjectName(f"{c.key}-idle-state")
+            self.power_idle.setAccessibleName("Idle power state")
+            for key, name in power_saving.IDLE_STATES.items():
+                self.power_idle.addItem(name, key)
+            self.power_idle.setCurrentIndex(self.power_idle.findData(prefs["idle_state"]))
+            self.power_idle.setVisible(prefs["mode"] == "idle")
+            self.power_idle.setToolTip(tip("The power state the PC uses while no game is playing. It goes back to its own when a game starts."))
+            self.power_idle.activated.connect(self.change_power_saving)
             self.power_mode.activated.connect(self.change_power_saving)
             self.power_steam.toggled.connect(self.change_power_saving)
             line = QWidget()
             row = QHBoxLayout(line)
             row.setContentsMargins(26, 0, 0, 0)
             row.addWidget(self.power_mode)
+            row.addWidget(self.power_idle)
             row.addWidget(self.power_steam)
             row.addStretch()
             self.power_apps = QPushButton("Choose apps")
@@ -663,10 +676,13 @@ class ScriptRow(QWidget):
         self.change_power_saving()
 
     def change_power_saving(self, *_):
+        import power_saving
+
         mode = self.power_mode.currentData()
-        self.power_steam.setEnabled(mode == "gaming")
+        self.power_steam.setEnabled(mode in power_saving.STEAM_MODES)
+        self.power_idle.setVisible(mode == "idle")
         try:
-            core.set_power_saving(mode, self.power_steam.isChecked())
+            core.set_power_saving(mode, self.power_steam.isChecked(), self.power_idle.currentData())
         except core.SuiteError as e:
             QMessageBox.warning(self, APP_NAME, str(e))
 

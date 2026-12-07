@@ -1,4 +1,5 @@
-# Puts the PC in its power saver profile all the time, while a game runs or while a media app runs, and back afterwards.
+# Puts the PC in its power saver profile all the time, while a game runs, while a media app runs or whenever no game
+# runs, and back afterwards.
 # The tray app calls tick() with its game check, so it follows whatever Steam says is running
 import re
 import subprocess
@@ -10,8 +11,15 @@ ON = SHARE / "power-saving-on"
 PREFS = CONFIG / "power-saving.json"
 # What the suite changed, so the profile from before goes back even after the tray app was closed or crashed
 STATE = SHARE / "power-saving-state.json"
-MODES = {"always": "All the time", "gaming": "While gaming", "watching": "While watching"}
-DEFAULTS = {"mode": "gaming", "steam_games": False, "apps": {}}
+MODES = {"always": "All the time", "gaming": "While gaming", "watching": "While watching", "idle": "Idle power state"}
+# The choices where Include Steam games decides whether Steam store games count as games
+STEAM_MODES = ("gaming", "idle")
+DEFAULTS = {"mode": "gaming", "steam_games": False, "idle_state": "saver", "apps": {}}
+# The states Idle power state can hold the PC in while no game plays. Windows has Power saver and Balanced on every PC,
+# while High performance is missing from many, so it offers only those two
+IDLE_STATES = (
+    {"saver": "Power saver", "balanced": "Balanced"} if WINDOWS else {"saver": "Power saver", "balanced": "Balanced", "performance": "Performance"}
+)
 # What an app can be marked as, by the id Steam runs it under. "none" never changes the power mode
 APP_KINDS = {"game": "Game", "media": "Media", "none": "Neither"}
 
@@ -23,11 +31,14 @@ PPD = (
     ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
     ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
 )
-SAVER = "power-saver"
+PROFILES = {"saver": "power-saver", "balanced": "balanced", "performance": "performance"}
 # Windows: the Power saver plan, or where a PC has only Balanced (most laptops with modern standby), Windows 11's
 # "Best power efficiency" power mode on top of it
 SAVER_SCHEME = "a1841308-3541-4fab-bc81-f71556f20b4a"
+BALANCED_SCHEME = "381b4222-f694-41f0-9685-ff5bb260df18"
 EFFICIENCY_OVERLAY = "961cc777-2547-4f9d-8174-7d86181b8a7a"
+# Balanced with no power mode on top
+NO_OVERLAY = "00000000-0000-0000-0000-000000000000"
 NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 
 
@@ -37,14 +48,18 @@ def read_prefs():
     if saved.get("mode") in MODES:
         prefs["mode"] = saved["mode"]
     prefs["steam_games"] = bool(saved.get("steam_games", prefs["steam_games"]))
+    if saved.get("idle_state") in IDLE_STATES:
+        prefs["idle_state"] = saved["idle_state"]
     apps = saved.get("apps")
     prefs["apps"] = {str(k): v for k, v in apps.items() if v in APP_KINDS and str(k).isdigit()} if isinstance(apps, dict) else {}
     return prefs
 
 
-def save_prefs(mode, steam_games):
+def save_prefs(mode, steam_games, idle_state=None):
     prefs = read_prefs()
     prefs.update(mode=mode if mode in MODES else DEFAULTS["mode"], steam_games=bool(steam_games))
+    if idle_state in IDLE_STATES:
+        prefs["idle_state"] = idle_state
     write_json(PREFS, prefs)
 
 
@@ -196,7 +211,9 @@ def wanted(prefs, now):
         return True
     if prefs["mode"] == "watching":
         return now == WATCHING
-    return now == GAMING or (prefs["steam_games"] and now == STEAM)
+    playing = now == GAMING or (prefs["steam_games"] and now == STEAM)
+    # When no game is playing covers the menus and media apps, and Steam store games unless they count as games
+    return not playing if prefs["mode"] == "idle" else playing
 
 
 def ppd_service():
@@ -278,8 +295,13 @@ def current(how):
     return scheme_get() if how == "scheme" else overlay_get()
 
 
-def target(how):
-    return {"ppd": SAVER, "scheme": SAVER_SCHEME, "overlay": EFFICIENCY_OVERLAY}[how]
+# The profile, plan or power mode for a state, power saver unless another is named
+def target(how, state="saver"):
+    if how == "ppd":
+        return PROFILES[state]
+    if state == "balanced":
+        return BALANCED_SCHEME if how == "scheme" else NO_OVERLAY
+    return SAVER_SCHEME if how == "scheme" else EFFICIENCY_OVERLAY
 
 
 def switch(how, value):
@@ -296,15 +318,16 @@ def switch(how, value):
         overlay_set(value)
 
 
-# Switches to power saving and remembers what it was. Already in power saving, there is nothing to put back later
-def engage():
+# Switches to a state and remembers what it was. Already in that state, there is nothing to put back later
+def engage(state="saver"):
     how = method()
     if not how:
         raise OSError("this PC has no power profile service (power-profiles-daemon or tuned-ppd)")
+    want = target(how, state)
     before = current(how)
-    if before != target(how):
-        switch(how, target(how))
-    write_json(STATE, {"how": how, "before": before if before != target(how) else ""})
+    if before != want:
+        switch(how, want)
+    write_json(STATE, {"how": how, "state": state, "target": want, "before": before if before != want else ""})
 
 
 # Puts back the profile from before, unless someone changed it since, which then stays as they chose
@@ -314,7 +337,7 @@ def release():
         return
     how, before = state.get("how", ""), state.get("before", "")
     try:
-        if before and current(how) == target(how):
+        if before and current(how) == state.get("target", target(how)):
             switch(how, before)
     finally:
         STATE.unlink(missing_ok=True)
@@ -324,14 +347,21 @@ def engaged():
     return STATE.exists()
 
 
+# The state the suite holds the PC in, or None while the PC keeps its own
+def held():
+    return (read_json(STATE, None) or {}).get("state", "saver") if engaged() else None
+
+
 # One check from the tray app's game timer. Only a change of what is wanted touches the power profile
 def tick():
     prefs = read_prefs()
     want = ON.exists() and wanted(prefs, IDLE if prefs["mode"] == "always" else activity())
-    if want and not engaged():
-        engage()
-    elif not want and engaged():
-        release()
+    state = (prefs["idle_state"] if prefs["mode"] == "idle" else "saver") if want else None
+    if held() != state:
+        if engaged():
+            release()
+        if state:
+            engage(state)
     return want
 
 

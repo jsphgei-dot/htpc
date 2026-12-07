@@ -1521,6 +1521,38 @@ class PowerSaving(unittest.TestCase):
         self.assertFalse(w({"mode": "gaming", "steam_games": True}, self.ps.WATCHING))
         self.assertTrue(w({"mode": "watching", "steam_games": True}, self.ps.WATCHING))
         self.assertFalse(w({"mode": "watching", "steam_games": True}, self.ps.GAMING))
+        self.assertTrue(w({"mode": "idle", "steam_games": False}, self.ps.IDLE))
+        self.assertTrue(w({"mode": "idle", "steam_games": False}, self.ps.WATCHING))
+        self.assertTrue(w({"mode": "idle", "steam_games": False}, self.ps.STEAM))
+        self.assertFalse(w({"mode": "idle", "steam_games": True}, self.ps.STEAM))
+        self.assertFalse(w({"mode": "idle", "steam_games": False}, self.ps.GAMING))
+
+    def test_idle_power_state_holds_its_state_until_a_game_starts(self):
+        self.profile = "power-saver"
+        self.ps.save_prefs("idle", False, "performance")
+        self.ps.ON.touch()
+        with mock.patch.object(self.ps, "activity", return_value=self.ps.IDLE):
+            self.assertTrue(self.ps.tick())
+            self.ps.tick()
+        self.assertEqual(self.profile, "performance")
+        with mock.patch.object(self.ps, "activity", return_value=self.ps.GAMING):
+            self.assertFalse(self.ps.tick())
+        self.assertEqual(self.switches, ["performance", "power-saver"])
+        # Changing the state while idle swaps it without a stop at the old one in between
+        with mock.patch.object(self.ps, "activity", return_value=self.ps.IDLE):
+            self.ps.tick()
+            self.ps.save_prefs("idle", False, "balanced")
+            self.ps.tick()
+        self.assertEqual(self.profile, "balanced")
+        self.assertEqual(self.ps.held(), "balanced")
+        self.ps.save_prefs("idle", False, "nonsense")
+        self.assertEqual(self.ps.read_prefs()["idle_state"], "balanced")
+
+    def test_windows_targets_balanced_as_its_plan_or_no_power_mode(self):
+        self.assertEqual(self.ps.target("scheme", "balanced"), self.ps.BALANCED_SCHEME)
+        self.assertEqual(self.ps.target("overlay", "balanced"), self.ps.NO_OVERLAY)
+        self.assertEqual(self.ps.target("scheme"), self.ps.SAVER_SCHEME)
+        self.assertEqual(self.ps.target("ppd", "performance"), "performance")
 
     def test_a_game_switches_to_power_saver_and_back(self):
         self.ps.ON.touch()
@@ -1585,11 +1617,18 @@ class PowerSaving(unittest.TestCase):
         self.assertTrue(row.power_steam.isEnabled())
         with mock.patch.object(core, "set_power_saving") as change:
             row.power_steam.setChecked(True)
-            change.assert_called_with("gaming", True)
+            change.assert_called_with("gaming", True, "saver")
             row.power_mode.setCurrentIndex(row.power_mode.findData("watching"))
             row.change_power_saving()
-            change.assert_called_with("watching", True)
-        self.assertFalse(row.power_steam.isEnabled())
+            change.assert_called_with("watching", True, "saver")
+            self.assertFalse(row.power_steam.isEnabled())
+            self.assertTrue(row.power_idle.isHidden())
+            row.power_mode.setCurrentIndex(row.power_mode.findData("idle"))
+            row.power_idle.setCurrentIndex(row.power_idle.findData("balanced"))
+            row.change_power_saving()
+            change.assert_called_with("idle", True, "balanced")
+        self.assertTrue(row.power_steam.isEnabled())
+        self.assertFalse(row.power_idle.isHidden())
 
     def test_the_owners_marks_override_the_suites_and_survive_mode_changes(self):
         with mock.patch.object(self.ps, "suite_kinds", return_value={10: self.ps.GAMING}):

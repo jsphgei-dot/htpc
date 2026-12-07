@@ -55,7 +55,7 @@ Platforms: **L** Linux, **W** Windows.
 | Steam Big Picture at sign in | `steam-autostart` | L W | Steam starts in Big Picture | `docs/boot-to-couch.md` |
 | Xbox Game Bar off | `game-bar-off` | W | Xbox button goes to Steam | `docs/windows.md` |
 | Steam Remote Play off | `remote-play-off` | L W | Steam never streams a game from another PC | `docs/boot-to-couch.md` |
-| Power saving | `power-saving` | L W | Power saver mode all the time, while gaming (optionally Steam store games too) or while watching (the kiosk, Switchfin), following what Steam runs. Any Steam app or shortcut can be marked game, media or neither | `docs/boot-to-couch.md` |
+| Power saving | `power-saving` | L W | Power saver mode all the time, while gaming (optionally Steam store games too) or while watching (the kiosk, Switchfin), or an idle power state (power saver, balanced or, on Linux, performance) whenever no game is playing, following what Steam runs. Any Steam app or shortcut can be marked game, media or neither | `docs/boot-to-couch.md` |
 | Screen stays on | `screen-on` | L | TV doesn't dim while only the controller is used (KDE) | `docs/boot-to-couch.md` |
 | YouTube TV kiosk | `youtube-tv-kiosk` | L W | `youtube.com/tv` in Brave kiosk mode as a Steam shortcut, driven from any number of controllers, including ones switched on later. On Windows it runs the suite's own portable Brave and AntiMicroX | `docs/apps.md` |
 | Panel in Steam | `decky-panel` | L | Save sync, game cache, phone screen and updates in Big Picture's quick access menu | `docs/apps.md` |
