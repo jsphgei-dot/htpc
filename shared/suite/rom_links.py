@@ -427,7 +427,8 @@ def azahar_sdmc():
     return next((str(s[1]) for s in save_sync.save_sets() if s[0] == "azahar"), "")
 
 
-# Links the games installed into Azahar's storage that the Steam games manifest names by title ID. They aren't files on
+# Links the games installed into Azahar's storage that the Steam games manifest names by title ID, and returns the titles
+# of the ones that had no link before. They aren't files on
 # the share, so nothing else links them, and without a link a PC gets no shortcut for them. On 6 December 2026 redacted had
 # Pokemon Blue and 14 more installed but no links, so it had no shortcuts for them while the laptop had hand made links
 def link_titles(manifest=None, sdmc=None, dry_run=False):
@@ -435,14 +436,14 @@ def link_titles(manifest=None, sdmc=None, dry_run=False):
 
     path = manifest or next((p for p in (steam_games.MANIFEST, steam_games.SHIPPED) if p.exists()), None)
     if not path:
-        return 0
+        return []
     m = steam_games.load_manifest(path)
     games = [g for g in m["game"] if g.get("title_id")]
     sdmc = sdmc if sdmc is not None else azahar_sdmc() if games else ""
     if not sdmc:
-        return 0
+        return []
     titles = os.path.normcase(os.path.join(sdmc, *TITLES)) + os.sep
-    made = 0
+    made = []
     for g in games:
         tid = g["title_id"].lower()
         content = title_content(os.path.join(sdmc, *TITLES, tid[:8], tid[8:]))
@@ -456,7 +457,8 @@ def link_titles(manifest=None, sdmc=None, dry_run=False):
             print(f"  left alone since it is not an installed title link: {link}", file=sys.stderr)
             continue
         print(f"link {link}")
-        made += 1
+        if not old:
+            made.append(g["title"])
         if not dry_run:
             if old:
                 os.remove(link)
@@ -496,7 +498,14 @@ def main():
     # Installed games don't need the share, so they are linked even while it is away
     if not args.capture and not args.roms:
         try:
-            link_titles(dry_run=args.dry_run)
+            made = link_titles(dry_run=args.dry_run)
+            # They are already in the manifest, so the new game scan never sees them. Marked pending, their shortcuts go in
+            # the same way a new game's do: straight away with Steam closed, or from the tray app's button
+            if made and not args.dry_run:
+                import steam_games
+
+                if steam_games.MANIFEST.exists() and steam_games.is_applied():
+                    steam_games.add_pending(made)
         except (OSError, ValueError) as e:
             print(f"Couldn't link the installed 3DS games: {e}", file=sys.stderr)
     if not share_ready(conf["share"]):

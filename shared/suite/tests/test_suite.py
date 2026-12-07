@@ -257,33 +257,41 @@ class TitleLinks(unittest.TestCase):
             return rom_links.link_titles(manifest=self.manifest, sdmc=str(self.sdmc))
 
     def test_an_installed_title_is_linked_to_its_index_0_content(self):
-        self.assertEqual(self.run_links(), 1)
+        self.assertEqual(self.run_links(), ["Blue"])
         link = self.roms / "n3ds/Blue.app"
         self.assertEqual(os.readlink(link), str(self.content / "00000003.app"))
         self.assertFalse((self.roms / "n3ds/Gone.app").exists())
-        self.assertEqual(self.run_links(), 0)
+        self.assertEqual(self.run_links(), [])
 
     def test_a_stale_title_link_is_repointed(self):
         link = self.roms / "n3ds/Blue.app"
         link.parent.mkdir(parents=True)
         link.symlink_to(self.content / "00000001.app")
-        self.assertEqual(self.run_links(), 1)
+        # A repointed link already had its shortcut, so it isn't new
+        self.assertEqual(self.run_links(), [])
         self.assertEqual(os.readlink(link), str(self.content / "00000003.app"))
 
     def test_the_owners_files_and_other_links_are_left_alone(self):
         link = self.roms / "n3ds/Blue.app"
         touch(link, "mine")
-        self.assertEqual(self.run_links(), 0)
+        self.assertEqual(self.run_links(), [])
         self.assertEqual(link.read_text(), "mine")
         link.unlink()
         touch(self.tmp / "elsewhere.app")
         link.symlink_to(self.tmp / "elsewhere.app")
-        self.assertEqual(self.run_links(), 0)
+        self.assertEqual(self.run_links(), [])
         self.assertEqual(os.readlink(link), str(self.tmp / "elsewhere.app"))
 
     def test_a_broken_tmd_links_nothing(self):
         (self.content / "00000000.tmd").write_bytes(b"short")
-        self.assertEqual(self.run_links(), 0)
+        self.assertEqual(self.run_links(), [])
+
+    def test_new_title_links_wait_for_their_shortcuts_with_the_new_games(self):
+        pending = self.tmp / "pending.json"
+        with mock.patch.object(steam_games, "PENDING", pending):
+            steam_games.add_pending(["Old"])
+            steam_games.add_pending(["Blue", "Old"])
+            self.assertEqual(steam_games.pending(), ["Old", "Blue"])
 
 
 class RomLinkGuesses(unittest.TestCase):

@@ -1216,6 +1216,12 @@ def pending():
     return read_json(PENDING).get("games", [])
 
 
+# Games already in the manifest whose link just appeared, which wait with the new games for their shortcuts
+def add_pending(titles):
+    games = pending()
+    write_json(PENDING, {"games": games + [t for t in titles if t not in games]})
+
+
 # Steam accounts that signed in here after the shortcuts went in, which get them the same way the first account did
 def new_accounts():
     done = read_json(RECORD).get("shortcuts", {})
