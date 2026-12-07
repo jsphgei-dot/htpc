@@ -19,7 +19,6 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * Azahar no longer crashes on Linux when the mouse moves as a game closes.
 * 3DS games installed into Azahar's storage, such as Pokémon Blue, get their links and Steam shortcuts on every PC that has them installed. Before, only the laptop had them, through links made by hand.
 * A 3DS or DS game turns off mirroring between the TV and the laptop panel, so the bottom screen gets the panel instead of trying to go full screen over and over.
-* Ten games no longer show art from fan made hacks or the wrong game in Steam: Pokémon Blue, Crystal and Platinum, Ocarina of Time, Superman 64, Plants vs. Zombies, One Piece Grand Adventure, Brain Age, 3D Sonic the Hedgehog and Pokémon Platinum Plus, which now gets its own Platinum art.
 
 ## Version 0.6.0
 
