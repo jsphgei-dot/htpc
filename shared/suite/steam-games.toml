@@ -222,8 +222,8 @@ system = "n3ds"
 rom = "Pokemon Crystal.app"
 title_id = "0004000000172800"
 appid = 2929766098
-sgdb = 5361486
-art = { hero = 110568, long = 459458, tall = 459457 }
+sgdb = 35848
+art = { hero = 53013, icon = 5486, logo = 8487, long = 799815, tall = 169089 }
 
 [[game]]
 title = "Pokemon Blue"
@@ -231,8 +231,8 @@ system = "n3ds"
 rom = "Pokemon Blue.app"
 title_id = "0004000000171100"
 appid = 4053620769
-sgdb = 5509443
-art = { tall = 676739 }
+sgdb = 35291
+art = { hero = 6578, icon = 5485, logo = 73538, long = 584512, tall = 169088 }
 
 [[game]]
 title = "Pilotwings Resort"
@@ -377,6 +377,8 @@ system = "n3ds"
 rom = "3D Sonic the Hedgehog.app"
 title_id = "00040000000DA000"
 appid = 2895706009
+sgdb = 5262846
+art = { icon = 19853, logo = 182687, long = 236399, tall = 108957 }
 
 [[game]]
 title = "Yoshi's Story (U) (M2) [!]"
@@ -407,8 +409,8 @@ title = "Superman (U) (M3) [!]"
 system = "n64"
 rom = "Superman (U) (M3) [!].z64"
 appid = 2330162598
-sgdb = 5467326
-art = { hero = 119438, long = 493492, tall = 493502 }
+sgdb = 35444
+art = { hero = 96398, icon = 9840, logo = 12502, long = 93891, tall = 236404 }
 
 [[game]]
 title = "Super Smash Bros. (U) [!]"
@@ -557,8 +559,8 @@ title = "Legend of Zelda, The - Ocarina of Time (U) (V1.2) [!]"
 system = "n64"
 rom = "Legend of Zelda, The - Ocarina of Time (U) (V1.2) [!].z64"
 appid = 3090339714
-sgdb = 5505561
-art = { hero = 186381, long = 851632, tall = 851633 }
+sgdb = 21202
+art = { hero = 681, icon = 12753, logo = 50406, long = 107218, tall = 36885 }
 
 [[game]]
 title = "Legend of Zelda, The - Majora's Mask (U) [!]"
@@ -627,8 +629,8 @@ title = "Pokemon Platinum"
 system = "nds"
 rom = "Pokemon Platinum.nds"
 appid = 2754184391
-sgdb = 5366054
-art = { long = 272945, tall = 272944 }
+sgdb = 38536
+art = { hero = 15113, icon = 5495, logo = 73565, long = 786728, tall = 96269 }
 
 [[game]]
 title = "Pokemon Platinum Plus"
@@ -636,7 +638,7 @@ system = "nds"
 rom = "Pokemon Platinum Plus.nds"
 appid = 2866079002
 sgdb = 38536
-art = { icon = 10381, logo = 73565 }
+art = { hero = 69509, icon = 10381, logo = 73565, long = 459595, tall = 371019 }
 
 [[game]]
 title = "Pokemon Mystery Dungeon - Explorers of Time"
@@ -669,8 +671,8 @@ title = "Plants Vs Zombies"
 system = "nds"
 rom = "Plants Vs Zombies.nds"
 appid = 3288799759
-sgdb = 5483971
-art = { long = 592418, tall = 592419 }
+sgdb = 5331605
+art = { hero = 107596, icon = 41091, logo = 90264, long = 791919, tall = 496357 }
 
 [[game]]
 title = "New Super Mario Bros."
@@ -761,8 +763,8 @@ title = "Brain Age"
 system = "nds"
 rom = "Brain Age.nds"
 appid = 2559157072
-sgdb = 5333809
-art = { long = 836915, tall = 532999 }
+sgdb = 5256061
+art = { hero = 13766, icon = 50720, logo = 24934, long = 111291, tall = 90465 }
 
 [[game]]
 title = "Avatar - The Last Airbender"
@@ -793,8 +795,8 @@ title = "Shonen Jump's One Piece - Grand Adventure (USA)"
 system = "gc"
 rom = "Shonen Jump's One Piece - Grand Adventure (USA).iso"
 appid = 3713964120
-sgdb = 37986
-art = { hero = 37661, icon = 5414, logo = 89320, long = 9545, tall = 355936 }
+sgdb = 5289296
+art = { hero = 69558, icon = 5459, logo = 39616, long = 151077, tall = 655378 }
 
 [[game]]
 title = "Pikmin 2 (USA)"
