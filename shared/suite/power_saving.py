@@ -272,11 +272,40 @@ def scheme_get():
     return match[1] if match else ""
 
 
-# The power plans this PC has, as GUID and name
+# The power plans this PC has, as GUID and name. Windows' power API gives the names as they are, while powercfg's
+# output goes through the console code page, which turns a vendor plan's trademark sign into a T
 def schemes():
+    try:
+        found = plan_names() if WINDOWS else []
+    except OSError:
+        found = []
+    if found:
+        return found
     guid = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
     found = re.findall(guid + r"\s+\(([^)]*)\)", run(["powercfg", "/list"]).stdout, re.IGNORECASE)
     return [(g.lower(), name.strip()) for g, name in found]
+
+
+def plan_names():
+    import ctypes
+    import uuid
+
+    powrprof = ctypes.windll.powrprof
+    access_scheme = 16
+    plans = []
+    for index in range(64):
+        g = _guid("00000000-0000-0000-0000-000000000000")
+        size = ctypes.c_ulong(16)
+        if powrprof.PowerEnumerate(None, None, None, access_scheme, index, ctypes.byref(g), ctypes.byref(size)) != 0:
+            break
+        length = ctypes.c_ulong(0)
+        powrprof.PowerReadFriendlyName(None, ctypes.byref(g), None, None, None, ctypes.byref(length))
+        name = ctypes.create_string_buffer(length.value or 2)
+        if powrprof.PowerReadFriendlyName(None, ctypes.byref(g), None, None, name, ctypes.byref(length)) != 0:
+            continue
+        text = name.raw[: length.value].decode("utf-16-le", errors="replace").rstrip("\0")
+        plans.append((str(uuid.UUID(bytes_le=bytes(g.bytes))), text))
+    return plans
 
 
 def has_saver_scheme():
