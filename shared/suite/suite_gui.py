@@ -505,47 +505,60 @@ class ScriptRow(QWidget):
             import power_saving
 
             prefs = power_saving.read_prefs()
-            self.power_mode = WheelSafeComboBox()
-            self.power_mode.setObjectName(f"{c.key}-mode")
-            self.power_mode.setAccessibleName("When to save power")
-            for key, name in power_saving.MODES.items():
-                self.power_mode.addItem(name, key)
-            self.power_mode.setCurrentIndex(self.power_mode.findData(prefs["mode"]))
-            self.power_mode.setToolTip(
-                tip(
-                    "While watching means the YouTube TV kiosk or Switchfin. While gaming means the games HTPC Suite added to Steam. "
-                    "Idle power state holds the PC in the state you choose whenever no game is playing, including while watching."
-                )
-            )
+            how = power_saving.method()
+            offered = power_saving.states(how)
+            self.power_always = QCheckBox("All the time")
+            self.power_always.setObjectName(f"{c.key}-always")
+            self.power_always.setChecked(prefs["always"])
+            self.power_always.setToolTip(tip("Holds one state whatever is running, instead of one each for gaming, watching and idle."))
+            self.power_states = {}
+            for key in ("always", *power_saving.ACTIVITIES):
+                box = WheelSafeComboBox()
+                box.setObjectName(f"{c.key}-{key}-state")
+                box.setAccessibleName(f"Power state {power_saving.ACTIVITIES.get(key, 'all the time').lower()}")
+                box.addItem("Don't change", power_saving.KEEP)
+                for value, name in offered:
+                    box.addItem(name, value)
+                saved = prefs["states"][key]
+                found = box.findData(power_saving.target(how, saved) if saved and how else saved)
+                box.setCurrentIndex(max(found, 0))
+                box.activated.connect(self.change_power_saving)
+                self.power_states[key] = box
+            self.power_states["gaming"].setToolTip(tip("The games HTPC Suite added to Steam, and Minecraft."))
+            self.power_states["watching"].setToolTip(tip("The YouTube TV kiosk, Switchfin and any app marked Media in Choose apps."))
+            self.power_states["idle"].setToolTip(tip("Everything else, such as the Steam menus."))
             self.power_steam = QCheckBox("Include Steam games")
             self.power_steam.setObjectName(f"{c.key}-steam-games")
             self.power_steam.setChecked(prefs["steam_games"])
-            self.power_steam.setEnabled(prefs["mode"] in power_saving.STEAM_MODES)
-            self.power_steam.setToolTip(tip("Counts games from the Steam store and shortcuts HTPC Suite didn't add as games too."))
-            self.power_idle = WheelSafeComboBox()
-            self.power_idle.setObjectName(f"{c.key}-idle-state")
-            self.power_idle.setAccessibleName("Idle power state")
-            for key, name in power_saving.IDLE_STATES.items():
-                self.power_idle.addItem(name, key)
-            self.power_idle.setCurrentIndex(self.power_idle.findData(prefs["idle_state"]))
-            self.power_idle.setVisible(prefs["mode"] == "idle")
-            self.power_idle.setToolTip(tip("The power state the PC uses while no game is playing. It goes back to its own when a game starts."))
-            self.power_idle.activated.connect(self.change_power_saving)
-            self.power_mode.activated.connect(self.change_power_saving)
+            self.power_steam.setToolTip(tip("Counts games from the Steam store and shortcuts HTPC Suite didn't add as gaming too, instead of idle."))
+            self.power_always.toggled.connect(self.change_power_saving)
             self.power_steam.toggled.connect(self.change_power_saving)
             line = QWidget()
             row = QHBoxLayout(line)
             row.setContentsMargins(26, 0, 0, 0)
-            row.addWidget(self.power_mode)
-            row.addWidget(self.power_idle)
-            row.addWidget(self.power_steam)
+            row.addWidget(self.power_always)
+            row.addWidget(self.power_states["always"])
             row.addStretch()
+            self.below.append(line)
+            for key, label in power_saving.ACTIVITIES.items():
+                line = QWidget()
+                row = QHBoxLayout(line)
+                row.setContentsMargins(26, 0, 0, 0)
+                name = QLabel(label)
+                name.setMinimumWidth(110)
+                name.setBuddy(self.power_states[key])
+                row.addWidget(name)
+                row.addWidget(self.power_states[key])
+                if key == "gaming":
+                    row.addWidget(self.power_steam)
+                row.addStretch()
+                self.below.append(line)
+            self.show_power_choices()
             self.power_apps = QPushButton("Choose apps")
             self.power_apps.setObjectName(f"{c.key}-apps")
             self.power_apps.setToolTip(tip("Mark any app or game in Steam as a game, media or neither, such as a media app you added yourself."))
             self.power_apps.clicked.connect(self.choose_power_apps)
-            row.addWidget(self.power_apps)
-            self.below.append(line)
+            row.insertWidget(row.count() - 1, self.power_apps)
         if c.key in ("rom-stream", "rom-keep"):
             limit = WheelSafeSpinBox()
             limit.setObjectName(f"{c.key}-limit")
@@ -675,14 +688,20 @@ class ScriptRow(QWidget):
             power_saving.set_app_kind(appid, kind)
         self.change_power_saving()
 
-    def change_power_saving(self, *_):
-        import power_saving
+    # All the time takes over from the three activities, and Include Steam games only matters to gaming
+    def show_power_choices(self):
+        always = self.power_always.isChecked()
+        self.power_states["always"].setEnabled(always)
+        for key in ("gaming", "watching", "idle"):
+            self.power_states[key].setEnabled(not always)
+        self.power_steam.setEnabled(not always)
 
-        mode = self.power_mode.currentData()
-        self.power_steam.setEnabled(mode in power_saving.STEAM_MODES)
-        self.power_idle.setVisible(mode == "idle")
+    def change_power_saving(self, *_):
+        self.show_power_choices()
         try:
-            core.set_power_saving(mode, self.power_steam.isChecked(), self.power_idle.currentData())
+            core.set_power_saving(
+                self.power_always.isChecked(), {k: box.currentData() for k, box in self.power_states.items()}, self.power_steam.isChecked()
+            )
         except core.SuiteError as e:
             QMessageBox.warning(self, APP_NAME, str(e))
 
@@ -1058,7 +1077,7 @@ class Window(QWidget):
             self.power_error = ""
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             if str(e) != getattr(self, "power_error", "") and self.tray.isVisible():
-                self.tray.showMessage(APP_NAME, f"Power saving couldn't switch the power mode: {e}", QSystemTrayIcon.MessageIcon.Warning)
+                self.tray.showMessage(APP_NAME, f"Set power state couldn't switch the power mode: {e}", QSystemTrayIcon.MessageIcon.Warning)
             self.power_error = str(e)
 
     # Syncs every save now even when the timer would wait, but never while a game has its saves open
@@ -1647,7 +1666,7 @@ class PowerApps(QDialog):
         self.setWindowTitle("Choose what each app counts as")
         layout = QVBoxLayout(self)
         intro = QLabel(
-            "Power saving counts the YouTube TV kiosk and Switchfin as media, the games HTPC Suite added as games, and "
+            "Set power state counts the YouTube TV kiosk and Switchfin as media, the games HTPC Suite added as games, and "
             "everything else as Steam games. Change any app here, such as a media app you added to Steam yourself."
         )
         intro.setWordWrap(True)

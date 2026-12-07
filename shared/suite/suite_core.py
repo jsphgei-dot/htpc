@@ -601,18 +601,18 @@ COMPONENTS = [
     ),
     Component(
         "power-saving",
-        "Power saving",
-        "Puts this PC in its power saver mode all the time, while gaming or while watching",
+        "Set power state",
+        "Sets this PC's power state all the time, or one each for gaming, watching and idle",
         "System",
         Spec("power-saving"),
         Spec("power-saving"),
         note="Follows what Steam is running while the HTPC Suite tray app is open. Watching means the YouTube TV kiosk or "
-        "Switchfin, and gaming means the games HTPC Suite added to Steam, plus your other Steam games when you choose. "
-        "Afterwards the power mode from before comes back."
+        "Switchfin, gaming means the games HTPC Suite added to Steam, plus your other Steam games when you choose, and "
+        "idle means neither. Don't change leaves the PC's own state, which also comes back when the part is turned off."
         + (
-            " Uses the Power saver plan, or Best power efficiency where there is no such plan."
+            " Offers this PC's power plans, or its power modes where Balanced is the only plan."
             if WINDOWS
-            else " Needs power-profiles-daemon or TuneD's tuned-ppd, which Bazzite and Fedora have."
+            else " Offers the profiles of power-profiles-daemon or TuneD's tuned-ppd, which Bazzite and Fedora have."
         ),
     ),
     Component(
@@ -2855,7 +2855,7 @@ class PhoneScreen(UserFiles):
 
 
 # A switch the launch hooks and the tray app read, which needs the shared folder to sync with
-# Power saving follows what Steam runs from the tray app, so the part itself is its on marker and the profile from before
+# Set power state follows what Steam runs from the tray app, so the part itself is its on marker and the profile from before
 class PowerSaving(Kind):
     @staticmethod
     def state(c):
@@ -2887,11 +2887,11 @@ class PowerSaving(Kind):
             raise SuiteError(f"putting the power profile back failed ({e})")
 
 
-# Saves the power saving choice from the suite window and applies it straight away
-def set_power_saving(mode, steam_games, idle_state=None):
+# Saves the power state choices from the suite window and applies them straight away
+def set_power_saving(always, states, steam_games):
     import power_saving
 
-    power_saving.save_prefs(mode, steam_games, idle_state)
+    power_saving.save_prefs(always, states, steam_games)
     try:
         power_saving.tick()
     except OSError as e:

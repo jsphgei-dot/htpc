@@ -1,5 +1,5 @@
-# Puts the PC in its power saver profile all the time, while a game runs, while a media app runs or whenever no game
-# runs, and back afterwards.
+# Sets the PC's power state all the time, or one state while a game runs, one while a media app runs and one while
+# neither does, and puts back the PC's own state afterwards.
 # The tray app calls tick() with its game check, so it follows whatever Steam says is running
 import re
 import subprocess
@@ -11,15 +11,15 @@ ON = SHARE / "power-saving-on"
 PREFS = CONFIG / "power-saving.json"
 # What the suite changed, so the profile from before goes back even after the tray app was closed or crashed
 STATE = SHARE / "power-saving-state.json"
-MODES = {"always": "All the time", "gaming": "While gaming", "watching": "While watching", "idle": "Idle power state"}
-# The choices where Include Steam games decides whether Steam store games count as games
-STEAM_MODES = ("gaming", "idle")
-DEFAULTS = {"mode": "gaming", "steam_games": False, "idle_state": "saver", "apps": {}}
-# The states Idle power state can hold the PC in while no game plays. Windows has Power saver and Balanced on every PC,
-# while High performance is missing from many, so it offers only those two
-IDLE_STATES = (
-    {"saver": "Power saver", "balanced": "Balanced"} if WINDOWS else {"saver": "Power saver", "balanced": "Balanced", "performance": "Performance"}
-)
+# What the PC can be doing, each with its own power state. "" leaves the PC's own state alone
+ACTIVITIES = {"gaming": "While gaming", "watching": "While watching", "idle": "While idle"}
+KEEP = ""
+DEFAULTS = {
+    "always": False,
+    "states": {"always": "saver", "gaming": "saver", "watching": KEEP, "idle": KEEP},
+    "steam_games": False,
+    "apps": {},
+}
 # What an app can be marked as, by the id Steam runs it under. "none" never changes the power mode
 APP_KINDS = {"game": "Game", "media": "Media", "none": "Neither"}
 
@@ -37,29 +37,47 @@ PROFILES = {"saver": "power-saver", "balanced": "balanced", "performance": "perf
 SAVER_SCHEME = "a1841308-3541-4fab-bc81-f71556f20b4a"
 BALANCED_SCHEME = "381b4222-f694-41f0-9685-ff5bb260df2e"
 EFFICIENCY_OVERLAY = "961cc777-2547-4f9d-8174-7d86181b8a7a"
-# Balanced with no power mode on top
+# Balanced with no power mode on top, and Best performance
 NO_OVERLAY = "00000000-0000-0000-0000-000000000000"
+PERFORMANCE_OVERLAY = "ded574b5-45a0-4f42-8737-46345c09c238"
+OVERLAYS = ((EFFICIENCY_OVERLAY, "Best power efficiency"), (NO_OVERLAY, "Balanced"), (PERFORMANCE_OVERLAY, "Best performance"))
+PROFILE_NAMES = {"power-saver": "Power saver", "balanced": "Balanced", "performance": "Performance"}
 NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 
 
+# Settings from before each activity had its own state: one mode that saved power, or a state for idle only
+def _old_states(saved):
+    mode = saved.get("mode")
+    if mode == "always":
+        return True, {}
+    if mode in ("watching", "gaming"):
+        return False, {"gaming": KEEP, mode: "saver"}
+    if mode == "idle":
+        old = saved.get("idle_state")
+        return False, {"gaming": KEEP, "idle": old if old in ("saver", "balanced", "performance") else "saver"}
+    return False, {}
+
+
 def read_prefs():
-    prefs = dict(DEFAULTS)
     saved = read_json(PREFS, {}) or {}
-    if saved.get("mode") in MODES:
-        prefs["mode"] = saved["mode"]
+    if not isinstance(saved, dict):
+        saved = {}
+    prefs = {**DEFAULTS, "states": dict(DEFAULTS["states"])}
+    always, states = _old_states(saved) if "states" not in saved else (bool(saved.get("always")), saved.get("states"))
+    prefs["always"] = always
+    if isinstance(states, dict):
+        prefs["states"].update({k: v for k, v in states.items() if k in prefs["states"] and isinstance(v, str)})
     prefs["steam_games"] = bool(saved.get("steam_games", prefs["steam_games"]))
-    if saved.get("idle_state") in IDLE_STATES:
-        prefs["idle_state"] = saved["idle_state"]
     apps = saved.get("apps")
     prefs["apps"] = {str(k): v for k, v in apps.items() if v in APP_KINDS and str(k).isdigit()} if isinstance(apps, dict) else {}
     return prefs
 
 
-def save_prefs(mode, steam_games, idle_state=None):
+# Saves the choices from the suite window: all the time or not, the state for each, and whether Steam games count
+def save_prefs(always, states, steam_games):
     prefs = read_prefs()
-    prefs.update(mode=mode if mode in MODES else DEFAULTS["mode"], steam_games=bool(steam_games))
-    if idle_state in IDLE_STATES:
-        prefs["idle_state"] = idle_state
+    prefs.update(always=bool(always), steam_games=bool(steam_games))
+    prefs["states"].update({k: v for k, v in states.items() if k in prefs["states"] and isinstance(v, str)})
     write_json(PREFS, prefs)
 
 
@@ -206,14 +224,13 @@ def markable_apps():
     return sorted(((i, n, suite.get(i, STEAM)) for i, n in found.items()), key=lambda a: a[1].lower())
 
 
+# The state wanted for what is running, as the setting holds it, or "" to leave the PC's own state
 def wanted(prefs, now):
-    if prefs["mode"] == "always":
-        return True
-    if prefs["mode"] == "watching":
-        return now == WATCHING
-    playing = now == GAMING or (prefs["steam_games"] and now == STEAM)
-    # When no game is playing covers the menus and media apps, and Steam store games unless they count as games
-    return not playing if prefs["mode"] == "idle" else playing
+    if prefs["always"]:
+        return prefs["states"]["always"]
+    if now == GAMING or (prefs["steam_games"] and now == STEAM):
+        return prefs["states"]["gaming"]
+    return prefs["states"]["watching" if now == WATCHING else "idle"]
 
 
 def ppd_service():
@@ -224,6 +241,13 @@ def ppd_service():
         if out.returncode == 0:
             return name, path
     return None
+
+
+def ppd_profiles(service):
+    name, path = service
+    iface = "net.hadess.PowerProfiles" if name.startswith("net.") else name
+    out = run(["busctl", "--system", "get-property", name, path, iface, "Profiles"])
+    return re.findall(r'"Profile" s "([^"]+)"', out.stdout) if out.returncode == 0 else []
 
 
 def ppd_get(service):
@@ -246,6 +270,13 @@ def scheme_get():
     out = run(["powercfg", "/getactivescheme"])
     match = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", out.stdout.lower())
     return match[1] if match else ""
+
+
+# The power plans this PC has, as GUID and name
+def schemes():
+    guid = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    found = re.findall(guid + r"\s+\(([^)]*)\)", run(["powercfg", "/list"]).stdout, re.IGNORECASE)
+    return [(g.lower(), name.strip()) for g, name in found]
 
 
 def has_saver_scheme():
@@ -288,6 +319,18 @@ def method():
     return "ppd" if ppd_service() else ""
 
 
+_method = {"at": 0.0, "how": ""}
+
+
+# method() runs powercfg or busctl, so the 2 second check asks it at most once a minute
+def cached_method():
+    import time
+
+    if time.monotonic() - _method["at"] > 60:
+        _method.update(at=time.monotonic(), how=method())
+    return _method["how"]
+
+
 def current(how):
     if how == "ppd":
         service = ppd_service()
@@ -295,13 +338,28 @@ def current(how):
     return scheme_get() if how == "scheme" else overlay_get()
 
 
-# The profile, plan or power mode for a state, power saver unless another is named
+# The profile, plan or power mode for a setting. "saver" and "balanced" stand for this PC's own, as the defaults and
+# settings from before each activity had a state use them, and anything else is already a profile name or GUID
 def target(how, state="saver"):
     if how == "ppd":
-        return PROFILES[state]
+        return PROFILES.get(state, state)
     if state == "balanced":
         return BALANCED_SCHEME if how == "scheme" else NO_OVERLAY
-    return SAVER_SCHEME if how == "scheme" else EFFICIENCY_OVERLAY
+    if state in ("saver", "performance"):
+        return SAVER_SCHEME if how == "scheme" else EFFICIENCY_OVERLAY
+    return state
+
+
+# The states this PC offers, as value and name: the power profile service's profiles on Linux, and on Windows the power
+# plans, or the power modes on a PC with only Balanced
+def states(how=None):
+    how = method() if how is None else how
+    if how == "ppd":
+        service = ppd_service()
+        return [(p, PROFILE_NAMES.get(p, p.replace("-", " ").capitalize())) for p in (ppd_profiles(service) if service else [])]
+    if how == "scheme":
+        return schemes()
+    return list(OVERLAYS) if how == "overlay" else []
 
 
 def switch(how, value):
@@ -332,7 +390,7 @@ def engage(state="saver"):
         before = held_before.get("before", "")
     else:
         before = now if now != want else ""
-    write_json(STATE, {"how": how, "state": state, "target": want, "before": before if before != want else ""})
+    write_json(STATE, {"how": how, "target": want, "before": before if before != want else ""})
     if now != want:
         switch(how, want)
 
@@ -354,22 +412,26 @@ def engaged():
     return STATE.exists()
 
 
-# The state the suite holds the PC in, or None while the PC keeps its own
+# The profile, plan or power mode the suite holds the PC in, or None while the PC keeps its own
 def held():
-    return (read_json(STATE, None) or {}).get("state", "saver") if engaged() else None
+    if not engaged():
+        return None
+    state = read_json(STATE, None) or {}
+    return state.get("target") or target(state.get("how", ""))
 
 
-# One check from the tray app's game timer. Only a change of what is wanted touches the power profile
+# One check from the tray app's game timer. Only a change of what is wanted touches the power profile.
+# Returns the state now held, or "" while the PC keeps its own
 def tick():
     prefs = read_prefs()
-    want = ON.exists() and wanted(prefs, IDLE if prefs["mode"] == "always" else activity())
-    state = (prefs["idle_state"] if prefs["mode"] == "idle" else "saver") if want else None
-    if held() != state:
-        if state:
-            engage(state)
+    state = wanted(prefs, IDLE if prefs["always"] else activity()) if ON.exists() else KEEP
+    want = target(cached_method(), state) if state else None
+    if held() != want:
+        if want:
+            engage(want)
         else:
             release()
-    return want
+    return want or ""
 
 
 if __name__ == "__main__":
