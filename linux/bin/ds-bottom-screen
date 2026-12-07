@@ -85,6 +85,43 @@ tv_connected() {
     return 1
 }
 
+# Connected external screens by connector name, such as HDMI-A-1
+tv_outputs() {
+    local c
+    for c in /sys/class/drm/card*-*; do
+        case "$c" in *eDP*|*Writeback*) continue ;; esac
+        [ "$(cat "$c/status" 2>/dev/null)" = connected ] && echo "${c##*/card[0-9]-}"
+    done
+}
+
+# Mirroring makes the TV and the panel show the same picture, so the bottom screen gets no screen of its own.
+# KWin brings back a mirrored setup it saved for this pair of screens, so every screen involved is set to mirror nothing
+unmirror_args() {
+    local o
+    echo output.eDP-1.mirror.none
+    for o in $(tv_outputs); do echo "output.$o.mirror.none"; done
+}
+
+# True once the panel is a screen of its own at 1920,0 and no screen mirrors another. The window rules force the
+# bottom screen window full screen at 1920,0, and with no screen there KWin kept failing to make it full screen
+panel_split_ok() {
+    local i out
+    for i in $(seq 6); do
+        out=$(timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
+        if ! grep -q 'replication source:[1-9]' <<< "$out" && awk '
+            /^Output:/ {p = $3 == "eDP-1"}
+            p && /^[[:space:]]+enabled$/ {on = 1}
+            p && /Geometry: 1920,0 / {at = 1}
+            END {exit !(on && at)}' <<< "$out"; then
+            return 0
+        fi
+        sleep 0.5
+    done
+    return 1
+}
+
+log() { logger -t ds-bottom-screen -- "$*" 2>/dev/null; }
+
 panel_free() {
     # the laptop panel can be the bottom screen while the TV is the main one and the lid is open
     compgen -G '/sys/class/drm/card*-eDP-1' >/dev/null || return 1
@@ -140,16 +177,27 @@ prep)
         normal_layouts
     elif tv_connected && panel_free; then
         split_layouts panel
+        mapfile -t unmirror < <(unmirror_args)
         if [ -f "$full_panel" ]; then
-            kscreen output.eDP-1.enable output.eDP-1.position.1920,0
+            kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.position.1920,0
         else
-            kscreen output.eDP-1.enable output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0 && touch "$lowered"
+            kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0 \
+                && touch "$lowered"
         fi
-        systemctl --user start ds-phone-vnc.service
+        if panel_split_ok; then
+            log "bottom screen on the laptop panel"
+            systemctl --user start ds-phone-vnc.service
+        else
+            # The game keeps its normal layout rather than a bottom screen window with no screen to go to
+            log "the laptop panel didn't become a screen of its own at 1920,0, so the game uses its normal layout"
+            "$0" restore
+        fi
     elif virtual_on; then
+        log "bottom screen on the virtual screen"
         split_layouts virtual
         systemctl --user start ds-phone-vnc.service
     else
+        log "no screen for the bottom screen, so the game uses its normal layout"
         normal_layouts
     fi
     ;;
@@ -162,7 +210,11 @@ restore)
         [ -n "$mode" ] && kscreen output.eDP-1.mode."$mode"
         rm -f "$lowered"
     fi
-    tv_connected && kscreen output.eDP-1.disable
+    # A TV left mirroring the panel would mirror a screen that is off
+    if tv_connected; then
+        mapfile -t unmirror < <(unmirror_args)
+        kscreen "${unmirror[@]}" output.eDP-1.disable
+    fi
     normal_layouts
     virtual_off
     ;;
