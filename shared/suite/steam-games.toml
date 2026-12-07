@@ -98,18 +98,21 @@ art = { tall = 235880 }
 title = "WarioWare Gold (Demo)"
 system = "n3ds"
 rom = "WarioWare Gold (Demo).app"
+title_id = "00040000001D4500"
 appid = 3182614190
 
 [[game]]
 title = "The Legend of Zelda - Tri Force Heroes"
 system = "n3ds"
 rom = "The Legend of Zelda - Tri Force Heroes.app"
+title_id = "0004000000176F00"
 appid = 3805615862
 
 [[game]]
 title = "The Legend of Zelda - Link's Awakening DX"
 system = "n3ds"
 rom = "The Legend of Zelda - Link's Awakening DX.app"
+title_id = "0004000000042700"
 appid = 3574267763
 
 [[game]]
@@ -128,6 +131,7 @@ appid = 3603772274
 title = "Terraria"
 system = "n3ds"
 rom = "Terraria.app"
+title_id = "000400000016A900"
 appid = 2956149847
 sgdb = 1226
 art = { hero = 22743, icon = 103177, logo = 9297, long = 1937, tall = 225608 }
@@ -150,18 +154,21 @@ art = { hero = 1855, icon = 404, logo = 938, long = 29653, tall = 45009 }
 title = "Sonic the Hedgehog - Triple Trouble"
 system = "n3ds"
 rom = "Sonic the Hedgehog - Triple Trouble.app"
+title_id = "000400000008BA00"
 appid = 3358729331
 
 [[game]]
 title = "Shovel Knight - Treasure Trove"
 system = "n3ds"
 rom = "Shovel Knight - Treasure Trove.app"
+title_id = "0004000000119A00"
 appid = 3140224835
 
 [[game]]
 title = "Shantae and the Pirate's Curse"
 system = "n3ds"
 rom = "Shantae and the Pirate's Curse.app"
+title_id = "00040000000C2900"
 appid = 4286534742
 sgdb = 6498
 art = { hero = 21256, icon = 9418, logo = 19143, long = 335869, tall = 113254 }
@@ -210,6 +217,7 @@ art = { hero = 149607, icon = 732, logo = 8657, long = 263681, tall = 646240 }
 title = "Pokemon Crystal"
 system = "n3ds"
 rom = "Pokemon Crystal.app"
+title_id = "0004000000172800"
 appid = 2929766098
 sgdb = 5361486
 art = { hero = 110568, long = 459458, tall = 459457 }
@@ -218,6 +226,7 @@ art = { hero = 110568, long = 459458, tall = 459457 }
 title = "Pokemon Blue"
 system = "n3ds"
 rom = "Pokemon Blue.app"
+title_id = "0004000000171100"
 appid = 4053620769
 sgdb = 5509443
 art = { tall = 676739 }
@@ -254,6 +263,7 @@ art = { hero = 18728, icon = 409, logo = 990, long = 104730, tall = 113050 }
 title = "Monster Hunter 4 Ultimate"
 system = "n3ds"
 rom = "Monster Hunter 4 Ultimate.app"
+title_id = "0004000000126300"
 appid = 2699485920
 sgdb = 5252764
 art = { hero = 50228, icon = 276, logo = 8259, long = 119417, tall = 62491 }
@@ -262,6 +272,7 @@ art = { hero = 50228, icon = 276, logo = 8259, long = 119417, tall = 62491 }
 title = "Miitopia"
 system = "n3ds"
 rom = "Miitopia.app"
+title_id = "00040000001B4E00"
 appid = 3269116991
 sgdb = 5254522
 art = { hero = 21539, icon = 4462, logo = 21944, long = 474696, tall = 475072 }
@@ -270,6 +281,7 @@ art = { hero = 21539, icon = 4462, logo = 21944, long = 474696, tall = 475072 }
 title = "Mega Man Legacy Collection"
 system = "n3ds"
 rom = "Mega Man Legacy Collection.app"
+title_id = "0004000000174100"
 appid = 4135074330
 sgdb = 7333
 art = { hero = 1716, icon = 101227, logo = 51692, long = 28966, tall = 129686 }
@@ -306,6 +318,7 @@ appid = 2457499104
 title = "Luigi's Mansion"
 system = "n3ds"
 rom = "Luigi's Mansion.app"
+title_id = "00040000001D1900"
 appid = 2940763775
 sgdb = 38627
 art = { hero = 211, icon = 408, logo = 7102, long = 33908, tall = 82475 }
@@ -344,6 +357,7 @@ appid = 2439061567
 title = "Gunman Clive"
 system = "n3ds"
 rom = "Gunman Clive.app"
+title_id = "00040000000B8F00"
 appid = 2853395790
 sgdb = 3392
 art = { hero = 4021, icon = 78952, logo = 2095, long = 631263, tall = 79723 }
@@ -358,6 +372,7 @@ appid = 2320862621
 title = "3D Sonic the Hedgehog"
 system = "n3ds"
 rom = "3D Sonic the Hedgehog.app"
+title_id = "00040000000DA000"
 appid = 2895706009
 
 [[game]]

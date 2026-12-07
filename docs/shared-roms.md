@@ -101,7 +101,7 @@ Bracketed tags like `[Game] [0005000010145c00]` are dropped from folder names au
 | `Wii U ROMs` (`[Game]` folders only) | `wiiu/roms` | Cemu |
 | `Switch ROMs` (empty) | `switch` | none set up |
 
-Wii U updates and DLC (`[Update]`, `[DLC]` folders) are installed from inside Cemu rather than linked. vWii titles (Skyward Sword, Kirby's Epic Yarn) and the Super Mario Maker data title are left out because Cemu can't run them. 3DS `.cia` files need installing in Azahar first, so they aren't linked either.
+Wii U updates and DLC (`[Update]`, `[DLC]` folders) are installed from inside Cemu rather than linked. vWii titles (Skyward Sword, Kirby's Epic Yarn) and the Super Mario Maker data title are left out because Cemu can't run them. 3DS `.cia` files need installing in Azahar first, so they aren't linked either. Once installed, a game the [Steam games manifest](steam-games.md) names with a `title_id` is linked to its installed copy on each run, even while the share is away.
 
 New games get Steam shortcuts on their own when **Steam game shortcuts** is on, see [Steam game shortcuts](steam-games.md#new-games).
 

@@ -24,6 +24,10 @@ BIOS = "~/Emulation/bios"
 REMOVALS = SHARE / "rom-links-removals.json"
 # What was attached to each game whose link was removed
 REMOVED = SHARE / "removed-game-links"
+# Where Azahar keeps installed games inside its sdmc folder, one folder per title ID half
+TITLES = ("Nintendo 3DS", "0" * 32, "0" * 32, "title")
+# Where a TMD's header starts for each signature type
+TMD_HEADER = {0x00010003: 0x240, 0x00010004: 0x140, 0x00010005: 0x80}
 
 
 def load(path):
@@ -395,6 +399,72 @@ def capture(conf):
         print(f"# no rule finds {rel}", file=sys.stderr)
 
 
+# The file of an installed 3DS title that Azahar starts, which is the content with index 0 in its TMD
+def title_content(folder):
+    content = os.path.join(folder, "content")
+    try:
+        tmd = next(e.path for e in sorted(os.scandir(content), key=lambda e: e.name) if e.name.endswith(".tmd"))
+        with open(tmd, "rb") as f:
+            data = f.read()
+    except (OSError, StopIteration):
+        return ""
+    head = TMD_HEADER.get(int.from_bytes(data[:4], "big"))
+    if head is None or len(data) < head + 0xC4:
+        return ""
+    chunks = head + 0xC4 + 64 * 0x24
+    for i in range(int.from_bytes(data[head + 0x9E : head + 0xA0], "big")):
+        rec = data[chunks + i * 0x30 : chunks + i * 0x30 + 8]
+        if len(rec) == 8 and int.from_bytes(rec[4:6], "big") == 0:
+            app = os.path.join(content, f"{int.from_bytes(rec[:4], 'big'):08x}.app")
+            return app if os.path.isfile(app) else ""
+    return ""
+
+
+# Azahar's sdmc folder on this machine, found the way save sync finds it
+def azahar_sdmc():
+    import save_sync
+
+    return next((str(s[1]) for s in save_sync.save_sets() if s[0] == "azahar"), "")
+
+
+# Links the games installed into Azahar's storage that the Steam games manifest names by title ID. They aren't files on
+# the share, so nothing else links them, and without a link a PC gets no shortcut for them. On 6 December 2026 redacted had
+# Pokemon Blue and 14 more installed but no links, so it had no shortcuts for them while the laptop had hand made links
+def link_titles(manifest=None, sdmc=None, dry_run=False):
+    import steam_games
+
+    path = manifest or next((p for p in (steam_games.MANIFEST, steam_games.SHIPPED) if p.exists()), None)
+    if not path:
+        return 0
+    m = steam_games.load_manifest(path)
+    games = [g for g in m["game"] if g.get("title_id")]
+    sdmc = sdmc if sdmc is not None else azahar_sdmc() if games else ""
+    if not sdmc:
+        return 0
+    titles = os.path.normcase(os.path.join(sdmc, *TITLES)) + os.sep
+    made = 0
+    for g in games:
+        tid = g["title_id"].lower()
+        content = title_content(os.path.join(sdmc, *TITLES, tid[:8], tid[8:]))
+        system = m["systems"].get(g["system"], {})
+        link = os.path.join(m["roms"], *system.get("folder", g["system"]).split("/"), g["rom"])
+        old = read_link(link) if os.path.islink(link) else ""
+        if not content or os.path.normcase(old) == os.path.normcase(content):
+            continue
+        # A link the owner made to anything other than an installed title is theirs, as is any real file
+        if os.path.lexists(link) and not os.path.normcase(old).startswith(titles):
+            print(f"  left alone since it is not an installed title link: {link}", file=sys.stderr)
+            continue
+        print(f"link {link}")
+        made += 1
+        if not dry_run:
+            if old:
+                os.remove(link)
+            os.makedirs(os.path.dirname(link), exist_ok=True)
+            os.symlink(content, link)
+    return made
+
+
 def main():
     parser = argparse.ArgumentParser(description="Link the shared ROM folder into the EmuDeck roms folders")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
@@ -423,6 +493,12 @@ def main():
             print(f"Couldn't remove the links: {e}")
             return 1
         return 0
+    # Installed games don't need the share, so they are linked even while it is away
+    if not args.capture and not args.roms:
+        try:
+            link_titles(dry_run=args.dry_run)
+        except (OSError, ValueError) as e:
+            print(f"Couldn't link the installed 3DS games: {e}", file=sys.stderr)
     if not share_ready(conf["share"]):
         print(f"{conf['share']} is not mounted or is empty so nothing was changed")
         return 0

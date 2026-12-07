@@ -221,6 +221,71 @@ def disc(path, magic_at, magic, rvz=False):
 GC_MAGIC, WII_MAGIC = (0x1C, b"\xc2\x33\x9f\x3d"), (0x18, b"\x5d\x1c\x9e\xa3")
 
 
+@unittest.skipIf(sys.platform == "win32", "symlinks need Developer Mode on Windows")
+class TitleLinks(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.sdmc = self.tmp / "sdmc"
+        self.roms = self.tmp / "roms"
+        self.manifest = self.tmp / "steam-games.toml"
+        self.manifest.write_text(
+            f'roms = "{self.roms.as_posix()}"\n[systems.n3ds]\nlinux = {{ exe = "x", options = "y" }}\nwindows = {{ exe = "x", options = "y" }}\n'
+            '[[game]]\ntitle = "Blue"\nsystem = "n3ds"\nrom = "Blue.app"\ntitle_id = "0004000000171100"\nappid = 1\n'
+            '[[game]]\ntitle = "Gone"\nsystem = "n3ds"\nrom = "Gone.app"\ntitle_id = "0004000000999900"\nappid = 2\n'
+            '[[game]]\ntitle = "Cart"\nsystem = "n3ds"\nrom = "Cart.cci"\nappid = 3\n'
+        )
+        self.content = self.title("00171100", [(1, 1), (3, 0)])
+
+    # Writes an installed title whose TMD lists (content id, index) pairs and returns the folder of its contents
+    def title(self, tid, chunks):
+        content = self.sdmc.joinpath(*rom_links.TITLES, "00040000", tid, "content")
+        content.mkdir(parents=True)
+        head = 0x140
+        data = bytearray(head + 0xC4 + 64 * 0x24 + 0x30 * len(chunks))
+        data[:4] = (0x00010004).to_bytes(4, "big")
+        data[head + 0x9E : head + 0xA0] = len(chunks).to_bytes(2, "big")
+        for i, (cid, index) in enumerate(chunks):
+            at = head + 0xC4 + 64 * 0x24 + i * 0x30
+            data[at : at + 4] = cid.to_bytes(4, "big")
+            data[at + 4 : at + 6] = index.to_bytes(2, "big")
+            (content / f"{cid:08x}.app").write_text("x")
+        (content / "00000000.tmd").write_bytes(bytes(data))
+        return content
+
+    def run_links(self):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return rom_links.link_titles(manifest=self.manifest, sdmc=str(self.sdmc))
+
+    def test_an_installed_title_is_linked_to_its_index_0_content(self):
+        self.assertEqual(self.run_links(), 1)
+        link = self.roms / "n3ds/Blue.app"
+        self.assertEqual(os.readlink(link), str(self.content / "00000003.app"))
+        self.assertFalse((self.roms / "n3ds/Gone.app").exists())
+        self.assertEqual(self.run_links(), 0)
+
+    def test_a_stale_title_link_is_repointed(self):
+        link = self.roms / "n3ds/Blue.app"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(self.content / "00000001.app")
+        self.assertEqual(self.run_links(), 1)
+        self.assertEqual(os.readlink(link), str(self.content / "00000003.app"))
+
+    def test_the_owners_files_and_other_links_are_left_alone(self):
+        link = self.roms / "n3ds/Blue.app"
+        touch(link, "mine")
+        self.assertEqual(self.run_links(), 0)
+        self.assertEqual(link.read_text(), "mine")
+        link.unlink()
+        touch(self.tmp / "elsewhere.app")
+        link.symlink_to(self.tmp / "elsewhere.app")
+        self.assertEqual(self.run_links(), 0)
+        self.assertEqual(os.readlink(link), str(self.tmp / "elsewhere.app"))
+
+    def test_a_broken_tmd_links_nothing(self):
+        (self.content / "00000000.tmd").write_bytes(b"short")
+        self.assertEqual(self.run_links(), 0)
+
+
 class RomLinkGuesses(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

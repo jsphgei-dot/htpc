@@ -9,6 +9,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### Fixed
 
 * Azahar no longer crashes on Linux when the mouse moves as a game closes.
+* 3DS games installed into Azahar's storage, such as Pokémon Blue, get their links and Steam shortcuts on every PC that has them installed. Before, only the laptop had them, through links made by hand.
 * A 3DS or DS game turns off mirroring between the TV and the laptop panel, so the bottom screen gets the panel instead of trying to go full screen over and over.
 
 ## Version 0.6.0
