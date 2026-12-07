@@ -1538,13 +1538,18 @@ class PowerSaving(unittest.TestCase):
         with mock.patch.object(self.ps, "activity", return_value=self.ps.GAMING):
             self.assertFalse(self.ps.tick())
         self.assertEqual(self.switches, ["performance", "power-saver"])
-        # Changing the state while idle swaps it without a stop at the old one in between
+        # Changing the state while idle swaps it without a stop at the old one in between, and off still puts back the
+        # profile from before the first
         with mock.patch.object(self.ps, "activity", return_value=self.ps.IDLE):
             self.ps.tick()
             self.ps.save_prefs("idle", False, "balanced")
             self.ps.tick()
         self.assertEqual(self.profile, "balanced")
         self.assertEqual(self.ps.held(), "balanced")
+        self.assertEqual(self.switches[-2:], ["performance", "balanced"])
+        self.ps.ON.unlink()
+        self.ps.tick()
+        self.assertEqual(self.profile, "power-saver")
         self.ps.save_prefs("idle", False, "nonsense")
         self.assertEqual(self.ps.read_prefs()["idle_state"], "balanced")
 

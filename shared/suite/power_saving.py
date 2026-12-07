@@ -318,16 +318,23 @@ def switch(how, value):
         overlay_set(value)
 
 
-# Switches to a state and remembers what it was. Already in that state, there is nothing to put back later
+# Switches to a state and remembers what it was. Already in that state, there is nothing to put back later.
+# Moving from one held state to another keeps what the PC had before the first, and the record is written before the
+# switch, so a second check running at the same moment finds it instead of taking the new state as the PC's own
 def engage(state="saver"):
     how = method()
     if not how:
         raise OSError("this PC has no power profile service (power-profiles-daemon or tuned-ppd)")
     want = target(how, state)
-    before = current(how)
-    if before != want:
-        switch(how, want)
+    held_before = read_json(STATE, None) or {}
+    now = current(how)
+    if held_before.get("how") == how and now == held_before.get("target"):
+        before = held_before.get("before", "")
+    else:
+        before = now if now != want else ""
     write_json(STATE, {"how": how, "state": state, "target": want, "before": before if before != want else ""})
+    if now != want:
+        switch(how, want)
 
 
 # Puts back the profile from before, unless someone changed it since, which then stays as they chose
@@ -358,10 +365,10 @@ def tick():
     want = ON.exists() and wanted(prefs, IDLE if prefs["mode"] == "always" else activity())
     state = (prefs["idle_state"] if prefs["mode"] == "idle" else "saver") if want else None
     if held() != state:
-        if engaged():
-            release()
         if state:
             engage(state)
+        else:
+            release()
     return want
 
 
