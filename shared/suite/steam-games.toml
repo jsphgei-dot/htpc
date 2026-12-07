@@ -51,6 +51,7 @@ windows = { exe = '"{exe:pcsx2-qt.exe}"', options = '-batch -fullscreen -nogui "
 
 [[app]]
 title = "youtube-tv-kiosk"
+kind = "media"
 appid = 2499359185
 linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/", options = "--flatpak-installation htpc-suite" }
 windows = { exe = '"{localappdata}/htpc-suite/programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '{kiosk_data}-BravePath "{exe?:brave.exe}" -AntiMicroX "{exe?:antimicrox.exe}"' }
@@ -65,6 +66,7 @@ windows = { exe = '"{localappdata}/htpc-suite/venv/Scripts/pythonw.exe"', option
 
 [[app]]
 title = "Switchfin"
+kind = "media"
 appid = 3372764245
 # Through the X11 relay and off Wayland so Steam gives it the shortcut layout instead of the Desktop one
 linux = { exe = '"{home}/.local/bin/htpc-steam-app"', options = '"--installation=htpc-suite" "--branch=stable" "--arch=x86_64" "--command=/app/bin/Switchfin" "fun.dragonfly.switchfin"', flatpak = "fun.dragonfly.switchfin" }
@@ -74,6 +76,7 @@ sgdb = 5321114
 
 [[app]]
 title = "Minecraft"
+kind = "game"
 appid = 2480699678
 linux = { exe = '"flatpak"', start = "./", options = "run org.prismlauncher.PrismLauncher --launch 7fa69896f3cb47698ff6d71f69fecbdb", flatpak = "org.prismlauncher.PrismLauncher" }
 sgdb = 38365

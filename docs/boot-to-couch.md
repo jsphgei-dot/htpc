@@ -43,6 +43,25 @@ The laptop is portable, so the display depends on where it's set up:
 
 KDE remembers the mode per display, so moving between setups needs no changes.
 
+## Power saving
+
+The **Power saving** part (System group) puts the PC in its power saver mode at the times you choose on its row in HTPC Suite:
+
+| Choice | Saves power |
+|---|---|
+| All the time | Always, while the part is on |
+| While gaming | While a game HTPC Suite added to Steam runs, or Minecraft. Tick **Include Steam games** to count games from the Steam store and shortcuts you made yourself too |
+| While watching | While the YouTube TV kiosk or Switchfin runs |
+
+The tray app checks what Steam is running every 2 seconds ([`power_saving.py`](../shared/suite/power_saving.py)): the `RunningAppID` registry value on Windows, and the `AppId=` of Steam's `reaper` launcher on Linux. Which suite shortcut counts as what comes from the [Steam games manifest](steam-games.md): every `[[game]]` is a game, and an `[[app]]` counts by its `kind` (`media` or `game`). A media app running at the same time as a game counts as watching. Nothing started outside Steam counts, and nothing changes while the tray app is closed.
+
+**Choose apps** on the row lists every shortcut in your Steam accounts and every installed Steam store app (the suite's own game shortcuts are left out, since they are always games). Each can stay at Default or be marked Game, Media or Neither, for example a Plex or Jellyfin app you added to Steam yourself as Media, or a store game you don't want to count as Neither. Marks are kept by Steam app ID in `~/.config/htpc-suite/power-saving.json` (`apps`), with the chosen mode and the Include Steam games tick, and they win over the manifest's `kind`.
+
+* **Linux:** switches the `power-saver` profile through the power profile service on D-Bus, which `power-profiles-daemon` and TuneD's `tuned-ppd` (Bazzite, Fedora) both provide. The part can't be turned on without one.
+* **Windows:** switches to the Power saver plan, or on a PC with only Balanced (most laptops with modern standby), to Windows 11's Best power efficiency power mode.
+
+Afterwards, and when the part is turned off or the tray app closes, the mode from before comes back, unless it was changed by hand in the meantime, in which case your choice stays. If the PC was already in power saver mode, nothing is put back. What was changed is kept in `power-saving-state.json` in the suite's data folder, so a crash or restart still puts it back.
+
 ## Audio
 
 Audio goes to the HDMI output (the connected display's speakers or receiver), set as the default in PipeWire. Bluetooth headphones are paired for quiet listening.

@@ -4,6 +4,7 @@ import html
 import json
 import os
 import signal
+import subprocess
 import sys
 import textwrap
 import threading
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
     QInputDialog,
     QLabel,
     QLineEdit,
@@ -34,6 +36,8 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QStyle,
     QSystemTrayIcon,
+    QTableWidget,
+    QTableWidgetItem,
     QTextBrowser,
     QToolButton,
     QVBoxLayout,
@@ -497,6 +501,38 @@ class ScriptRow(QWidget):
             row.addWidget(self.bezel_region)
             row.addStretch()
             self.below.append(line)
+        if c.key == "power-saving":
+            import power_saving
+
+            prefs = power_saving.read_prefs()
+            self.power_mode = WheelSafeComboBox()
+            self.power_mode.setObjectName(f"{c.key}-mode")
+            self.power_mode.setAccessibleName("When to save power")
+            for key, name in power_saving.MODES.items():
+                self.power_mode.addItem(name, key)
+            self.power_mode.setCurrentIndex(self.power_mode.findData(prefs["mode"]))
+            self.power_mode.setToolTip(
+                tip("While watching means the YouTube TV kiosk or Switchfin. While gaming means the games HTPC Suite added to Steam.")
+            )
+            self.power_steam = QCheckBox("Include Steam games")
+            self.power_steam.setObjectName(f"{c.key}-steam-games")
+            self.power_steam.setChecked(prefs["steam_games"])
+            self.power_steam.setEnabled(prefs["mode"] == "gaming")
+            self.power_steam.setToolTip(tip("Also saves power in games from the Steam store and shortcuts HTPC Suite didn't add."))
+            self.power_mode.activated.connect(self.change_power_saving)
+            self.power_steam.toggled.connect(self.change_power_saving)
+            line = QWidget()
+            row = QHBoxLayout(line)
+            row.setContentsMargins(26, 0, 0, 0)
+            row.addWidget(self.power_mode)
+            row.addWidget(self.power_steam)
+            row.addStretch()
+            self.power_apps = QPushButton("Choose apps")
+            self.power_apps.setObjectName(f"{c.key}-apps")
+            self.power_apps.setToolTip(tip("Mark any app or game in Steam as a game, media or neither, such as a media app you added yourself."))
+            self.power_apps.clicked.connect(self.choose_power_apps)
+            row.addWidget(self.power_apps)
+            self.below.append(line)
         if c.key in ("rom-stream", "rom-keep"):
             limit = WheelSafeSpinBox()
             limit.setObjectName(f"{c.key}-limit")
@@ -614,6 +650,25 @@ class ScriptRow(QWidget):
             steam_games.NO_AUTO_SCAN.unlink(missing_ok=True)
         else:
             steam_games.NO_AUTO_SCAN.touch()
+
+    def choose_power_apps(self):
+        import power_saving
+
+        prefs = power_saving.read_prefs()
+        dialog = PowerApps(self, power_saving.markable_apps(), prefs["apps"])
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        for appid, kind in dialog.choices().items():
+            power_saving.set_app_kind(appid, kind)
+        self.change_power_saving()
+
+    def change_power_saving(self, *_):
+        mode = self.power_mode.currentData()
+        self.power_steam.setEnabled(mode == "gaming")
+        try:
+            core.set_power_saving(mode, self.power_steam.isChecked())
+        except core.SuiteError as e:
+            QMessageBox.warning(self, APP_NAME, str(e))
 
     # In the background, since a region's art may need downloading
     def change_bezels(self, *_):
@@ -952,6 +1007,7 @@ class Window(QWidget):
             proc.finished.connect(lambda *_: self.saves_synced(proc, "saves-after"))
             proc.errorOccurred.connect(lambda *_: self.saves_synced(proc, "saves-after"))
             proc.start(PYTHON, [SAVE_SYNC, "after-game", ",".join(request.get("only") or [])])
+        self.check_power()
         # A banner about a game goes when the game closes. An update banner has no game and waits for its own timer
         if self.banner and self.banner.session and not steam_input_check.session_running(self.banner.session):
             self.banner.close()
@@ -976,6 +1032,18 @@ class Window(QWidget):
             self.banner = BannerProcess(event) if separate_banner() else Banner(event)
             self.banner.destroyed.connect(lambda *_, b=self.banner: setattr(self, "banner", None) if self.banner is b else None)
             self.banner.show()
+
+    # Switches power saving as games and media apps start and stop. A failure is shown once until it works again
+    def check_power(self):
+        import power_saving
+
+        try:
+            power_saving.tick()
+            self.power_error = ""
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            if str(e) != getattr(self, "power_error", "") and self.tray.isVisible():
+                self.tray.showMessage(APP_NAME, f"Power saving couldn't switch the power mode: {e}", QSystemTrayIcon.MessageIcon.Warning)
+            self.power_error = str(e)
 
     # Syncs every save now even when the timer would wait, but never while a game has its saves open
     def sync_saves_now(self):
@@ -1462,6 +1530,12 @@ class Window(QWidget):
 
     def quit(self):
         self.quitting = True
+        import power_saving
+
+        try:
+            power_saving.release()
+        except (OSError, subprocess.SubprocessError):
+            pass
         self.tray.hide()
         QApplication.quit()
 
@@ -1544,6 +1618,51 @@ class AddGames(QDialog):
     def checked(self):
         items = (self.games.item(i) for i in range(self.games.count()))
         return [item.data(Qt.ItemDataRole.UserRole) for item in items if item.checkState() == Qt.CheckState.Checked]
+
+
+# Each Steam app with what power saving counts it as, where Default keeps the suite's own sorting
+class PowerApps(QDialog):
+    DEFAULTS = {"gaming": "Default (game)", "watching": "Default (media)", "idle": "Default (neither)", "steam": "Default (Steam game)"}
+
+    def __init__(self, parent, apps, marks):
+        import power_saving
+
+        super().__init__(parent)
+        self.setWindowTitle("Choose what each app counts as")
+        layout = QVBoxLayout(self)
+        intro = QLabel(
+            "Power saving counts the YouTube TV kiosk and Switchfin as media, the games HTPC Suite added as games, and "
+            "everything else as Steam games. Change any app here, such as a media app you added to Steam yourself."
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.table = QTableWidget(len(apps), 2)
+        self.table.setObjectName("power-apps")
+        self.table.setHorizontalHeaderLabels(["App", "Counts as"])
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.boxes = {}
+        for i, (appid, name, default) in enumerate(apps):
+            self.table.setItem(i, 0, QTableWidgetItem(name))
+            box = WheelSafeComboBox()
+            box.setAccessibleName(f"{name} counts as")
+            box.addItem(self.DEFAULTS.get(default, "Default"), None)
+            for key, label in power_saving.APP_KINDS.items():
+                box.addItem(label, key)
+            box.setCurrentIndex(max(0, box.findData(marks.get(str(appid)))))
+            self.table.setCellWidget(i, 1, box)
+            self.boxes[appid] = box
+        layout.addWidget(self.table, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.resize(520, 560)
+
+    # What each app is set to, with None for Default
+    def choices(self):
+        return {appid: box.currentData() for appid, box in self.boxes.items()}
 
 
 # A checklist of links whose games are gone, with nothing selected so removing one is always a choice

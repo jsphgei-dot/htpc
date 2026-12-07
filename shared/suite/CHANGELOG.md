@@ -2,6 +2,14 @@
 
 What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered afterward, and each one names the commit it matches.
 
+## Version 0.7.0
+
+In testing on the `nightly` branch. The date and commit are added when it's released.
+
+### New
+
+* **Power saving** in the System group puts the PC in its power saver mode all the time, while gaming or while watching the YouTube TV kiosk or Switchfin. While gaming counts the games HTPC Suite added, and Steam store games too when **Include Steam games** is ticked. The mode from before comes back afterwards. **Choose apps** marks any Steam app or shortcut, including ones you added yourself, as a game, media or neither.
+
 ## Version 0.6.1
 
 In testing on the `nightly` branch. The date and commit are added when it's released.

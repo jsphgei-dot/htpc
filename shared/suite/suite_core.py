@@ -600,6 +600,22 @@ COMPONENTS = [
         note="Linux only. Applies while the laptop is plugged in.",
     ),
     Component(
+        "power-saving",
+        "Power saving",
+        "Puts this PC in its power saver mode all the time, while gaming or while watching",
+        "System",
+        Spec("power-saving"),
+        Spec("power-saving"),
+        note="Follows what Steam is running while the HTPC Suite tray app is open. Watching means the YouTube TV kiosk or "
+        "Switchfin, and gaming means the games HTPC Suite added to Steam, plus your other Steam games when you choose. "
+        "Afterwards the power mode from before comes back."
+        + (
+            " Uses the Power saver plan, or Best power efficiency where there is no such plan."
+            if WINDOWS
+            else " Needs power-profiles-daemon or TuneD's tuned-ppd, which Bazzite and Fedora have."
+        ),
+    ),
+    Component(
         "youtube-tv-kiosk",
         "YouTube TV kiosk",
         "Lets the Steam shortcut open youtube.com/tv in Brave's kiosk mode",
@@ -2839,6 +2855,49 @@ class PhoneScreen(UserFiles):
 
 
 # A switch the launch hooks and the tray app read, which needs the shared folder to sync with
+# Power saving follows what Steam runs from the tray app, so the part itself is its on marker and the profile from before
+class PowerSaving(Kind):
+    @staticmethod
+    def state(c):
+        import power_saving
+
+        return power_saving.ON.exists()
+
+    @staticmethod
+    def enable(c, params):
+        import power_saving
+
+        if not power_saving.method():
+            raise SuiteError("this PC has no power profile service to switch, such as power-profiles-daemon or TuneD's tuned-ppd")
+        power_saving.ON.parent.mkdir(parents=True, exist_ok=True)
+        power_saving.ON.touch()
+        try:
+            power_saving.tick()
+        except OSError as e:
+            raise SuiteError(f"switching to power saving failed ({e})")
+
+    @staticmethod
+    def disable(c):
+        import power_saving
+
+        power_saving.ON.unlink(missing_ok=True)
+        try:
+            power_saving.release()
+        except OSError as e:
+            raise SuiteError(f"putting the power profile back failed ({e})")
+
+
+# Saves the power saving choice from the suite window and applies it straight away
+def set_power_saving(mode, steam_games):
+    import power_saving
+
+    power_saving.save_prefs(mode, steam_games)
+    try:
+        power_saving.tick()
+    except OSError as e:
+        raise SuiteError(f"changing the power profile failed ({e})")
+
+
 class SaveSync(Kind):
     @staticmethod
     def state(c):
@@ -3141,6 +3200,7 @@ KINDS = {
     "rom-share-link": RomShareLink,
     "steam-games": SteamGames,
     "save-sync": SaveSync,
+    "power-saving": PowerSaving,
     "rom-stream": RomStream,
     "rom-keep": RomKeep,
     "decky-panel": DeckyPanel,

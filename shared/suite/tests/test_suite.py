@@ -1470,6 +1470,156 @@ class LoginConfig(unittest.TestCase):
             self.assertEqual(out, "[security]\n[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=redacted\n")
 
 
+class PowerSaving(unittest.TestCase):
+    def setUp(self):
+        import power_saving
+
+        self.ps = power_saving
+        self.tmp = Path(tempfile.mkdtemp())
+        self.patches = [
+            mock.patch.object(power_saving, "ON", self.tmp / "on"),
+            mock.patch.object(power_saving, "PREFS", self.tmp / "prefs.json"),
+            mock.patch.object(power_saving, "STATE", self.tmp / "state.json"),
+            mock.patch.object(power_saving, "method", return_value="ppd"),
+        ]
+        for patch in self.patches:
+            patch.start()
+        self.profile = "balanced"
+        self.switches = []
+        mock.patch.object(power_saving, "current", side_effect=lambda how: self.profile).start()
+        mock.patch.object(power_saving, "switch", side_effect=self.switch).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def switch(self, how, value):
+        self.switches.append(value)
+        self.profile = value
+
+    def test_activity_puts_media_ahead_of_games_and_games_ahead_of_steam(self):
+        kinds = {10: self.ps.GAMING, 20: self.ps.WATCHING, 30: self.ps.IDLE}
+        self.assertEqual(self.ps.activity(set(), kinds), self.ps.IDLE)
+        self.assertEqual(self.ps.activity({10}, kinds), self.ps.GAMING)
+        self.assertEqual(self.ps.activity({10, 20}, kinds), self.ps.WATCHING)
+        self.assertEqual(self.ps.activity({440}, kinds), self.ps.STEAM)
+        self.assertEqual(self.ps.activity({30}, kinds), self.ps.IDLE)
+        # A shortcut can show up as its 64 bit game id
+        self.assertEqual(self.ps.activity({(20 << 32) | 0x02000000}, kinds), self.ps.WATCHING)
+
+    def test_each_mode_wants_power_saving_at_its_own_times(self):
+        w = self.ps.wanted
+        self.assertTrue(w({"mode": "always", "steam_games": False}, self.ps.IDLE))
+        self.assertTrue(w({"mode": "gaming", "steam_games": False}, self.ps.GAMING))
+        self.assertFalse(w({"mode": "gaming", "steam_games": False}, self.ps.STEAM))
+        self.assertTrue(w({"mode": "gaming", "steam_games": True}, self.ps.STEAM))
+        self.assertFalse(w({"mode": "gaming", "steam_games": True}, self.ps.WATCHING))
+        self.assertTrue(w({"mode": "watching", "steam_games": True}, self.ps.WATCHING))
+        self.assertFalse(w({"mode": "watching", "steam_games": True}, self.ps.GAMING))
+
+    def test_a_game_switches_to_power_saver_and_back(self):
+        self.ps.ON.touch()
+        with mock.patch.object(self.ps, "activity", return_value=self.ps.GAMING):
+            self.assertTrue(self.ps.tick())
+            self.ps.tick()
+        self.assertEqual(self.profile, "power-saver")
+        with mock.patch.object(self.ps, "activity", return_value=self.ps.IDLE):
+            self.assertFalse(self.ps.tick())
+        self.assertEqual(self.switches, ["power-saver", "balanced"])
+        self.assertFalse(self.ps.engaged())
+
+    def test_a_profile_changed_by_hand_meanwhile_stays(self):
+        self.ps.ON.touch()
+        with mock.patch.object(self.ps, "activity", return_value=self.ps.GAMING):
+            self.ps.tick()
+        self.profile = "performance"
+        with mock.patch.object(self.ps, "activity", return_value=self.ps.IDLE):
+            self.ps.tick()
+        self.assertEqual(self.profile, "performance")
+        self.assertFalse(self.ps.engaged())
+
+    def test_already_saving_power_puts_nothing_back(self):
+        self.profile = "power-saver"
+        self.ps.ON.touch()
+        with mock.patch.object(self.ps, "activity", return_value=self.ps.GAMING):
+            self.ps.tick()
+        with mock.patch.object(self.ps, "activity", return_value=self.ps.IDLE):
+            self.ps.tick()
+        self.assertEqual(self.switches, [])
+
+    def test_off_releases_and_bad_prefs_fall_back(self):
+        self.ps.save_prefs("always", False)
+        self.ps.ON.touch()
+        self.ps.tick()
+        self.ps.ON.unlink()
+        self.ps.tick()
+        self.assertEqual(self.profile, "balanced")
+        self.ps.PREFS.write_text('{"mode": "sometimes"}')
+        self.assertEqual(self.ps.read_prefs(), self.ps.DEFAULTS)
+
+    def test_manifest_apps_count_by_kind(self):
+        manifest = self.tmp / "m.toml"
+        manifest.write_text(
+            '[[app]]\ntitle = "Kiosk"\nappid = 2499359185\nkind = "media"\n'
+            '[[app]]\ntitle = "Update"\nappid = 2840515135\n'
+            '[[game]]\ntitle = "G"\nsystem = "n3ds"\nrom = "g.cci"\nappid = 4053620769\n'
+        )
+        with mock.patch.object(steam_games, "MANIFEST", manifest):
+            kinds = self.ps.suite_kinds()
+        self.assertEqual(kinds[steam_games.local_id(2499359185)], self.ps.WATCHING)
+        self.assertEqual(kinds[steam_games.local_id(2840515135)], self.ps.IDLE)
+        self.assertEqual(kinds[steam_games.local_id(4053620769)], self.ps.GAMING)
+
+    def test_the_row_saves_the_choice_and_steam_games_only_go_with_gaming(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_core as core
+        import suite_gui
+
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        row = suite_gui.ScriptRow(core.BY_KEY["power-saving"], lambda *a: None)
+        self.assertTrue(row.power_steam.isEnabled())
+        with mock.patch.object(core, "set_power_saving") as change:
+            row.power_steam.setChecked(True)
+            change.assert_called_with("gaming", True)
+            row.power_mode.setCurrentIndex(row.power_mode.findData("watching"))
+            row.change_power_saving()
+            change.assert_called_with("watching", True)
+        self.assertFalse(row.power_steam.isEnabled())
+
+    def test_the_owners_marks_override_the_suites_and_survive_mode_changes(self):
+        with mock.patch.object(self.ps, "suite_kinds", return_value={10: self.ps.GAMING}):
+            self.ps.set_app_kind(10, "none")
+            self.ps.set_app_kind(777, "media")
+            self.ps.save_prefs("watching", True)
+            self.assertEqual(self.ps.read_prefs()["apps"], {"10": "none", "777": "media"})
+            self.assertEqual(self.ps.activity({10}), self.ps.IDLE)
+            self.assertEqual(self.ps.activity({777}), self.ps.WATCHING)
+            self.ps.set_app_kind(10, None)
+            self.assertEqual(self.ps.activity({10}), self.ps.GAMING)
+
+    def test_the_apps_dialog_shows_defaults_and_returns_each_choice(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        apps = [(10, "Kiosk", self.ps.WATCHING), (440, "TF2", self.ps.STEAM)]
+        dialog = suite_gui.PowerApps(None, apps, {"440": "none"})
+        self.assertEqual(dialog.boxes[10].currentText(), "Default (media)")
+        self.assertEqual(dialog.choices(), {10: None, 440: "none"})
+        dialog.boxes[10].setCurrentIndex(dialog.boxes[10].findData("game"))
+        self.assertEqual(dialog.choices()[10], "game")
+
+    def test_store_apps_come_from_every_library_and_skip_tools(self):
+        root, other = self.tmp / "Steam", self.tmp / "Games"
+        touch(root / "steamapps/libraryfolders.vdf", f'"libraryfolders"\n{{\n "1"\n {{\n  "path" "{other.as_posix()}"\n }}\n}}\n')
+        touch(root / "steamapps/appmanifest_440.acf", '"AppState"\n{\n "appid" "440"\n "name" "Team Fortress 2"\n}\n')
+        touch(other / "steamapps/appmanifest_1.acf", '"AppState"\n{\n "appid" "1"\n "name" "Plex"\n}\n')
+        touch(other / "steamapps/appmanifest_2.acf", '"AppState"\n{\n "appid" "2"\n "name" "Proton 9.0"\n}\n')
+        self.assertEqual(self.ps.store_apps(root), {440: "Team Fortress 2", 1: "Plex"})
+
+    def test_shipped_manifest_marks_the_media_apps(self):
+        m = steam_games.load_manifest(HERE / "steam-games.toml")
+        kinds = {a["title"]: a.get("kind") for a in m["app"]}
+        self.assertEqual((kinds["youtube-tv-kiosk"], kinds["Switchfin"], kinds["Minecraft"]), ("media", "media", "game"))
+
+
 class TestFeatureSet(unittest.TestCase):
     def test_every_part_is_in_the_feature_set(self):
         import suite_core
