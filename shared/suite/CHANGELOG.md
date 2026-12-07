@@ -2,6 +2,14 @@
 
 What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered afterward, and each one names the commit it matches.
 
+## Version 0.6.1
+
+In testing on the `nightly` branch. The date and commit are added when it's released.
+
+### Fixed
+
+* Azahar no longer crashes on Linux when the mouse moves as a game closes.
+
 ## Version 0.6.0
 
 December 6, 2026, commit `292fbb0`.
