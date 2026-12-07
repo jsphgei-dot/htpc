@@ -2874,7 +2874,7 @@ class PowerSaving(Kind):
         try:
             power_saving.tick()
         except OSError as e:
-            raise SuiteError(f"switching to power saving failed ({e})")
+            raise SuiteError(f"switching the power mode failed ({e})")
 
     @staticmethod
     def disable(c):

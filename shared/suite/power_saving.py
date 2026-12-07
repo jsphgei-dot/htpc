@@ -35,7 +35,7 @@ PROFILES = {"saver": "power-saver", "balanced": "balanced", "performance": "perf
 # Windows: the Power saver plan, or where a PC has only Balanced (most laptops with modern standby), Windows 11's
 # "Best power efficiency" power mode on top of it
 SAVER_SCHEME = "a1841308-3541-4fab-bc81-f71556f20b4a"
-BALANCED_SCHEME = "381b4222-f694-41f0-9685-ff5bb260df18"
+BALANCED_SCHEME = "381b4222-f694-41f0-9685-ff5bb260df2e"
 EFFICIENCY_OVERLAY = "961cc777-2547-4f9d-8174-7d86181b8a7a"
 # Balanced with no power mode on top
 NO_OVERLAY = "00000000-0000-0000-0000-000000000000"
