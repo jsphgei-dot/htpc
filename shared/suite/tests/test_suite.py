@@ -1576,7 +1576,11 @@ class PowerSaving(unittest.TestCase):
             "Power Scheme GUID: 9935E61F-1661-40c5-ae2f-8495027d5d5d  (AMD Ryzen High Performance) *\n"
             "Power Scheme GUID: a1841308-3541-4fab-bc81-f71556f20b4a  (Power saver)\n"
         )
-        with mock.patch.object(self.ps, "run", return_value=mock.Mock(stdout=plans, returncode=0)):
+        # On Windows the names come from the power API first, which would read this PC's own plans
+        with (
+            mock.patch.object(self.ps, "plan_names", return_value=[]),
+            mock.patch.object(self.ps, "run", return_value=mock.Mock(stdout=plans, returncode=0)),
+        ):
             self.assertEqual(
                 self.ps.states("scheme"),
                 [
