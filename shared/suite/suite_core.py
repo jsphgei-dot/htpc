@@ -1607,11 +1607,16 @@ def _seed_pcsx2(data):
     _seed_copy(source, data, None if source == es.DOCUMENTS / "PCSX2" else PCSX2_DATA)
 
 
-def _seed_cemu(data):
+def _shared_cemu_dir():
     import emulator_settings as es
 
     exe = _shared_exe("Cemu.exe")
-    source = es.cemu_dir(exe) if exe else es.APPDATA / "Cemu"
+    return es.cemu_dir(exe) if exe else es.APPDATA / "Cemu"
+
+
+def _seed_cemu(data):
+    exe = _shared_exe("Cemu.exe")
+    source = _shared_cemu_dir()
     # Cemu's old layout kept its settings among its program files
     _seed_copy(source, data, CEMU_DATA if exe and source == Path(os.path.realpath(exe)).parent else None)
 
@@ -1631,6 +1636,42 @@ def _fix_retroarch(folder):
     import emulator_settings as es
 
     es.own_retroarch_dirs(folder / "retroarch.cfg")
+
+
+def _inside(path, folder):
+    path, folder = (os.path.normcase(os.path.realpath(p)) for p in (path, folder))
+    try:
+        return os.path.commonpath([path, folder]) == folder
+    except ValueError:
+        return False
+
+
+# The settings.xml seeded from the owner's Cemu names that Cemu's mlc folder, so the suite's copy kept its saves and
+# games there and save sync followed it. It moves to the copy's own mlc folder, filled from the old one if the seed
+# didn't bring it. An mlc folder chosen anywhere else is left alone
+def _fix_cemu(folder):
+    import emulator_settings as es
+
+    data = folder / "portable"
+    path = data / "settings.xml"
+    if not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8-sig")
+    mlc = es.xml_get(text, "mlc_path")
+    if not mlc or _inside(mlc, data):
+        return
+    shared = _shared_cemu_dir()
+    owners = [shared]
+    if (shared / "settings.xml").is_file():
+        theirs = es.xml_get((shared / "settings.xml").read_text(encoding="utf-8-sig", errors="replace"), "mlc_path")
+        owners += [theirs] if theirs else []
+    if not any(_inside(mlc, o) for o in owners):
+        return
+    own = data / "mlc01"
+    if not own.exists() and Path(mlc).is_dir():
+        shutil.copytree(mlc, own, ignore=shutil.ignore_patterns(*SEED_SKIP))
+    own.mkdir(parents=True, exist_ok=True)
+    path.write_text(es.xml_set(text, "mlc_path", str(own)), encoding="utf-8")
 
 
 # AntiMicroX keeps its command line settings in the registry even when portable, under a company name it never sets,
@@ -1678,7 +1719,7 @@ def _clean_antimicrox():
 
 # Changes a program's own copy needs after every install so it stays apart from the owner's copy, and what switching
 # it off takes back out
-PORTABLE_FIXES = {"retroarch": _fix_retroarch, "antimicrox": _fix_antimicrox}
+PORTABLE_FIXES = {"retroarch": _fix_retroarch, "cemu": _fix_cemu, "antimicrox": _fix_antimicrox}
 PORTABLE_CLEANUPS = {"antimicrox": _clean_antimicrox}
 # Where a program's data was before it got its own, copied in the first time so its saves carry over
 PORTABLE_SEEDS = {

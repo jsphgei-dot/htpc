@@ -6133,6 +6133,55 @@ class SeparablePrograms(unittest.TestCase):
     def data_of(self, key):
         return self.tmp / "share/program-data" / key
 
+    def cemu(self):
+        spec = self.core.Spec("release", dest="{share}/programs/cemu", portable=("", "portable"))
+        return self.core.Component("cemu", "Cemu", "", "Programs", linux=spec, windows=spec)
+
+    def owner_cemu(self, mlc):
+        import emulator_settings as es
+
+        roaming = self.tmp / "Roaming"
+        touch(roaming / "Cemu/settings.xml", f"<content>\n    <mlc_path>{mlc}</mlc_path>\n</content>\n")
+        touch(Path(mlc) / "usr/save/00050000/101a0e00/user/80000001/game.sav", "owner save")
+        return roaming, mock.patch.object(es, "APPDATA", roaming), mock.patch.object(self.core, "_shared_exe", return_value=None)
+
+    def mlc_of(self, folder):
+        import emulator_settings as es
+
+        return es.xml_get((folder / "portable/settings.xml").read_text(), "mlc_path")
+
+    # The seed copied the owner's settings.xml as it was, so the suite's Cemu and save sync kept using the owner's mlc
+    # folder (found on redacted on 2026-12-09)
+    def test_cemu_seeded_from_the_owners_copy_keeps_its_saves_in_its_own_mlc_folder(self):
+        roaming, appdata, shared = self.owner_cemu(str(self.tmp / "Roaming/Cemu/mlc01"))
+        with appdata, shared:
+            folder = self.install(self.cemu(), {"Cemu.exe": ""})
+        own = folder / "portable/mlc01"
+        self.assertEqual(self.mlc_of(folder), str(own))
+        self.assertEqual((own / "usr/save/00050000/101a0e00/user/80000001/game.sav").read_text(), "owner save")
+        self.assertIn(str(roaming / "Cemu/mlc01"), (roaming / "Cemu/settings.xml").read_text())
+        self.assertTrue((roaming / "Cemu/mlc01/usr/save/00050000/101a0e00/user/80000001/game.sav").exists())
+
+    def test_cemu_takes_a_copy_of_an_owners_mlc_folder_kept_elsewhere(self):
+        mlc = self.tmp / "D/WiiU/mlc"
+        _, appdata, shared = self.owner_cemu(str(mlc))
+        with appdata, shared:
+            folder = self.install(self.cemu(), {"Cemu.exe": ""})
+            self.assertEqual(self.mlc_of(folder), str(folder / "portable/mlc01"))
+            self.assertEqual((folder / "portable/mlc01/usr/save/00050000/101a0e00/user/80000001/game.sav").read_text(), "owner save")
+            self.assertEqual((mlc / "usr/save/00050000/101a0e00/user/80000001/game.sav").read_text(), "owner save")
+            # An update runs the fix again and finds nothing to change
+            self.core.Release.make_portable(self.cemu(), folder)
+        self.assertEqual(self.mlc_of(folder), str(folder / "portable/mlc01"))
+
+    def test_cemu_leaves_an_mlc_folder_chosen_for_the_suites_copy_alone(self):
+        chosen = str(self.tmp / "E/games/mlc01")
+        _, appdata, shared = self.owner_cemu(str(self.tmp / "Roaming/Cemu/mlc01"))
+        seed = {"cemu": lambda data: touch(data / "settings.xml", f"<content>\n    <mlc_path>{chosen}</mlc_path>\n</content>\n")}
+        with appdata, shared, mock.patch.dict(self.core.PORTABLE_SEEDS, seed):
+            folder = self.install(self.cemu(), {"Cemu.exe": ""})
+        self.assertEqual(self.mlc_of(folder), chosen)
+
     def test_a_winget_copy_counts_only_when_the_suite_installed_it(self):
         spec = self.core.Spec("release", dest="{share}/programs/cemu", portable=("", "portable"), legacy_winget="Cemu.Cemu")
         c = self.core.Component("cemu", "Cemu", "", "Programs", linux=spec, windows=spec)
