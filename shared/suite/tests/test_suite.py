@@ -3617,6 +3617,8 @@ class SaveSync(unittest.TestCase):
             mock.patch.object(save_sync, "REMOTE", self.remote),
             mock.patch.object(save_sync, "reachable", return_value=True),
             mock.patch.object(save_sync, "LOG", self.tmp / "log"),
+            # Choosing a save takes the sync lock, which must never be the installed suite's
+            mock.patch.object(save_sync, "LOCK", self.tmp / "save-sync.lock"),
         ]
         for p in self.patches:
             p.start()
@@ -3749,6 +3751,55 @@ class SaveSync(unittest.TestCase):
         self.assertTrue(self.on("desk", self.ss.resolve, "melonds/Kart.sav", "shared"))
         self.assertEqual(self.read("desk", "Kart.sav"), "laptop run")
         self.assertEqual([b.read_text() for b in (self.tmp / "desk/backups").rglob("Kart.sav")], ["desk run"])
+        report = self.on("desk", self.ss.sync)
+        self.assertEqual((report["pushed"], report["pulled"], report["conflicts"]), ([], [], []))
+
+    # BUG-69: a choice made while a sync ran came back when that sync saved its state, with its saved copy gone
+    def test_a_choice_made_while_a_sync_runs_stays_made(self):
+        self.test_both_changed_is_a_conflict_that_touches_neither_side()
+        real = self.ss.sync_set
+
+        def sync_set(acct, state, name, *rest):
+            real(acct, state, name, *rest)
+            if name == "melonds":
+                self.assertTrue(self.ss.resolve_one("melonds/Kart.sav", "shared"))
+
+        with mock.patch.object(self.ss, "sync_set", side_effect=sync_set):
+            self.on("desk", self.ss.sync)
+        self.assertEqual(self.on("desk", self.ss.status)["conflicts"], {})
+        self.assertEqual(self.read("desk", "Kart.sav"), "laptop run")
+        report = self.on("desk", self.ss.sync)
+        self.assertEqual((report["pushed"], report["pulled"], report["conflicts"]), ([], [], []))
+
+    def test_a_choice_waits_for_a_running_sync(self):
+        self.test_both_changed_is_a_conflict_that_touches_neither_side()
+        lock = self.tmp / "save-sync.lock"
+        lock.write_text(str(os.getpid()))
+        os.utime(lock, (time.time() - 10, time.time() - 10))
+        with self.assertRaises(self.ss.SyncBusy):
+            self.on("desk", self.ss.resolve, "melonds/Kart.sav", "shared", 0)
+        self.assertEqual(self.read("desk", "Kart.sav"), "desk run")
+        self.assertIn("melonds/Kart.sav", self.on("desk", self.ss.status)["conflicts"])
+        lock.unlink()
+        self.assertTrue(self.on("desk", self.ss.resolve, "melonds/Kart.sav", "shared"))
+        self.assertFalse(lock.exists())
+
+    def test_a_conflict_whose_saved_copy_is_gone_takes_the_share_copy(self):
+        self.test_both_changed_is_a_conflict_that_touches_neither_side()
+        (self.tmp / "desk/sync/accounts/100/conflicts/melonds/Kart.sav").unlink()
+        self.assertTrue(self.on("desk", self.ss.resolve, "melonds/Kart.sav", "shared"))
+        self.assertEqual(self.read("desk", "Kart.sav"), "laptop run")
+        self.assertEqual([b.read_text() for b in (self.tmp / "desk/backups").rglob("Kart.sav")], ["desk run"])
+        report = self.on("desk", self.ss.sync)
+        self.assertEqual((report["pushed"], report["pulled"], report["conflicts"]), ([], [], []))
+
+    def test_a_conflict_whose_saved_copy_is_gone_clears_when_the_save_here_already_matches(self):
+        self.test_both_changed_is_a_conflict_that_touches_neither_side()
+        (self.tmp / "desk/sync/accounts/100/conflicts/melonds/Kart.sav").unlink()
+        self.save("desk", "Kart.sav", "laptop run")
+        with mock.patch.object(self.ss, "reachable", return_value=False):
+            self.assertTrue(self.on("desk", self.ss.resolve, "melonds/Kart.sav", "shared"))
+        self.assertEqual(list((self.tmp / "desk/backups").rglob("Kart.sav")), [])
         report = self.on("desk", self.ss.sync)
         self.assertEqual((report["pushed"], report["pulled"], report["conflicts"]), ([], [], []))
 

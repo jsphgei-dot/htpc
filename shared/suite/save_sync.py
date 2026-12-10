@@ -599,9 +599,17 @@ def gather_retroarch_saves(report):
 # The logged in account syncs the emulator folders, and every stashed account syncs its stash
 def sync_account(acct, sets, online, report, label=""):
     state = load_state(acct)
+    known = set(state["conflicts"])
+
+    def save():
+        nonlocal known
+        keep_resolved(acct, state, known)
+        save_state(acct, state)
+        known = set(state["conflicts"])
+
     if not online:
         state["pending"] = True
-        save_state(acct, state)
+        save()
         return
     when = stamp()
     try:
@@ -612,7 +620,7 @@ def sync_account(acct, sets, online, report, label=""):
             write_json(info, {"name": names.get("name", "")})
         for name, root, include, exclude in sets:
             sync_set(acct, state, name, Path(root), include, exclude, when, report, label)
-            save_state(acct, state)
+            save()
         state["pending"] = False
         state["last_sync"] = time.time()
     except Deadline:
@@ -623,7 +631,20 @@ def sync_account(acct, sets, online, report, label=""):
         report["offline"] = True
         state["pending"] = True
         log(f"share dropped during sync, will retry: {e}")
-    save_state(acct, state)
+    save()
+
+
+# A sync holds the state it read at its start, so a conflict resolved meanwhile would come back when it saves, with its
+# saved copy already gone (BUG-69). What the resolve wrote for that save wins
+def keep_resolved(acct, state, known):
+    disk = load_state(acct)
+    for key in {k for k in known if k in state["conflicts"]} - set(disk["conflicts"]):
+        del state["conflicts"][key]
+        for table, theirs in ((state["base"], disk["base"]), (state["stat"]["local"], disk["stat"]["local"])):
+            if key in theirs:
+                table[key] = theirs[key]
+            else:
+                table.pop(key, None)
 
 
 # With only set, just those save folders of the account logged in are synced, which is what a game about to start needs.
@@ -836,8 +857,31 @@ def background():
 # Conflicts ------------------------------------------------------------------------------------------------------------
 
 
+class SyncBusy(OSError):
+    pass
+
+
+RESOLVE_WAIT = 3
+BUSY_TEXT = "A save sync is running, so try again when it ends"
+
+
+# A choice waits for a running sync, since that sync would otherwise write the conflict back when it ends (BUG-69)
+def resolve_keys(keys, keep, wait=RESOLVE_WAIT):
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    if not locked(wait):
+        raise SyncBusy(BUSY_TEXT)
+    try:
+        return all([resolve_one(k, keep) for k in keys])
+    finally:
+        LOCK.unlink(missing_ok=True)
+
+
+def resolve(key, keep, wait=RESOLVE_WAIT):
+    return resolve_keys([key], keep, wait)
+
+
 # Keeping this machine's copy lets the next sync push it, and taking the shared copy puts the saved copy of it in place now
-def resolve(key, keep):
+def resolve_one(key, keep):
     acct = read_owner()
     if not acct:
         return False
@@ -851,10 +895,22 @@ def resolve(key, keep):
     when = stamp()
     if keep == "shared":
         dest = roots[name] / rel
-        backup(dest, f"{acct}/{key}", when)
-        copy(copy_path, dest)
-        digest(dest, state["stat"]["local"], key)
-        state["base"][key] = c["shared"]
+        source, shared = copy_path, c["shared"]
+        if not copy_path.exists():
+            # The saved copy can be gone while the conflict stays, as BUG-69 left it. Nothing needs copying when the save
+            # here is already the shared one, and otherwise the share still has it
+            if dest.is_file() and digest(dest, state["stat"]["local"], key) == shared:
+                source = None
+            else:
+                source = REMOTE / acct / key
+                if not (reachable(RESOLVE_WAIT) and source.is_file()):
+                    raise FileNotFoundError(f"The shared copy of {key} isn't here, and the shared folder can't be reached or doesn't have it")
+                shared = digest(source, {}, key)
+        if source is not None:
+            backup(dest, f"{acct}/{key}", when)
+            copy(source, dest)
+            digest(dest, state["stat"]["local"], key)
+        state["base"][key] = shared
     else:
         state["base"][key] = c["shared"]
         state["stat"]["local"].pop(key, None)
@@ -940,7 +996,12 @@ def main(argv):
         return 0
     elif cmd in ("resolve", "resolve-all") and argv[-1] in ("here", "shared"):
         keys = list(status()["conflicts"]) if cmd == "resolve-all" else argv[1:-1]
-        return 0 if all(resolve(k, argv[-1]) for k in keys) else 1
+        try:
+            # Under the 60 s the Steam panel gives one choice
+            return 0 if resolve_keys(keys, argv[-1], wait=45) else 1
+        except OSError as e:
+            print(e, file=sys.stderr)
+            return 1
     else:
         print(__doc__ or "usage: save_sync.py before-game|after-game|background|sync|convert-cards|status|resolve KEY here|shared", file=sys.stderr)
         return 2

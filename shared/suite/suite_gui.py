@@ -2215,8 +2215,10 @@ class SaveConflicts(QDialog):
 
     def pick(self, keys, keep, row=None):
         try:
-            for key in keys:
-                save_sync.resolve(key, keep)
+            save_sync.resolve_keys(keys, keep)
+        except save_sync.SyncBusy as e:
+            QMessageBox.information(self, APP_NAME, f"{e}.")
+            return
         except OSError as e:
             QMessageBox.warning(self, APP_NAME, f"Couldn't change that save: {e}")
             return
