@@ -3045,6 +3045,13 @@ class EmulatorSettings(unittest.TestCase):
         self.assertEqual((cemu / "controllerProfiles/controller0.xml").read_text(), "mine")
         self.assertFalse((cemu / "controllerProfiles/controller1.xml").exists())
 
+    # re.sub read the backslashes of a Windows path as escapes and stopped at \U
+    def test_an_xml_value_with_a_windows_path_is_written_as_it_is(self):
+        text = "<content>\n    <mlc_path>old</mlc_path>\n</content>\n"
+        path = r"C:\Users\owner\AppData\Local\htpc-suite\programs\cemu\portable\mlc01"
+        self.assertEqual(self.es.xml_get(self.es.xml_set(text, "mlc_path", path), "mlc_path"), path)
+        self.assertEqual(self.es.xml_get(self.es.xml_set("<content>\n</content>\n", "mlc_path", path), "mlc_path"), path)
+
     def test_cores_come_from_the_manifest(self):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
         self.assertEqual(self.es.wanted_cores(m), {"mgba_libretro", "mesen_libretro", "snes9x_libretro", "mupen64plus_next_libretro"})

@@ -13,6 +13,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### Fixed
 
 * A save conflict you choose while a save sync is running stays chosen. Before, the sync brought the conflict back when it ended, and choosing again showed **Couldn't change that save** every time. Choosing now waits a moment for a running sync and asks you to try again when it ends, and a conflict left behind that way resolves.
+* Cemu settings with a Windows folder in them no longer stop the Emulator settings part from turning on or off.
 
 ## Version 0.6.1
 

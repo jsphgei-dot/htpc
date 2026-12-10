@@ -482,7 +482,8 @@ def xml_set(text, tag, value):
     if value is None:
         return re.sub(r"\n?\s*<" + tag + r">[^<]*</" + tag + ">", "", text, count=1)
     if re.search(r"<" + tag + r">[^<]*</" + tag + ">", text):
-        return re.sub(r"<" + tag + r">[^<]*</" + tag + ">", f"<{tag}>{value}</{tag}>", text, count=1)
+        # A function, since re.sub reads a replacement string's backslashes as escapes and a Windows path has them
+        return re.sub(r"<" + tag + r">[^<]*</" + tag + ">", lambda _: f"<{tag}>{value}</{tag}>", text, count=1)
     return text.replace("</content>", f"    <{tag}>{value}</{tag}>\n</content>", 1)
 
 
