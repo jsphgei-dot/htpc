@@ -3731,7 +3731,16 @@ def start_guarded(before, command):
     )
     plan = UPDATE_LOG.with_name("suite-update-plan.json")
     write_json(
-        plan, {"repos": repos, "command": command, "health": health, "log": str(UPDATE_LOG), "result": str(UPDATE_RESULT), "skip": str(UPDATE_SKIP)}
+        plan,
+        {
+            "repos": repos,
+            "command": command,
+            "health": health,
+            "log": str(UPDATE_LOG),
+            "result": str(UPDATE_RESULT),
+            "skip": str(UPDATE_SKIP),
+            "events": str(SHARE / "steam-input-events.jsonl"),
+        },
     )
     UPDATE_LOG.write_text("", encoding="utf-8")
     guard = [sys.executable, str(Path(__file__).with_name("update_guard.py")), str(plan)]

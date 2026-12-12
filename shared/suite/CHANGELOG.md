@@ -15,6 +15,8 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * A save conflict you choose while a save sync is running stays chosen. Before, the sync brought the conflict back when it ended, and choosing again showed **Couldn't change that save** every time. Choosing now waits a moment for a running sync and asks you to try again when it ends, and a conflict left behind that way resolves.
 * The suite's own Cemu on Windows keeps its Wii U saves and games in its own folder. Before, it kept using the folder of the Cemu that was on the PC before, and so did save sync.
 * Cemu settings with a Windows folder in them no longer stop the Emulator settings part from turning on or off.
+* An update that fails and goes back to the previous version now shows a banner over Big Picture, and on Linux a notification too. Before, the only sign was the suite's status text, so a failed update could go unnoticed while the suite stayed on the older version.
+* On Linux, an update that stops because the password wasn't entered, or because the PC needs a restart after a system upgrade, goes back and is offered again, and the banner says what to do. Before, it was treated as a broken version and not offered again until a newer one came out.
 
 ## Version 0.6.1
 

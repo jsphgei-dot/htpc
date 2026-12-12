@@ -509,6 +509,24 @@ system_digest() {
     } | sha256sum
 }
 
+# Exit codes update_guard.py reads to go back without skipping the new version
+EXIT_NO_PASSWORD=75
+EXIT_RESTART_FIRST=76
+
+# True when a running password agent is older than a package install that replaced its libraries
+stale_password_agent() {
+    command -v rpm >/dev/null || return 1
+    local pid exe age newest
+    for pid in $(pgrep -u "$USER" -f 'polkit.*agent|lxpolkit'); do
+        exe=$(command -v "$(tr '\0' '\n' < "/proc/$pid/cmdline" | head -1)") || continue
+        age=$(ps -o etimes= -p "$pid") || continue
+        newest=$({ echo "$exe"; ldd "$exe" 2>/dev/null | awk '$3 ~ /^\// {print $3}'; } |
+            xargs -r rpm -qf --qf '%{INSTALLTIME}\n' 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tail -1) || continue
+        [ -n "$newest" ] && [ "$newest" -gt $(($(date +%s) - age)) ] && return 0
+    done
+    return 1
+}
+
 # A tray started update has no terminal, so it reports to the tray app through a file and never leaves the tray stopped
 finish_from_tray() {
     local code=$?
@@ -581,8 +599,19 @@ install_suite() {
     elif system_digest | cmp -s - "$SHARE/system.sha256"; then
         say "System files are unchanged"
     else
+        if stale_password_agent; then
+            say "Restart the PC to install the changed system files, since the password dialog runs on libraries an upgrade replaced"
+            exit "$EXIT_RESTART_FIRST"
+        fi
         say "Installing changed system files (asks for your password)"
-        pkexec env HOME="$HOME" USER="$USER" bash "$here/install.sh" --system-files
+        local code=0
+        pkexec env HOME="$HOME" USER="$USER" bash "$here/install.sh" --system-files || code=$?
+        # Pkexec exits 126 when the dialog is closed and 127 when it could not ask at all
+        case $code in
+            0) ;;
+            126 | 127) exit "$EXIT_NO_PASSWORD" ;;
+            *) exit "$code" ;;
+        esac
         system_digest > "$SHARE/system.sha256"
     fi
 

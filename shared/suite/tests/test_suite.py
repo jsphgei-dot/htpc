@@ -2207,6 +2207,7 @@ class RiskyProcedures(unittest.TestCase):
                     "log": str(tmp / "log"),
                     "result": str(tmp / "result"),
                     "skip": str(tmp / "skip.json"),
+                    "events": str(tmp / "events.jsonl"),
                 }
             )
         )
@@ -2222,10 +2223,39 @@ class RiskyProcedures(unittest.TestCase):
         # The installer fails on the new version and works once the checkout is back on the old one
         code = "import pathlib, sys; sys.exit(pathlib.Path(sys.argv[1]).read_text() == 'new')"
         plan = self.guard_plan(tmp, repo, old, new, [sys.executable, "-c", code, str(repo / "f")])
-        self.assertEqual(update_guard.main(plan), 1)
+        with mock.patch("shutil.which", return_value=None):
+            self.assertEqual(update_guard.main(plan), 1)
         self.assertEqual((repo / "f").read_text(), "old")
         self.assertIn("went back", (tmp / "result").read_text())
+        event = json.loads((tmp / "events.jsonl").read_text())
+        self.assertIsNone(event["session"])
+        self.assertIn("went back", event["detail"])
         self.assertEqual(json.loads((tmp / "skip.json").read_text()), {str(repo): new})
+
+    def test_an_update_stopped_for_a_password_or_restart_goes_back_and_is_offered_again(self):
+        import update_guard
+
+        for code, words in ((75, "password"), (76, "Restart")):
+            with self.subTest(code=code):
+                tmp = Path(tempfile.mkdtemp())
+                repo = tmp / "repo"
+                repo.mkdir()
+                old, new, _ = self.repo(repo)
+                script = f"import pathlib, sys; sys.exit({code} if pathlib.Path(sys.argv[1]).read_text() == 'new' else 0)"
+                plan = self.guard_plan(tmp, repo, old, new, [sys.executable, "-c", script, str(repo / "f")])
+                with mock.patch("shutil.which", return_value=None):
+                    self.assertEqual(update_guard.main(plan), 1)
+                self.assertEqual((repo / "f").read_text(), "old")
+                self.assertFalse((tmp / "skip.json").exists())
+                self.assertIn(words, (tmp / "result").read_text())
+                self.assertIn(words, json.loads((tmp / "events.jsonl").read_text())["detail"])
+
+    def test_the_installer_exits_with_the_codes_the_guard_retries(self):
+        import update_guard
+
+        install = (Path(__file__).resolve().parents[3] / "linux" / "install.sh").read_text()
+        codes = {int(c) for c in re.findall(r"^EXIT_(?:NO_PASSWORD|RESTART_FIRST)=(\d+)$", install, re.M)}
+        self.assertEqual(codes, set(update_guard.RETRY_REASONS))
 
     def test_a_good_update_stays(self):
         import update_guard
@@ -2238,6 +2268,7 @@ class RiskyProcedures(unittest.TestCase):
         self.assertEqual(update_guard.main(plan), 0)
         self.assertEqual((repo / "f").read_text(), "new")
         self.assertFalse((tmp / "skip.json").exists())
+        self.assertFalse((tmp / "events.jsonl").exists())
 
     def test_a_checkout_moved_since_the_update_is_left_alone(self):
         import update_guard
