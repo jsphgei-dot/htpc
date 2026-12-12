@@ -89,6 +89,10 @@ Steam's launcher adopts every process the game starts, so the save sync after th
 
 On 4 November 2026 at 22:25, 20 s after boot, the game cache touched `~/Emulation/roms-share` before the network was up. The mount failed twice in the same second with "Network is unreachable", systemd's start limit tripped, and the automount ended as `mount-start-limit-hit`. It stayed off for 19 hours, so only the games copied to the laptop existed. Azahar logged `Failed to obtain loader` for every other 3DS game and closed in about a second with nothing on screen, and save sync logged "share unreachable" every 15 minutes. **Restart services** didn't help, since it only restarted user services. The fix is in [Shared ROM folder](shared-roms.md): no start limit, a reconnect timer, the button reconnecting the share, and a banner when a game's file is missing.
 
+### A suite update failed at the password step after a system upgrade (Linux)
+
+On 12 December 2026 on `redacted`, a `dnf upgrade` moved Qt to 6.12.1 while the session ran on 6.12.0. When the suite update asked for the password to install system files, KDE's password agent crashed (`uses incompatible Qt library`), `pkexec` said Not authorized, and the update went back and was skipped with no popup, so the suite looked up to date while 23 commits behind (`BUG-72`). Now the installer checks for a password agent older than its own libraries and asks for a restart first, and an update stopped at the password step goes back with a banner and is offered again. After a Fedora upgrade, restart before updating the suite.
+
 ### Hard power offs lose pending updates
 
 If the screen freezes, try switching to a text console (Ctrl+Alt+F3) or SSH in before holding the power button. A hard power off throws away any downloaded update. See [Updates](boot-to-couch.md#updates).
