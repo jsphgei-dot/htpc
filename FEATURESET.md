@@ -45,7 +45,7 @@ Platforms: **L** Linux, **W** Windows.
 | Emulator window rules | `window-rules` | L | KWin rules: games full screen on the TV, DS, 3DS and GamePad bottom screens on the laptop panel | `docs/input.md` |
 | EmuDeck couch fixes | `emudeck-couch` | L | Keeps Steam controller layouts in emulators, runs the phone bottom screen | `docs/input.md` |
 | Motion controls | `motion` | L | Gyro from Switch, DualShock 4 or DualSense pads to Azahar and Cemu through evdevhook2 (DSU on `127.0.0.1:26760`) | `docs/input.md` |
-| Phone bottom screen | `phone-screen` | L | DS, 3DS and GamePad bottom screen on a phone with Moonlight, touch included, streamed by the suite's own patched Sunshine (no setup in Sunshine, phones paired with **Pair a phone**) over WiFi, Tailscale or USB tethering. **Show both screens on the phone** (by default or per game) streams both DS and 3DS screens in portrait to Moonlight HTPC, the suite's Moonlight for Android (`jsphgei-dot/moonlight-htpc`) | `docs/input.md` |
+| Phone bottom screen | `phone-screen` | L | DS, 3DS and GamePad bottom screen on a phone with Moonlight, touch included, streamed by the suite's own patched Sunshine (no setup in Sunshine; a game shows a QR code the phone scans to pair Moonlight HTPC, or **Pair a phone** takes a PIN; **Open Sunshine page** opens Sunshine signed in) over WiFi, Tailscale or USB tethering. **Show both screens on the phone** (by default or per game) streams both DS and 3DS screens in portrait to Moonlight HTPC, the suite's Moonlight for Android (`jsphgei-dot/moonlight-htpc`) | `docs/input.md` |
 
 ### System
 

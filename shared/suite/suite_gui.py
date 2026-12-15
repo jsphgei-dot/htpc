@@ -227,6 +227,107 @@ class Banner(QWidget):
         super().closeEvent(event)
 
 
+# The pairing QR code shown on the TV when a DS or 3DS game starts streaming its bottom screen. Like the banner it
+# never takes the focus. Scanning it with the phone's camera opens Moonlight HTPC, which pairs with the code's PIN while
+# this window enters the same PIN in Sunshine. It closes once a phone connects, after PAIR_CODE_WAIT, or on a click
+class PairCode(QWidget):
+    status = Signal(str)
+
+    def __init__(self):
+        import io
+
+        import segno
+
+        flags = Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+        super().__init__(None, flags | Qt.WindowType.X11BypassWindowManagerHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setStyleSheet("QWidget { background: #102030; color: white; } QLabel#title { color: #81d4fa; } QLabel#hint { color: #bdbdbd; }")
+        pin = core.new_pair_pin()
+        link = core.phone_pair_link(pin)
+        png = io.BytesIO()
+        segno.make(link, error="m").save(png, kind="png", scale=6, border=2, dark="black", light="white")
+        image = QPixmap()
+        image.loadFromData(png.getvalue(), "PNG")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 14, 18, 14)
+        title = QLabel("Phone bottom screen")
+        title.setObjectName("title")
+        title.setFont(QFont(title.font().family(), 14, QFont.Weight.Bold))
+        layout.addWidget(title)
+        code = QLabel()
+        code.setPixmap(image)
+        code.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(code)
+        text = QLabel("New phone: scan this with its camera to pair Moonlight HTPC.\nPaired already: open Moonlight HTPC and choose Desktop.")
+        text.setFont(QFont(text.font().family(), 11))
+        layout.addWidget(text)
+        self.hint = QLabel("Waiting for the phone")
+        self.hint.setObjectName("hint")
+        self.hint.setWordWrap(True)
+        self.hint.setFont(QFont(self.hint.font().family(), 10))
+        layout.addWidget(self.hint)
+        self.status.connect(self.hint.setText)
+        if core.other_sunshine():
+            self.hint.setText("Another Sunshine is running, like the Flatpak one, so the phone can't connect. Close it and start the game again")
+            pin = None
+        self.log = core.SUNSHINE_CONFIG / "sunshine.log"
+        try:
+            self.log_from = self.log.stat().st_size
+        except OSError:
+            self.log_from = 0
+        watch = QTimer(self)
+        watch.timeout.connect(self.check_connected)
+        watch.start(1000)
+        QTimer.singleShot(core.PAIR_CODE_WAIT * 1000, self.close)
+        if pin:
+            threading.Thread(target=self.pair, args=(pin,), daemon=True).start()
+        self.adjustSize()
+        screen = QApplication.primaryScreen().geometry()
+        self.move(screen.x() + screen.width() - self.width() - 30, screen.y() + 30)
+
+    # A phone already paired never asks, so this just ends when the code closes
+    # A pairing the phone started the usual way, with Moonlight's own PIN, fails with this one, so keep answering
+    # pairings until one takes or the code closes
+    def pair(self, pin):
+        end = time.monotonic() + core.PAIR_CODE_WAIT
+        while (left := end - time.monotonic()) > 0:
+            try:
+                core.pair_phone(pin, "Moonlight HTPC", ask_wait=left, start=False)
+                self.status.emit("Paired. Choose Desktop in Moonlight HTPC")
+                return
+            except core.SuiteError as e:
+                if "no phone asked" in str(e):
+                    return
+                self.status.emit(f"Couldn't pair ({e}). Scan the code again")
+                time.sleep(2)
+
+    def check_connected(self):
+        try:
+            with open(self.log, "rb") as f:
+                f.seek(self.log_from)
+                if b"CLIENT CONNECTED" in f.read():
+                    self.close()
+        except OSError:
+            pass
+
+    def mousePressEvent(self, _event):
+        self.close()
+
+
+def pair_code_main():
+    os.environ["QT_QPA_PLATFORM"] = "xcb"
+    app = QApplication([])
+    try:
+        window = PairCode()
+    except core.SuiteError as e:
+        print(f"No pairing code: {e}", file=sys.stderr)
+        return 1
+    window.destroyed.connect(app.quit)
+    window.show()
+    return app.exec()
+
+
 # KDE on Wayland keeps an active fullscreen window above all others so there the banner runs as its own X11 process
 def separate_banner():
     return not core.WINDOWS and bool(os.environ.get("WAYLAND_DISPLAY")) and bool(os.environ.get("DISPLAY"))
@@ -449,6 +550,19 @@ class ScriptRow(QWidget):
             games.setToolTip(tip("Choose both screens or the bottom screen for single games, over Show both screens"))
             games.clicked.connect(self.choose_phone_games)
             self.extras.append(games)
+            page = QPushButton("Open Sunshine page")
+            page.setObjectName(f"{c.key}-page")
+            page.setToolTip(
+                tip(
+                    "Opens the page of the suite's own Sunshine, for its settings and paired phones. Its sign in is the "
+                    "suite's own, and the password is copied for you. With no game open, Sunshine runs for "
+                    f"{core.SUNSHINE_PAGE_MINUTES} minutes for the page."
+                )
+            )
+            page.clicked.connect(self.open_sunshine_page)
+            self.extras.append(page)
+            self.page_ready = Probe()
+            self.page_ready.finished.connect(self.sunshine_page_ready)
         self.sgdb = None
         if core.SGDB_KEY in c.spec.params:
             self.sgdb = QPushButton()
@@ -771,6 +885,30 @@ class ScriptRow(QWidget):
                 self.paired.finished.emit(str(e))
 
         threading.Thread(target=work, daemon=True).start()
+
+    # In the background, since Sunshine takes a few seconds to start when no game is open
+    def open_sunshine_page(self):
+        def work():
+            try:
+                self.page_login = core.open_sunshine_page()
+                self.page_ready.finished.emit("")
+            except core.SuiteError as e:
+                self.page_ready.finished.emit(str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def sunshine_page_ready(self, error):
+        if error:
+            QMessageBox.warning(self, APP_NAME, f"Couldn't open Sunshine's page: {error}")
+            return
+        QApplication.clipboard().setText(self.page_login["password"])
+        QDesktopServices.openUrl(QUrl(core.SUNSHINE_WEB))
+        QMessageBox.information(
+            self,
+            APP_NAME,
+            f"Sign in as {self.page_login['username']}. The password is copied, so paste it in. Your browser warns about "
+            "Sunshine's own certificate the first time, which is safe to accept for this PC's page.",
+        )
 
     def phone_paired(self, error):
         if error:
@@ -2419,3 +2557,5 @@ def run(hidden):
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--banner"]:
     sys.exit(banner_main(json.loads(sys.argv[2])))
+if __name__ == "__main__" and sys.argv[1:2] == ["--pair-code"]:
+    sys.exit(pair_code_main())

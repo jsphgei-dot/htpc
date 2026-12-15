@@ -536,6 +536,53 @@ class PhoneScreen(unittest.TestCase):
         with mock.patch.object(self.core, "local_address", return_value=None):
             self.assertIn("this PC's address", self.core.phone_where())
 
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_the_pairing_code_names_the_addresses_the_pin_and_sunshines_certificate(self):
+        import hashlib
+        import ssl
+        import urllib.parse
+
+        creds = self.tmp / "share/sunshine/config/credentials"
+        creds.mkdir(parents=True)
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-subj",
+                "/CN=Sunshine Gamestream Host",
+                "-days",
+                "1",
+                "-keyout",
+                str(creds / "cakey.pem"),
+                "-out",
+                str(creds / "cacert.pem"),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        der = ssl.PEM_cert_to_DER_cert((creds / "cacert.pem").read_text())
+        ip_out = (
+            "1: lo    inet 127.0.0.1/8 scope host lo\n3: wlp4s0    inet 192.168.1.65/24 brd x\n5: tailscale0    inet 100.64.0.1/32 scope global\n"
+        )
+        with (
+            mock.patch.object(self.core, "local_address", return_value="192.168.1.65"),
+            mock.patch.object(self.core.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, ip_out, "")),
+        ):
+            link = self.core.phone_pair_link("0427")
+        url = urllib.parse.urlparse(link)
+        query = urllib.parse.parse_qs(url.query)
+        self.assertEqual((url.scheme, url.netloc), ("moonlight-htpc", "pair"))
+        self.assertEqual(query["a"], ["192.168.1.65,100.64.0.1"])
+        self.assertEqual(query["p"], ["0427"])
+        self.assertEqual(query["f"], [hashlib.sha256(der).hexdigest()])
+        self.assertRegex(self.core.new_pair_pin(), r"^\d{4}$")
+        with mock.patch.object(self.core, "phone_addresses", return_value=[]), self.assertRaises(self.core.SuiteError):
+            self.core.phone_pair_link("0427")
+
     def phone_settings(self):
         settings = self.tmp / "home/.config/htpc-suite/phone-screen"
         for name, value in (("PHONE_SETTINGS", settings), ("PHONE_GAMES", settings / "games"), ("BOTH_SCREENS", settings / "both-screens")):
@@ -691,6 +738,54 @@ class PhoneScreen(unittest.TestCase):
             with self.assertRaises(self.core.SuiteError):
                 self.core.pair_phone("12a4")
         self.assertEqual(calls[-1], ("/api/pin", {"pairing_id": "ab" * 16, "pin": "1234", "name": "Phone"}))
+
+    def test_pairing_over_a_game_waits_for_its_sunshine_and_never_starts_another(self):
+        with (
+            mock.patch.object(self.core, "_sunshine_up", return_value=False),
+            mock.patch.object(self.core, "PAIR_START_WAIT", 0),
+            mock.patch.object(self.core.subprocess, "Popen") as popen,
+        ):
+            with self.assertRaisesRegex(self.core.SuiteError, "isn't running for the game"):
+                self.core.pair_phone("1234", start=False)
+        popen.assert_not_called()
+
+    def test_pairing_the_same_phone_again_drops_its_older_entry(self):
+        devices = [
+            {"name": "Old phone", "uuid": "A", "cert": "one"},
+            {"name": "Moonlight HTPC", "uuid": "B", "cert": "two"},
+            {"name": "Other", "uuid": "C", "cert": "three"},
+            {"name": "Moonlight HTPC", "uuid": "D", "cert": "two"},
+        ]
+        touch(self.tmp / "conf/sunshine_state.json", json.dumps({"root": {"named_devices": devices}}))
+        with (
+            mock.patch.object(self.core, "SUNSHINE_CONFIG", self.tmp / "conf"),
+            mock.patch.object(self.core, "sunshine_api", return_value={"status": True}) as api,
+        ):
+            self.core._drop_older_pairings()
+        api.assert_called_once_with("/api/clients/unpair", {"uuid": "B"})
+
+    def test_sunshine_gets_the_systems_vaapi_drivers(self):
+        touch(self.tmp / "dri/radeonsi_drv_video.so")
+        with mock.patch.object(self.core, "VA_DRIVER_DIRS", (str(self.tmp / "none"), str(self.tmp / "dri"))):
+            self.assertEqual(self.core.sunshine_env()["LIBVA_DRIVERS_PATH"], str(self.tmp / "dri"))
+        with mock.patch.object(self.core, "VA_DRIVER_DIRS", (str(self.tmp / "none"),)):
+            self.assertNotIn("LIBVA_DRIVERS_PATH", self.core.sunshine_env())
+
+    def test_the_sunshine_page_starts_sunshine_for_a_while_and_refuses_beside_another(self):
+        touch(self.tmp / "share/sunshine/config/web-login.json", '{"username": "htpc", "password": "pw"}')
+        with (
+            mock.patch.object(self.core, "SUNSHINE_LOGIN", self.tmp / "share/sunshine/config/web-login.json"),
+            mock.patch.object(self.core, "other_sunshine", return_value=False),
+            mock.patch.object(self.core, "_sunshine_up", side_effect=[False, True]),
+            mock.patch.object(self.core, "PAIR_START_WAIT", 1),
+            mock.patch.object(self.core.subprocess, "Popen") as popen,
+        ):
+            self.assertEqual(self.core.open_sunshine_page(), {"username": "htpc", "password": "pw"})
+        args = popen.call_args[0][0]
+        self.assertEqual(args[:2], ["timeout", f"{self.core.SUNSHINE_PAGE_MINUTES}m"])
+        self.assertTrue(args[-1].endswith("sunshine.conf"))
+        with mock.patch.object(self.core, "other_sunshine", return_value=True), self.assertRaisesRegex(self.core.SuiteError, "Flatpak"):
+            self.core.open_sunshine_page()
 
     def test_pairing_says_so_when_no_phone_asks(self):
         with (
@@ -5387,7 +5482,7 @@ class Requirements(unittest.TestCase):
     ROOT = HERE.parent.parent
     FILES = ("shared/requirements.txt", "shared/requirements-windows-tests.txt")
     # The module each pinned package provides, so a new package also needs its import name here
-    MODULES = {"pyside6-essentials": "PySide6", "shiboken6": "shiboken6", "evdev-binary": "evdev", "vgamepad": "vgamepad"}
+    MODULES = {"pyside6-essentials": "PySide6", "shiboken6": "shiboken6", "evdev-binary": "evdev", "vgamepad": "vgamepad", "segno": "segno"}
     # Packages pinned only because a listed package needs them, since --require-hashes wants every dependency pinned
     DEPENDENCIES = {"shiboken6": "pyside6-essentials"}
     # Vendored as it is (CLAUDE.md), with fallbacks for old Pythons that never run

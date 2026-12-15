@@ -4,17 +4,20 @@ import functools
 import getpass
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import stat
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -105,6 +108,10 @@ SUNSHINE_LOGIN = SUNSHINE / "config/web-login.json"
 # How long pairing waits for Sunshine to start, and for Moonlight to ask
 PAIR_START_WAIT = 20
 PAIR_ASK_WAIT = 30
+# How long Sunshine stays on for its page when no game runs
+SUNSHINE_PAGE_MINUTES = 30
+# How long the pairing QR code shown over a game waits for a phone to scan it
+PAIR_CODE_WAIT = 180
 # Where the Flatpak Sunshine the phone may already be paired with keeps its pairings
 FLATPAK_SUNSHINE = HOME / ".var/app/dev.lizardbyte.app.Sunshine/config/sunshine"
 # What an older suite placed for the phone bottom screen over VNC, taken away on update
@@ -3063,32 +3070,153 @@ def sunshine_api(path, body=None):
 
 # Pairs the phone that is showing PIN in Moonlight. Sunshine runs only while a game is open, so pairing starts it for a
 # moment when no game is
-def pair_phone(pin, name="Phone"):
+def pair_phone(pin, name="Phone", ask_wait=None, start=True):
     if not re.fullmatch(r"\d{4}", pin.strip()):
         raise SuiteError("the PIN is the 4 numbers Moonlight shows")
     started = None
     try:
+        # Over a game the stream's own Sunshine is still opening its page, so wait for it rather than start a second
+        if not start and not _wait(_sunshine_up, PAIR_START_WAIT):
+            raise SuiteError("Sunshine isn't running for the game")
         if not _sunshine_up():
+            # Its own session, so stopping it stops what the AppImage started too
             started = subprocess.Popen(
-                [str(SUNSHINE_APP), str(SUNSHINE_CONFIG / "sunshine.conf")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                [str(SUNSHINE_APP), str(SUNSHINE_CONFIG / "sunshine.conf")],
+                env=sunshine_env(),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
             )
             if not _wait(_sunshine_up, PAIR_START_WAIT):
                 raise SuiteError("Sunshine didn't start, so try again")
         pending = []
-        if not _wait(lambda: pending.extend(sunshine_api("/api/pin").get("pairings", [])) or pending, PAIR_ASK_WAIT):
+        if not _wait(
+            lambda: pending.extend(sunshine_api("/api/pin").get("pairings", [])) or pending, PAIR_ASK_WAIT if ask_wait is None else ask_wait
+        ):
             raise SuiteError("no phone asked to pair. In Moonlight, select this PC and keep its PIN showing, then try again")
         result = sunshine_api("/api/pin", {"pairing_id": pending[-1]["id"], "pin": pin.strip(), "name": name})
         if not result.get("status"):
             raise SuiteError("Sunshine didn't take that PIN, so check it and try again")
+        _drop_older_pairings()
     except OSError as e:
         raise SuiteError(f"couldn't reach Sunshine ({e}), so try again")
     finally:
         if started:
-            started.terminate()
+            _signal_group(started, signal.SIGTERM)
             try:
                 started.wait(10)
             except subprocess.TimeoutExpired:
-                started.kill()
+                _signal_group(started, signal.SIGKILL)
+
+
+# Pairing a phone again (after removing the PC in Moonlight) adds a second entry with the same certificate, and Sunshine
+# then refuses that phone's stream as ambiguous ("Client certificate identity is not enabled"), so older entries go
+def _drop_older_pairings():
+    try:
+        devices = json.loads(_read_text(SUNSHINE_CONFIG / "sunshine_state.json") or "{}")["root"]["named_devices"]
+    except (KeyError, TypeError, ValueError):
+        return
+    if not devices:
+        return
+    newest = devices[-1]
+    for d in devices[:-1]:
+        if d.get("cert") and d.get("cert") == newest.get("cert"):
+            sunshine_api("/api/clients/unpair", {"uuid": d["uuid"]})
+
+
+# The addresses Moonlight can reach this PC at: the home network's, then Tailscale's (100.64.0.0/10)
+def phone_addresses():
+    found = [a for a in [local_address()] if a]
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    for m in re.finditer(r"\binet (\d+\.\d+\.\d+\.\d+)/", out):
+        if ipaddress.ip_address(m[1]) in ipaddress.ip_network("100.64.0.0/10") and m[1] not in found:
+            found.append(m[1])
+    return found
+
+
+# The SHA-256 of the certificate Sunshine pairs with, which Moonlight HTPC checks before it trusts the PC
+def sunshine_cert_sha256():
+    pem = (SUNSHINE_CONFIG / "credentials/cacert.pem").read_text(encoding="ascii")
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+
+
+# The link in the pairing QR code. Scanning it opens Moonlight HTPC, which adds this PC and pairs with PIN, which the
+# suite then enters in Sunshine with pair_phone
+def phone_pair_link(pin):
+    addresses = phone_addresses()
+    if not addresses:
+        raise SuiteError("this PC has no network address for the phone to reach")
+    try:
+        cert = sunshine_cert_sha256()
+    except (OSError, ValueError) as e:
+        raise SuiteError(f"couldn't read Sunshine's certificate ({e})")
+    query = urllib.parse.urlencode({"a": ",".join(addresses), "p": pin, "f": cert, "n": socket.gethostname()})
+    return f"moonlight-htpc://pair?{query}"
+
+
+def new_pair_pin():
+    return f"{secrets.randbelow(10000):04d}"
+
+
+# Sunshine's environment with the system's VAAPI drivers. The AppImage's libva looks only in its own folders, finds no
+# AMD or Intel driver there, and Sunshine then falls back to its Vulkan encoder, whose stream shows black on phones
+VA_DRIVER_DIRS = ("/usr/lib64/dri", "/usr/lib/x86_64-linux-gnu/dri", "/usr/lib/dri")
+
+
+def sunshine_env():
+    env = dict(os.environ, APPIMAGE_EXTRACT_AND_RUN="1")
+    for d in VA_DRIVER_DIRS:
+        if any(Path(d).glob("*_drv_video.so")):
+            env["LIBVA_DRIVERS_PATH"] = d
+            break
+    return env
+
+
+# Opens Sunshine's page for its settings and paired phones, signed in as the suite. Sunshine runs only while a game is
+# open, so with no game it starts for SUNSHINE_PAGE_MINUTES (ds-phone-screen stops it when a game starts). Returns the
+# sign in for the page
+def open_sunshine_page():
+    if other_sunshine():
+        raise SuiteError("another Sunshine is running, like the Flatpak one, so close it first")
+    login = json.loads(_read_text(SUNSHINE_LOGIN) or "{}")
+    if not login:
+        raise SuiteError("turn Phone bottom screen off and on again to finish setting up Sunshine")
+    if not _sunshine_up():
+        # timeout ends its whole process group, so the AppImage and Sunshine both stop
+        subprocess.Popen(
+            ["timeout", f"{SUNSHINE_PAGE_MINUTES}m", str(SUNSHINE_APP), str(SUNSHINE_CONFIG / "sunshine.conf")],
+            env=sunshine_env(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        if not _wait(_sunshine_up, PAIR_START_WAIT):
+            raise SuiteError("Sunshine didn't start, so try again")
+    return login
+
+
+def _signal_group(proc, sig):
+    try:
+        os.killpg(proc.pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+# Another Sunshine, like the Flatpak one, takes the ports the suite's own needs, so the phone can't reach the game
+def other_sunshine():
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if (proc / "comm").read_text().strip() != "sunshine":
+                continue
+            exe = os.readlink(proc / "exe")
+        except OSError:
+            continue
+        if not exe.startswith(str(SUNSHINE)) and not exe.startswith("/var" + str(SUNSHINE)):
+            return True
+    return False
 
 
 def _sunshine_up():

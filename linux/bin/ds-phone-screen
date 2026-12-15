@@ -35,7 +35,16 @@ map_touch() {
     done
 }
 sun=""
-trap '[ -n "$sun" ] && kill "$sun" 2>/dev/null' EXIT
+code=""
+trap '[ -n "$code" ] && kill "$code" 2>/dev/null; [ -n "$sun" ] && kill "$sun" 2>/dev/null' EXIT
+# The system's VAAPI drivers. The AppImage's libva looks only in its own folders, finds no AMD or Intel driver there,
+# so Sunshine can't use VAAPI
+va_drivers() {
+    for d in /usr/lib64/dri /usr/lib/x86_64-linux-gnu/dri /usr/lib/dri; do
+        if ls "$d"/*_drv_video.so >/dev/null 2>&1; then echo "$d"; return; fi
+    done
+}
+
 while true; do
     wid=$(find_bottom)
     if [ -z "$wid" ]; then sleep 2; continue; fi
@@ -64,14 +73,30 @@ while true; do
         cat "$conf_dir/sunshine.conf"
         echo "output_name = $output"
         [[ $width =~ ^[0-9]+$ && $height =~ ^[0-9]+$ ]] && [ "$height" -gt "$width" ] && echo "screen_orientation = portrait"
+        # Sunshine tries Vulkan before VAAPI, and its Vulkan stream shows black on phones from AMD graphics. Naming
+        # VAAPI still falls back to the others when it fails
+        [ -n "$(va_drivers)" ] && echo "encoder = vaapi"
     } > "$conf_dir/run.conf"
     echo "streaming window $wid on $output ($size)"
-    APPIMAGE_EXTRACT_AND_RUN=1 "$app" "$conf_dir/run.conf" >/dev/null 2>&1 &
+    # A Sunshine left on for its page (Open Sunshine page in the suite) holds the ports, so it makes way
+    if pkill -f "/sunshine/app/usr/bin/sunshine $conf_dir/sunshine.conf\$"; then
+        for _ in $(seq 20); do pgrep -f "/sunshine/app/usr/bin/sunshine $conf_dir/sunshine.conf\$" >/dev/null || break; sleep 0.5; done
+        echo "stopped the Sunshine left on for its page"
+    fi
+    APPIMAGE_EXTRACT_AND_RUN=1 LIBVA_DRIVERS_PATH="$(va_drivers)" "$app" "$conf_dir/run.conf" >/dev/null 2>&1 &
     sun=$!
+    # The pairing QR code over the game, which closes by itself once a phone connects
+    code=""
+    if [ -x ~/.local/bin/htpc-suite ]; then
+        ~/.local/bin/htpc-suite --pair-code >/dev/null 2>&1 &
+        code=$!
+    fi
     while x getwindowname "$wid" >/dev/null && kill -0 "$sun" 2>/dev/null; do
         map_touch "$output"
         sleep 3
     done
+    [ -n "$code" ] && kill "$code" 2>/dev/null
+    code=""
     if kill -0 "$sun" 2>/dev/null; then
         kill "$sun"
         for _ in $(seq 20); do kill -0 "$sun" 2>/dev/null || break; sleep 0.5; done

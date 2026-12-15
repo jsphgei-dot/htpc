@@ -157,8 +157,14 @@ def main():
     parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key from stdin and save it")
     parser.add_argument("--reset", action="store_true", help="undo everything HTPC Suite changed")
     parser.add_argument("--hidden", action="store_true", help="start in the system tray")
+    parser.add_argument("--pair-code", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
+    # The phone pairing QR code over a game, started by ds-phone-screen
+    if args.pair_code:
+        import suite_gui
+
+        return suite_gui.pair_code_main()
     if args.refresh_files:
         core.retire_vnc()
         core.move_phone_settings()

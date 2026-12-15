@@ -9,6 +9,9 @@ pyside6-essentials==6.12.0 \
 shiboken6==6.12.0 \
     --hash=sha256:3bde565bb0890044b5c7f63808adddede5abc241e9395a2bfed61919884d6240 \
     --hash=sha256:a1906cb8116869178c64b6bab52623bbc8b4ceed7b30bfc3c9aa0f6e67f6438e
+# Draws the phone pairing QR code. Pure Python, so one wheel serves every platform
+segno==1.6.6 \
+    --hash=sha256:28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7
 # The evdev module built ahead of time, since the plain evdev package only ships source that would need a compiler.
 # The wheel is for Python 3.14, the version of the suite's own Python on Linux
 evdev-binary==2.0.0 ; sys_platform == "linux" \
