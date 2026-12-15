@@ -102,7 +102,8 @@ def checks_passed(sha):
         text=True,
     )
     results = json.loads(out.stdout)
-    return bool(results) and all(r == "success" for r in results)
+    # A job that doesn't apply to the branch, like the stable checks on nightly, shows as skipped
+    return "success" in results and all(r in ("success", "skipped", "neutral") for r in results)
 
 
 def report(title, body):

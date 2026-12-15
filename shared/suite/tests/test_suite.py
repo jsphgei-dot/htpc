@@ -483,6 +483,18 @@ class PromoteCandidate(unittest.TestCase):
         with self.assertRaises(SystemExit):
             p.stamp(out, "0.6.0", "2026-12-18", "abc1234")
 
+    def test_ci_passes_with_jobs_skipped_on_nightly(self):
+        def checks(results):
+            done = subprocess.CompletedProcess([], 0, json.dumps(results), "")
+            with mock.patch.object(self.promote.subprocess, "run", return_value=done):
+                return self.promote.checks_passed("abc")
+
+        self.assertTrue(checks(["success", "skipped", "success"]))
+        self.assertFalse(checks(["success", "failure"]))
+        self.assertFalse(checks(["success", None]))
+        self.assertFalse(checks(["skipped"]))
+        self.assertFalse(checks([]))
+
     def test_finds_bug_rows_and_candidate_versions(self):
         p = self.promote
         self.assertEqual(p.bug_ids("| `BUG-7` | `azahar` | x |\n| `BUG-12` | y |\n| `BUG-9 ` |\nsee `BUG-8`\n"), {"BUG-7", "BUG-12"})
