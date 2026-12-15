@@ -13,6 +13,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### Changed
 
 * On Linux, the patched Azahar is checked by its signature instead of a fixed checksum, so a newer Azahar build doesn't ask for your password again.
+* On Linux, the patched Azahar installs without signing in to GitHub. Before, a PC that wasn't signed in with the GitHub CLI kept Flathub's Azahar.
 
 ### Fixed
 

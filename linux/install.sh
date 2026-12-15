@@ -346,7 +346,6 @@ install_azahar_release() {
     # Only the suite's own copy, never one the owner installed. Flatpak asks for a password for any bundle install into
     # a system wide installation, so the root helper installs it
     flatpak list --installation=htpc-suite --app --columns=application 2>/dev/null | grep -qxF "$AZAHAR_APP" || return 0
-    gh_ready || { warn "Azahar stays the Flathub build (sign in with gh auth login for the patched release)"; return 0; }
     local tag dir
     # The release this suite version uses. The helper installs it only when the suite's Azahar key signed it
     tag=$(head -n 1 "$here/suite/azahar-release" 2>/dev/null)
@@ -357,8 +356,12 @@ install_azahar_release() {
         return 0
     fi
     dir=$(mktemp -d)
+    # The repo is public, so no GitHub sign in is needed. The signature, not the download, is what's trusted
+    local url=https://github.com/$AZAHAR_REPO/releases/download/$tag/azahar-htpc.flatpak
     if [ -n "$tag" ] && say "Installing patched Azahar $tag" &&
-        gh release download "$tag" --repo "$AZAHAR_REPO" --pattern 'azahar-htpc.flatpak*' --dir "$dir" >/dev/null 2>&1 &&
+        curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 --speed-limit 10000 --speed-time 60 \
+            -o "$dir/azahar-htpc.flatpak" "$url" &&
+        curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 -o "$dir/azahar-htpc.flatpak.sig" "$url.sig" &&
         helper flatpak-bundle "$dir/azahar-htpc.flatpak" "$dir/azahar-htpc.flatpak.sig" >/dev/null; then
         echo "$tag" > "$SHARE/azahar-release"
     else
