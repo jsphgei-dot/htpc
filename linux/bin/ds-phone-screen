@@ -76,6 +76,10 @@ while true; do
         # Sunshine tries Vulkan before VAAPI, and its Vulkan stream shows black on phones from AMD graphics. Naming
         # VAAPI still falls back to the others when it fails
         [ -n "$(va_drivers)" ] && echo "encoder = vaapi"
+        # Moonlight HTPC sends the phone's motion as a gamepad that Sunshine makes a DualSense, whose motion the
+        # suite's motion server hands to Azahar and Cemu. melonDS has no motion and could take the extra pad for a
+        # player, so its games get none
+        if x getwindowname "$wid" | grep -q 'melonDS'; then echo "controller = disabled"; else echo "gamepad = ds5"; fi
     } > "$conf_dir/run.conf"
     echo "streaming window $wid on $output ($size)"
     # A Sunshine left on for its page (Open Sunshine page in the suite) holds the ports, so it makes way
