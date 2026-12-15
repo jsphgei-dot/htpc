@@ -13,61 +13,68 @@ runs in `TESTING.md`.
    exists, say why the suite still needs its own (or use it).
 3. **What exactly does the owner want to happen, on which PCs?** Name the PCs and situations (TV only, laptop panel,
    virtual screen, WiFi, Tailscale, USB). The answer decides what "done" means and which environments need a test.
-4. **Is this the owner's decision?** Choices with a conventional default get the default and a note. Real decisions
+4. **What should it look like on the other platform?** Decide this for every feature while planning, not after it
+   ships on one (the owner asked, 2026-12-15). A feature built on Linux needs its Windows form, and one built on Windows
+   needs its Linux form. Name the program, setting or driver that does the same job there, what differs (paths,
+   services, admin rights, drivers), and any piece that can't work there and why. Put a missing piece in `TODO.md` and
+   `ROADMAP.md` as its own item rather than leaving it unsaid.
+5. **Is this the owner's decision?** Choices with a conventional default get the default and a note. Real decisions
    (what counts as a bug, which key signs) get one question each.
 
 ## 2. Will it work here at all
 
-5. **Can the program do this on this desktop?** Check the hard limits first: sandboxing (a Flatpak can't use KWin's
+6. **Can the program do this on this desktop?** Check the hard limits first: sandboxing (a Flatpak can't use KWin's
    screen capture on Plasma 6.8, so Sunshine had to run unsandboxed), permissions, missing libraries, ports.
-6. **Prove it by hand before writing suite code.** Install it the quickest way, configure it in a scratch folder (never
+7. **Prove it by hand before writing suite code.** Install it the quickest way, configure it in a scratch folder (never
    the owner's own config), and run it with the owner on the real device. Back up any config you touch first.
-7. **What settings made it work?** Write down every setting that mattered and every one that didn't, and why. These
+8. **What settings made it work?** Write down every setting that mattered and every one that didn't, and why. These
    become the suite's defaults.
-8. **What does the owner notice that you can't?** Feel (latency, taps, cursor, sound) comes only from the owner. Ask
+9. **What does the owner notice that you can't?** Feel (latency, taps, cursor, sound) comes only from the owner. Ask
    about each one, and fix what they report before moving on.
 
 ## 3. If the program needs a change
 
-9. **Is it a setting or a patch?** Exhaust settings first. If a patch is needed, read the source to find where.
-10. **Where does the patched build live?** A public fork under the owner's account, its default branch named `htpc`,
+10. **Is it a setting or a patch?** Exhaust settings first. If a patch is needed, read the source to find where.
+11. **Where does the patched build live?** A public fork under the owner's account, its default branch named `htpc`,
     a README listing every change, and the footnote "this code was made using ai assistance". No personal details.
-11. **Where does it build?** `redacted` first (the shared build lock keeps builds one at a time), GitHub's runners as
+12. **Where does it build?** `redacted` first (the shared build lock keeps builds one at a time), GitHub's runners as
     the fallback. Every build runs in the background with a watcher.
-12. **How is it signed and pinned?** A release signed with the suite's key, its tag pinned in a file in this repo, so
+13. **How is it signed and pinned?** A release signed with the suite's key, its tag pinned in a file in this repo, so
     every suite version installs exactly the build it was tested with.
 
 ## 4. Building it into the suite
 
-13. **Which part does it belong to, and is it a new part?** Prefer extending the part that already owns the job.
-14. **What does turning the part on install, and from where?** Downloads are checked (signature or checksum) before
+14. **Which part does it belong to, and is it a new part?** Prefer extending the part that already owns the job.
+15. **What does turning the part on install, and from where?** Downloads are checked (signature or checksum) before
     use. No GitHub sign in, no password unless the install truly needs root (then through the root helper).
-15. **What does the suite write, and what stays the owner's?** The suite writes its own config in its own folder, and
+16. **What does the suite write, and what stays the owner's?** The suite writes its own config in its own folder, and
     never overwrites what the owner changed (three way merge for settings files).
-16. **What carries over from the old way?** Pairings, passwords and saves from what the owner used before are imported,
+17. **What carries over from the old way?** Pairings, passwords and saves from what the owner used before are imported,
     so nothing has to be set up again.
-17. **When does it start and stop?** Tie it to the game's life (start with the window, stop when it closes), and never
+18. **When does it start and stop?** Tie it to the game's life (start with the window, stop when it closes), and never
     leave a process behind.
-18. **What happens when it fails?** Keep the old way as a fallback until the new one has passed on every PC, and say
+19. **What happens when it fails?** Keep the old way as a fallback until the new one has passed on every PC, and say
     on screen which one is in use.
-19. **What changes in the Steam panel, the suite window and the docs?** Every place that names the old way.
+20. **What changes in the Steam panel, the suite window and the docs?** Every place that names the old way.
 
 ## 5. Testing and recording
 
-20. **Which environments has it run on, and which not?** A `TESTING.md` run row per test, naming each environment it
+21. **Which environments has it run on, and which not?** A `TESTING.md` run row per test, naming each environment it
     has not been tested on.
-21. **Which bugs did it find or fix?** Register rows: Unconfirmed or Open when found, Fixed only after a live run where
+22. **Which bugs did it find or fix?** Register rows: Unconfirmed or Open when found, Fixed only after a live run where
     it was found.
-22. **Do the unit tests cover the new code?** Stub every network call and every restart. Run them with the suite's own
+23. **Do the unit tests cover the new code?** Stub every network call and every restart. Run them with the suite's own
     Python.
-23. **What changed for the owner?** A `CHANGELOG.md` line in plain words, `FEATURESET.md` for new or removed
+24. **What changed for the owner?** A `CHANGELOG.md` line in plain words, `FEATURESET.md` for new or removed
     capabilities, and the docs page for the part.
-24. **What was learned that will be reused?** Into `CLAUDE.md`'s shared memory. One off details stay out.
+25. **What was learned that will be reused?** Into `CLAUDE.md`'s shared memory. One off details stay out.
 
 ## 6. Shipping
 
-25. **Is it on Nightly, and tested there?** Commit in lowercase logical commits, push, install with
+26. **Is it on Nightly, and tested there?** Commit in lowercase logical commits, push, install with
     `install.sh --from-tray`, and run the live test on the installed suite.
-26. **Does it apply to Stable?** Fixes that apply to the current Stable become patch releases.
-27. **Is everything cleaned up?** Test processes stopped by PID, scratch configs removed or noted, background shells and
+27. **Does it apply to Stable?** Fixes that apply to the current Stable become patch releases.
+28. **Does the other platform match the plan from step 4?** Before calling it done, check that its side was built and
+    tested as planned, or that each missing piece is a `TODO.md` item and a `TESTING.md` gap.
+29. **Is everything cleaned up?** Test processes stopped by PID, scratch configs removed or noted, background shells and
     watchers stopped, the laptop panel off after dual screen tests.
