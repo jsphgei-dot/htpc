@@ -1,0 +1,52 @@
+name: stable release
+
+# Releases the newest candidate/X.Y.Z-N tag to Stable after 3 days on Nightly with no bug reported (tools/promote_candidate.py)
+on:
+  schedule:
+    - cron: "17 15 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Show what would be released without pushing
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+  checks: read
+
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: nightly
+
+      - name: Sign with the CI release key
+        env:
+          KEY: ${{ secrets.HTPC_CI_RELEASE_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "the HTPC_CI_RELEASE_KEY secret is missing"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/htpc-ci-release
+          chmod 600 ~/.ssh/htpc-ci-release
+          git config --global user.name "htpc release"
+          git config --global user.email "htpc-release@users.noreply.github.com"
+          git config --global gpg.format ssh
+          git config --global user.signingkey ~/.ssh/htpc-ci-release
+
+      - name: Promote the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/promote_candidate.py ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Forget the key
+        if: always()
+        run: rm -f ~/.ssh/htpc-ci-release
