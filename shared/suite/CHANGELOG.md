@@ -10,6 +10,10 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 * **Set power state** in the System group sets the PC's power state while gaming, while watching the YouTube TV kiosk or Switchfin, and while idle, each from the states the PC has, or holds one state all the time. While gaming counts the games HTPC Suite added, and Steam store games too when **Include Steam games** is ticked. Don't change leaves the PC's own state, which also comes back when the part is turned off. **Choose apps** marks any Steam app or shortcut, including ones you added yourself, as a game, media or neither.
 
+### Changed
+
+* On Linux, the patched Azahar is checked by its signature instead of a fixed checksum, so a newer Azahar build doesn't ask for your password again.
+
 ### Fixed
 
 * A save conflict you choose while a save sync is running stays chosen. Before, the sync brought the conflict back when it ended, and choosing again showed **Couldn't change that save** every time. Choosing now waits a moment for a running sync and asks you to try again when it ends, and a conflict left behind that way resolves.

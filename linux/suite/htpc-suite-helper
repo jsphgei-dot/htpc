@@ -11,12 +11,13 @@ BACKUP=.htpc-suite.bak
 RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 CRED=/etc/htpc-suite/rom-share.cred
 FSTAB_MARK='#htpc-suite# '
-# What this helper will install as root. These lines are only changed by tools/refresh_pins.py
+# What this helper will install as root. The Decky lines are only changed by tools/refresh_pins.py
 DECKY_TAG=v3.3.1
 DECKY_SHA256_X86_64=7bb73b0502c49e7194f34f9ce4ddb6777764e9277d7a5e54665f66460d50c315
 DECKY_SHA256_ARM64=6320bcf990aacc1c7a8aff67e17c98ece66601d1a7cc3d21d4259c7273adb2bb
-AZAHAR_TAG=2126.2-htpc4
-AZAHAR_SHA256=80b431ad8a32dc9ee9136863e04c4f64955ffa145a1dc5372d8d711248e31e6b
+# The patched Azahar is installed when it is signed by this key (kept as azahar-htpc's AZAHAR_SIGNING_KEY secret), so
+# a new Azahar build needs no change here. Which release to install is in linux/suite/azahar-release
+AZAHAR_SIGNER='azahar-htpc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILjHSNtZ8rGTQ+I+mkuDENRZZ52f9ruVXK7/UpTIEo0F'
 
 owned() { grep -qxF "$1" "$OWNED" 2>/dev/null; }
 own() { owned "$1" || echo "$1" >> "$OWNED"; }
@@ -253,15 +254,28 @@ EOF
     systemctl enable --now plugin_loader.service
 }
 
-# Installs only the pinned patched Azahar, from a private copy so the file can't change after it's checked
+# Whether $1 carries a good signature $2 from the Azahar signing key
+azahar_signed() {
+    local signers
+    signers=$(mktemp)
+    printf '%s\n' "$AZAHAR_SIGNER" > "$signers"
+    ssh-keygen -Y verify -f "$signers" -I azahar-htpc -n azahar-htpc -s "$2" < "$1" >/dev/null 2>&1
+    local ok=$?
+    rm -f "$signers"
+    return "$ok"
+}
+
+# Installs only a patched Azahar signed by the pinned key, from private copies so the files can't change after the check
 install_azahar_bundle() {
     local work
-    [ -f "${1:-}" ] && [ "${1##*.}" = flatpak ] && [ -e "$FLATPAK_CONF" ] || { echo "not a bundle for the suite's installation" >&2; exit 2; }
+    [ -f "${1:-}" ] && [ "${1##*.}" = flatpak ] && [ -f "${2:-}" ] && [ -e "$FLATPAK_CONF" ] ||
+        { echo "not a signed bundle for the suite's installation" >&2; exit 2; }
     work=$(mktemp -d)
     install -m 0600 "$1" "$work/azahar.flatpak"
-    if ! echo "$AZAHAR_SHA256  $work/azahar.flatpak" | sha256sum -c --quiet - >/dev/null 2>&1; then
+    install -m 0600 "$2" "$work/azahar.flatpak.sig"
+    if ! azahar_signed "$work/azahar.flatpak" "$work/azahar.flatpak.sig"; then
         rm -rf "$work"
-        echo "this isn't the pinned Azahar release, so it wasn't installed" >&2
+        echo "this Azahar bundle isn't signed by the suite's Azahar key, so it wasn't installed" >&2
         exit 1
     fi
     flatpak install --installation=htpc-suite -y --noninteractive --reinstall --bundle "$work/azahar.flatpak" || { rm -rf "$work"; exit 1; }
@@ -629,7 +643,7 @@ case "${1:-}" in
         ;;
     heal-share) heal_share ;;
     # The patched Azahar the installer downloaded, only ever into the suite's own installation
-    flatpak-bundle) install_azahar_bundle "${2:-}" ;;
+    flatpak-bundle) install_azahar_bundle "${2:-}" "${3:-}" ;;
     # The elevator runs these same actions for one user after one password, until it sits idle for a while
     serve) exec /usr/bin/python3 -I "$SHARE/elevator.py" "${PKEXEC_UID:-${SUDO_UID:-}}" ;;
     purge)

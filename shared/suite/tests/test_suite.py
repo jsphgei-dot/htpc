@@ -2344,10 +2344,36 @@ class RiskyProcedures(unittest.TestCase):
 
     def test_the_helper_pins_what_it_installs_as_root(self):
         helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
-        for key in ("DECKY_SHA256_X86_64", "DECKY_SHA256_ARM64", "AZAHAR_SHA256"):
+        for key in ("DECKY_SHA256_X86_64", "DECKY_SHA256_ARM64"):
             self.assertRegex(helper, rf"(?m)^{key}=[0-9a-f]{{64}}$")
+        # Azahar is pinned by its signing key, and the release to install is a plain suite file
+        self.assertRegex(helper, r"(?m)^AZAHAR_SIGNER='azahar-htpc ssh-ed25519 [A-Za-z0-9+/]{68}'$")
+        release = (HERE.parents[1] / "linux/suite/azahar-release").read_text(encoding="utf-8")
+        self.assertRegex(release, r"^\d+\.\d+(\.\d+)?(-[a-z]+\d+)?-htpc\d+\n$")
         self.assertNotIn("releases/latest", helper)
         self.assertNotIn('bash "$script"', helper)
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("ssh-keygen"), "needs ssh-keygen")
+    def test_the_helper_installs_only_an_azahar_bundle_its_key_signed(self):
+        helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
+        fn = re.search(r"^azahar_signed\(\) \{.*?^\}", helper, re.M | re.S)[0]
+        with tempfile.TemporaryDirectory() as d:
+            key, other, bundle = Path(d, "key"), Path(d, "other"), Path(d, "azahar.flatpak")
+            for k in (key, other):
+                subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(k)], check=True)
+            bundle.write_bytes(b"bundle")
+            subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", "azahar-htpc", str(bundle)], check=True)
+            signer = "azahar-htpc " + " ".join(Path(f"{key}.pub").read_text().split()[:2])
+
+            def signed(signer_line, sig=f"{bundle}.sig"):
+                script = f'AZAHAR_SIGNER=\'{signer_line}\'\n{fn}\nazahar_signed "$1" "$2"'
+                return subprocess.run(["bash", "-c", script, "t", str(bundle), sig], capture_output=True).returncode == 0
+
+            self.assertTrue(signed(signer))
+            self.assertFalse(signed("azahar-htpc " + " ".join(Path(f"{other}.pub").read_text().split()[:2])))
+            self.assertFalse(signed(signer, sig=str(Path(d, "missing.sig"))))
+            bundle.write_bytes(b"changed")
+            self.assertFalse(signed(signer))
 
 
 class BannerPadPresses(unittest.TestCase):

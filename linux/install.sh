@@ -348,8 +348,8 @@ install_azahar_release() {
     flatpak list --installation=htpc-suite --app --columns=application 2>/dev/null | grep -qxF "$AZAHAR_APP" || return 0
     gh_ready || { warn "Azahar stays the Flathub build (sign in with gh auth login for the patched release)"; return 0; }
     local tag dir
-    # The helper only installs the release it has pinned, so that's the one to fetch
-    tag=$(sed -n 's/^AZAHAR_TAG=//p' "$here/suite/htpc-suite-helper")
+    # The release this suite version uses. The helper installs it only when the suite's Azahar key signed it
+    tag=$(head -n 1 "$here/suite/azahar-release" 2>/dev/null)
     # The record alone isn't enough, since an older suite's patched build was in the user installation
     if [ -n "$tag" ] && [ "$tag" = "$(cat "$SHARE/azahar-release" 2>/dev/null)" ] &&
         flatpak info --installation=htpc-suite "$AZAHAR_APP" master >/dev/null 2>&1; then
@@ -358,8 +358,8 @@ install_azahar_release() {
     fi
     dir=$(mktemp -d)
     if [ -n "$tag" ] && say "Installing patched Azahar $tag" &&
-        gh release download "$tag" --repo "$AZAHAR_REPO" --pattern azahar-htpc.flatpak --dir "$dir" >/dev/null 2>&1 &&
-        helper flatpak-bundle "$dir/azahar-htpc.flatpak" >/dev/null; then
+        gh release download "$tag" --repo "$AZAHAR_REPO" --pattern 'azahar-htpc.flatpak*' --dir "$dir" >/dev/null 2>&1 &&
+        helper flatpak-bundle "$dir/azahar-htpc.flatpak" "$dir/azahar-htpc.flatpak.sig" >/dev/null; then
         echo "$tag" > "$SHARE/azahar-release"
     else
         warn "could not get the patched Azahar release, keeping the current Azahar"

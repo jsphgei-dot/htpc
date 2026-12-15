@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-# Moves the root helper's pins to the newest Decky Loader and patched Azahar releases, using the SHA-256 GitHub recorded
-# for each file. Run it when you want a newer first install of either, then review and commit the change
+# Moves the root helper's pins to the newest Decky Loader release, using the SHA-256 GitHub recorded for each file, and
+# linux/suite/azahar-release to the newest patched Azahar release (alphas and release candidates too, since the helper
+# checks Azahar by its signature). Run it when you want a newer first install of either, then review and commit the change
 import json
 import re
 import subprocess
 from pathlib import Path
 
 HELPER = Path(__file__).resolve().parents[1] / "linux/suite/htpc-suite-helper"
+AZAHAR_RELEASE = HELPER.with_name("azahar-release")
 
 
 def api(path):
@@ -22,13 +24,13 @@ def digest(release, name):
 
 def main():
     decky = next(r for r in api("repos/SteamDeckHomebrew/decky-loader/releases") if not r["prerelease"] and not r["draft"])
-    azahar = api("repos/jsphgei-dot/azahar-htpc/releases/latest")
+    azahar = next(r for r in api("repos/jsphgei-dot/azahar-htpc/releases") if not r["draft"])
+    if not any(a["name"] == "azahar-htpc.flatpak.sig" for a in azahar["assets"]):
+        raise SystemExit(f"Azahar {azahar['tag_name']} has no signature, so the helper wouldn't install it")
     pins = {
         "DECKY_TAG": decky["tag_name"],
         "DECKY_SHA256_X86_64": digest(decky, "PluginLoader"),
         "DECKY_SHA256_ARM64": digest(decky, "PluginLoader-arm64"),
-        "AZAHAR_TAG": azahar["tag_name"],
-        "AZAHAR_SHA256": digest(azahar, "azahar-htpc.flatpak"),
     }
     text = HELPER.read_text(encoding="utf-8")
     for key, value in pins.items():
@@ -36,7 +38,8 @@ def main():
         if count != 1:
             raise SystemExit(f"{key} isn't in the helper")
     HELPER.write_text(text, encoding="utf-8")
-    print(f"Decky Loader {pins['DECKY_TAG']}, Azahar {pins['AZAHAR_TAG']}")
+    AZAHAR_RELEASE.write_text(azahar["tag_name"] + "\n", encoding="utf-8")
+    print(f"Decky Loader {pins['DECKY_TAG']}, Azahar {azahar['tag_name']}")
 
 
 if __name__ == "__main__":
