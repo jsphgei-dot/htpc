@@ -2,6 +2,14 @@
 
 What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered afterward, and each one names the commit it matches.
 
+## Version 0.7.0
+
+In testing on the `nightly` branch. The date and commit are added when it's released.
+
+### New
+
+* **Show both screens on the phone** on the Phone bottom screen row puts both screens of a DS or 3DS game on the phone, stacked in portrait, for games played by touch like Miitopia and Kirby Mass Attack. The TV keeps the top screen. **Choose screens for each game** sets single games to both screens or the bottom screen, and the Steam panel has the same choice for the game that's running. It needs **Moonlight HTPC**, the suite's own Moonlight for Android, which streams upright when the PC's screen is portrait and otherwise follows how you hold the phone, checks for its own updates, and installs beside the official Moonlight.
+
 ## Version 0.6.0
 
 In testing on the `nightly` branch. The date and commit are added when it's released.

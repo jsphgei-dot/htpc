@@ -532,8 +532,75 @@ class PhoneScreen(unittest.TestCase):
     def test_says_where_moonlight_finds_this_pc(self):
         with mock.patch.object(self.core, "local_address", return_value="192.168.1.20"):
             self.assertIn("add 192.168.1.20", self.core.phone_where())
+            self.assertIn("Moonlight HTPC", self.core.phone_where())
         with mock.patch.object(self.core, "local_address", return_value=None):
             self.assertIn("this PC's address", self.core.phone_where())
+
+    def phone_settings(self):
+        settings = self.tmp / "home/.config/htpc-suite/phone-screen"
+        for name, value in (("PHONE_SETTINGS", settings), ("PHONE_GAMES", settings / "games"), ("BOTH_SCREENS", settings / "both-screens")):
+            p = mock.patch.object(self.core, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        return settings
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash") and shutil.which("awk"), "the bottom screen script is Linux only")
+    def test_game_choices_read_the_same_in_the_suite_and_the_script(self):
+        settings = self.phone_settings()
+        script = HERE.parents[1] / "linux/bin/ds-bottom-screen"
+        env = {**os.environ, "HOME": str(self.tmp / "home")}
+
+        def bottom(*args):
+            return subprocess.run(["bash", str(script), *args], env=env, capture_output=True, text=True)
+
+        self.core.set_phone_game("Miitopia (USA).3ds", "both")
+        self.core.set_phone_game("Pokemon Y.3ds", "bottom")
+        self.assertEqual(bottom("game", "both", "Kirby Mass Attack.nds").returncode, 0)
+        self.assertEqual(bottom("game", "default", "Pokemon Y.3ds").returncode, 0)
+        self.assertEqual(self.core.phone_game_choices(), {"Miitopia (USA).3ds": "both", "Kirby Mass Attack.nds": "both"})
+        self.core.set_phone_game("Miitopia (USA).3ds", None)
+        self.assertEqual((settings / "games").read_text(), "both Kirby Mass Attack.nds\n")
+        self.assertNotEqual(bottom("game", "both", "../x").returncode, 0)
+        with self.assertRaises(self.core.SuiteError):
+            self.core.set_phone_game("x.nds", "sideways")
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash") and shutil.which("awk"), "the bottom screen script is Linux only")
+    def test_a_games_own_choice_wins_over_the_default_and_wii_u_shows_one_screen(self):
+        settings = self.phone_settings()
+        script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^wants_both\(\) \{.*?^\}", script, re.M | re.S)[0]
+        self.core.set_phone_game("Miitopia.3ds", "both")
+        self.core.set_phone_game("Pokemon Y.3ds", "bottom")
+
+        def both(launch, game):
+            run = f'games="$1"; both_default="$2"\n{fn}\nwants_both "$3" "$4"'
+            args = ["bash", "-c", run, "t", str(settings / "games"), str(settings / "both-screens"), launch, game]
+            return subprocess.run(args).returncode == 0
+
+        self.assertTrue(both("htpc-emu org.azahar_emu.Azahar /r/n3ds/Miitopia.3ds", "Miitopia.3ds"))
+        self.assertFalse(both("htpc-emu net.kuribo64.melonDS /r/nds/Other.nds -f", "Other.nds"))
+        settings.mkdir(parents=True, exist_ok=True)
+        (settings / "both-screens").touch()
+        self.assertTrue(both("htpc-emu net.kuribo64.melonDS /r/nds/Other.nds -f", "Other.nds"))
+        self.assertFalse(both("htpc-emu org.azahar_emu.Azahar /r/n3ds/Pokemon Y.3ds", "Pokemon Y.3ds"))
+        self.assertFalse(both("htpc-emu info.cemu.Cemu /r/wiiu/Game.wua", "Game.wua"))
+
+    def test_lists_the_ds_and_3ds_games_in_steam(self):
+        self.phone_settings()
+        import steam_games
+
+        shortcuts = {
+            "0": {"appname": "Kirby Mass Attack", "LaunchOptions": 'net.kuribo64.melonDS "/r/nds/Kirby Mass Attack.nds" -f'},
+            "1": {"AppName": "Miitopia", "LaunchOptions": 'org.azahar_emu.Azahar "/r/n3ds/Miitopia.cci"'},
+            "2": {"appname": "Melee", "LaunchOptions": 'org.DolphinEmu.dolphin-emu "/r/gc/Melee.iso"'},
+        }
+        self.core.set_phone_game("Gone.nds", "both")
+        with (
+            mock.patch.object(steam_games, "accounts", return_value=[self.tmp]),
+            mock.patch.object(steam_games, "read_shortcuts", return_value=(None, shortcuts)),
+        ):
+            games = self.core.dual_screen_games()
+        self.assertEqual(games, [("Gone.nds", "Gone"), ("Kirby Mass Attack.nds", "Kirby Mass Attack"), ("Miitopia.cci", "Miitopia")])
 
     # A stand in AppImage that unpacks itself the way a real one does, and a key that signs it
     def release(self, sign_with_own_key=True):

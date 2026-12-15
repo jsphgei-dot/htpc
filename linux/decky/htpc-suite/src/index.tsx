@@ -15,7 +15,7 @@ type Saves = {
 };
 type Game = { game: string; system: string; percent: number; copying: boolean; open: boolean };
 type Kept = { game: string; system: string; size: number; last: number; chosen?: boolean };
-type Phone = { on: boolean; sharing: boolean; virtual: boolean };
+type Phone = { on: boolean; sharing: boolean; virtual: boolean; both: boolean; game: string; choice: string };
 type Status = {
   installed: boolean;
   saves: Saves | null;
@@ -33,6 +33,8 @@ const resolveAll = callable<[keep: string], boolean>("resolve_all");
 const updateNow = callable<[], string>("update_now");
 const clearCache = callable<[], boolean>("clear_cache");
 const setPhone = callable<[on: boolean], boolean>("set_phone");
+const setBoth = callable<[on: boolean], boolean>("set_both");
+const setGameScreens = callable<[choice: string], boolean>("set_game_screens");
 
 // melonds/Pokemon Black 2.sav reads as Pokemon Black 2.sav (melonds)
 function saveName(key: string) {
@@ -180,6 +182,20 @@ function PhoneSection({ phone, busy, run }: { phone: Phone | null; busy: string;
           description={!phone.on ? "Games use their normal layouts" : phone.sharing ? `Sharing the bottom screen ${where}` : "Starts with the next DS, 3DS or Wii U game"}
           onChange={(on) => run("phone", async () => { await setPhone(on); })} />
       </PanelSectionRow>
+      {phone.on && (
+        <PanelSectionRow>
+          <ToggleField label="Show both screens" checked={phone.both} disabled={!!busy}
+            description={phone.both ? "DS and 3DS games show both screens on the phone, held upright" : "DS and 3DS games show the bottom screen on the phone, held sideways"}
+            onChange={(on) => run("both", async () => { await setBoth(on); })} />
+        </PanelSectionRow>
+      )}
+      {phone.on && phone.game && (
+        <PanelSectionRow>
+          <ToggleField label="Both screens for this game" checked={phone.choice ? phone.choice === "both" : phone.both} disabled={!!busy}
+            description={`${phone.game}: ${phone.choice ? "its own choice" : "follows Show both screens"}. Applies the next time it starts`}
+            onChange={(on) => run("game", async () => { await setGameScreens(on === phone.both ? "default" : on ? "both" : "bottom"); })} />
+        </PanelSectionRow>
+      )}
     </PanelSection>
   );
 }

@@ -92,6 +92,8 @@ const resolveAll = callable("resolve_all");
 const updateNow = callable("update_now");
 const clearCache = callable("clear_cache");
 const setPhone = callable("set_phone");
+const setBoth = callable("set_both");
+const setGameScreens = callable("set_game_screens");
 // melonds/Pokemon Black 2.sav reads as Pokemon Black 2.sav (melonds)
 function saveName(key) {
     const parts = key.split("/");
@@ -148,7 +150,7 @@ function PhoneSection({ phone, busy, run }) {
     if (!phone)
         return null;
     const where = phone.virtual ? "on a virtual screen" : "on the laptop panel";
-    return (SP_JSX.jsx(DFL.PanelSection, { title: "Phone bottom screen", children: SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ToggleField, { label: "Use the phone", checked: phone.on, disabled: !!busy, description: !phone.on ? "Games use their normal layouts" : phone.sharing ? `Sharing the bottom screen ${where}` : "Starts with the next DS, 3DS or Wii U game", onChange: (on) => run("phone", async () => { await setPhone(on); }) }) }) }));
+    return (SP_JSX.jsxs(DFL.PanelSection, { title: "Phone bottom screen", children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ToggleField, { label: "Use the phone", checked: phone.on, disabled: !!busy, description: !phone.on ? "Games use their normal layouts" : phone.sharing ? `Sharing the bottom screen ${where}` : "Starts with the next DS, 3DS or Wii U game", onChange: (on) => run("phone", async () => { await setPhone(on); }) }) }), phone.on && (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ToggleField, { label: "Show both screens", checked: phone.both, disabled: !!busy, description: phone.both ? "DS and 3DS games show both screens on the phone, held upright" : "DS and 3DS games show the bottom screen on the phone, held sideways", onChange: (on) => run("both", async () => { await setBoth(on); }) }) })), phone.on && phone.game && (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ToggleField, { label: "Both screens for this game", checked: phone.choice ? phone.choice === "both" : phone.both, disabled: !!busy, description: `${phone.game}: ${phone.choice ? "its own choice" : "follows Show both screens"}. Applies the next time it starts`, onChange: (on) => run("game", async () => { await setGameScreens(on === phone.both ? "default" : on ? "both" : "bottom"); }) }) }))] }));
 }
 function UpdatesSection({ updates, busy, run }) {
     const found = (updates && updates.found) || [];

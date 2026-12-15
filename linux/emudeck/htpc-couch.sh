@@ -34,7 +34,8 @@ if [ "${BASH_SUBSHELL:-0}" = 0 ] && [ -z "${DS_BOTTOM_HOOKED:-}" ] && [ -x "$HOM
 case "$(basename "$0") $*" in
     melonds.sh*|azahar.sh*|cemu.sh*|*net.kuribo64.melonDS*|*org.azahar_emu.Azahar*|*info.cemu.Cemu*)
         export DS_BOTTOM_HOOKED=1
-        "$HOME/.local/bin/ds-bottom-screen" prep
+        # The launcher's arguments end with the ROM, which picks the game's phone screen choice
+        "$HOME/.local/bin/ds-bottom-screen" prep "$$" "$(basename "$0")" "$@"
         htpc_ds_restore=1
         trap htpc_couch_exit EXIT
         trap 'exit 143' TERM HUP INT

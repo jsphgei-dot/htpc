@@ -415,7 +415,7 @@ class ScriptRow(QWidget):
         if c.key == "phone-screen":
             pair = QPushButton("Pair a phone")
             pair.setObjectName(f"{c.key}-pair")
-            pair.setToolTip(tip("In Moonlight on the phone, select this PC. Then select this and enter the PIN Moonlight shows."))
+            pair.setToolTip(tip("In Moonlight HTPC on the phone, select this PC. Then select this and enter the PIN it shows."))
             pair.clicked.connect(self.pair_phone)
             self.extras.append(pair)
             self.paired = Probe()
@@ -432,6 +432,23 @@ class ScriptRow(QWidget):
             )
             lower.toggled.connect(self.lower_panel)
             self.extras.append(lower)
+            both = QCheckBox("Show both screens on the phone")
+            both.setObjectName(f"{c.key}-both")
+            both.setChecked(core.BOTH_SCREENS.exists())
+            both.setToolTip(
+                tip(
+                    "DS and 3DS games show both screens on the phone in portrait, for games played by touch. Hold the phone "
+                    "upright in Moonlight HTPC. Clear it to show the bottom screen alone in landscape. Wii U games always "
+                    "show the GamePad screen."
+                )
+            )
+            both.toggled.connect(self.both_screens)
+            self.extras.append(both)
+            games = QPushButton("Choose screens for each game")
+            games.setObjectName(f"{c.key}-games")
+            games.setToolTip(tip("Choose both screens or the bottom screen for single games, over Show both screens"))
+            games.clicked.connect(self.choose_phone_games)
+            self.extras.append(games)
         self.sgdb = None
         if core.SGDB_KEY in c.spec.params:
             self.sgdb = QPushButton()
@@ -672,6 +689,20 @@ class ScriptRow(QWidget):
         else:
             core.FULL_PANEL.touch()
 
+    def both_screens(self, on):
+        if on:
+            core.PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
+            core.BOTH_SCREENS.touch()
+        else:
+            core.BOTH_SCREENS.unlink(missing_ok=True)
+
+    def choose_phone_games(self):
+        dialog = PhoneGames(self, core.dual_screen_games(), core.phone_game_choices(), core.BOTH_SCREENS.exists())
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        for name, choice in dialog.choices().items():
+            core.set_phone_game(name, choice)
+
     def auto_scan(self, on):
         import steam_games
 
@@ -728,7 +759,7 @@ class ScriptRow(QWidget):
 
     # In the background, since pairing waits for Sunshine to start and for the phone to ask
     def pair_phone(self):
-        pin, ok = QInputDialog.getText(self, APP_NAME, "Enter the PIN Moonlight shows on the phone")
+        pin, ok = QInputDialog.getText(self, APP_NAME, "Enter the PIN Moonlight HTPC shows on the phone")
         if not ok or not pin.strip():
             return
 
@@ -745,7 +776,7 @@ class ScriptRow(QWidget):
         if error:
             QMessageBox.warning(self, APP_NAME, f"Couldn't pair the phone: {error}")
         else:
-            QMessageBox.information(self, APP_NAME, "The phone is paired. Open Bottom screen in Moonlight while a DS or 3DS game runs.")
+            QMessageBox.information(self, APP_NAME, "The phone is paired. Open it in Moonlight HTPC while a DS or 3DS game runs.")
 
     def change_sgdb_key(self):
         text, ok = QInputDialog.getText(self, APP_NAME, core.SGDB_KEY.prompt.replace(" (optional, ", " ("), QLineEdit.EchoMode.Password)
@@ -1717,6 +1748,54 @@ class PowerApps(QDialog):
     # What each app is set to, with None for Default
     def choices(self):
         return {appid: box.currentData() for appid, box in self.boxes.items()}
+
+
+# Both screens or the bottom screen for each DS and 3DS game, over the Show both screens default
+class PhoneGames(QDialog):
+    LABELS = {"both": "Both screens", "bottom": "Bottom screen"}
+
+    def __init__(self, parent, games, choices, both):
+        super().__init__(parent)
+        self.setWindowTitle("Choose screens for each game")
+        layout = QVBoxLayout(self)
+        intro = QLabel(
+            "Choose what the phone shows for each DS and 3DS game. Both screens suits games played by touch, with the "
+            "phone held upright. A change applies the next time the game starts."
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        if not games:
+            none = QLabel("No DS or 3DS games are in Steam yet.")
+            none.setWordWrap(True)
+            layout.addWidget(none)
+        self.table = QTableWidget(len(games), 2)
+        self.table.setObjectName("phone-games")
+        self.table.setHorizontalHeaderLabels(["Game", "Phone shows"])
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.boxes = {}
+        default = f"Default ({self.LABELS['both' if both else 'bottom'].lower()})"
+        for i, (name, title) in enumerate(games):
+            self.table.setItem(i, 0, QTableWidgetItem(title))
+            box = WheelSafeComboBox()
+            box.setAccessibleName(f"{title} phone shows")
+            box.addItem(default, None)
+            for key, label in self.LABELS.items():
+                box.addItem(label, key)
+            box.setCurrentIndex(max(0, box.findData(choices.get(name))))
+            self.table.setCellWidget(i, 1, box)
+            self.boxes[name] = box
+        layout.addWidget(self.table, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.resize(520, 560)
+
+    # Each game's choice by ROM file name, with None for Default
+    def choices(self):
+        return {name: box.currentData() for name, box in self.boxes.items()}
 
 
 # A checklist of links whose games are gone, with nothing selected so removing one is always a choice

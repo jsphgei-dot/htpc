@@ -76,14 +76,45 @@ class Plugin:
     async def phone(self):
         if not os.path.exists(BOTTOM):
             return None
-        if os.path.exists(os.path.join(HOME, ".config/htpc-suite/phone-screen/off")):
-            return {"on": False, "sharing": False, "virtual": False}
+        settings = os.path.join(HOME, ".config/htpc-suite/phone-screen")
+        both = os.path.exists(os.path.join(settings, "both-screens"))
+        # The game the launcher started, by its ROM file name, and its own choice over the default
+        game = ""
+        try:
+            with open(os.path.join(HOME, ".config/ds-bottom-screen/current-game")) as f:
+                game = f.read().strip()
+        except OSError:
+            pass
+        choice = ""
+        try:
+            with open(os.path.join(settings, "games")) as f:
+                for line in f:
+                    mode, _, name = line.rstrip("\n").partition(" ")
+                    if name == game:
+                        choice = mode
+        except OSError:
+            pass
+        if os.path.exists(os.path.join(settings, "off")):
+            return {"on": False, "sharing": False, "virtual": False, "both": both, "game": game, "choice": choice}
         _, out = await run("systemctl", "--user", "is-active", "ds-phone-screen", "ds-virtual-screen", timeout=10)
         sharing, virtual = (out.splitlines() + ["", ""])[:2]
-        return {"on": True, "sharing": sharing == "active", "virtual": virtual == "active"}
+        return {"on": True, "sharing": sharing == "active", "virtual": virtual == "active", "both": both, "game": game, "choice": choice}
 
     async def set_phone(self, on):
         code, _ = await run(BOTTOM, "on" if on else "off", timeout=10)
+        return code == 0
+
+    # What DS and 3DS games show on the phone by default: both screens in portrait, or the bottom screen alone
+    async def set_both(self, on):
+        code, _ = await run(BOTTOM, "both", "on" if on else "off", timeout=10)
+        return code == 0
+
+    # The running game's own choice: both, bottom, or default to follow the default. It applies from the game's next start
+    async def set_game_screens(self, choice):
+        phone = await self.phone()
+        if not phone or not phone["game"] or choice not in ("both", "bottom", "default"):
+            return False
+        code, _ = await run(BOTTOM, "game", choice, phone["game"], timeout=10)
         return code == 0
 
     # The cache service deletes every kept copy when it sees this file

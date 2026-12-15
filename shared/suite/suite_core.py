@@ -73,6 +73,13 @@ USER_RELOAD = ("systemctl", "--user", "daemon-reload")
 PHONE_SETTINGS = CONFIG / "phone-screen"
 PHONE_OFF = PHONE_SETTINGS / "off"
 FULL_PANEL = PHONE_SETTINGS / "full-panel"
+# What DS and 3DS games show on the phone: both screens in portrait while this file is there, otherwise the bottom
+# screen alone, and each game's own choice over that, as lines of "both NAME" or "bottom NAME" by ROM file name
+BOTH_SCREENS = PHONE_SETTINGS / "both-screens"
+PHONE_GAMES = PHONE_SETTINGS / "games"
+PHONE_CHOICES = ("both", "bottom")
+# Moonlight HTPC, the suite's Moonlight for Android, streams both screens upright
+MOONLIGHT_HTPC = "github.com/jsphgei-dot/moonlight-htpc/releases"
 # Where an older suite kept them, with the switch as a placed file that every update put back
 OLD_PHONE_SETTINGS = HOME / ".config/ds-bottom-screen"
 # The phone bottom screen streams with the suite's own Sunshine, a patched AppImage from sunshine-htpc that the suite
@@ -585,9 +592,10 @@ COMPONENTS = [
             ),
             reload=USER_RELOAD,
         ),
-        note="KDE Plasma only. Installs the suite's own Sunshine, set up for the bottom screen. In Moonlight on the phone, "
-        "add this PC by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. Without the "
-        "laptop panel beside the TV, it uses a virtual screen from krfb.",
+        note="KDE Plasma only. Installs the suite's own Sunshine, set up for the bottom screen. In Moonlight HTPC on the "
+        "phone, add this PC by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. Show "
+        "both screens puts both screens of a DS or 3DS game on the phone, held upright, by default or for chosen games. "
+        "Without the laptop panel beside the TV, it uses a virtual screen from krfb.",
         tools=(("xdotool", "xdotool"), ("krfb-virtualmonitor", "krfb"), ("busctl", "systemd")),
     ),
     Component(
@@ -2887,7 +2895,53 @@ def local_address():
 # Where Moonlight on the phone finds this PC, which it can't discover by itself without Avahi
 def phone_where():
     address = local_address() or "this PC's address"
-    return f"In Moonlight on the phone, add {address}, then select Pair a phone here and enter the PIN Moonlight shows"
+    return f"In Moonlight HTPC on the phone ({MOONLIGHT_HTPC}), add {address}, then select Pair a phone here and enter the PIN it shows"
+
+
+# Each DS and 3DS game's own choice, by ROM file name
+def phone_game_choices():
+    choices = {}
+    for line in _read_text(PHONE_GAMES).splitlines():
+        choice, _, name = line.partition(" ")
+        if choice in PHONE_CHOICES and name:
+            choices[name] = choice
+    return choices
+
+
+# Sets a game's own choice, or None to follow the default. Written in the order ds-bottom-screen reads, last line wins
+def set_phone_game(name, choice):
+    if not name or "/" in name or "\n" in name or (choice is not None and choice not in PHONE_CHOICES):
+        raise SuiteError(f"not a game choice: {choice} {name}")
+    choices = phone_game_choices()
+    choices.pop(name, None)
+    if choice:
+        choices[name] = choice
+    PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
+    tmp = PHONE_GAMES.with_suffix(".new")
+    tmp.write_text("".join(f"{c} {n}\n" for n, c in choices.items()))
+    tmp.replace(PHONE_GAMES)
+
+
+# The DS and 3DS games in Steam, as (ROM file name, title), found by their ROM folder in the shortcut's launch options
+def dual_screen_games():
+    import steam_games
+
+    found = {}
+    for account in steam_games.accounts():
+        try:
+            entries = steam_games.read_shortcuts(account)[1].values()
+        except (OSError, ValueError):
+            continue
+        for entry in entries:
+            options = next((v for k, v in entry.items() if k.lower() == "launchoptions"), "")
+            title = next((v for k, v in entry.items() if k.lower() == "appname"), "")
+            # The ROM is quoted, and DS shortcuts put a flag after it
+            for rom in map(Path, re.findall(r'"([^"]+)"', options or "")):
+                if rom.parent.name in ("nds", "n3ds"):
+                    found.setdefault(rom.name, title or rom.stem)
+    for name in phone_game_choices():
+        found.setdefault(name, Path(name).stem)
+    return sorted(found.items(), key=lambda item: item[1].lower())
 
 
 def release_pin(name):

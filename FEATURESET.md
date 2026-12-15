@@ -45,7 +45,7 @@ Platforms: **L** Linux, **W** Windows.
 | Emulator window rules | `window-rules` | L | KWin rules: games full screen on the TV, DS, 3DS and GamePad bottom screens on the laptop panel | `docs/input.md` |
 | EmuDeck couch fixes | `emudeck-couch` | L | Keeps Steam controller layouts in emulators, runs the phone bottom screen | `docs/input.md` |
 | Motion controls | `motion` | L | Gyro from Switch, DualShock 4 or DualSense pads to Azahar and Cemu through evdevhook2 (DSU on `127.0.0.1:26760`) | `docs/input.md` |
-| Phone bottom screen | `phone-screen` | L | DS, 3DS and GamePad bottom screen on a phone with Moonlight, touch included, streamed by the suite's own patched Sunshine (no setup in Sunshine, phones paired with **Pair a phone**) over WiFi, Tailscale or USB tethering | `docs/input.md` |
+| Phone bottom screen | `phone-screen` | L | DS, 3DS and GamePad bottom screen on a phone with Moonlight, touch included, streamed by the suite's own patched Sunshine (no setup in Sunshine, phones paired with **Pair a phone**) over WiFi, Tailscale or USB tethering. **Show both screens on the phone** (by default or per game) streams both DS and 3DS screens in portrait to Moonlight HTPC, the suite's Moonlight for Android (`jsphgei-dot/moonlight-htpc`) | `docs/input.md` |
 
 ### System
 
@@ -58,7 +58,7 @@ Platforms: **L** Linux, **W** Windows.
 | Set power state | `power-saving` | L W | A power state of the PC's own (its power profiles on Linux, its power plans or power modes on Windows) all the time, or one each while gaming (optionally Steam store games too), while watching (the kiosk, Switchfin) and while idle, following what Steam runs. Any Steam app or shortcut can be marked game, media or neither | `docs/boot-to-couch.md` |
 | Screen stays on | `screen-on` | L | TV doesn't dim while only the controller is used (KDE) | `docs/boot-to-couch.md` |
 | YouTube TV kiosk | `youtube-tv-kiosk` | L W | `youtube.com/tv` in Brave kiosk mode as a Steam shortcut, driven from any number of controllers, including ones switched on later. On Windows it runs the suite's own portable Brave and AntiMicroX | `docs/apps.md` |
-| Panel in Steam | `decky-panel` | L | Save sync, game cache, phone screen and updates in Big Picture's quick access menu | `docs/apps.md` |
+| Panel in Steam | `decky-panel` | L | Save sync, game cache, phone screen (with both screens for the running game) and updates in Big Picture's quick access menu. To be replaced by a controller version of the suite window (`TODO.md`) | `docs/apps.md` |
 | Automatic sign in | `autologin` | L | Desktop sign in at startup (Plasma sign in screen, SDDM, LightDM; GDM untested) | `docs/boot-to-couch.md` |
 | Developer Mode | `developer-mode` | W | Lets the suite make links without admin rights | `docs/windows.md` |
 | USB wake | `usb-wake` | L | USB devices wake the PC from sleep | `docs/boot-to-couch.md` |

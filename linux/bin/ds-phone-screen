@@ -13,12 +13,13 @@ find_bottom() {
     # melonDS: the second window (bottom screen only) is tagged [w2] in its title
     { x search --name 'Secondary Window'; x search --name '^GamePad View'; x search --name '^\[w2\].*melonDS'; } | head -1
 }
-# The enabled output at 1920,0, which ds-bottom-screen made the bottom screen (eDP-1, or the virtual screen)
+# The enabled output at 1920,0, which ds-bottom-screen made the bottom screen (eDP-1, or the virtual screen), and its
+# size, such as eDP-1 768x1024
 bottom_output() {
     kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '
         /^Output:/ { name = $3; on = 0 }
         /^\tenabled/ { on = 1 }
-        /^\tGeometry: 1920,0 / && on { print name; exit }'
+        /^\tGeometry: 1920,0 / && on { print name, $3; exit }'
 }
 # Sunshine's touchscreen appears in KWin when the phone connects, and lands on whatever screen KWin picks, so it is
 # mapped to the bottom screen every few seconds while the stream runs (a reconnect makes a new device)
@@ -49,15 +50,21 @@ while true; do
         eval "$(x getwindowgeometry --shell "$wid")"
         [ "${X:-}" = 1920 ] && [ "${Y:-}" = 0 ] && break
     done
-    output=$(bottom_output)
+    read -r output size <<< "$(bottom_output)"
     if [ ! -x "$app" ] || [ ! -f "$conf_dir/sunshine.conf" ] || [ -z "$output" ]; then
         echo "not streaming window $wid: $([ -x "$app" ] || echo 'Sunshine is not installed, ')${output:-no screen at 1920,0}"
         while x getwindowname "$wid" >/dev/null; do sleep 2; done
         continue
     fi
-    # Sunshine reads the screen to capture at startup, so each game gets a config naming its bottom screen
-    { cat "$conf_dir/sunshine.conf"; echo "output_name = $output"; } > "$conf_dir/run.conf"
-    echo "streaming window $wid on $output"
+    # Sunshine reads the screen to capture at startup, so each game gets a config naming its bottom screen. A screen
+    # taller than wide (both screens on the phone) is sent as portrait, so Moonlight HTPC streams it upright
+    width=${size%x*} height=${size#*x}
+    {
+        cat "$conf_dir/sunshine.conf"
+        echo "output_name = $output"
+        [[ $width =~ ^[0-9]+$ && $height =~ ^[0-9]+$ ]] && [ "$height" -gt "$width" ] && echo "screen_orientation = portrait"
+    } > "$conf_dir/run.conf"
+    echo "streaming window $wid on $output ($size)"
     APPIMAGE_EXTRACT_AND_RUN=1 "$app" "$conf_dir/run.conf" >/dev/null 2>&1 &
     sun=$!
     while x getwindowname "$wid" >/dev/null && kill -0 "$sun" 2>/dev/null; do
