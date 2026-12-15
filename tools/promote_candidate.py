@@ -3,8 +3,9 @@
 # Run daily by .github/workflows/stable-release.yml, from a full clone with tags. A candidate is a candidate/X.Y.Z-N
 # tag that a release signer (not the CI key) signed on nightly, which says the release checklist's live tests passed.
 # A bug is a GitHub issue labeled bug opened since the candidate, or a BUG row in nightly's TESTING.md that the
-# candidate's TESTING.md doesn't have. When it's clear, this dates the changelog in a commit on top of the candidate,
-# tags it vX.Y.Z signed with the CI key, moves stable there and merges stable into nightly.
+# candidate's TESTING.md doesn't have, unless the row's part is a program the suite doesn't ship (OTHER_PROGRAMS).
+# When it's clear, this dates the changelog in a commit on top of the candidate, tags it vX.Y.Z signed with the CI
+# key, moves stable there and merges stable into nightly.
 #   tools/promote_candidate.py [--dry-run]
 import json
 import os
@@ -57,8 +58,18 @@ def candidate_signer(tag):
     return m[1] if out.returncode == 0 and m else None
 
 
+# Parts of the register that are programs the suite doesn't ship: their bugs go out in that program's own releases, so
+# they don't hold a suite release back. Moonlight HTPC is the phone app, released from its own repo
+OTHER_PROGRAMS = {"moonlight-htpc"}
+
+
 def bug_ids(text):
-    return set(re.findall(r"(?m)^\| `(BUG-\d+)` \|", text))
+    ids = set()
+    for m in re.finditer(r"(?m)^\| `(BUG-\d+)` \|(.*)$", text):
+        part = m[2].split("|")[0].strip().strip("`")
+        if part not in OTHER_PROGRAMS:
+            ids.add(m[1])
+    return ids
 
 
 def new_testing_bugs(tag):

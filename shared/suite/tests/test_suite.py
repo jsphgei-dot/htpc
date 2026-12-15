@@ -498,6 +498,8 @@ class PromoteCandidate(unittest.TestCase):
     def test_finds_bug_rows_and_candidate_versions(self):
         p = self.promote
         self.assertEqual(p.bug_ids("| `BUG-7` | `azahar` | x |\n| `BUG-12` | y |\n| `BUG-9 ` |\nsee `BUG-8`\n"), {"BUG-7", "BUG-12"})
+        # a bug in the phone app goes out in the phone app's own release, so it doesn't hold the suite back
+        self.assertEqual(p.bug_ids("| `BUG-87` | `moonlight-htpc` | x |\n| `BUG-88` | `phone-screen` | y |\n"), {"BUG-88"})
         self.assertEqual(p.version_of("candidate/0.6.0-2"), (0, 6, 0, 2))
         self.assertIsNone(p.version_of("v0.6.0"))
         self.assertGreater(p.version_of("candidate/0.10.0-1"), p.version_of("candidate/0.9.3-4"))
