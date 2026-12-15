@@ -45,7 +45,7 @@ Platforms: **L** Linux, **W** Windows.
 | Emulator window rules | `window-rules` | L | KWin rules: games full screen on the TV, DS, 3DS and GamePad bottom screens on the laptop panel | `docs/input.md` |
 | EmuDeck couch fixes | `emudeck-couch` | L | Keeps Steam controller layouts in emulators, runs the phone bottom screen | `docs/input.md` |
 | Motion controls | `motion` | L | Gyro from Switch, DualShock 4 or DualSense pads to Azahar and Cemu through evdevhook2 (DSU on `127.0.0.1:26760`) | `docs/input.md` |
-| Phone bottom screen | `phone-screen` | L | DS, 3DS and GamePad bottom screen on a phone over VNC, by USB (adb) or WiFi | `docs/input.md` |
+| Phone bottom screen | `phone-screen` | L | DS, 3DS and GamePad bottom screen on a phone with Moonlight, touch included, streamed by the suite's own patched Sunshine (no setup in Sunshine, phones paired with **Pair a phone**) over WiFi, Tailscale or USB tethering | `docs/input.md` |
 
 ### System
 
@@ -68,6 +68,7 @@ Platforms: **L** Linux, **W** Windows.
 
 * **Installer:** `linux/install.sh` and `windows/install.ps1`, also built into a single installer (`linux/build-installer.sh`). Flags switch parts on and off (`--enable`, `--rom-share`, `-Enable`, `-RomShare`).
 * **Suite updates:** the suite updates itself by fast forwarding its git checkout, saving any local commits on a `wip/auto-*` branch first (see `CLAUDE.md`). The **Update HTPC Suite** Steam shortcut runs the update full screen with controller buttons on Linux and Windows, and starts what the update restarts outside the shortcut's Steam session. Updating a program part runs `flatpak update` or `winget upgrade`, so programs move to the newest release on each channel. Versions are **not pinned**: two PCs match only when both channels have the same release. Linux Azahar follows the `azahar-htpc` release tag (now `2126.2-htpc1`, built on Flathub 2126.2).
+* **Automatic Stable releases:** a signed `candidate/X.Y.Z-N` tag on `nightly` goes to Stable after 3 days when CI passed and no bug was reported (a GitHub issue labeled `bug`, or a new `BUG` row in `TESTING.md`). The daily `stable release` workflow (`tools/promote_candidate.py`) dates the changelog, tags it signed with the CI key and moves `stable` (`CLAUDE.md`).
 * **The suite's own Python (Linux):** the installer puts a pinned, hash checked CPython 3.14 with PySide6 and evdev in `~/.local/share/htpc-suite/runtime/`, and the tray app, the `htpc-*` commands and L3 + R3 close run on it, so OS Python upgrades can't break them (`linux/README.md`).
 * **Pinned packages, checked on every commit:** every third party package is pinned with hashes in `shared/requirements.txt` for both installers. Unit tests fail on an import that isn't pinned, and a git hook (`.githooks/pre-commit`) and CI on Linux and Windows (`.github/workflows/tests.yml`) run them.
 * **Restart services:** a button in the tray app restarts the share mount, heal timer and other services.

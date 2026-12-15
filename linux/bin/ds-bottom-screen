@@ -8,15 +8,17 @@
 #              or a 1024x768 virtual screen when there is no separate screen (no TV, lid closed or no
 #              panel). The panel keeps its full resolution when the full-panel flag file is there.
 #              Then splits the emulator so the bottom screen gets its own window there, and
-#              starts ds-phone-vnc, which shares that window to the phone over VNC (port 5902).
+#              starts ds-phone-screen, which streams that screen to Moonlight on the phone with Sunshine.
 #   guard PID  started by prep outside Steam's game, runs restore once the launcher PID is gone. Steam's X closes a
 #              game by force, and its kill can land before the launcher's own restore runs
 #   restore    run when the launcher exits: normal layouts back, phone share stopped, the virtual
 #              screen removed, the laptop panel back at full resolution and turned off again
 #              (only while the TV is connected)
 set -uo pipefail
-flag=~/.config/ds-bottom-screen/enabled
-full_panel=~/.config/ds-bottom-screen/full-panel
+# The suite's settings for it, beside its other settings: off while turned off, full-panel to keep the panel's resolution
+settings=~/.config/htpc-suite/phone-screen
+off_flag=$settings/off
+full_panel=$settings/full-panel
 lowered=~/.config/ds-bottom-screen/panel-lowered
 state=~/.config/ds-bottom-screen/azahar-layout
 virtual=dsbottom
@@ -157,7 +159,7 @@ panel_mode() {
         awk '/^Output:/ {p = $3 == "eDP-1"} p && match($0, /[0-9]+:[0-9x@.]+\*?!/) {split(substr($0, RSTART), a, ":"); print a[1]; exit}'
 }
 
-# KWin's virtual monitor; its own VNC server only serves Plasma, the phone still goes through x11vnc and the tap relay
+# KWin's virtual monitor, made with krfb, whose own VNC server goes unused. The phone gets the screen from Sunshine
 virtual_on() {
     command -v krfb-virtualmonitor >/dev/null || { echo "krfb-virtualmonitor is missing so there is no virtual bottom screen" >&2; return 1; }
     systemctl --user is-active -q ds-virtual-screen.service || systemd-run --user -q --collect --unit ds-virtual-screen \
@@ -191,10 +193,10 @@ normal_layouts() {
 }
 
 case "${1:-status}" in
-on)  touch "$flag"; echo "phone bottom screen: on (the laptop panel next to the TV, otherwise a virtual screen)" ;;
-off) rm -f "$flag"; echo "phone bottom screen: off (games use their normal layouts)" ;;
+on)  rm -f "$off_flag"; echo "phone bottom screen: on (the laptop panel next to the TV, otherwise a virtual screen)" ;;
+off) mkdir -p "$settings" && touch "$off_flag"; echo "phone bottom screen: off (games use their normal layouts)" ;;
 prep)
-    if [ ! -f "$flag" ]; then
+    if [ -f "$off_flag" ]; then
         normal_layouts
     elif tv_connected && panel_free; then
         split_layouts panel
@@ -208,7 +210,7 @@ prep)
         if panel_split_ok; then
             log "bottom screen on the laptop panel"
             start_guard "${2:-$PPID}"
-            systemctl --user start ds-phone-vnc.service
+            systemctl --user start ds-phone-screen.service
         else
             # The game keeps its normal layout rather than a bottom screen window with no screen to go to
             log "the laptop panel didn't become a screen of its own at 1920,0, so the game uses its normal layout"
@@ -218,7 +220,7 @@ prep)
         log "bottom screen on the virtual screen"
         start_guard "${2:-$PPID}"
         split_layouts virtual
-        systemctl --user start ds-phone-vnc.service
+        systemctl --user start ds-phone-screen.service
     else
         log "no screen for the bottom screen, so the game uses its normal layout"
         normal_layouts
@@ -235,7 +237,7 @@ guard)
 restore)
     # Screens go first and the phone share stops without waiting for it, so the panel still goes off
     # when the launcher is cut short (stopping the share has taken 14 seconds)
-    systemctl --user stop --no-block ds-phone-vnc.service 2>/dev/null
+    systemctl --user stop --no-block ds-phone-screen.service 2>/dev/null
     if [ -f "$lowered" ]; then
         mode=$(panel_mode)
         [ -n "$mode" ] && kscreen output.eDP-1.mode."$mode"
@@ -253,12 +255,12 @@ restore)
     [ -n "${DS_BOTTOM_GUARD:-}" ] || timeout 5 systemctl --user stop "$guard_unit" 2>/dev/null
     ;;
 status)
-    [ -f "$flag" ] && echo "switch: on" || echo "switch: off"
+    [ -f "$off_flag" ] && echo "switch: off" || echo "switch: on"
     tv_connected && echo "tv: connected" || echo "tv: not connected"
     tv_connected && panel_free && echo "bottom screen: laptop panel" || echo "bottom screen: virtual screen"
     [ -f "$full_panel" ] && echo "laptop panel: full resolution" || echo "laptop panel: 1024x768"
     echo "virtual screen: $(systemctl --user is-active ds-virtual-screen.service)"
-    echo "phone share: $(systemctl --user is-active ds-phone-vnc.service)"
+    echo "phone share: $(systemctl --user is-active ds-phone-screen.service)"
     ;;
 *) echo "usage: ds-bottom-screen on|off|status|prep|restore|guard PID"; exit 2 ;;
 esac

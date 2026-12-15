@@ -400,7 +400,11 @@ def phase_install():
     for name in ("azahar.sh", "melonds.sh"):
         write(LAUNCHERS / name, "#!/bin/sh\n", 0o755)
     write(HAND_ROM, "rom")
-    # A VNC password set earlier, since the command line cannot ask for one without a terminal
+    # The pinned Sunshine already unpacked, since the container has no network to download it
+    pin = next(line.split()[1] for line in (SUITE_SRC / "release-pins").read_text().splitlines() if line.startswith("sunshine "))
+    write(SHARE / "sunshine/app/AppRun", "#!/bin/sh\n", 0o755)
+    write(SHARE / "sunshine/release", pin + "\n")
+    # What an older suite left for the phone bottom screen over VNC, which the update takes away
     write(HOME / ".config/ds-bottom-screen/x11vnc.pass", "pass")
     write(KWINRULES, MY_KWIN)
     seed_steam()
@@ -580,9 +584,14 @@ def phase_cli():
     check(not CEMU_APPIMAGE.exists() and Path(f"{CEMU_APPIMAGE}{BAK}").exists(), "EmuDeck AppImage moved aside so the flatpak runs")
     check(HOOK in EMUDECK.read_text() and "emudeck=1" in EMUDECK.read_text(), "EmuDeck settings hooked without losing what was there")
     check((HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "couch fixes placed next to EmuDeck settings")
-    check("create --yes --name vnc-box" in (HOME / ".distrobox-calls").read_text(), "phone bottom screen makes the vnc-box distrobox")
-    check(os.access(HOME / ".local/bin/ds-phone-tap-relay", os.X_OK), "phone bottom screen scripts placed")
-    check("ds-phone-vnc.service" in run("systemctl", "--user", "list-unit-files", "ds-phone-vnc.service").stdout, "phone share unit known to systemd")
+    check(os.access(HOME / ".local/bin/ds-phone-screen", os.X_OK), "phone bottom screen script placed")
+    check(
+        "ds-phone-screen.service" in run("systemctl", "--user", "list-unit-files", "ds-phone-screen.service").stdout,
+        "phone share unit known to systemd",
+    )
+    conf = (SHARE / "sunshine/config/sunshine.conf").read_text()
+    check("capture = kwin" in conf and "capture_cursor = disabled" in conf, "phone bottom screen writes the Sunshine settings")
+    check(not (HOME / ".config/ds-bottom-screen/x11vnc.pass").exists(), "old VNC password taken away")
     key = CONFIG / "steamgriddb.key"
     check(key.read_text().strip() == "testkey" and oct(key.stat().st_mode & 0o777) == "0o600", "SteamGridDB key saved readable only by this user")
 
@@ -805,7 +814,8 @@ def drive_window():
 
     where = win.rows["phone-screen"].where
     check(
-        system_state("phone-screen") and where.isVisibleTo(win) and ":5902" in where.text(), "phone bottom screen row shows where the phone connects"
+        system_state("phone-screen") and where.isVisibleTo(win) and "Moonlight" in where.text(),
+        "phone bottom screen row shows where Moonlight finds the PC",
     )
 
     # Sync all saves runs a full sync, says how it went and opens the chooser when saves conflict
@@ -928,11 +938,13 @@ def phase_update(old_app):
 def phase_update_safety():
     import shutil
 
-    # A bundle that isn't the pinned release never reaches flatpak as root
+    # A bundle the suite's Azahar key didn't sign never reaches flatpak as root
     fake = Path("/tmp/not-azahar.flatpak")
     fake.write_text("not the release")
-    out = run("sudo", "/usr/local/libexec/htpc-suite-helper", "flatpak-bundle", str(fake))
-    check(out.returncode != 0 and "pinned" in out.stderr, "the root helper refuses a bundle that isn't the pinned release")
+    sig = Path("/tmp/not-azahar.flatpak.sig")
+    sig.write_text("not a signature")
+    out = run("sudo", "/usr/local/libexec/htpc-suite-helper", "flatpak-bundle", str(fake), str(sig))
+    check(out.returncode != 0 and "signed" in out.stderr, "the root helper refuses a bundle the suite's key didn't sign")
 
     # A real update whose installer fails goes back to the commit before it and runs the old installer again
     root = Path("/tmp/rollback")

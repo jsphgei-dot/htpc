@@ -160,7 +160,10 @@ def main():
     args = parser.parse_args()
 
     if args.refresh_files:
+        core.retire_vnc()
+        core.move_phone_settings()
         core.refresh_user_files()
+        core.refresh_phone_screen()
         core.refresh_settings()
         core.place_configs()
         core.place_launchers()

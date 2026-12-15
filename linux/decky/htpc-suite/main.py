@@ -76,9 +76,9 @@ class Plugin:
     async def phone(self):
         if not os.path.exists(BOTTOM):
             return None
-        if not os.path.exists(os.path.join(HOME, ".config/ds-bottom-screen/enabled")):
+        if os.path.exists(os.path.join(HOME, ".config/htpc-suite/phone-screen/off")):
             return {"on": False, "sharing": False, "virtual": False}
-        _, out = await run("systemctl", "--user", "is-active", "ds-phone-vnc", "ds-virtual-screen", timeout=10)
+        _, out = await run("systemctl", "--user", "is-active", "ds-phone-screen", "ds-virtual-screen", timeout=10)
         sharing, virtual = (out.splitlines() + ["", ""])[:2]
         return {"on": True, "sharing": sharing == "active", "virtual": virtual == "active"}
 

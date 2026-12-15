@@ -468,15 +468,204 @@ class ShareHost(unittest.TestCase):
             self.assertEqual(suite_core.find_share_host("fileserver"), "fileserver")
 
 
-class PhoneVnc(unittest.TestCase):
-    def test_says_where_the_phone_connects(self):
+class PromoteCandidate(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("promote_candidate", HERE.parents[1] / "tools/promote_candidate.py")
+        self.promote = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.promote)
+
+    def test_dates_only_the_released_version(self):
+        p = self.promote
+        text = f"# Changelog\n\n## Version 0.7.0\n\n{p.PENDING}\n\n## Version 0.6.0\n\n{p.PENDING}\n\n### New\n\n* a\n\n## Version 0.5.1\n\nold\n"
+        out = p.stamp(text, "0.6.0", "2026-12-18", "abc1234")
+        self.assertIn("## Version 0.6.0\n\nReleased 2026-12-18, from commit abc1234.\n", out)
+        self.assertIn(f"## Version 0.7.0\n\n{p.PENDING}", out)
+        with self.assertRaises(SystemExit):
+            p.stamp(out, "0.6.0", "2026-12-18", "abc1234")
+
+    def test_finds_bug_rows_and_candidate_versions(self):
+        p = self.promote
+        self.assertEqual(p.bug_ids("| `BUG-7` | `azahar` | x |\n| `BUG-12` | y |\n| `BUG-9 ` |\nsee `BUG-8`\n"), {"BUG-7", "BUG-12"})
+        self.assertEqual(p.version_of("candidate/0.6.0-2"), (0, 6, 0, 2))
+        self.assertIsNone(p.version_of("v0.6.0"))
+        self.assertGreater(p.version_of("candidate/0.10.0-1"), p.version_of("candidate/0.9.3-4"))
+
+
+@unittest.skipIf(sys.platform == "win32", "the phone bottom screen is Linux only")
+class PhoneScreen(unittest.TestCase):
+    def setUp(self):
         import suite_core
 
-        with mock.patch.object(suite_core, "local_address", return_value="192.168.1.20"):
-            self.assertIn("192.168.1.20:5902", suite_core.vnc_where())
-            self.assertIn("127.0.0.1:5902", suite_core.vnc_where())
-        with mock.patch.object(suite_core, "local_address", return_value=None):
-            self.assertIn("this PC's address:5902", suite_core.vnc_where())
+        self.core = suite_core
+        self.tmp = Path(tempfile.mkdtemp())
+        sun = self.tmp / "share/sunshine"
+        self.patches = [
+            mock.patch.object(suite_core, "SHARE", self.tmp / "share"),
+            mock.patch.object(suite_core, "SUNSHINE", sun),
+            mock.patch.object(suite_core, "SUNSHINE_APP", sun / "app/AppRun"),
+            mock.patch.object(suite_core, "SUNSHINE_CONFIG", sun / "config"),
+            mock.patch.object(suite_core, "SUNSHINE_INSTALLED", sun / "release"),
+            mock.patch.object(suite_core, "RELEASE_PINS", self.tmp / "share/release-pins"),
+            mock.patch.object(suite_core, "FLATPAK_SUNSHINE", self.tmp / "flatpak/sunshine"),
+        ]
+        for p in self.patches:
+            p.start()
+        touch(self.tmp / "share/release-pins", "# pins\nazahar 2127.1.1-htpc2\nsunshine 2026.914.1-htpc1\n")
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_says_where_moonlight_finds_this_pc(self):
+        with mock.patch.object(self.core, "local_address", return_value="192.168.1.20"):
+            self.assertIn("add 192.168.1.20", self.core.phone_where())
+        with mock.patch.object(self.core, "local_address", return_value=None):
+            self.assertIn("this PC's address", self.core.phone_where())
+
+    # A stand in AppImage that unpacks itself the way a real one does, and a key that signs it
+    def release(self, sign_with_own_key=True):
+        keys = self.tmp / "keys"
+        keys.mkdir()
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(keys / "k")], check=True)
+        app = keys / "app"
+        touch(app, "#!/bin/sh\n[ \"$1\" = --appimage-extract ] && mkdir -p squashfs-root && printf '#!/bin/sh\\n' > squashfs-root/AppRun\n")
+        app.chmod(0o755)
+        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(keys / "k"), "-n", "sunshine-htpc", str(app)], check=True)
+        signer = "sunshine-htpc " + " ".join((keys / "k.pub").read_text().split()[:2])
+        if not sign_with_own_key:
+            # The suite trusts another key, as it would a build signed by anyone else
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(keys / "other")], check=True)
+            signer = "azahar-htpc,sunshine-htpc " + " ".join((keys / "other.pub").read_text().split()[:2])
+
+        def fake_download(url, dest, mode=None):
+            shutil.copyfile(keys / ("app.sig" if url.endswith(".sig") else "app"), dest)
+            if mode:
+                os.chmod(dest, mode)
+
+        return signer, fake_download
+
+    def test_installs_the_pinned_release_once_its_signature_checks(self):
+        signer, fake = self.release()
+        with (
+            mock.patch.object(self.core, "build_signer", return_value=signer),
+            mock.patch.object(self.core, "download", side_effect=fake) as download,
+        ):
+            self.assertTrue(self.core.install_sunshine())
+            self.assertTrue(self.core.SUNSHINE_APP.exists())
+            self.assertEqual(self.core.SUNSHINE_INSTALLED.read_text(), "2026.914.1-htpc1\n")
+            self.assertIn("/releases/download/2026.914.1-htpc1/sunshine-htpc.AppImage", download.call_args_list[0].args[0])
+            # The same release again downloads nothing
+            self.assertFalse(self.core.install_sunshine())
+        self.assertFalse((self.tmp / "share/downloads/sunshine").exists())
+
+    def test_a_release_the_suite_key_did_not_sign_is_not_installed(self):
+        signer, fake = self.release(sign_with_own_key=False)
+        with mock.patch.object(self.core, "build_signer", return_value=signer), mock.patch.object(self.core, "download", side_effect=fake):
+            with self.assertRaises(self.core.SuiteError):
+                self.core.install_sunshine()
+        self.assertFalse(self.core.SUNSHINE_APP.exists())
+        self.assertFalse(self.core.SUNSHINE_INSTALLED.exists())
+
+    def test_settings_bring_over_the_flatpak_pairings(self):
+        touch(self.tmp / "flatpak/sunshine/sunshine_state.json", '{"root": {"named_devices": [{"name": "phone"}]}}')
+        touch(self.tmp / "flatpak/sunshine/credentials/cacert.pem", "cert")
+        self.core.setup_sunshine()
+        config = self.core.SUNSHINE_CONFIG
+        self.assertIn("phone", (config / "sunshine_state.json").read_text())
+        self.assertEqual((config / "credentials/cacert.pem").read_text(), "cert")
+        conf = (config / "sunshine.conf").read_text()
+        for line in ("capture = kwin", "stream_audio = disabled", "capture_cursor = disabled", f"file_state = {config / 'sunshine_state.json'}"):
+            self.assertIn(line, conf)
+        self.assertNotIn("output_name", conf)
+        self.assertEqual(json.loads((config / "apps.json").read_text())["apps"][0]["name"], "Bottom screen")
+        # A pairing made with the suite's Sunshine since is never replaced
+        touch(config / "sunshine_state.json", "ours")
+        self.core.setup_sunshine()
+        self.assertEqual((config / "sunshine_state.json").read_text(), "ours")
+
+    def test_settings_make_a_sign_in_so_sunshine_never_asks(self):
+        touch(self.core.SUNSHINE_APP, "#!/bin/sh\n")
+        login = self.core.SUNSHINE / "config/web-login.json"
+        with (
+            mock.patch.object(self.core, "SUNSHINE_LOGIN", login),
+            mock.patch.object(self.core, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as ran,
+        ):
+            self.core.setup_sunshine()
+            self.core.setup_sunshine()
+        cmd = ran.call_args_list[0].args[0]
+        self.assertEqual(cmd[2:4], ["--creds", "htpc"])
+        self.assertEqual(json.loads(login.read_text())["password"], cmd[4])
+        self.assertEqual(oct(login.stat().st_mode & 0o777), "0o600")
+        # Made once, so the sign in doesn't change under the pairing button
+        self.assertEqual(ran.call_count, 1)
+
+    def test_pairing_sends_the_pin_for_the_phone_that_asked(self):
+        calls = []
+
+        def api(path, body=None):
+            calls.append((path, body))
+            return {"pairings": [{"id": "ab" * 16, "name": "phone"}]} if body is None else {"status": True}
+
+        with mock.patch.object(self.core, "_sunshine_up", return_value=True), mock.patch.object(self.core, "sunshine_api", side_effect=api):
+            self.core.pair_phone(" 1234 ")
+            with self.assertRaises(self.core.SuiteError):
+                self.core.pair_phone("12a4")
+        self.assertEqual(calls[-1], ("/api/pin", {"pairing_id": "ab" * 16, "pin": "1234", "name": "Phone"}))
+
+    def test_pairing_says_so_when_no_phone_asks(self):
+        with (
+            mock.patch.object(self.core, "_sunshine_up", return_value=True),
+            mock.patch.object(self.core, "sunshine_api", return_value={"pairings": []}),
+            mock.patch.object(self.core, "PAIR_ASK_WAIT", 0),
+        ):
+            with self.assertRaisesRegex(self.core.SuiteError, "no phone asked"):
+                self.core.pair_phone("1234")
+
+    def test_an_update_moves_the_old_settings_and_keeps_the_switch_off(self):
+        home = self.tmp / "home"
+        old = home / ".config/ds-bottom-screen"
+        touch(old / "full-panel")
+        touch(home / ".local/bin/ds-bottom-screen")
+        owned = {str(old / "enabled")}
+        settings = self.tmp / "config/phone-screen"
+        with (
+            mock.patch.object(self.core, "HOME", home),
+            mock.patch.object(self.core, "OLD_PHONE_SETTINGS", old),
+            mock.patch.object(self.core, "PHONE_SETTINGS", settings),
+            mock.patch.object(self.core, "PHONE_OFF", settings / "off"),
+            mock.patch.object(self.core, "FULL_PANEL", settings / "full-panel"),
+            mock.patch.object(self.core, "_owned", return_value=owned),
+            mock.patch.object(self.core, "_save_owned") as save,
+        ):
+            self.core.move_phone_settings()
+        # The switch file was gone with the part on, so the phone was turned off for games
+        self.assertTrue((settings / "off").exists())
+        self.assertTrue((settings / "full-panel").exists())
+        self.assertFalse((old / "full-panel").exists())
+        save.assert_called_once_with(set())
+
+    def test_an_update_takes_away_the_vnc_setup(self):
+        home = self.tmp / "home"
+        old = tuple(home / p.relative_to(self.core.HOME) for p in self.core.OLD_VNC_FILES)
+        for p in old:
+            touch(p)
+        mine = home / ".local/bin/ds-phone-adb"
+        touch(self.tmp / "share/vnc-box-created")
+        calls = []
+        with (
+            mock.patch.object(self.core, "OLD_VNC_FILES", old),
+            mock.patch.object(self.core, "_owned", return_value={str(p) for p in old if p != mine}),
+            mock.patch.object(self.core, "_save_owned"),
+            mock.patch.object(self.core.shutil, "which", return_value="/usr/bin/distrobox"),
+            mock.patch.object(self.core, "run", side_effect=lambda cmd, *a, **k: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", "")),
+        ):
+            self.core.retire_vnc()
+        # The owner's own file of the same name stays
+        self.assertEqual([p for p in old if p.exists()], [mine])
+        self.assertIn(["systemctl", "--user", "disable", "--now", "ds-phone-vnc.service"], calls)
+        self.assertIn(["distrobox", "rm", "--force", "vnc-box"], calls)
+        self.assertFalse((self.tmp / "share/vnc-box-created").exists())
 
 
 class FlatpakOverrides(unittest.TestCase):
@@ -776,12 +965,12 @@ class FlatpakOverrides(unittest.TestCase):
 
         phone = suite_core.BY_KEY["phone-screen"]
         with (
-            mock.patch.object(suite_core.shutil, "which", side_effect=lambda cmd, path=None: None if cmd == "distrobox" else cmd),
+            mock.patch.object(suite_core.shutil, "which", side_effect=lambda cmd, path=None: None if cmd == "xdotool" else cmd),
             mock.patch.object(suite_core, "elevate") as elevate,
         ):
             suite_core.install_needs(phone)
-            self.assertEqual(suite_core.missing_tools(phone), ["distrobox"])
-        elevate.assert_called_once_with(["packages", "distrobox"])
+            self.assertEqual(suite_core.missing_tools(phone), ["xdotool"])
+        elevate.assert_called_once_with(["packages", "xdotool"])
 
     @unittest.skipIf(sys.platform == "win32", "distribution packages are Linux only")
     def test_part_that_is_on_without_its_tools_is_behind(self):
@@ -2347,9 +2536,10 @@ class RiskyProcedures(unittest.TestCase):
         for key in ("DECKY_SHA256_X86_64", "DECKY_SHA256_ARM64"):
             self.assertRegex(helper, rf"(?m)^{key}=[0-9a-f]{{64}}$")
         # Azahar is pinned by its signing key, and the release to install is a plain suite file
-        self.assertRegex(helper, r"(?m)^AZAHAR_SIGNER='azahar-htpc ssh-ed25519 [A-Za-z0-9+/]{68}'$")
-        release = (HERE.parents[1] / "linux/suite/azahar-release").read_text(encoding="utf-8")
-        self.assertRegex(release, r"^\d+\.\d+(\.\d+)?(-[a-z]+\d+)?-htpc\d+\n$")
+        self.assertRegex(helper, r"(?m)^BUILD_SIGNER='azahar-htpc,sunshine-htpc ssh-ed25519 [A-Za-z0-9+/]{68}'$")
+        pins = (HERE.parents[1] / "shared/suite/release-pins").read_text(encoding="utf-8")
+        self.assertRegex(pins, r"(?m)^azahar \d+\.\d+(\.\d+)?(-[a-z]+\d+)?-htpc\d+$")
+        self.assertRegex(pins, r"(?m)^sunshine \d+\.\d+\.\d+-htpc\d+$")
         self.assertNotIn("releases/latest", helper)
         self.assertNotIn('bash "$script"', helper)
 
@@ -2383,7 +2573,7 @@ class RiskyProcedures(unittest.TestCase):
             signer = "azahar-htpc " + " ".join(Path(f"{key}.pub").read_text().split()[:2])
 
             def signed(signer_line, sig=f"{bundle}.sig"):
-                script = f'AZAHAR_SIGNER=\'{signer_line}\'\n{fn}\nazahar_signed "$1" "$2"'
+                script = f'BUILD_SIGNER=\'{signer_line}\'\n{fn}\nazahar_signed "$1" "$2"'
                 return subprocess.run(["bash", "-c", script, "t", str(bundle), sig], capture_output=True).returncode == 0
 
             self.assertTrue(signed(signer))

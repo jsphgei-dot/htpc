@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 # Moves the root helper's pins to the newest Decky Loader release, using the SHA-256 GitHub recorded for each file, and
-# linux/suite/azahar-release to the newest patched Azahar release (alphas and release candidates too, since the helper
-# checks Azahar by its signature). Run it when you want a newer first install of either, then review and commit the change
+# shared/suite/release-pins to the newest signed patched Azahar and Sunshine releases (alphas and release candidates
+# too, since both are checked by their signature). Run it when you want newer installs, then review and commit the change
 import json
 import re
 import subprocess
 from pathlib import Path
 
 HELPER = Path(__file__).resolve().parents[1] / "linux/suite/htpc-suite-helper"
-AZAHAR_RELEASE = HELPER.with_name("azahar-release")
+PINS = HELPER.parents[2] / "shared/suite/release-pins"
+# Each patched program's repo and the file whose signature has to be there
+PATCHED = {"azahar": ("jsphgei-dot/azahar-htpc", "azahar-htpc.flatpak.sig"), "sunshine": ("jsphgei-dot/sunshine-htpc", "sunshine-htpc.AppImage.sig")}
 
 
 def api(path):
@@ -24,9 +26,12 @@ def digest(release, name):
 
 def main():
     decky = next(r for r in api("repos/SteamDeckHomebrew/decky-loader/releases") if not r["prerelease"] and not r["draft"])
-    azahar = next(r for r in api("repos/jsphgei-dot/azahar-htpc/releases") if not r["draft"])
-    if not any(a["name"] == "azahar-htpc.flatpak.sig" for a in azahar["assets"]):
-        raise SystemExit(f"Azahar {azahar['tag_name']} has no signature, so the helper wouldn't install it")
+    tags = {}
+    for name, (repo, sig) in PATCHED.items():
+        release = next(r for r in api(f"repos/{repo}/releases") if not r["draft"])
+        if not any(a["name"] == sig for a in release["assets"]):
+            raise SystemExit(f"{name} {release['tag_name']} has no signature, so the suite wouldn't install it")
+        tags[name] = release["tag_name"]
     pins = {
         "DECKY_TAG": decky["tag_name"],
         "DECKY_SHA256_X86_64": digest(decky, "PluginLoader"),
@@ -38,8 +43,12 @@ def main():
         if count != 1:
             raise SystemExit(f"{key} isn't in the helper")
     HELPER.write_text(text, encoding="utf-8")
-    AZAHAR_RELEASE.write_text(azahar["tag_name"] + "\n", encoding="utf-8")
-    print(f"Decky Loader {pins['DECKY_TAG']}, Azahar {azahar['tag_name']}")
+    lines = PINS.read_text(encoding="utf-8").splitlines()
+    for name, tag in tags.items():
+        at = next(i for i, line in enumerate(lines) if line.split()[:1] == [name])
+        lines[at] = f"{name} {tag}"
+    PINS.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Decky Loader {pins['DECKY_TAG']}, " + ", ".join(f"{n} {t}" for n, t in tags.items()))
 
 
 if __name__ == "__main__":

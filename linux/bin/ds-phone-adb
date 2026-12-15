@@ -1,8 +1,0 @@
-#!/usr/bin/env bash
-# Runs inside vnc-box. Whenever the phone is plugged in over USB (debugging allowed), makes its
-# localhost:5902 reach this PC's port 5902, so the phone VNC app can connect to 127.0.0.1:5902 over the cable.
-while true; do
-    adb wait-for-usb-device && adb reverse tcp:5902 tcp:5902 && echo "phone plugged in, wired VNC on 127.0.0.1:5902"
-    adb wait-for-usb-disconnect 2>/dev/null
-    sleep 2
-done

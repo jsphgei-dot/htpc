@@ -75,7 +75,7 @@ STATUS_LINES = 4
 # Hint lines stay about as wide as the main window
 TIP_CHARS = 70
 # Background services of parts that restart straight away, while the game cache waits for no game to be open
-SERVICES = ("l3r3-quit.service", "htpc-motion.service", "ds-phone-vnc.service")
+SERVICES = ("l3r3-quit.service", "htpc-motion.service", "ds-phone-screen.service")
 # How often the tray looks for a game handing off its save sync and for Steam Input issues, and how long a banner shows
 GAME_CHECK_MS = 2000
 BANNER_MS = 30000
@@ -412,11 +412,14 @@ class ScriptRow(QWidget):
         self.extras = []
         # Wrapped lines under those settings that show along with them
         self.below = []
-        if core.VNC_PASSWORD in c.spec.params:
-            password = QPushButton("Change password")
-            password.setObjectName(f"{c.key}-password")
-            password.clicked.connect(self.change_password)
-            self.extras.append(password)
+        if c.key == "phone-screen":
+            pair = QPushButton("Pair a phone")
+            pair.setObjectName(f"{c.key}-pair")
+            pair.setToolTip(tip("In Moonlight on the phone, select this PC. Then select this and enter the PIN Moonlight shows."))
+            pair.clicked.connect(self.pair_phone)
+            self.extras.append(pair)
+            self.paired = Probe()
+            self.paired.finished.connect(self.phone_paired)
             lower = QCheckBox("Lower laptop screen to 1024x768")
             lower.setObjectName(f"{c.key}-lower")
             lower.setChecked(not core.FULL_PANEL.exists())
@@ -608,7 +611,7 @@ class ScriptRow(QWidget):
         add_captions(layout, c, indent=26)
         # Where the phone or the share connects, shown while the part is on and read again each time since it can change
         self.where = None
-        if core.VNC_PASSWORD in c.spec.params or c.key == "rom-share":
+        if c.key in ("phone-screen", "rom-share"):
             self.where = QLabel()
             self.where.setObjectName(f"{c.key}-where")
             self.where.setWordWrap(True)
@@ -632,7 +635,7 @@ class ScriptRow(QWidget):
         if self.where:
             self.where.setVisible(enabled)
             if enabled:
-                self.where.setText(core.share_where() if self.c.key == "rom-share" else core.vnc_where())
+                self.where.setText(core.share_where() if self.c.key == "rom-share" else core.phone_where())
 
     def show_cache_used(self):
         status = rom_stream.read_json(rom_stream.STATUS)
@@ -723,6 +726,27 @@ class ScriptRow(QWidget):
         if error:
             QMessageBox.warning(self, APP_NAME, error)
 
+    # In the background, since pairing waits for Sunshine to start and for the phone to ask
+    def pair_phone(self):
+        pin, ok = QInputDialog.getText(self, APP_NAME, "Enter the PIN Moonlight shows on the phone")
+        if not ok or not pin.strip():
+            return
+
+        def work():
+            try:
+                core.pair_phone(pin)
+                self.paired.finished.emit("")
+            except core.SuiteError as e:
+                self.paired.finished.emit(str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def phone_paired(self, error):
+        if error:
+            QMessageBox.warning(self, APP_NAME, f"Couldn't pair the phone: {error}")
+        else:
+            QMessageBox.information(self, APP_NAME, "The phone is paired. Open Bottom screen in Moonlight while a DS or 3DS game runs.")
+
     def change_sgdb_key(self):
         text, ok = QInputDialog.getText(self, APP_NAME, core.SGDB_KEY.prompt.replace(" (optional, ", " ("), QLineEdit.EchoMode.Password)
         if not ok or not text.strip():
@@ -733,11 +757,6 @@ class ScriptRow(QWidget):
             self, "Download the missing art now?", "Steam closes for a moment while the art is added, then reopens in Big Picture.", "Download art"
         ):
             self.on_toggle(self.c, True, {})
-
-    def change_password(self):
-        text, ok = QInputDialog.getText(self, APP_NAME, core.VNC_PASSWORD.prompt, QLineEdit.EchoMode.Password)
-        if ok and text:
-            self.on_toggle(self.c, True, {core.VNC_PASSWORD.name: text})
 
 
 class ProgramRow(QWidget):

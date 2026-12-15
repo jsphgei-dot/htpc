@@ -1,0 +1,8 @@
+[Unit]
+Description=Stream the DS, 3DS and GamePad bottom screen to Moonlight on a phone
+After=graphical-session.target
+
+[Service]
+Environment=DISPLAY=:0
+ExecStart=%h/.local/bin/ds-phone-screen
+Restart=on-failure

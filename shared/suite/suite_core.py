@@ -2,16 +2,20 @@
 import configparser
 import functools
 import getpass
+import base64
 import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
+import ssl
 import stat
 import subprocess
 import sys
 import time
+import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,11 +68,47 @@ ROM_SHARE_LINK = HOME / "Emulation/roms-share"
 SHARE_DETAILS = CONFIG / "rom-share.json"
 CONTROLLERS = r"controller|xbox|gamepad|xinput|game pad"
 USER_RELOAD = ("systemctl", "--user", "daemon-reload")
+# The phone bottom screen's settings, which ds-bottom-screen and the Steam panel read too: turned off for games with
+# Use the phone, and the laptop panel kept at full resolution
+PHONE_SETTINGS = CONFIG / "phone-screen"
+PHONE_OFF = PHONE_SETTINGS / "off"
+FULL_PANEL = PHONE_SETTINGS / "full-panel"
+# Where an older suite kept them, with the switch as a placed file that every update put back
+OLD_PHONE_SETTINGS = HOME / ".config/ds-bottom-screen"
+# The phone bottom screen streams with the suite's own Sunshine, a patched AppImage from sunshine-htpc that the suite
+# unpacks here, with its settings and pairings beside it, so switching the part off or uninstalling removes all of it
+SUNSHINE_REPO = "jsphgei-dot/sunshine-htpc"
+SUNSHINE = SHARE / "sunshine"
+SUNSHINE_APP = SUNSHINE / "app/AppRun"
+SUNSHINE_CONFIG = SUNSHINE / "config"
+# The releases this suite version installs, as name and tag lines, and the Sunshine release installed
+RELEASE_PINS = SHARE / "release-pins"
+SUNSHINE_INSTALLED = SUNSHINE / "release"
+# Settings that worked on the laptop: KWin's capture (no prompt, host Sunshine only), no sound on the phone so the TV
+# keeps it, H.264 only, and no pointer drawn into the stream. ds-phone-screen adds the screen to capture for each game
+SUNSHINE_SETTINGS = """capture = kwin
+stream_audio = disabled
+capture_cursor = disabled
+hevc_mode = 1
+av1_mode = 1
+"""
+# Sunshine's own page, where pairing happens, and the sign in the suite makes for it so nobody has to set one up
+SUNSHINE_WEB = "https://localhost:47990"
+SUNSHINE_LOGIN = SUNSHINE / "config/web-login.json"
+# How long pairing waits for Sunshine to start, and for Moonlight to ask
+PAIR_START_WAIT = 20
+PAIR_ASK_WAIT = 30
+# Where the Flatpak Sunshine the phone may already be paired with keeps its pairings
+FLATPAK_SUNSHINE = HOME / ".var/app/dev.lizardbyte.app.Sunshine/config/sunshine"
+# What an older suite placed for the phone bottom screen over VNC, taken away on update
+OLD_VNC_FILES = (
+    HOME / ".local/bin/ds-phone-vnc",
+    HOME / ".local/bin/ds-phone-tap-relay",
+    HOME / ".local/bin/ds-phone-adb",
+    HOME / ".config/systemd/user/ds-phone-vnc.service",
+    HOME / ".config/ds-bottom-screen/x11vnc.pass",
+)
 VNC_BOX = "vnc-box"
-VNC_PASS = HOME / ".config/ds-bottom-screen/x11vnc.pass"
-FULL_PANEL = HOME / ".config/ds-bottom-screen/full-panel"
-# The phone connects to ds-phone-tap-relay on this port, which hands it on to x11vnc
-VNC_PORT = 5902
 
 
 @dataclass(frozen=True)
@@ -95,9 +135,6 @@ SGDB_KEY = Param(
     secret=True,
     required=False,
     unless_exists=CONFIG / "steamgriddb.key",
-)
-VNC_PASSWORD = Param(
-    "vnc_password", "Password for the VNC app on your phone (only the first 8 characters count)", secret=True, required=False, unless_exists=VNC_PASS
 )
 
 
@@ -537,24 +574,21 @@ COMPONENTS = [
     Component(
         "phone-screen",
         "Phone bottom screen",
-        "Shows the DS, 3DS and GamePad bottom screen on a phone over VNC (remote screen sharing)",
+        "Shows the DS, 3DS and GamePad bottom screen on a phone with Moonlight (game streaming), touch included",
         "Games",
         Spec(
             "phone-screen",
             files=(
                 ("ds-bottom-screen", ".local/bin/ds-bottom-screen", 0o755),
-                ("ds-phone-vnc", ".local/bin/ds-phone-vnc", 0o755),
-                ("ds-phone-tap-relay", ".local/bin/ds-phone-tap-relay", 0o755),
-                ("ds-phone-adb", ".local/bin/ds-phone-adb", 0o755),
-                ("ds-phone-vnc.service", ".config/systemd/user/ds-phone-vnc.service", 0o644),
-                ("enabled", ".config/ds-bottom-screen/enabled", 0o644),
+                ("ds-phone-screen", ".local/bin/ds-phone-screen", 0o755),
+                ("ds-phone-screen.service", ".config/systemd/user/ds-phone-screen.service", 0o644),
             ),
             reload=USER_RELOAD,
-            params=(VNC_PASSWORD,),
         ),
-        note="KDE Plasma only. The first time, it creates the vnc-box distrobox and asks for a VNC password. "
-        "Without the laptop panel beside the TV, it uses a virtual screen from krfb.",
-        tools=(("distrobox", "distrobox"), ("xdotool", "xdotool"), ("krfb-virtualmonitor", "krfb")),
+        note="KDE Plasma only. Installs the suite's own Sunshine, set up for the bottom screen. In Moonlight on the phone, "
+        "add this PC by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. Without the "
+        "laptop panel beside the TV, it uses a virtual screen from krfb.",
+        tools=(("xdotool", "xdotool"), ("krfb-virtualmonitor", "krfb"), ("busctl", "systemd")),
     ),
     Component(
         "l3r3-quit",
@@ -2850,49 +2884,241 @@ def local_address():
         return None
 
 
-# Where the phone's VNC app connects, over WiFi and over USB through the adb forward
-def vnc_where():
+# Where Moonlight on the phone finds this PC, which it can't discover by itself without Avahi
+def phone_where():
     address = local_address() or "this PC's address"
-    return f"Phone VNC app: {address}:{VNC_PORT} over WiFi, or 127.0.0.1:{VNC_PORT} with the phone plugged in over USB"
+    return f"In Moonlight on the phone, add {address}, then select Pair a phone here and enter the PIN Moonlight shows"
 
 
-# The phone's VNC server runs in its own distrobox that is made the first time
+def release_pin(name):
+    for line in _read_text(RELEASE_PINS).splitlines():
+        words = line.split()
+        if len(words) == 2 and words[0] == name:
+            return words[1]
+    return ""
+
+
+# The key that signs the patched builds, read from the root helper, which keeps the only copy. Azahar and Sunshine each
+# sign under their own namespace, so a signature for one can't pass for the other
+def build_signer():
+    found = re.search(r"^BUILD_SIGNER='([^']+)'$", _read_text(Path(HELPER)), re.M)
+    if not found:
+        raise SuiteError("the suite's system files are out of date, so update the suite and try again")
+    return found[1]
+
+
+# Downloads the Sunshine release this suite version names, keeps it only when the suite's key signed it, and unpacks
+# it, so it runs without FUSE. Returns whether it installed anything
+def install_sunshine():
+    tag = release_pin("sunshine")
+    if not tag:
+        raise SuiteError("this suite version names no Sunshine release, so update the suite and try again")
+    if _read_text(SUNSHINE_INSTALLED).strip() == tag and SUNSHINE_APP.exists():
+        return False
+    work = SHARE / "downloads" / "sunshine"
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        work.mkdir(parents=True)
+        url = f"https://github.com/{SUNSHINE_REPO}/releases/download/{tag}/sunshine-htpc.AppImage"
+        app, sig, signers = work / "sunshine-htpc.AppImage", work / "sunshine-htpc.AppImage.sig", work / "signers"
+        download(url, app, 0o755)
+        download(f"{url}.sig", sig)
+        signers.write_text(build_signer() + "\n", encoding="utf-8")
+        with open(app, "rb") as f:
+            verify = subprocess.run(
+                ["ssh-keygen", "-Y", "verify", "-f", str(signers), "-I", "sunshine-htpc", "-n", "sunshine-htpc", "-s", str(sig)],
+                stdin=f,
+                capture_output=True,
+            )
+        if verify.returncode != 0:
+            raise SuiteError("the Sunshine download wasn't signed by the suite's key, so it wasn't installed")
+        # Only after the signature check, since unpacking runs the AppImage's own code
+        if (
+            subprocess.run([str(app), "--appimage-extract"], cwd=work, capture_output=True).returncode != 0
+            or not (work / "squashfs-root/AppRun").exists()
+        ):
+            raise SuiteError("couldn't unpack the Sunshine download, so try again")
+        shutil.rmtree(SUNSHINE / "app", ignore_errors=True)
+        SUNSHINE.mkdir(parents=True, exist_ok=True)
+        (work / "squashfs-root").rename(SUNSHINE / "app")
+        SUNSHINE_INSTALLED.write_text(tag + "\n", encoding="utf-8")
+    except (OSError, ValueError) as e:
+        raise SuiteError(f"couldn't download Sunshine ({e}), so check your network and try again")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return True
+
+
+# Writes the suite's Sunshine settings, and brings over the pairings of a Flatpak Sunshine the phone already uses, so
+# it doesn't need pairing again
+def setup_sunshine():
+    SUNSHINE_CONFIG.mkdir(parents=True, exist_ok=True)
+    SUNSHINE_CONFIG.chmod(0o700)
+    state, keys = SUNSHINE_CONFIG / "sunshine_state.json", SUNSHINE_CONFIG / "credentials"
+    if not state.exists() and (FLATPAK_SUNSHINE / "sunshine_state.json").is_file():
+        shutil.copy2(FLATPAK_SUNSHINE / "sunshine_state.json", state)
+        if (FLATPAK_SUNSHINE / "credentials").is_dir() and not keys.exists():
+            shutil.copytree(FLATPAK_SUNSHINE / "credentials", keys)
+    paths = {
+        "file_state": state,
+        "credentials_file": state,
+        "pkey": keys / "cakey.pem",
+        "cert": keys / "cacert.pem",
+        "log_path": SUNSHINE_CONFIG / "sunshine.log",
+        "file_apps": SUNSHINE_CONFIG / "apps.json",
+    }
+    text = SUNSHINE_SETTINGS + "".join(f"{k} = {v}\n" for k, v in paths.items())
+    (SUNSHINE_CONFIG / "sunshine.conf").write_text(text, encoding="utf-8")
+    apps = SUNSHINE_CONFIG / "apps.json"
+    if not apps.exists():
+        apps.write_text(json.dumps({"env": {}, "apps": [{"name": "Bottom screen", "image-path": "desktop.png"}]}), encoding="utf-8")
+    # Sunshine's page asks for a new user name and password on first use, so the suite makes its own, kept readable
+    # only by this user. Pairings stay, since Sunshine changes only the sign in
+    if not SUNSHINE_LOGIN.exists() and SUNSHINE_APP.exists():
+        login = {"username": "htpc", "password": secrets.token_urlsafe(18)}
+        try:
+            done = run([str(SUNSHINE_APP), str(SUNSHINE_CONFIG / "sunshine.conf"), "--creds", login["username"], login["password"]], timeout=30)
+        except subprocess.TimeoutExpired:
+            done = None
+        if done and done.returncode == 0:
+            SUNSHINE_LOGIN.touch(0o600)
+            SUNSHINE_LOGIN.write_text(json.dumps(login), encoding="utf-8")
+
+
+# Calls Sunshine's own page on this PC, signed in as the suite. Its certificate is its own, and only localhost is asked
+def sunshine_api(path, body=None):
+    login = json.loads(_read_text(SUNSHINE_LOGIN) or "{}")
+    if not login:
+        raise SuiteError("turn Phone bottom screen off and on again to finish setting up Sunshine")
+    req = urllib.request.Request(
+        SUNSHINE_WEB + path,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={
+            "Authorization": "Basic " + base64.b64encode(f"{login['username']}:{login['password']}".encode()).decode(),
+            "Content-Type": "application/json",
+            # Sunshine takes a request from its own page without a separate token
+            "Origin": SUNSHINE_WEB,
+        },
+    )
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    with urllib.request.urlopen(req, timeout=10, context=context) as r:
+        return json.loads(r.read() or b"{}")
+
+
+# Pairs the phone that is showing PIN in Moonlight. Sunshine runs only while a game is open, so pairing starts it for a
+# moment when no game is
+def pair_phone(pin, name="Phone"):
+    if not re.fullmatch(r"\d{4}", pin.strip()):
+        raise SuiteError("the PIN is the 4 numbers Moonlight shows")
+    started = None
+    try:
+        if not _sunshine_up():
+            started = subprocess.Popen(
+                [str(SUNSHINE_APP), str(SUNSHINE_CONFIG / "sunshine.conf")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            if not _wait(_sunshine_up, PAIR_START_WAIT):
+                raise SuiteError("Sunshine didn't start, so try again")
+        pending = []
+        if not _wait(lambda: pending.extend(sunshine_api("/api/pin").get("pairings", [])) or pending, PAIR_ASK_WAIT):
+            raise SuiteError("no phone asked to pair. In Moonlight, select this PC and keep its PIN showing, then try again")
+        result = sunshine_api("/api/pin", {"pairing_id": pending[-1]["id"], "pin": pin.strip(), "name": name})
+        if not result.get("status"):
+            raise SuiteError("Sunshine didn't take that PIN, so check it and try again")
+    except OSError as e:
+        raise SuiteError(f"couldn't reach Sunshine ({e}), so try again")
+    finally:
+        if started:
+            started.terminate()
+            try:
+                started.wait(10)
+            except subprocess.TimeoutExpired:
+                started.kill()
+
+
+def _sunshine_up():
+    try:
+        with socket.create_connection(("127.0.0.1", 47990), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def _wait(check, seconds):
+    end = time.monotonic() + seconds
+    while True:
+        if check():
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(1)
+
+
+# An update brings a phone bottom screen that is on over to Sunshine. A failed download leaves the part waiting and
+# says why, and the next update tries again
+def refresh_phone_screen():
+    c = BY_KEY.get("phone-screen")
+    if WINDOWS or not c or not UserFiles.state(c):
+        return
+    try:
+        install_sunshine()
+        setup_sunshine()
+    except SuiteError as e:
+        print(f"Couldn't update the phone bottom screen: {e}", file=sys.stderr)
+
+
+# Takes away what an older suite set up for the phone bottom screen over VNC: its unit, scripts, password and the
+# vnc-box distrobox, when the suite made it
+def retire_vnc():
+    created = SHARE / "vnc-box-created"
+    if WINDOWS or not (created.exists() or any(os.path.lexists(p) for p in OLD_VNC_FILES)):
+        return
+    run(["systemctl", "--user", "disable", "--now", "ds-phone-vnc.service"])
+    owned = _owned()
+    for p in OLD_VNC_FILES:
+        if os.path.lexists(p) and (str(p) in owned or p.name == "x11vnc.pass"):
+            _remove(p)
+        owned.discard(str(p))
+    _save_owned(owned)
+    if created.exists() and shutil.which("distrobox") and run(["distrobox", "rm", "--force", VNC_BOX]).returncode == 0:
+        created.unlink()
+    run(list(USER_RELOAD))
+
+
+# Moves the phone bottom screen's settings from where an older suite kept them. Its switch was a placed file there, so
+# a missing file with the part on meant turned off
+def move_phone_settings():
+    old_switch, old_full = OLD_PHONE_SETTINGS / "enabled", OLD_PHONE_SETTINGS / "full-panel"
+    owned = _owned()
+    if WINDOWS or not (str(old_switch) in owned or old_full.exists()):
+        return
+    PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
+    if str(old_switch) in owned and not old_switch.exists() and os.path.lexists(HOME / ".local/bin/ds-bottom-screen"):
+        PHONE_OFF.touch()
+    if old_full.exists():
+        old_full.replace(FULL_PANEL)
+    old_switch.unlink(missing_ok=True)
+    owned.discard(str(old_switch))
+    _save_owned(owned)
+
+
 class PhoneScreen(UserFiles):
     @staticmethod
     def state(c):
-        return (
-            UserFiles.state(c)
-            and VNC_PASS.exists()
-            and shutil.which("distrobox") is not None
-            and VNC_BOX in run(["distrobox", "list"]).stdout.split()
-        )
+        return UserFiles.state(c) and SUNSHINE_APP.exists()
 
     @classmethod
     def enable(cls, c, params):
-        if not shutil.which("distrobox"):
-            raise SuiteError("the phone bottom screen needs distrobox, so install it and try again")
-        if VNC_BOX not in run(["distrobox", "list"]).stdout.split():
-            check(
-                [
-                    "distrobox",
-                    "create",
-                    "--yes",
-                    "--name",
-                    VNC_BOX,
-                    "--image",
-                    "registry.fedoraproject.org/fedora:44",
-                    "--additional-packages",
-                    "x11vnc android-tools",
-                ],
-                f"creating the {VNC_BOX} distrobox",
-            )
-            (SHARE / "vnc-box-created").touch()
-        if params.get("vnc_password"):
-            VNC_PASS.parent.mkdir(parents=True, exist_ok=True)
-            check(["distrobox", "enter", VNC_BOX, "--", "x11vnc", "-storepasswd", params["vnc_password"], str(VNC_PASS)], "saving the VNC password")
-            VNC_PASS.chmod(0o600)
-            run(["systemctl", "--user", "try-restart", "ds-phone-vnc.service"])
+        install_sunshine()
+        setup_sunshine()
         super().enable(c, params)
+
+    @classmethod
+    def disable(cls, c):
+        run(["systemctl", "--user", "stop", "ds-phone-screen.service"])
+        super().disable(c)
+        shutil.rmtree(SUNSHINE, ignore_errors=True)
 
 
 # A switch the launch hooks and the tray app read, which needs the shared folder to sync with

@@ -1,6 +1,6 @@
 # HTPC Suite Roadmap
 
-Updated 22 November 2026
+Updated 15 December 2026
 
 These are current plans, not promises. Items may change, move or be dropped, and nothing here has a delivery date. For planned items, the technologies listed are the current design and may change.
 
@@ -37,7 +37,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 |---|---|---|---|---|
 | **Console bezels**<br>Console art instead of black bars in NES, SNES and N64 games, with a region choice and an off switch. | Now | Linux, Windows | Windows: EmuDeck's bezels fetched from a fixed commit and checked, with a RetroArch override for each core<br>An 8:7 picture for the American SNES art<br>American or Japanese art and a Show console bezels checkbox<br>Tested on Linux, untested on Windows | The Super Famicom art on SNES games is replaced. Black bars stay in emulators with no overlay support |
 | **Phone as a motion controller**<br>Use your phone's gyro for motion controls. | Later | Linux | A DSU (cemuhook) server app on the phone, over WiFi<br>A Controller or Phone choice for motion controls | Azahar, Cemu and Dolphin can point at the phone instead of the local `evdevhook2` |
-| **Smoother phone bottom screen**<br>The DS and 3DS bottom screen on your phone through game streaming. | Later | Linux | Sunshine on the PC and Moonlight on the phone<br>USB play kept through an `adb` forward | Phases out VNC: `x11vnc` in its distrobox, the tap relay, the virtual screen's VNC server and the VNC password |
+| **Smoother phone bottom screen**<br>The DS and 3DS bottom screen on your phone through game streaming. | Now | Linux | The suite's own patched Sunshine on the PC and Moonlight on the phone, touch included<br>USB play through the phone's USB tethering | Retires VNC in the next Stable: `x11vnc` in its distrobox, the tap relay, the `adb` forward and the VNC password |
 | **Controller friendly suite screen**<br>Use the suite from the couch through one Steam shortcut. | Next | Windows, then Linux | Status for the share, saves and errors<br>Updates, save sync and conflicts, games to keep, missing art and service restarts<br>Full controller navigation with safe confirm steps | Brings Panel in Steam's couch actions to Windows. Installing parts, Reset and sign in details stay in the desktop window |
 
 ## Couch system

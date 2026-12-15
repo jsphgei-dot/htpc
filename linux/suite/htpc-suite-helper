@@ -16,8 +16,10 @@ DECKY_TAG=v3.3.1
 DECKY_SHA256_X86_64=7bb73b0502c49e7194f34f9ce4ddb6777764e9277d7a5e54665f66460d50c315
 DECKY_SHA256_ARM64=6320bcf990aacc1c7a8aff67e17c98ece66601d1a7cc3d21d4259c7273adb2bb
 # The patched Azahar is installed when it is signed by this key (kept as azahar-htpc's AZAHAR_SIGNING_KEY secret), so
-# a new Azahar build needs no change here. Which release to install is in linux/suite/azahar-release
-AZAHAR_SIGNER='azahar-htpc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILjHSNtZ8rGTQ+I+mkuDENRZZ52f9ruVXK7/UpTIEo0F'
+# a new Azahar build needs no change here. Which release to install is in shared/suite/release-pins.
+# The one copy of the key that signs the patched Azahar and Sunshine builds, each under its own namespace. The suite
+# reads it from here too, since only a root owned file can't be changed under it
+BUILD_SIGNER='azahar-htpc,sunshine-htpc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILjHSNtZ8rGTQ+I+mkuDENRZZ52f9ruVXK7/UpTIEo0F'
 
 owned() { grep -qxF "$1" "$OWNED" 2>/dev/null; }
 own() { owned "$1" || echo "$1" >> "$OWNED"; }
@@ -258,7 +260,7 @@ EOF
 azahar_signed() {
     local signers
     signers=$(mktemp)
-    printf '%s\n' "$AZAHAR_SIGNER" > "$signers"
+    printf '%s\n' "$BUILD_SIGNER" > "$signers"
     ssh-keygen -Y verify -f "$signers" -I azahar-htpc -n azahar-htpc -s "$2" < "$1" >/dev/null 2>&1
     local ok=$?
     rm -f "$signers"

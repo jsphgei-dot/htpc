@@ -18,7 +18,7 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 * `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
 * A git clone of this repo, so the tray app can tell when the suite has an update (the single file installer can't)
 * Automatic sign in works with the Plasma sign in screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 close closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
-* Only for the parts that use them: EmuDeck (its launchers, which save sync, the couch fixes, the phone bottom screen and the Steam game shortcuts build on) and Decky Loader (Panel in Steam), both under Programs in the suite, distrobox (phone bottom screen, which makes its own `vnc-box`), and `gh` logged in (YouTube TV kiosk release, since that repo is private). Switching on the YouTube TV kiosk installs Brave and AntiMicroX
+* Only for the parts that use them: EmuDeck (its launchers, which save sync, the couch fixes, the phone bottom screen and the Steam game shortcuts build on) and Decky Loader (Panel in Steam), both under Programs in the suite, and `gh` logged in (YouTube TV kiosk release, since that repo is private). Switching on the YouTube TV kiosk installs Brave and AntiMicroX
 
 **Windows**
 * Windows 10 or 11 with winget and Windows PowerShell 5.1
@@ -99,7 +99,7 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | [Brave](https://github.com/brave/brave-browser), [AntiMicroX](https://github.com/AntiMicroX/antimicrox) | YouTube TV kiosk | Linux, Windows |
 | [uBlock Origin](https://github.com/gorhill/uBlock), [SponsorBlock](https://github.com/ajayyy/SponsorBlock) | YouTube TV kiosk (inside the kiosk browser) | Linux, Windows |
 | [evdevhook2](https://github.com/v1993/evdevhook2) | Motion controls | Linux |
-| x11vnc (in its own distrobox), krfb's virtual screen | Phone bottom screen | Linux |
+| [Sunshine](https://github.com/LizardByte/Sunshine) (our patched fork, [sunshine-htpc](https://github.com/jsphgei-dot/sunshine-htpc)), krfb's virtual screen | Phone bottom screen | Linux |
 | [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Virtual test controller | Windows |
 | [python-evdev](https://github.com/gvalkov/python-evdev) | The installer, for L3 + R3 close and controller input | Linux (Fedora, Mint). Bazzite already has it |
 | [python-build-standalone](https://github.com/astral-sh/python-build-standalone), [PySide6](https://doc.qt.io/qtforpython-6/), [evdev-binary](https://pypi.org/project/evdev-binary/) | The suite's own Python, always installed | Linux (x86_64) |
@@ -109,7 +109,7 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | Project | What for |
 |---|---|
 | Flatpak with [Flathub](https://flathub.org) | Where the Linux emulators and apps come from |
-| [distrobox](https://github.com/89luca89/distrobox) | Phone bottom screen |
+| [Moonlight](https://moonlight-stream.org) on the phone | Phone bottom screen |
 | [Tailscale](https://github.com/tailscale/tailscale) | Optional. Reaching the shared ROM folder by device name from any network |
 | [SteamGridDB](https://www.steamgriddb.com) | Art for Steam game shortcuts. Needs your own API key |
 | [GitHub CLI](https://cli.github.com) (`gh`) | Downloading the private kiosk release and the patched Azahar build |

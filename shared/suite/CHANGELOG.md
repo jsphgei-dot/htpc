@@ -2,47 +2,13 @@
 
 What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered afterward, and each one names the commit it matches.
 
-## Version 0.7.0
+## Version 0.6.0
 
 In testing on the `nightly` branch. The date and commit are added when it's released.
 
 ### New
 
 * **Set power state** in the System group sets the PC's power state while gaming, while watching the YouTube TV kiosk or Switchfin, and while idle, each from the states the PC has, or holds one state all the time. While gaming counts the games HTPC Suite added, and Steam store games too when **Include Steam games** is ticked. Don't change leaves the PC's own state, which also comes back when the part is turned off. **Choose apps** marks any Steam app or shortcut, including ones you added yourself, as a game, media or neither.
-
-### Changed
-
-* On Linux, the patched Azahar is checked by its signature instead of a fixed checksum, so a newer Azahar build doesn't ask for your password again.
-* On Linux, the patched Azahar installs without signing in to GitHub. Before, a PC that wasn't signed in with the GitHub CLI kept Flathub's Azahar.
-
-### Fixed
-
-* On Linux, 3DS games no longer crackle when the PC briefly falls behind. Azahar 2127 turned audio stretching off by default; the patched Azahar turns it back on.
-* A save conflict you choose while a save sync is running stays chosen. Before, the sync brought the conflict back when it ended, and choosing again showed **Couldn't change that save** every time. Choosing now waits a moment for a running sync and asks you to try again when it ends, and a conflict left behind that way resolves.
-* The suite's own Cemu on Windows keeps its Wii U saves and games in its own folder. Before, it kept using the folder of the Cemu that was on the PC before, and so did save sync.
-* Cemu settings with a Windows folder in them no longer stop the Emulator settings part from turning on or off.
-* An update that fails and goes back to the previous version now shows a banner over Big Picture, and on Linux a notification too. Before, the only sign was the suite's status text, so a failed update could go unnoticed while the suite stayed on the older version.
-* On Linux, the laptop panel turns off after a DS or 3DS game that you close with the X on its shortcut in Steam. Before, Steam could end the game before the launcher put the screens back, which left the panel on with nothing on it.
-* On Linux, an update that stops because the password wasn't entered, or because the PC needs a restart after a system upgrade, goes back and is offered again, and the banner says what to do. Before, it was treated as a broken version and not offered again until a newer one came out.
-
-## Version 0.6.1
-
-In testing on the `nightly` branch. The date and commit are added when it's released.
-
-### Fixed
-
-* Azahar no longer crashes on Linux when the mouse moves as a game closes.
-* On Linux, a screen layout you chose in Azahar's own settings comes back correctly after a 3DS game with the bottom screen on the phone, with Azahar 2127 and later.
-* On Linux, closing Azahar's bottom screen window closes Azahar. Before, it only stopped the game and left Azahar's game list open, which could happen when typing through the phone screen had focused that window.
-* 3DS games installed into Azahar's storage, such as Pokémon Blue, get their links and Steam shortcuts on every PC that has them installed. Before, only the laptop had them, through links made by hand.
-* A 3DS or DS game turns off mirroring between the TV and the laptop panel, so the bottom screen gets the panel instead of trying to go full screen over and over.
-
-## Version 0.6.0
-
-December 6, 2026, commit `292fbb0`.
-
-### New
-
 * The suite keeps its own copies of programs, so it leaves the ones already on the PC alone. Windows gets portable emulators, Switchfin, Brave and AntiMicroX. Linux gets its own Flatpak installation and emulator settings profile.
 * The Windows kiosk keeps its data in the suite's folders.
 * Starting a game that's gone from the shared folder now offers to remove or keep its link.
@@ -56,15 +22,34 @@ December 6, 2026, commit `292fbb0`.
 * The **Update HTPC Suite** shortcut in Steam works on Linux too, so updates install from Big Picture with the controller on every PC.
 * The app's text follows the Microsoft Writing Style Guide. Some names change, including **Close HTPC Suite**, **L3 + R3 close** and **Automatic sign in**.
 
+### Changed
+
+* On Linux, **Phone bottom screen** streams the bottom screen to Moonlight on the phone instead of VNC, so touch games keep up, taps land where you touch and no pointer shows. Turning it on installs the suite's own Sunshine, already set up, with nothing to change on its page. In Moonlight, add the PC by its address, pair it with **Pair a phone** on the Phone bottom screen row, and turn off **Use touchscreen as a trackpad**. A phone already paired with a Flatpak Sunshine stays paired. The update removes the VNC setup: the `vnc-box` distrobox the suite made, the VNC password and its scripts.
+* On Linux, the patched Azahar is checked by its signature, so a newer Azahar build doesn't ask for your password.
+* On Linux, the patched Azahar installs without signing in to GitHub. Before, a PC that wasn't signed in with the GitHub CLI kept Flathub's Azahar.
+
 ### Fixed
 
+* On Linux, turning off **Use the phone** in the Steam panel stays off after a suite update. Before, an update turned it back on.
+* On Linux, 3DS games no longer crackle when the PC briefly falls behind. Azahar 2127 turned audio stretching off by default; the patched Azahar turns it back on.
+* A save conflict you choose while a save sync is running stays chosen. Before, the sync brought the conflict back when it ended, and choosing again showed **Couldn't change that save** every time. Choosing now waits a moment for a running sync and asks you to try again when it ends, and a conflict left behind that way resolves.
+* The suite's own Cemu on Windows keeps its Wii U saves and games in its own folder. Before, it kept using the folder of the Cemu that was on the PC before, and so did save sync.
+* Cemu settings with a Windows folder in them no longer stop the Emulator settings part from turning on or off.
+* An update that fails and goes back to the previous version now shows a banner over Big Picture, and on Linux a notification too. Before, the only sign was the suite's status text, so a failed update could go unnoticed while the suite stayed on the older version.
+* On Linux, the laptop panel turns off after a DS or 3DS game that you close with the X on its shortcut in Steam. Before, Steam could end the game before the launcher put the screens back, which left the panel on with nothing on it.
+* On Linux, an update that stops because the password wasn't entered, or because the PC needs a restart after a system upgrade, goes back and is offered again, and the banner says what to do. Before, it was treated as a broken version and not offered again until a newer one came out.
+* Azahar no longer crashes on Linux when the mouse moves as a game closes.
+* On Linux, a screen layout you chose in Azahar's own settings comes back correctly after a 3DS game with the bottom screen on the phone, with Azahar 2127 and later.
+* On Linux, closing Azahar's bottom screen window closes Azahar. Before, it only stopped the game and left Azahar's game list open, which could happen when typing through the phone screen had focused that window.
+* 3DS games installed into Azahar's storage, such as Pokémon Blue, get their links and Steam shortcuts on every PC that has them installed. Before, only the laptop had them, through links made by hand.
+* A 3DS or DS game turns off mirroring between the TV and the laptop panel, so the bottom screen gets the panel instead of trying to go full screen over and over.
 * An update adds the apps a new version brings to Steam, like the Update HTPC Suite shortcut, instead of waiting for **Add games to Steam**.
 * On Linux, Switchfin gets its own controller layout from Steam, so the controller no longer moves the mouse in Steam while you browse.
 * On Windows, the YouTube TV kiosk installs and finds its updates with the GitHub sign in Git already has, so the GitHub CLI isn't needed.
 * The YouTube TV kiosk updates again on Windows. Its download was refused because the check couldn't read the release's checksum, so every update ended with an error.
 * Steam no longer stops a game behind a Controller Conflict prompt after a suite update, since unchanged shortcuts and layouts aren't written again.
 * Saves and settings are flushed to disk when written, so a power cut can't leave a damaged file.
-* Decky Loader, patched Azahar and the kiosk are checked against their expected SHA-256 before they're installed.
+* Decky Loader and the kiosk are checked against their expected SHA-256 before they're installed.
 * Game links are removed only after you confirm it, and their saves and Steam details are backed up first.
 * Updates started from Steam finish properly, end their Steam session and restart the kiosk on its own copies.
 * Cemu installs correctly from its zip release.

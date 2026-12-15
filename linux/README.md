@@ -12,7 +12,7 @@ linux/install.sh --disable phone-screen   # uninstall or switch off parts
 linux/install.sh --all                    # every part at once
 linux/install.sh --rom-share //SERVER/ROMs    # the shared ROM folder, asks for its login
 linux/install.sh --sgdb-key KEY           # SteamGridDB key for the Steam game art
-linux/install.sh --vnc-box                # switches on the phone bottom screen with its distrobox and VNC password
+linux/install.sh --enable phone-screen   # turns on the phone bottom screen, which installs the suite's Sunshine
 linux/install.sh --kiosk DIR              # take the YouTube TV kiosk from this checkout
 linux/install.sh --kiosk-zip FILE         # or from a downloaded youtube-tv-kiosk-linux.zip release
 linux/install.sh --kargs                  # also add the kernel arguments listed at the bottom
@@ -66,8 +66,8 @@ Every change in the window runs the same `htpc-suite --enable` or `--disable` co
 | `systemd-user/rom-links.*` | `~/.config/systemd/user/` | Runs `htpc-rom-links` 2 minutes after login and every 15 minutes. See [Shared ROM folder](../docs/shared-roms.md) |
 | `emulators/*` | Each emulator's config folder (Flatpak or `~/.config`) | Tuned settings for Dolphin, melonDS, PCSX2, Azahar and Cemu. See [Apps](../docs/apps.md#emulators) |
 | `emudeck/htpc-couch.sh` | `~/.config/EmuDeck/`, sourced from `settings.sh` | XWayland and generic pad settings for every EmuDeck launcher, plus the phone bottom screen hook |
-| `bin/ds-bottom-screen`, `bin/ds-phone-*` | `~/.local/bin/` | Phone as the DS, 3DS and GamePad bottom screen, with the 50 ms tap relay. See [Input](../docs/input.md#phone-as-the-ds-3ds-and-gamepad-bottom-screen) |
-| `systemd-user/ds-phone-vnc.service` | `~/.config/systemd/user/` | Shares the bottom screen window while a game runs |
+| `bin/ds-bottom-screen`, `bin/ds-phone-screen` | `~/.local/bin/` | Phone as the DS, 3DS and GamePad bottom screen, streamed with Sunshine. See [Input](../docs/input.md#phone-as-the-ds-3ds-and-gamepad-bottom-screen) |
+| `systemd-user/ds-phone-screen.service` | `~/.config/systemd/user/` | Streams the bottom screen while a game runs |
 | `udev/99-controller-wakeup.rules` | `/etc/udev/rules.d/` | Lets the wired PowerA Xbox Series X controller wake the laptop. Its Bluetooth adapter rule (meant for the 8BitDo) does nothing, since the 8BitDo can't wake it. See [Wake from suspend](../docs/boot-to-couch.md#wake-from-suspend) |
 | `systemd-system/usb-wake.service` | `/etc/systemd/system/` | Fixed version of the USB wake unit |
 | `etc/plasmalogin.conf` | `/etc/` | Autologin into Plasma |

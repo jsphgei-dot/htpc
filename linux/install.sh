@@ -23,6 +23,7 @@ declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [h
 BACKUP=.htpc-suite.bak
 KIOSK_REPO=jsphgei-dot/youtube-tv-kiosk
 KIOSK_URL=https://github.com/$KIOSK_REPO/releases/latest/download/youtube-tv-kiosk-linux.zip
+# The distrobox an older suite made for the phone bottom screen over VNC, removed on uninstall
 VNC_BOX=vnc-box
 # Flathub Azahar with the suite patches, built and released from its own private repo
 AZAHAR_REPO=jsphgei-dot/azahar-htpc
@@ -52,7 +53,6 @@ Usage: $0 [options]
                     turn on the shared ROM folder for this share and ask
                     for its user name and password
   --sgdb-key KEY    save a SteamGridDB API key for the Steam game art
-  --vnc-box         same as --enable phone-screen, which sets up the vnc-box
                     distrobox and VNC password it needs
   --kiosk DIR       take the YouTube TV kiosk from this checkout instead of
                     ../youtube-tv-kiosk or the latest GitHub release
@@ -348,7 +348,7 @@ install_azahar_release() {
     flatpak list --installation=htpc-suite --app --columns=application 2>/dev/null | grep -qxF "$AZAHAR_APP" || return 0
     local tag dir
     # The release this suite version uses. The helper installs it only when the suite's Azahar key signed it
-    tag=$(head -n 1 "$here/suite/azahar-release" 2>/dev/null)
+    tag=$(awk '$1 == "azahar" { print $2 }' "$shared/suite/release-pins" 2>/dev/null)
     # The record alone isn't enough, since an older suite's patched build was in the user installation
     if [ -n "$tag" ] && [ "$tag" = "$(cat "$SHARE/azahar-release" 2>/dev/null)" ] &&
         flatpak info --installation=htpc-suite "$AZAHAR_APP" master >/dev/null 2>&1; then
@@ -429,9 +429,8 @@ stage_all() {
     for f in "$here"/emulators/*; do stage emulator-settings "$f"; done
     stage emudeck-couch "$here/emudeck/htpc-couch.sh"
     for f in "$here"/bin/ds-*; do stage phone-screen "$f"; done
-    stage phone-screen "$here/systemd-user/ds-phone-vnc.service"
+    stage phone-screen "$here/systemd-user/ds-phone-screen.service"
     stage motion "$here/systemd-user/htpc-motion.service"
-    : > "$FILES/phone-screen/enabled"
     stage config "$shared/suite/rom-links.toml"
     stage config "$shared/suite/steam-games.toml"
     # Only the Nintendo pad layout every game gets, since the other shipped layouts were made on Windows and the kiosk here gets its controls from AntiMicroX
@@ -588,7 +587,7 @@ install_suite() {
     done
 
     say "Installing the HTPC Suite tray app and commands"
-    for f in "${SUITE_PY[@]}" CHANGELOG.md release-signers; do install -D -m 0644 "$shared/suite/$f" "$SHARE/$f"; done
+    for f in "${SUITE_PY[@]}" CHANGELOG.md release-signers release-pins; do install -D -m 0644 "$shared/suite/$f" "$SHARE/$f"; done
     for cmd in "${!COMMANDS[@]}"; do
         printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$python" "$SHARE/${COMMANDS[$cmd]}" | install -D -m 0755 /dev/stdin "$BIN/$cmd"
     done
@@ -749,7 +748,6 @@ while [ $# -gt 0 ]; do
         --kargs) kargs=1 ;;
         --confirmed) confirmed=(--confirmed) ;;
         --all) all=1 ;;
-        --vnc-box) enable=$(add "$enable" phone-screen) ;;
         --switchfin) enable=$(add "$enable" switchfin) ;;
         --enable) [ $# -ge 2 ] || die "--enable needs part names"; enable=$(add "$enable" "$2"); shift ;;
         --disable) [ $# -ge 2 ] || die "--disable needs part names"; disable=$(add "$disable" "$2"); shift ;;
