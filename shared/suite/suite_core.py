@@ -16,6 +16,7 @@ import ssl
 import stat
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -86,22 +87,27 @@ MOONLIGHT_HTPC = "github.com/jsphgei-dot/moonlight-htpc/releases"
 # Where an older suite kept them, with the switch as a placed file that every update put back
 OLD_PHONE_SETTINGS = HOME / ".config/ds-bottom-screen"
 # The phone bottom screen streams with the suite's own Sunshine, a patched AppImage from sunshine-htpc that the suite
-# unpacks here, with its settings and pairings beside it, so switching the part off or uninstalling removes all of it
+# unpacks here, with its settings and pairings beside it, so switching the part off or uninstalling removes all of it.
+# On Windows it's the fork's zip, unpacked the same way
 SUNSHINE_REPO = "jsphgei-dot/sunshine-htpc"
 SUNSHINE = SHARE / "sunshine"
-SUNSHINE_APP = SUNSHINE / "app/AppRun"
+SUNSHINE_APP = SUNSHINE / ("app/sunshine.exe" if WINDOWS else "app/AppRun")
+SUNSHINE_ASSET = "sunshine-htpc-windows-x64.zip" if WINDOWS else "sunshine-htpc.AppImage"
 SUNSHINE_CONFIG = SUNSHINE / "config"
 # The releases this suite version installs, as name and tag lines, and the Sunshine release installed
 RELEASE_PINS = SHARE / "release-pins"
 SUNSHINE_INSTALLED = SUNSHINE / "release"
 # Settings that worked on the laptop: KWin's capture (no prompt, host Sunshine only), no sound on the phone so the TV
-# keeps it, H.264 only, and no pointer drawn into the stream. ds-phone-screen adds the screen to capture for each game
-SUNSHINE_SETTINGS = """capture = kwin
-stream_audio = disabled
+# keeps it, H.264 only, and no pointer drawn into the stream. ds-phone-screen adds the screen to capture for each game.
+# Windows uses Sunshine's own capture, and no tray icon, since the suite starts and stops it (play.py on Windows)
+SUNSHINE_SETTINGS = (
+    ("system_tray = disabled\n" if WINDOWS else "capture = kwin\n")
+    + """stream_audio = disabled
 capture_cursor = disabled
 hevc_mode = 1
 av1_mode = 1
 """
+)
 # Sunshine's own page, where pairing happens, and the sign in the suite makes for it so nobody has to set one up
 SUNSHINE_WEB = "https://localhost:47990"
 SUNSHINE_LOGIN = SUNSHINE / "config/web-login.json"
@@ -599,10 +605,15 @@ COMPONENTS = [
             ),
             reload=USER_RELOAD,
         ),
-        note="KDE Plasma only. Installs the suite's own Sunshine, set up for the bottom screen. In Moonlight HTPC on the "
-        "phone, add this PC by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. Show "
-        "both screens puts both screens of a DS or 3DS game on the phone, held upright, by default or for chosen games. "
-        "Without the laptop panel beside the TV, it uses a virtual screen from krfb.",
+        Spec("sunshine"),
+        note="Installs the suite's own Sunshine, set up for the bottom screen. In Moonlight HTPC on the phone, add this PC "
+        "by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. "
+        + (
+            "It streams the second screen, where a DS or 3DS game's bottom screen goes, so this PC needs one."
+            if WINDOWS
+            else "Show both screens puts both screens of a DS or 3DS game on the phone, held upright, by default or for "
+            "chosen games. KDE Plasma only. Without the laptop panel beside the TV, it uses a virtual screen from krfb."
+        ),
         tools=(("xdotool", "xdotool"), ("krfb-virtualmonitor", "krfb"), ("busctl", "systemd")),
     ),
     Component(
@@ -2940,6 +2951,12 @@ def _touch_titles(text):
 # The share's copy of the list, or None when the share is out of reach. Read by cat with a timeout, since a share that's
 # down can hang any read of it
 def _shared_touch_list():
+    if WINDOWS:
+        found = []
+        t = threading.Thread(target=lambda: found.append(TOUCH_GAMES_SHARED.read_text(encoding="utf-8")), daemon=True)
+        t.start()
+        t.join(3)
+        return found[0] if found else None
     try:
         out = subprocess.run(["cat", str(TOUCH_GAMES_SHARED)], capture_output=True, text=True, timeout=3)
     except (OSError, subprocess.TimeoutExpired):
@@ -2950,12 +2967,11 @@ def _shared_touch_list():
 # The touch list's titles, from the share, or the installed copy when the share has none. Puts the installed copy on
 # the share when the share is connected and has no list yet, so there is one list to edit for every PC
 def touch_games():
-    # The phone screen is Linux only
-    if WINDOWS:
-        return _touch_titles(_read_text(TOUCH_GAMES_SEED))
     text = _shared_touch_list()
     if text is None:
         text = _read_text(TOUCH_GAMES_SEED)
+        if WINDOWS:
+            return _touch_titles(text)
         try:
             share = subprocess.run(["test", "-d", str(ROM_SHARE_LINK) + "/"], timeout=3).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
@@ -3025,12 +3041,41 @@ def release_pin(name):
 
 
 # The key that signs the patched builds, read from the root helper, which keeps the only copy. Azahar and Sunshine each
-# sign under their own namespace, so a signature for one can't pass for the other
+# sign under their own namespace, so a signature for one can't pass for the other. Windows has no root helper, so its
+# copy is here, and a unit test keeps it the same as the helper's
+WINDOWS_BUILD_SIGNER = "azahar-htpc,sunshine-htpc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILjHSNtZ8rGTQ+I+mkuDENRZZ52f9ruVXK7/UpTIEo0F"
+
+
 def build_signer():
+    if WINDOWS:
+        return WINDOWS_BUILD_SIGNER
     found = re.search(r"^BUILD_SIGNER='([^']+)'$", _read_text(Path(HELPER)), re.M)
     if not found:
         raise SuiteError("the suite's system files are out of date, so update the suite and try again")
     return found[1]
+
+
+# Windows' own ssh-keygen (its OpenSSH client), which checks the signatures there as on Linux
+def ssh_keygen():
+    if not WINDOWS:
+        return "ssh-keygen"
+    found = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/OpenSSH/ssh-keygen.exe"
+    return str(found) if found.exists() else shutil.which("ssh-keygen") or "ssh-keygen"
+
+
+# Unpacks a checked Sunshine download into work/squashfs-root, where the AppImage puts itself. Only after the signature
+# check, since unpacking an AppImage runs its own code. The Windows zip holds a Sunshine folder
+def _unpack_sunshine(app, work):
+    if WINDOWS:
+        with zipfile.ZipFile(app) as z:
+            z.extractall(work / "zip")
+        if not (work / "zip/Sunshine/sunshine.exe").exists():
+            return False
+        (work / "zip/Sunshine").rename(work / "squashfs-root")
+        return True
+    return (
+        subprocess.run([str(app), "--appimage-extract"], cwd=work, capture_output=True).returncode == 0 and (work / "squashfs-root/AppRun").exists()
+    )
 
 
 # Downloads the Sunshine release this suite version names, keeps it only when the suite's key signed it, and unpacks
@@ -3045,30 +3090,26 @@ def install_sunshine():
     shutil.rmtree(work, ignore_errors=True)
     try:
         work.mkdir(parents=True)
-        url = f"https://github.com/{SUNSHINE_REPO}/releases/download/{tag}/sunshine-htpc.AppImage"
-        app, sig, signers = work / "sunshine-htpc.AppImage", work / "sunshine-htpc.AppImage.sig", work / "signers"
+        url = f"https://github.com/{SUNSHINE_REPO}/releases/download/{tag}/{SUNSHINE_ASSET}"
+        app, sig, signers = work / SUNSHINE_ASSET, work / f"{SUNSHINE_ASSET}.sig", work / "signers"
         download(url, app, 0o755)
         download(f"{url}.sig", sig)
         signers.write_text(build_signer() + "\n", encoding="utf-8")
         with open(app, "rb") as f:
             verify = subprocess.run(
-                ["ssh-keygen", "-Y", "verify", "-f", str(signers), "-I", "sunshine-htpc", "-n", "sunshine-htpc", "-s", str(sig)],
+                [ssh_keygen(), "-Y", "verify", "-f", str(signers), "-I", "sunshine-htpc", "-n", "sunshine-htpc", "-s", str(sig)],
                 stdin=f,
                 capture_output=True,
             )
         if verify.returncode != 0:
             raise SuiteError("the Sunshine download wasn't signed by the suite's key, so it wasn't installed")
-        # Only after the signature check, since unpacking runs the AppImage's own code
-        if (
-            subprocess.run([str(app), "--appimage-extract"], cwd=work, capture_output=True).returncode != 0
-            or not (work / "squashfs-root/AppRun").exists()
-        ):
+        if not _unpack_sunshine(app, work):
             raise SuiteError("couldn't unpack the Sunshine download, so try again")
         shutil.rmtree(SUNSHINE / "app", ignore_errors=True)
         SUNSHINE.mkdir(parents=True, exist_ok=True)
         (work / "squashfs-root").rename(SUNSHINE / "app")
         SUNSHINE_INSTALLED.write_text(tag + "\n", encoding="utf-8")
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RuntimeError) as e:
         raise SuiteError(f"couldn't download Sunshine ({e}), so check your network and try again")
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -3103,7 +3144,11 @@ def setup_sunshine():
     if not SUNSHINE_LOGIN.exists() and SUNSHINE_APP.exists():
         login = {"username": "htpc", "password": secrets.token_urlsafe(18)}
         try:
-            done = run([str(SUNSHINE_APP), str(SUNSHINE_CONFIG / "sunshine.conf"), "--creds", login["username"], login["password"]], timeout=30)
+            done = run(
+                [str(SUNSHINE_APP), str(SUNSHINE_CONFIG / "sunshine.conf"), "--creds", login["username"], login["password"]],
+                timeout=30,
+                cwd=SUNSHINE_APP.parent,
+            )
         except subprocess.TimeoutExpired:
             done = None
         if done and done.returncode == 0:
@@ -3144,14 +3189,7 @@ def pair_phone(pin, name="Phone", ask_wait=None, start=True):
         if not start and not _wait(_sunshine_up, PAIR_START_WAIT):
             raise SuiteError("Sunshine isn't running for the game")
         if not _sunshine_up():
-            # Its own session, so stopping it stops what the AppImage started too
-            started = subprocess.Popen(
-                [str(SUNSHINE_APP), str(SUNSHINE_CONFIG / "sunshine.conf")],
-                env=sunshine_env(),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
+            started = start_sunshine(SUNSHINE_CONFIG / "sunshine.conf")
             if not _wait(_sunshine_up, PAIR_START_WAIT):
                 raise SuiteError("Sunshine didn't start, so try again")
         pending = []
@@ -3167,11 +3205,7 @@ def pair_phone(pin, name="Phone", ask_wait=None, start=True):
         raise SuiteError(f"couldn't reach Sunshine ({e}), so try again")
     finally:
         if started:
-            _signal_group(started, signal.SIGTERM)
-            try:
-                started.wait(10)
-            except subprocess.TimeoutExpired:
-                _signal_group(started, signal.SIGKILL)
+            stop_sunshine(started)
 
 
 # Pairing a phone again (after removing the PC in Moonlight) adds a second entry with the same certificate, and Sunshine
@@ -3192,13 +3226,21 @@ def _drop_older_pairings():
 # The addresses Moonlight can reach this PC at: the home network's, then Tailscale's (100.64.0.0/10)
 def phone_addresses():
     found = [a for a in [local_address()] if a]
-    try:
-        out = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
-        out = ""
-    for m in re.finditer(r"\binet (\d+\.\d+\.\d+\.\d+)/", out):
-        if ipaddress.ip_address(m[1]) in ipaddress.ip_network("100.64.0.0/10") and m[1] not in found:
-            found.append(m[1])
+    if WINDOWS:
+        # Windows lists every address of its own name, Tailscale's too
+        try:
+            mine = [info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+        except OSError:
+            mine = []
+    else:
+        try:
+            out = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        mine = re.findall(r"\binet (\d+\.\d+\.\d+\.\d+)/", out)
+    for address in mine:
+        if ipaddress.ip_address(address) in ipaddress.ip_network("100.64.0.0/10") and address not in found:
+            found.append(address)
     return found
 
 
@@ -3238,6 +3280,8 @@ VA_DRIVER_DIRS = ("/usr/lib64/dri", "/usr/lib/x86_64-linux-gnu/dri", "/usr/lib/d
 
 
 def sunshine_env():
+    if WINDOWS:
+        return dict(os.environ)
     env = dict(os.environ, APPIMAGE_EXTRACT_AND_RUN="1")
     for d in VA_DRIVER_DIRS:
         if any(Path(d).glob("*_drv_video.so")):
@@ -3255,7 +3299,16 @@ def open_sunshine_page():
     login = json.loads(_read_text(SUNSHINE_LOGIN) or "{}")
     if not login:
         raise SuiteError("turn Phone bottom screen off and on again to finish setting up Sunshine")
-    if not _sunshine_up():
+    up = _sunshine_up()
+    if not up and WINDOWS:
+        # The tray app stops it again, and play.py stops it when a game starts
+        page = start_sunshine(SUNSHINE_CONFIG / "sunshine.conf")
+        timer = threading.Timer(SUNSHINE_PAGE_MINUTES * 60, lambda: stop_sunshine(page))
+        timer.daemon = True
+        timer.start()
+        if not _wait(_sunshine_up, PAIR_START_WAIT):
+            raise SuiteError("Sunshine didn't start, so try again")
+    elif not up:
         # timeout ends its whole process group, so the AppImage and Sunshine both stop
         subprocess.Popen(
             ["timeout", f"{SUNSHINE_PAGE_MINUTES}m", str(SUNSHINE_APP), str(SUNSHINE_CONFIG / "sunshine.conf")],
@@ -3269,6 +3322,69 @@ def open_sunshine_page():
     return login
 
 
+# Starts the suite's Sunshine with a settings file. On Linux in its own session, so stopping it stops what the AppImage
+# started too. On Windows with no console window, from its own folder, where it finds its web page files
+def start_sunshine(conf):
+    if WINDOWS:
+        return subprocess.Popen(
+            [str(SUNSHINE_APP), str(conf)],
+            cwd=SUNSHINE_APP.parent,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
+    return subprocess.Popen(
+        [str(SUNSHINE_APP), str(conf)], env=sunshine_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+    )
+
+
+# Stops a Sunshine start_sunshine started, by its own process
+def stop_sunshine(proc):
+    if proc.poll() is not None:
+        return
+    if WINDOWS:
+        proc.terminate()
+    else:
+        _signal_group(proc, signal.SIGTERM)
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        if WINDOWS:
+            proc.kill()
+        else:
+            _signal_group(proc, signal.SIGKILL)
+
+
+# Every Sunshine running on Windows as (pid, program path). The path is empty for one this user can't look into, like
+# the official Sunshine's service
+def windows_sunshines():
+    try:
+        out = run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                'Get-CimInstance Win32_Process -Filter "Name=\'sunshine.exe\'" | ForEach-Object { "$($_.ProcessId)|$($_.ExecutablePath)" }',
+            ],
+            timeout=15,
+        ).stdout
+    except subprocess.TimeoutExpired:
+        return []
+    found = []
+    for line in (out or "").splitlines():
+        pid, _, path = line.strip().partition("|")
+        if pid.isdigit():
+            found.append((int(pid), path))
+    return found
+
+
+def _own_sunshine_path(path):
+    try:
+        return bool(path) and Path(path).resolve().is_relative_to(SUNSHINE.resolve())
+    except (OSError, ValueError):
+        return False
+
+
 def _signal_group(proc, sig):
     try:
         os.killpg(proc.pid, sig)
@@ -3278,6 +3394,8 @@ def _signal_group(proc, sig):
 
 # Another Sunshine, like the Flatpak one, takes the ports the suite's own needs, so the phone can't reach the game
 def other_sunshine():
+    if WINDOWS:
+        return any(not _own_sunshine_path(path) for _, path in windows_sunshines())
     for proc in Path("/proc").glob("[0-9]*"):
         try:
             if (proc / "comm").read_text().strip() != "sunshine":
@@ -3312,7 +3430,7 @@ def _wait(check, seconds):
 # says why, and the next update tries again
 def refresh_phone_screen():
     c = BY_KEY.get("phone-screen")
-    if WINDOWS or not c or not UserFiles.state(c):
+    if not c or not (SUNSHINE_APP.exists() if WINDOWS else UserFiles.state(c)):
         return
     try:
         install_sunshine()
@@ -3371,6 +3489,28 @@ class PhoneScreen(UserFiles):
     def disable(cls, c):
         run(["systemctl", "--user", "stop", "ds-phone-screen.service"])
         super().disable(c)
+        shutil.rmtree(SUNSHINE, ignore_errors=True)
+
+
+# The phone bottom screen on Windows: only the suite's Sunshine, which play.py starts for each DS, 3DS or Wii U game
+# that has a second screen to put its bottom screen on
+class SunshineOnly(Kind):
+    released = True
+
+    @staticmethod
+    def state(c):
+        return SUNSHINE_APP.exists()
+
+    @staticmethod
+    def enable(c, params):
+        install_sunshine()
+        setup_sunshine()
+
+    @staticmethod
+    def disable(c):
+        for pid, path in windows_sunshines():
+            if _own_sunshine_path(path):
+                run(["taskkill", "/PID", str(pid), "/F"])
         shutil.rmtree(SUNSHINE, ignore_errors=True)
 
 
@@ -3730,6 +3870,7 @@ KINDS = {
     "emudeck": EmuDeck,
     "developer-mode": DeveloperMode,
     "phone-screen": PhoneScreen,
+    "sunshine": SunshineOnly,
     "motion": Motion,
     "kiosk": Kiosk,
 }

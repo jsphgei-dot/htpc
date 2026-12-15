@@ -22,6 +22,10 @@ class MONITORINFO(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
 
 
+class MONITORINFOEXW(ctypes.Structure):
+    _fields_ = MONITORINFO._fields_ + [("szDevice", wintypes.WCHAR * 32)]
+
+
 MonitorEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
 WindowEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.GetWindowLongW.restype = ctypes.c_long
@@ -29,6 +33,22 @@ user32.SetWindowLongW.restype = ctypes.c_long
 kernel32.OpenProcess.restype = wintypes.HANDLE
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+
+
+# The Windows name of the screen at a rect from screens(), such as \\.\DISPLAY2, which Sunshine's output_name takes
+def device_name(rect):
+    found = []
+
+    def each(handle, _dc, _rect, _data):
+        info = MONITORINFOEXW(cbSize=ctypes.sizeof(MONITORINFOEXW))
+        user32.GetMonitorInfoW(handle, ctypes.byref(info))
+        r = info.rcMonitor
+        if (r.left, r.top, r.right - r.left, r.bottom - r.top) == tuple(rect):
+            found.append(info.szDevice)
+        return True
+
+    user32.EnumDisplayMonitors(None, None, MonitorEnumProc(each), 0)
+    return found[0] if found else None
 
 
 # Each screen as (left, top, width, height), the main one first

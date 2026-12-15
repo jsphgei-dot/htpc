@@ -1,5 +1,6 @@
 # Starts an emulator from a Steam shortcut fullscreen, and with a second screen gives that screen the DS or 3DS bottom screen
-# or the Wii U GamePad view while the game stays on the main one. Usage: play.py "<emulator exe>" [its arguments]
+# or the Wii U GamePad view while the game stays on the main one, and streams it to a phone when Phone bottom screen is
+# on. Usage: play.py "<emulator exe>" [its arguments]
 import os
 import subprocess
 import sys
@@ -160,6 +161,46 @@ def take_focus(pids, skip, stop, session, wait=180, tries=5):
     session.note(f"{session.name} couldn't take the focus after {tries} tries")
 
 
+# The phone bottom screen: while the game runs, the suite's Sunshine streams the second screen, where place() put the
+# bottom screen, to Moonlight HTPC on the phone, and the pairing QR code shows over the game. Like ds-phone-screen on
+# Linux. It starts after the emulator, so loading the suite's code never holds up Steam attaching to the game. Sunshine
+# sends touch on the phone to the screen it captures, so touch needs no mapping here
+def phone_stream(exe, rect, stop, session):
+    import suite_core as core
+
+    if not core.SUNSHINE_APP.exists() or not (core.SUNSHINE_CONFIG / "sunshine.conf").exists() or core.PHONE_OFF.exists():
+        return
+    name = screens.device_name(rect)
+    if not name:
+        session.note(f"no screen name for {rect}, so the bottom screen isn't streamed to the phone")
+        return
+    # A Sunshine left on for its page (Open Sunshine page in the suite) holds the ports, so it makes way. Only the suite's
+    # own, found by where its program is
+    for pid, path in core.windows_sunshines():
+        if core._own_sunshine_path(path):
+            core.run(["taskkill", "/PID", str(pid), "/F"])
+            session.note(f"stopped the suite's Sunshine (PID {pid}) left on for its page")
+    width, height = rect[2], rect[3]
+    lines = [f"output_name = {name}"]
+    # A screen taller than wide is sent as portrait, so Moonlight HTPC streams it upright
+    if height > width:
+        lines.append("screen_orientation = portrait")
+    # The phone's motion as a gamepad isn't on Windows yet (TODO.md), and a pad Sunshine makes could take a player
+    lines.append("controller = disabled")
+    conf = core.SUNSHINE_CONFIG / "run.conf"
+    conf.write_text((core.SUNSHINE_CONFIG / "sunshine.conf").read_text(encoding="utf-8") + "".join(f"{line}\n" for line in lines), encoding="utf-8")
+    sun = core.start_sunshine(conf)
+    job = screens.tie_to_me(sun._handle)  # noqa: F841 kept open so Windows ends Sunshine with this process
+    session.note(f"Sunshine (PID {sun.pid}) streams {name} {width}x{height} to the phone")
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    code = subprocess.Popen([str(pythonw if pythonw.exists() else sys.executable), str(Path(__file__).with_name("htpc_suite.py")), "--pair-code"])
+    stop.wait()
+    if code.poll() is None:
+        code.terminate()
+    core.stop_sunshine(sun)
+    session.note(f"Sunshine stopped with the game (exit {sun.returncode})")
+
+
 # Steam starts play.py, which has no window, so Resume game in Big Picture has nothing to hand the focus back to and the
 # emulator stays behind. Whenever the focus leaves Steam for anything but the emulator, its main window comes back to the front
 STEAM = {"steam.exe", "steamwebhelper.exe"}
@@ -219,6 +260,14 @@ def watch(proc, session, stop):
         except Exception as e:  # noqa: BLE001 logging must never stop the game
             session.note(f"watching failed: {e!r}")
         stop.wait(1)
+
+
+# Runs a side job of the launch, writing its failure to the log, since a side job must never stop the game
+def guarded(job, session, *args):
+    try:
+        job(*args)
+    except Exception as e:  # noqa: BLE001
+        session.note(f"{job.__name__} failed: {e!r}")
 
 
 def after_game(session, only):
@@ -320,8 +369,11 @@ def run(exe, args, session):
         session.started(proc.pid)
         job = screens.tie_to_me(proc._handle)  # noqa: F841 kept open so Windows ends the emulator with this process
         stop = threading.Event()
+        phone = None
         if two:
             threading.Thread(target=place, args=({proc.pid}, match, shown[1], stop), daemon=True).start()
+            phone = threading.Thread(target=guarded, args=(phone_stream, session, exe, shown[1], stop, session), daemon=True)
+            phone.start()
         if shown:
             threading.Thread(target=settle, args=({proc.pid}, match if two else None, shown[0], stop), daemon=True).start()
         threading.Thread(target=take_focus, args=({proc.pid}, match if two else None, stop, session), daemon=True).start()
@@ -330,6 +382,8 @@ def run(exe, args, session):
         code = proc.wait()
         stop.set()
         session.exited(code)
+        if phone:
+            phone.join(15)
     finally:
         if two:
             unsplit()

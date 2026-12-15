@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
@@ -2210,13 +2211,61 @@ class WindowsComponents(unittest.TestCase):
         importlib.reload(suite_common)
         importlib.reload(suite_core)
 
+    # Windows has no root helper, so the suite keeps its own copy of the key that signs the patched builds
+    def test_the_windows_build_signer_is_the_root_helpers(self):
+        helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
+        core = self.load_as("win32")
+        self.assertIn(f"BUILD_SIGNER='{core.WINDOWS_BUILD_SIGNER}'", helper)
+        self.assertEqual(core.build_signer(), core.WINDOWS_BUILD_SIGNER)
+
+    # The Windows zip holds a Sunshine folder, which becomes the app folder as the AppImage's own does
+    def test_the_windows_sunshine_zip_unpacks_its_sunshine_folder(self):
+        import zipfile
+
+        core = self.load_as("win32")
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with zipfile.ZipFile(work / "s.zip", "w") as z:
+                z.writestr("Sunshine/sunshine.exe", "exe")
+                z.writestr("Sunshine/assets/web/index.html", "page")
+            self.assertTrue(core._unpack_sunshine(work / "s.zip", work))
+            self.assertEqual((work / "squashfs-root/sunshine.exe").read_text(), "exe")
+            with zipfile.ZipFile(work / "bad.zip", "w") as z:
+                z.writestr("other.exe", "exe")
+            shutil.rmtree(work / "zip")
+            self.assertFalse(core._unpack_sunshine(work / "bad.zip", work))
+
+    def test_windows_finds_tailscale_among_its_own_addresses(self):
+        core = self.load_as("win32")
+        infos = [(2, 1, 6, "", (a, 0)) for a in ("192.168.1.5", "100.64.0.1", "172.20.0.1")]
+        with mock.patch.object(core, "local_address", return_value="192.168.1.5"), mock.patch.object(core.socket, "getaddrinfo", return_value=infos):
+            self.assertEqual(core.phone_addresses(), ["192.168.1.5", "100.64.0.1"])
+
+    # Only a Sunshine outside the suite's folder counts as another one, and one this user can't look into does
+    def test_another_sunshine_on_windows_is_one_outside_the_suites_folder(self):
+        core = self.load_as("win32")
+        own = str(core.SUNSHINE / "app/sunshine.exe")
+        with mock.patch.object(core, "windows_sunshines", return_value=[(1, own)]):
+            self.assertFalse(core.other_sunshine())
+        with mock.patch.object(core, "windows_sunshines", return_value=[(1, own), (2, "")]):
+            self.assertTrue(core.other_sunshine())
+        with mock.patch.object(core, "windows_sunshines", return_value=[(3, r"C:\Program Files\Sunshine\sunshine.exe")]):
+            self.assertTrue(core.other_sunshine())
+
     def test_windows_parts(self):
         core = self.load_as("win32")
         self.assertTrue(core.WINDOWS)
         keys = set(core.BY_KEY)
         self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
         self.assertTrue({"steam", "developer-mode", "vigembus"} <= keys)
-        self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "phone-screen", "window-rules", "decky-loader", "emudeck"} & keys)
+        self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "window-rules", "decky-loader", "emudeck"} & keys)
+        # The phone bottom screen there is the suite's Sunshine alone, which play.py starts for each game
+        self.assertEqual(core.BY_KEY["phone-screen"].spec.kind, "sunshine")
+        self.assertIs(core.KINDS["sunshine"], core.SunshineOnly)
+        self.assertTrue(str(core.SUNSHINE_APP).endswith("sunshine.exe"))
+        self.assertEqual(core.SUNSHINE_ASSET, "sunshine-htpc-windows-x64.zip")
+        self.assertIn("system_tray = disabled", core.SUNSHINE_SETTINGS)
+        self.assertNotIn("capture = kwin", core.SUNSHINE_SETTINGS)
         # Every emulator is the suite's own portable copy in its own folder, apart from any copy the owner has
         for key in ("dolphin", "retroarch", "melonds", "azahar", "pcsx2", "cemu"):
             spec = core.BY_KEY[key].spec
@@ -3117,6 +3166,49 @@ class ReadLink(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "play.py places Windows emulator windows")
 class GameWindows(unittest.TestCase):
+    # With Phone bottom screen on, the suite's Sunshine streams the second screen while the game runs, the pairing code
+    # shows, and both stop with the game
+    def test_the_phone_stream_runs_sunshine_on_the_second_screen_for_the_game(self):
+        import play
+        import suite_core
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            config.mkdir()
+            (config / "sunshine.conf").write_text("stream_audio = disabled\n")
+            app = Path(tmp) / "app/sunshine.exe"
+            app.parent.mkdir()
+            app.write_text("")
+            sun, code = mock.Mock(pid=41, returncode=0, _handle=0), mock.Mock()
+            code.poll.return_value = None
+            stop, session = threading.Event(), mock.Mock()
+            stop.set()
+            with (
+                mock.patch.object(suite_core, "SUNSHINE_APP", app),
+                mock.patch.object(suite_core, "SUNSHINE_CONFIG", config),
+                mock.patch.object(suite_core, "PHONE_OFF", Path(tmp) / "off"),
+                mock.patch.object(suite_core, "windows_sunshines", return_value=[]),
+                mock.patch.object(suite_core, "start_sunshine", return_value=sun) as start,
+                mock.patch.object(suite_core, "stop_sunshine") as stop_sun,
+                mock.patch.object(play.screens, "device_name", return_value="\\\\.\\DISPLAY2"),
+                mock.patch.object(play.screens, "tie_to_me"),
+                mock.patch.object(play.subprocess, "Popen", return_value=code) as popen,
+            ):
+                play.phone_stream("melonDS.exe", (1920, 0, 768, 1024), stop, session)
+                conf = (config / "run.conf").read_text()
+                self.assertIn("output_name = \\\\.\\DISPLAY2", conf)
+                self.assertIn("screen_orientation = portrait", conf)
+                self.assertIn("stream_audio = disabled", conf)
+                start.assert_called_once_with(config / "run.conf")
+                self.assertEqual(popen.call_args.args[0][-1], "--pair-code")
+                code.terminate.assert_called_once()
+                stop_sun.assert_called_once_with(sun)
+                # Turned off in the suite, nothing starts
+                (Path(tmp) / "off").touch()
+                start.reset_mock()
+                play.phone_stream("melonDS.exe", (1920, 0, 1024, 768), stop, session)
+                start.assert_not_called()
+
     def test_fullscreen_snaps_to_the_main_screen_and_a_stray_window_moves_back_in(self):
         import play
 

@@ -318,7 +318,8 @@ class PairCode(QWidget):
 
 
 def pair_code_main():
-    os.environ["QT_QPA_PLATFORM"] = "xcb"
+    if not core.WINDOWS:
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
     app = QApplication([])
     try:
         window = PairCode()
@@ -523,6 +524,8 @@ class ScriptRow(QWidget):
             self.extras.append(pair)
             self.paired = Probe()
             self.paired.finished.connect(self.phone_paired)
+        # The laptop screen and both screen settings are Linux only for now (TODO.md, phone screen on Windows)
+        if c.key == "phone-screen" and not core.WINDOWS:
             lower = QCheckBox("Lower laptop screen to 1024x768")
             lower.setObjectName(f"{c.key}-lower")
             lower.setChecked(not core.FULL_PANEL.exists())
@@ -552,6 +555,7 @@ class ScriptRow(QWidget):
             games.setToolTip(tip("Choose both screens or the bottom screen for single games, over Show both screens"))
             games.clicked.connect(self.choose_phone_games)
             self.extras.append(games)
+        if c.key == "phone-screen":
             page = QPushButton("Open Sunshine page")
             page.setObjectName(f"{c.key}-page")
             page.setToolTip(

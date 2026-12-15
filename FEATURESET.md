@@ -45,7 +45,7 @@ Platforms: **L** Linux, **W** Windows.
 | Emulator window rules | `window-rules` | L | KWin rules: games full screen on the TV, DS, 3DS and GamePad bottom screens on the laptop panel | `docs/input.md` |
 | EmuDeck couch fixes | `emudeck-couch` | L | Keeps Steam controller layouts in emulators, runs the phone bottom screen | `docs/input.md` |
 | Motion controls | `motion` | L | Gyro from Switch, DualShock 4 or DualSense pads to Azahar and Cemu through evdevhook2 (DSU on `127.0.0.1:26760`) | `docs/input.md` |
-| Phone bottom screen | `phone-screen` | L | DS, 3DS and GamePad bottom screen on a phone with Moonlight, touch included, streamed by the suite's own patched Sunshine (no setup in Sunshine; a game shows a QR code the phone scans to pair Moonlight HTPC, or **Pair a phone** takes a PIN; **Open Sunshine page** opens Sunshine signed in) over WiFi, Tailscale or USB tethering. **Show both screens on the phone** (by default, per game, or for the games on the touch list `touch-games.txt` on the game share) streams both DS and 3DS screens in portrait to Moonlight HTPC, the suite's Moonlight for Android (`jsphgei-dot/moonlight-htpc`) | `docs/input.md` |
+| Phone bottom screen | `phone-screen` | L W | DS, 3DS and GamePad bottom screen on a phone with Moonlight, touch included, streamed by the suite's own patched Sunshine (no setup in Sunshine; a game shows a QR code the phone scans to pair Moonlight HTPC, or **Pair a phone** takes a PIN; **Open Sunshine page** opens Sunshine signed in) over WiFi, Tailscale or USB tethering. **Show both screens on the phone** (by default, per game, or for the games on the touch list `touch-games.txt` on the game share) streams both DS and 3DS screens in portrait to Moonlight HTPC, the suite's Moonlight for Android (`jsphgei-dot/moonlight-htpc`). On Windows, `play.py` streams the second screen the bottom screen goes on while the game runs (no both screens or phone motion there yet) | `docs/input.md` |
 
 ### System
 
@@ -101,7 +101,7 @@ Planned in `TODO.md`: MetaDeck game info, the phone as a motion controller, loca
 
 ## Limits worth knowing
 
-* The window parts (`window-rules`, `phone-screen`, `screen-on`) need KDE Plasma.
+* The window parts (`window-rules`, `phone-screen`, `screen-on`) need KDE Plasma on Linux. The phone screen on Windows needs a second screen.
 * Steam Input only gives a game its layout when the emulator starts within about 11 to 15 s of the launch, and only to the focused window.
 * Windows gets upstream Azahar, Linux gets the patched one, so the two can differ.
 * Updates only install when someone starts one (tray, Panel in Steam or the Steam update shortcut), so PCs drift apart on versions (`BUG-12`).
