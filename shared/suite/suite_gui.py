@@ -813,7 +813,7 @@ class ScriptRow(QWidget):
             core.BOTH_SCREENS.unlink(missing_ok=True)
 
     def choose_phone_games(self):
-        dialog = PhoneGames(self, core.dual_screen_games(), core.phone_game_choices(), core.BOTH_SCREENS.exists())
+        dialog = PhoneGames(self, core.dual_screen_games(), core.phone_game_choices(), core.BOTH_SCREENS.exists(), core.touch_games())
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         for name, choice in dialog.choices().items():
@@ -1894,13 +1894,14 @@ class PowerApps(QDialog):
 class PhoneGames(QDialog):
     LABELS = {"both": "Both screens", "bottom": "Bottom screen"}
 
-    def __init__(self, parent, games, choices, both):
+    def __init__(self, parent, games, choices, both, touch=frozenset()):
         super().__init__(parent)
         self.setWindowTitle("Choose screens for each game")
         layout = QVBoxLayout(self)
         intro = QLabel(
             "Choose what the phone shows for each DS and 3DS game. Both screens suits games played by touch, with the "
-            "phone held upright. A change applies the next time the game starts."
+            "phone held upright. Games on the touch list (touch-games.txt in the HTPC Suite folder on the game share) "
+            "show both screens by default. A change applies the next time the game starts."
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
@@ -1916,11 +1917,12 @@ class PhoneGames(QDialog):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.boxes = {}
         default = f"Default ({self.LABELS['both' if both else 'bottom'].lower()})"
+        touch_default = "Default (both screens, touch game)"
         for i, (name, title) in enumerate(games):
             self.table.setItem(i, 0, QTableWidgetItem(title))
             box = WheelSafeComboBox()
             box.setAccessibleName(f"{title} phone shows")
-            box.addItem(default, None)
+            box.addItem(touch_default if core.touch_key(name) in touch else default, None)
             for key, label in self.LABELS.items():
                 box.addItem(label, key)
             box.setCurrentIndex(max(0, box.findData(choices.get(name))))

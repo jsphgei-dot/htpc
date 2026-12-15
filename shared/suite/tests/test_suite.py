@@ -622,18 +622,70 @@ class PhoneScreen(unittest.TestCase):
         self.core.set_phone_game("Miitopia.3ds", "both")
         self.core.set_phone_game("Pokemon Y.3ds", "bottom")
 
+        fns = "\n".join(re.search(rf"^{f}\(\) \{{.*?^\}}", script, re.M | re.S)[0] for f in ("touch_key", "touch_game"))
+        (self.tmp / "touch-games.txt").write_text("# a comment\nKirby Mass Attack\n")
+
         def both(launch, game):
-            run = f'games="$1"; both_default="$2"\n{fn}\nwants_both "$3" "$4"'
-            args = ["bash", "-c", run, "t", str(settings / "games"), str(settings / "both-screens"), launch, game]
+            run = f'games="$1"; both_default="$2"; touch_shared="$5"; touch_seed=/nowhere\n{fns}\n{fn}\nwants_both "$3" "$4"'
+            args = ["bash", "-c", run, "t", str(settings / "games"), str(settings / "both-screens"), launch, game, str(self.tmp / "touch-games.txt")]
             return subprocess.run(args).returncode == 0
 
         self.assertTrue(both("htpc-emu org.azahar_emu.Azahar /r/n3ds/Miitopia.3ds", "Miitopia.3ds"))
+        # the touch list shows both screens unless the game has its own choice
+        self.assertTrue(both("htpc-emu net.kuribo64.melonDS /r/nds/x.nds -f", "Kirby Mass Attack (USA) [b].nds"))
+        self.core.set_phone_game("Kirby Mass Attack.nds", "bottom")
+        self.assertFalse(both("htpc-emu net.kuribo64.melonDS /r/nds/x.nds -f", "Kirby Mass Attack.nds"))
         self.assertFalse(both("htpc-emu net.kuribo64.melonDS /r/nds/Other.nds -f", "Other.nds"))
         settings.mkdir(parents=True, exist_ok=True)
         (settings / "both-screens").touch()
         self.assertTrue(both("htpc-emu net.kuribo64.melonDS /r/nds/Other.nds -f", "Other.nds"))
         self.assertFalse(both("htpc-emu org.azahar_emu.Azahar /r/n3ds/Pokemon Y.3ds", "Pokemon Y.3ds"))
         self.assertFalse(both("htpc-emu info.cemu.Cemu /r/wiiu/Game.wua", "Game.wua"))
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash"), "the bottom screen script is Linux only")
+    def test_the_touch_list_matches_titles_the_same_in_the_suite_and_the_script(self):
+        script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^touch_key\(\) \{.*?^\}", script, re.M | re.S)[0]
+        names = [
+            "Kirby Mass Attack (USA).nds",
+            "New Super Mario Bros..nds",
+            "Nintendogs + Cats (Europe) [b].cci",
+            "Mario & Luigi - Dream Team.cci",
+            "Miitopia.app",
+            "Brain Age 2",
+        ]
+        for name in names:
+            out = subprocess.run(["bash", "-c", f'{fn}\ntouch_key "$1"', "t", name], capture_output=True, text=True).stdout
+            self.assertEqual(out, self.core.touch_key(name), name)
+        self.assertEqual(self.core.touch_key("Kirby Mass Attack (USA).nds"), "kirbymassattack")
+        self.assertEqual(self.core.touch_key("Mario & Luigi"), "marioandluigi")
+        # the shipped list parses, keeps comments out and names the owner's examples
+        titles = self.core._touch_titles((HERE / "touch-games.txt").read_text(encoding="utf-8"))
+        self.assertTrue({"kirbymassattack", "miitopia", "thelegendofzeldaspirittracks"} <= titles)
+        self.assertFalse(any(t.startswith("ds") and len(t) < 3 for t in titles))
+
+    def test_the_touch_list_comes_from_the_share_and_seeds_it_once(self):
+        seed, shared = self.tmp / "seed.txt", self.tmp / "roms-share/HTPC Suite/touch-games.txt"
+        seed.write_text("Kirby Mass Attack\n")
+        (self.tmp / "roms-share").mkdir()
+        with (
+            mock.patch.object(self.core, "TOUCH_GAMES_SEED", seed),
+            mock.patch.object(self.core, "TOUCH_GAMES_SHARED", shared),
+            mock.patch.object(self.core, "ROM_SHARE_LINK", self.tmp / "roms-share"),
+        ):
+            self.assertEqual(self.core.touch_games(), {"kirbymassattack"})
+            self.assertEqual(shared.read_text(), "Kirby Mass Attack\n")
+            # an edit on the share wins, and the seed never overwrites it
+            shared.write_text("Miitopia\n")
+            self.assertEqual(self.core.touch_games(), {"miitopia"})
+            self.assertEqual(shared.read_text(), "Miitopia\n")
+        with (
+            mock.patch.object(self.core, "TOUCH_GAMES_SEED", seed),
+            mock.patch.object(self.core, "TOUCH_GAMES_SHARED", self.tmp / "gone/HTPC Suite/touch-games.txt"),
+            mock.patch.object(self.core, "ROM_SHARE_LINK", self.tmp / "gone"),
+        ):
+            self.assertEqual(self.core.touch_games(), {"kirbymassattack"})
+            self.assertFalse((self.tmp / "gone").exists())
 
     def test_lists_the_ds_and_3ds_games_in_steam(self):
         self.phone_settings()

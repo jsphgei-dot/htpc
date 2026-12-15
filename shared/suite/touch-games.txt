@@ -1,0 +1,92 @@
+# DS and 3DS games played by touch, which show both screens on the phone (held upright) unless a game has its own
+# choice in Choose screens for each game. One title per line. A title matches a ROM file name with its extension,
+# (region) and [tags] left out, ignoring case, spaces and punctuation, so "Kirby Mass Attack" matches
+# "Kirby Mass Attack (USA).nds".
+#
+# HTPC Suite copies this list to the game share as "HTPC Suite/touch-games.txt", and every PC and Steam account reads
+# that copy, so edit it there. The suite's own copy is used only when the share is out of reach.
+
+# Named by the owner
+Kirby Mass Attack
+Miitopia
+
+# DS, played mostly or only by touch
+Kirby Canvas Curse
+Kirby Power Paintbrush
+The Legend of Zelda - Phantom Hourglass
+The Legend of Zelda - Spirit Tracks
+Brain Age
+Brain Age 2
+Brain Age Express
+Flash Focus
+WarioWare Touched!
+Elite Beat Agents
+Osu! Tatakae! Ouendan
+Rhythm Heaven
+Nintendogs
+Trauma Center - Under the Knife
+Trauma Center - Under the Knife 2
+Hotel Dusk - Room 215
+Professor Layton and the Curious Village
+Professor Layton and the Diabolical Box
+Professor Layton and the Unwound Future
+Professor Layton and the Last Specter
+Picross DS
+Scribblenauts
+Super Scribblenauts
+Plants vs. Zombies
+Puzzler
+Puzzler Collection
+Yoshi Touch & Go
+Pokemon Dash
+Pokemon Ranger
+Pokemon Ranger - Shadows of Almia
+Pokemon Ranger - Guardian Signs
+WarioWare D.I.Y.
+Big Brain Academy
+Electroplankton
+Magnetica
+Planet Puzzle League
+Personal Trainer - Cooking
+Style Savvy
+Wario - Master of Disguise
+Star Fox Command
+Another Code - Two Memories
+Trace Memory
+
+# DS, with a lot of touch beside the buttons. The TV keeps the hybrid layout, so a controller still plays them, and
+# listing a game costs only the bottom screen's size on the phone
+Mario Party DS
+Star Wars - The Clone Wars - Jedi Alliance
+Animal Crossing - Wild World
+Mario & Luigi - Bowser's Inside Story
+
+# 3DS, played mostly or only by touch
+Nintendogs + Cats
+Tomodachi Life
+Professor Layton and the Miracle Mask
+Professor Layton and the Azran Legacy
+Picross 3D Round 2
+Scribblenauts Unlimited
+Style Savvy - Trendsetters
+Style Savvy - Fashion Forward
+Brain Age - Concentration Training
+Picross e
+Picross e2
+Picross e3
+Picross e4
+Picross e5
+Picross e6
+Picross e7
+Picross e8
+Pokemon Picross
+Pokemon Art Academy
+Art Academy - Lessons for Everyone!
+Nintendo Badge Arcade
+
+# 3DS, with a lot of touch beside the buttons
+Mario Party - Island Tour
+Kid Icarus - Uprising
+Rhythm Heaven Megamix
+Terraria
+Animal Crossing - New Leaf

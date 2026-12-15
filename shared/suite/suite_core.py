@@ -2905,6 +2905,57 @@ def phone_where():
     return f"In Moonlight HTPC on the phone ({MOONLIGHT_HTPC}), add {address}, then select Pair a phone here and enter the PIN it shows"
 
 
+# Touch games show both screens on the phone unless a game has its own choice. The list is on the game share so every PC
+# and Steam account reads the same one; the installed copy seeds it and stands in when the share is out of reach
+TOUCH_GAMES_SHARED = ROM_SHARE_LINK / "HTPC Suite/touch-games.txt"
+TOUCH_GAMES_SEED = SHARE / "touch-games.txt"
+
+
+# A title as the touch list compares it, the same as touch_key in ds-bottom-screen: no file extension, (region) or
+# [tags], & as "and", letters and digits only
+def touch_key(name):
+    name = re.sub(r"\.[A-Za-z0-9]{2,4}$", "", name)
+    name = re.sub(r"\([^)]*\)|\[[^]]*\]", "", name).replace("&", "and")
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def _touch_titles(text):
+    return {touch_key(line) for line in text.splitlines() if line.strip() and not line.startswith("#")} - {""}
+
+
+# The share's copy of the list, or None when the share is out of reach. Read by cat with a timeout, since a share that's
+# down can hang any read of it
+def _shared_touch_list():
+    try:
+        out = subprocess.run(["cat", str(TOUCH_GAMES_SHARED)], capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.stdout if out.returncode == 0 else None
+
+
+# The touch list's titles, from the share, or the installed copy when the share has none. Puts the installed copy on
+# the share when the share is connected and has no list yet, so there is one list to edit for every PC
+def touch_games():
+    # The phone screen is Linux only
+    if WINDOWS:
+        return _touch_titles(_read_text(TOUCH_GAMES_SEED))
+    text = _shared_touch_list()
+    if text is None:
+        text = _read_text(TOUCH_GAMES_SEED)
+        try:
+            share = subprocess.run(["test", "-d", str(ROM_SHARE_LINK) + "/"], timeout=3).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            share = False
+        if share and text:
+            try:
+                TOUCH_GAMES_SHARED.parent.mkdir(exist_ok=True)
+                with open(TOUCH_GAMES_SHARED, "x", encoding="utf-8") as f:
+                    f.write(text)
+            except OSError:
+                pass
+    return _touch_titles(text)
+
+
 # Each DS and 3DS game's own choice, by ROM file name
 def phone_game_choices():
     choices = {}

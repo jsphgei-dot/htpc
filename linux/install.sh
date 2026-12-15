@@ -587,7 +587,7 @@ install_suite() {
     done
 
     say "Installing the HTPC Suite tray app and commands"
-    for f in "${SUITE_PY[@]}" CHANGELOG.md release-signers release-pins; do install -D -m 0644 "$shared/suite/$f" "$SHARE/$f"; done
+    for f in "${SUITE_PY[@]}" CHANGELOG.md release-signers release-pins touch-games.txt; do install -D -m 0644 "$shared/suite/$f" "$SHARE/$f"; done
     for cmd in "${!COMMANDS[@]}"; do
         printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$python" "$SHARE/${COMMANDS[$cmd]}" | install -D -m 0755 /dev/stdin "$BIN/$cmd"
     done

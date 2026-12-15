@@ -5,7 +5,8 @@
 #   on / off   master switch, stored as a flag file (on by default)
 #   both on / off  what DS and 3DS games show on the phone by default: both screens in portrait, or the bottom screen
 #              alone in landscape (the default). Wii U games always show the GamePad screen alone
-#   game both|bottom|default NAME  one game's own choice, by its ROM file name, over the default
+#   game both|bottom|default NAME  one game's own choice, by its ROM file name, over the touch list and the
+#              default. Games in the touch list (touch-games.txt on the game share) show both screens
 #   prep       run by the EmuDeck launchers before a game starts, with the launcher's PID, name and arguments (its
 #              ROM picks the game's choice). If the switch is on, gives the bottom
 #              screen a screen of its own at 1920,0: the laptop panel at 1024x768 to the right of the TV,
@@ -25,6 +26,10 @@ off_flag=$settings/off
 full_panel=$settings/full-panel
 both_default=$settings/both-screens
 games=$settings/games
+# Touch games show both screens unless a game has its own choice. The list is on the game share so every PC and Steam
+# account reads the same one, and the suite's installed copy stands in when the share is out of reach
+touch_shared=~/Emulation/roms-share/"HTPC Suite/touch-games.txt"
+touch_seed=~/.local/share/htpc-suite/touch-games.txt
 lowered=~/.config/ds-bottom-screen/panel-lowered
 state=~/.config/ds-bottom-screen/azahar-layout
 turned=~/.config/ds-bottom-screen/panel-turned
@@ -204,13 +209,34 @@ normal_layouts() {
     set_cemu false
 }
 
-# Whether the phone shows both screens for this game: its own choice in the games file, otherwise the default.
-# Wii U games always show the GamePad screen alone, since it is one screen
+# A title as the touch list compares it: no file extension, (region) or [tags], & as "and", letters and digits only,
+# so "Kirby Mass Attack" matches "Kirby Mass Attack (USA).nds". suite_core.touch_key does the same
+touch_key() {
+    printf '%s' "$1" | sed -E 's/\.[A-Za-z0-9]{2,4}$//; s/\([^)]*\)|\[[^]]*\]//g; s/&/and/g' | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9'
+}
+
+# Whether a ROM file name is in the touch list. The share read has a timeout, so a share that's down can't hold up
+# the game, and then the installed copy is read instead
+touch_game() {  # $1 = the game's ROM file name
+    local list key line
+    list=$(timeout 3 cat "$touch_shared" 2>/dev/null) || list=$(cat "$touch_seed" 2>/dev/null) || return 1
+    key=$(touch_key "$1")
+    [ -n "$key" ] || return 1
+    while IFS= read -r line; do
+        case "$line" in ''|'#'*) continue ;; esac
+        [ "$(touch_key "$line")" = "$key" ] && return 0
+    done <<< "$list"
+    return 1
+}
+
+# Whether the phone shows both screens for this game: its own choice in the games file, then the touch list, otherwise
+# the default. Wii U games always show the GamePad screen alone, since it is one screen
 wants_both() {  # $1 = the launcher and its arguments, $2 = the game's ROM file name
     case "$1" in cemu.sh*|*info.cemu.Cemu*) return 1 ;; esac
     local choice=""
     [ -n "$2" ] && [ -f "$games" ] && choice=$(awk -v n="$2" 'substr($0, index($0, " ") + 1) == n {c = $1} END {print c}' "$games")
     case "$choice" in both) return 0 ;; bottom) return 1 ;; esac
+    [ -n "$2" ] && touch_game "$2" && return 0
     [ -f "$both_default" ]
 }
 
@@ -314,6 +340,7 @@ status)
     [ -f "$full_panel" ] && echo "laptop panel: full resolution" || echo "laptop panel: 1024x768"
     [ -f "$both_default" ] && echo "phone shows: both screens (portrait)" || echo "phone shows: bottom screen (landscape)"
     if [ -s "$games" ]; then sed 's/^/game: /' "$games"; fi
+    timeout 3 test -f "$touch_shared" && echo "touch games: $touch_shared" || echo "touch games: $touch_seed (the share's copy is out of reach)"
     echo "virtual screen: $(systemctl --user is-active ds-virtual-screen.service)"
     echo "phone share: $(systemctl --user is-active ds-phone-screen.service)"
     ;;
