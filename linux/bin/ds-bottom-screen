@@ -244,19 +244,16 @@ prep)
     wants_both "$launch" "$game" && both=both
     if [ -f "$off_flag" ]; then
         normal_layouts
-    elif tv_connected && panel_free; then
-        split_layouts panel "$both"
+    # Both screens go on a portrait virtual screen, so the panel stays as it is and the TV keeps the hybrid layout
+    elif [ -z "$both" ] && tv_connected && panel_free; then
+        split_layouts panel
         mapfile -t unmirror < <(unmirror_args)
-        # Both screens need a portrait screen, so the panel is turned on its side
-        turn=()
-        [ -n "$both" ] && turn=(output.eDP-1.rotation.left)
         if [ -f "$full_panel" ]; then
-            kscreen output.eDP-1.enable "${unmirror[@]}" "${turn[@]}" output.eDP-1.position.1920,0
+            kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.position.1920,0
         else
-            kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.mode.1024x768@60 "${turn[@]}" output.eDP-1.position.1920,0 \
+            kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0 \
                 && touch "$lowered"
         fi
-        [ -n "$both" ] && touch "$turned"
         if panel_split_ok; then
             log "bottom screen on the laptop panel"
             start_guard "$launcher_pid"
@@ -288,6 +285,7 @@ restore)
     # Screens go first and the phone share stops without waiting for it, so the panel still goes off
     # when the launcher is cut short (stopping the share has taken 14 seconds)
     systemctl --user stop --no-block ds-phone-screen.service 2>/dev/null
+    # Left by a build that turned the panel on its side for both screens
     if [ -f "$turned" ]; then
         kscreen output.eDP-1.rotation.none
         rm -f "$turned"

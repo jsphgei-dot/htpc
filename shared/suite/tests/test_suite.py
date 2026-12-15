@@ -2622,6 +2622,25 @@ class RiskyProcedures(unittest.TestCase):
         self.assertNotIn("releases/latest", helper)
         self.assertNotIn('bash "$script"', helper)
 
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("awk"), "the phone screen script is Linux only")
+    def test_the_phone_screen_finds_a_virtual_screen_and_skips_a_disabled_one(self):
+        script = (HERE.parents[1] / "linux/bin/ds-phone-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^bottom_output\(\) \{.*?^\}", script, re.M | re.S)[0]
+        # kscreen-doctor -o as Plasma prints it, a virtual screen saying "disable unsupported" instead of enabled
+        listing = (
+            "Output: 1 Virtual-dsbottom 9e48\n\tdisable unsupported\n\tconnected\n\tGeometry: 1920,0 768x1024\n"
+            "Output: 2 HDMI-A-1 eb13\n\tenabled\n\tGeometry: 0,0 1920x1080\n"
+            "Output: 3 eDP-1 98fa\n\tdisabled\n\tGeometry: 1920,0 1920x1080\n"
+        )
+
+        def bottom(text):
+            run = f'kscreen-doctor() {{ printf "%s" "$LISTING"; }}\n{fn}\nbottom_output'
+            env = {**os.environ, "LISTING": text}
+            return subprocess.run(["bash", "-c", run], env=env, capture_output=True, text=True).stdout.strip()
+
+        self.assertEqual(bottom(listing), "Virtual-dsbottom 768x1024")
+        self.assertEqual(bottom(listing.split("Output: 2")[0].replace("disable unsupported", "disabled")), "")
+
     @unittest.skipUnless(sys.platform != "win32", "the bottom screen script is Linux only")
     def test_the_bottom_screen_puts_back_an_azahar_layout_saved_as_a_variant(self):
         script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")

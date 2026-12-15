@@ -18,7 +18,8 @@ find_bottom() {
 bottom_output() {
     kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '
         /^Output:/ { name = $3; on = 0 }
-        /^\tenabled/ { on = 1 }
+        # kscreen lists a virtual screen as "disable unsupported", since it cannot be turned off
+        /^\t(enabled|disable unsupported)$/ { on = 1 }
         /^\tGeometry: 1920,0 / && on { print name, $3; exit }'
 }
 # Sunshine's touchscreen appears in KWin when the phone connects, and lands on whatever screen KWin picks, so it is
