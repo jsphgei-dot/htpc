@@ -52,7 +52,17 @@ open(path, 'w').write(text)
 PY
 }
 # Azahar: layout_option 4 = separate windows; restore whatever was saved before
-set_azahar() { sed -i -E "s/^layout_option=.*/layout_option=$1/; s/^layout_option\\\\default=.*/layout_option\\\\default=false/" "$azahar"; }
+# The value is written as it was read: Azahar 2127 and later save it as @Variant(\0...), which sed would mangle
+set_azahar() {
+    python3 - "$azahar" "$1" <<'PY'
+import re, sys
+path, value = sys.argv[1:]
+text = open(path).read()
+text = re.sub(r'(?m)^layout_option=.*$', lambda m: 'layout_option=' + value, text, count=1)
+text = re.sub(r'(?m)^layout_option\\default=.*$', lambda m: 'layout_option\\default=false', text, count=1)
+open(path, 'w').write(text)
+PY
+}
 # The patched Azahar the suite installs keeps the TV layout and shows only the bottom screen in a second window
 # Its secondary_display_layout 2 is the bottom screen only and 0 turns the second window off
 patched_azahar=~/.local/share/htpc-suite/azahar-release

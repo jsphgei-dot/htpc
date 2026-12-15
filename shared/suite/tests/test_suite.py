@@ -2353,6 +2353,23 @@ class RiskyProcedures(unittest.TestCase):
         self.assertNotIn("releases/latest", helper)
         self.assertNotIn('bash "$script"', helper)
 
+    @unittest.skipUnless(sys.platform != "win32", "the bottom screen script is Linux only")
+    def test_the_bottom_screen_puts_back_an_azahar_layout_saved_as_a_variant(self):
+        script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^set_azahar\(\) \{.*?^\}", script, re.M | re.S)[0]
+        # Azahar 2127 writes numbers as Qt variants, with backslashes that sed would read as its own escapes
+        original = "[Layout]\nlayout_option=@Variant(\\0\\0\\0\\x84\\0\\0\\0\\0\\0\\0\\0\\x5)\nlayout_option\\default=false\n"
+        with tempfile.TemporaryDirectory() as d:
+            ini = Path(d, "qt-config.ini")
+            ini.write_text(original, encoding="utf-8")
+            saved = re.search(r"(?m)^layout_option=(.*)$", original)[1]
+            for value in ("1", saved):
+                run = f'azahar="$1"\n{fn}\nset_azahar "$2"'
+                subprocess.run(["bash", "-c", run, "t", str(ini), value], check=True)
+                if value == "1":
+                    self.assertIn("\nlayout_option=1\n", ini.read_text(encoding="utf-8"))
+            self.assertEqual(ini.read_text(encoding="utf-8"), original)
+
     @unittest.skipUnless(sys.platform != "win32" and shutil.which("ssh-keygen"), "needs ssh-keygen")
     def test_the_helper_installs_only_an_azahar_bundle_its_key_signed(self):
         helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")

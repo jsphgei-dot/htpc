@@ -30,6 +30,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### Fixed
 
 * Azahar no longer crashes on Linux when the mouse moves as a game closes.
+* On Linux, a screen layout you chose in Azahar's own settings comes back correctly after a 3DS game with the bottom screen on the phone, with Azahar 2127 and later.
 * On Linux, closing Azahar's bottom screen window closes Azahar. Before, it only stopped the game and left Azahar's game list open, which could happen when typing through the phone screen had focused that window.
 * 3DS games installed into Azahar's storage, such as Pokémon Blue, get their links and Steam shortcuts on every PC that has them installed. Before, only the laptop had them, through links made by hand.
 * A 3DS or DS game turns off mirroring between the TV and the laptop panel, so the bottom screen gets the panel instead of trying to go full screen over and over.
