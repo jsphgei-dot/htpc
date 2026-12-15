@@ -9,7 +9,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### New
 
 * **Show both screens on the phone** on the Phone bottom screen row puts both screens of a DS or 3DS game on the phone, stacked in portrait, for games played by touch like Miitopia and Kirby Mass Attack. The TV shows the hybrid layout (a large top screen beside a small bottom one) and the laptop panel stays off. **Choose screens for each game** sets single games to both screens or the bottom screen, and the Steam panel has the same choice for the game that's running. It needs **Moonlight HTPC**, the suite's own Moonlight for Android, which streams upright when the PC's screen is portrait and otherwise follows how you hold the phone, checks for its own updates, and installs beside the official Moonlight.
-* **Pair a phone by QR code.** A DS or 3DS game shows a QR code over the TV; scanning it with the phone's camera pairs Moonlight HTPC, after checking it's this PC, and the code closes when the phone connects.
+* **Pair a phone by QR code.** A DS or 3DS game shows a QR code over the TV; scanning it with the phone's camera pairs Moonlight HTPC, after checking it's this PC, and the code closes when the phone connects. A phone without Moonlight HTPC gets its install page instead.
 * **Open Sunshine page** on the Phone bottom screen row opens the suite's Sunshine signed in, for its settings and paired phones.
 
 ### Fixed

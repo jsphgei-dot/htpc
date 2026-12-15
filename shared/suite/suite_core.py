@@ -3143,6 +3143,12 @@ def sunshine_cert_sha256():
     return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
 
 
+# The page the pairing QR code opens, on Moonlight HTPC's GitHub Pages (its gh-pages branch). It hands the details to
+# the app as a moonlight-htpc://pair link, or sends a phone without the app to the install page. The details go after
+# the "#", which the browser keeps to itself
+PAIR_PAGE = "https://jsphgei-dot.github.io/moonlight-htpc/pair/"
+
+
 # The link in the pairing QR code. Scanning it opens Moonlight HTPC, which adds this PC and pairs with PIN, which the
 # suite then enters in Sunshine with pair_phone
 def phone_pair_link(pin):
@@ -3154,7 +3160,7 @@ def phone_pair_link(pin):
     except (OSError, ValueError) as e:
         raise SuiteError(f"couldn't read Sunshine's certificate ({e})")
     query = urllib.parse.urlencode({"a": ",".join(addresses), "p": pin, "f": cert, "n": socket.gethostname()})
-    return f"moonlight-htpc://pair?{query}"
+    return f"{PAIR_PAGE}#{query}"
 
 
 def new_pair_pin():

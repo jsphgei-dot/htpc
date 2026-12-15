@@ -259,7 +259,9 @@ class PairCode(QWidget):
         code.setPixmap(image)
         code.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(code)
-        text = QLabel("New phone: scan this with its camera to pair Moonlight HTPC.\nPaired already: open Moonlight HTPC and choose Desktop.")
+        text = QLabel(
+            "New phone: scan this with its camera to pair Moonlight HTPC,\nor to install it first.\nPaired already: open Moonlight HTPC and choose Desktop."
+        )
         text.setFont(QFont(text.font().family(), 11))
         layout.addWidget(text)
         self.hint = QLabel("Waiting for the phone")

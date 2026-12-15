@@ -576,8 +576,9 @@ class PhoneScreen(unittest.TestCase):
         ):
             link = self.core.phone_pair_link("0427")
         url = urllib.parse.urlparse(link)
-        query = urllib.parse.parse_qs(url.query)
-        self.assertEqual((url.scheme, url.netloc), ("moonlight-htpc", "pair"))
+        # the details ride after the "#", so the page's server never sees them
+        query = urllib.parse.parse_qs(url.fragment)
+        self.assertEqual((url.scheme, url.netloc, url.path, url.query), ("https", "jsphgei-dot.github.io", "/moonlight-htpc/pair/", ""))
         self.assertEqual(query["a"], ["192.168.1.65,100.64.0.1"])
         self.assertEqual(query["p"], ["0427"])
         self.assertEqual(query["f"], [hashlib.sha256(der).hexdigest()])
