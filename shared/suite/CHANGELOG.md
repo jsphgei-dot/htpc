@@ -16,6 +16,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * The suite's own Cemu on Windows keeps its Wii U saves and games in its own folder. Before, it kept using the folder of the Cemu that was on the PC before, and so did save sync.
 * Cemu settings with a Windows folder in them no longer stop the Emulator settings part from turning on or off.
 * An update that fails and goes back to the previous version now shows a banner over Big Picture, and on Linux a notification too. Before, the only sign was the suite's status text, so a failed update could go unnoticed while the suite stayed on the older version.
+* On Linux, the laptop panel turns off after a DS or 3DS game that you close with the X on its shortcut in Steam. Before, Steam could end the game before the launcher put the screens back, which left the panel on with nothing on it.
 * On Linux, an update that stops because the password wasn't entered, or because the PC needs a restart after a system upgrade, goes back and is offered again, and the banner says what to do. Before, it was treated as a broken version and not offered again until a newer one came out.
 
 ## Version 0.6.1
@@ -25,6 +26,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### Fixed
 
 * Azahar no longer crashes on Linux when the mouse moves as a game closes.
+* On Linux, closing Azahar's bottom screen window closes Azahar. Before, it only stopped the game and left Azahar's game list open, which could happen when typing through the phone screen had focused that window.
 * 3DS games installed into Azahar's storage, such as Pokémon Blue, get their links and Steam shortcuts on every PC that has them installed. Before, only the laptop had them, through links made by hand.
 * A 3DS or DS game turns off mirroring between the TV and the laptop panel, so the bottom screen gets the panel instead of trying to go full screen over and over.
 

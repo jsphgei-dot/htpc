@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ds-bottom-screen on|off|status|prep|restore
+# ds-bottom-screen on|off|status|prep|restore|guard PID
 #
 # Phone bottom screen for melonDS (DS), Azahar (3DS) and Cemu (Wii U GamePad).
 #   on / off   master switch, stored as a flag file (on by default)
@@ -9,6 +9,8 @@
 #              panel). The panel keeps its full resolution when the full-panel flag file is there.
 #              Then splits the emulator so the bottom screen gets its own window there, and
 #              starts ds-phone-vnc, which shares that window to the phone over VNC (port 5902).
+#   guard PID  started by prep outside Steam's game, runs restore once the launcher PID is gone. Steam's X closes a
+#              game by force, and its kill can land before the launcher's own restore runs
 #   restore    run when the launcher exits: normal layouts back, phone share stopped, the virtual
 #              screen removed, the laptop panel back at full resolution and turned off again
 #              (only while the TV is connected)
@@ -128,6 +130,15 @@ panel_free() {
     ! grep -qs closed /proc/acpi/button/lid/*/state
 }
 
+# Steam kills every process in the game when it force closes it, and bash only runs the launcher's exit trap after the
+# emulator returns, so a slow close left the panel on. A transient user unit is outside the game, so it outlives that
+guard_unit=ds-bottom-screen-guard.service
+start_guard() {  # $1 = the launcher's PID
+    systemctl --user stop "$guard_unit" 2>/dev/null
+    systemd-run --user --collect --quiet --unit="$guard_unit" "$0" guard "$1" 2>/dev/null \
+        || log "couldn't start the guard, so a force closed game may leave the bottom screen on"
+}
+
 kscreen() { timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor "$@" >/dev/null 2>&1; }
 
 # Id of the laptop panel's preferred mode, the one kscreen-doctor marks with !
@@ -186,6 +197,7 @@ prep)
         fi
         if panel_split_ok; then
             log "bottom screen on the laptop panel"
+            start_guard "${2:-$PPID}"
             systemctl --user start ds-phone-vnc.service
         else
             # The game keeps its normal layout rather than a bottom screen window with no screen to go to
@@ -194,12 +206,21 @@ prep)
         fi
     elif virtual_on; then
         log "bottom screen on the virtual screen"
+        start_guard "${2:-$PPID}"
         split_layouts virtual
         systemctl --user start ds-phone-vnc.service
     else
         log "no screen for the bottom screen, so the game uses its normal layout"
         normal_layouts
     fi
+    ;;
+guard)
+    pid=${2:-}
+    [[ $pid =~ ^[0-9]+$ ]] || { echo "usage: ds-bottom-screen guard PID" >&2; exit 2; }
+    while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+    # The launcher's own restore stops this unit when it gets to run, so reaching here means it was cut short
+    log "the launcher ($pid) ended without restoring, so the guard puts the screens back"
+    DS_BOTTOM_GUARD=1 exec "$0" restore
     ;;
 restore)
     # Screens go first and the phone share stops without waiting for it, so the panel still goes off
@@ -217,6 +238,9 @@ restore)
     fi
     normal_layouts
     virtual_off
+    # Done, so the guard stops waiting. Last, so a restore cut short still leaves the guard to finish it, and never from
+    # the guard itself, which would stop this restore
+    [ -n "${DS_BOTTOM_GUARD:-}" ] || timeout 5 systemctl --user stop "$guard_unit" 2>/dev/null
     ;;
 status)
     [ -f "$flag" ] && echo "switch: on" || echo "switch: off"
@@ -226,5 +250,5 @@ status)
     echo "virtual screen: $(systemctl --user is-active ds-virtual-screen.service)"
     echo "phone share: $(systemctl --user is-active ds-phone-vnc.service)"
     ;;
-*) echo "usage: ds-bottom-screen on|off|status|prep|restore"; exit 2 ;;
+*) echo "usage: ds-bottom-screen on|off|status|prep|restore|guard PID"; exit 2 ;;
 esac
