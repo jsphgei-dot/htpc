@@ -348,14 +348,16 @@ def method():
     return "ppd" if ppd_service() else ""
 
 
-_method = {"at": 0.0, "how": ""}
+# "at" starts empty, not 0: time.monotonic() counts from boot on Linux, so a tray started in the PC's first minute would
+# otherwise keep an empty method for that minute and aim for a Windows power mode
+_method = {"at": None, "how": ""}
 
 
 # method() runs powercfg or busctl, so the 2 second check asks it at most once a minute
 def cached_method():
     import time
 
-    if time.monotonic() - _method["at"] > 60:
+    if _method["at"] is None or time.monotonic() - _method["at"] > 60:
         _method.update(at=time.monotonic(), how=method())
     return _method["how"]
 

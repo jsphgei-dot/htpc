@@ -48,6 +48,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### Fixed
 
 * The phone bottom screen showed only black on PCs with AMD graphics: the suite's Sunshine couldn't find the PC's video drivers and fell back to an encoder whose stream phones couldn't show. It now uses the PC's drivers.
+* Power saving now works in the PC's first minute after it starts. Before, the suite waited a minute before it knew how to switch.
 * On Linux, turning off **Use the phone** in the Steam panel stays off after a suite update. Before, an update turned it back on.
 * On Linux, 3DS games no longer crackle when the PC briefly falls behind. Azahar 2127 turned audio stretching off by default; the patched Azahar turns it back on.
 * A save conflict you choose while a save sync is running stays chosen. Before, the sync brought the conflict back when it ended, and choosing again showed **Couldn't change that save** every time. Choosing now waits a moment for a running sync and asks you to try again when it ends, and a conflict left behind that way resolves.

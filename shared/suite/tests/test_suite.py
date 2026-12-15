@@ -1860,11 +1860,15 @@ class PowerSaving(unittest.TestCase):
         mock.patch.object(power_saving, "current", side_effect=lambda how: self.profile).start()
         mock.patch.object(power_saving, "switch", side_effect=self.switch).start()
         self.addCleanup(mock.patch.stopall)
-        power_saving._method.update(at=0.0, how="")
+        power_saving._method.update(at=None, how="")
 
     def switch(self, how, value):
         self.switches.append(value)
         self.profile = value
+
+    def test_the_first_check_asks_for_the_method_even_in_the_pcs_first_minute(self):
+        with mock.patch("time.monotonic", return_value=5.0):
+            self.assertEqual(self.ps.cached_method(), "ppd")
 
     def test_activity_puts_media_ahead_of_games_and_games_ahead_of_steam(self):
         kinds = {10: self.ps.GAMING, 20: self.ps.WATCHING, 30: self.ps.IDLE}
