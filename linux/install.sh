@@ -112,14 +112,12 @@ restore() {
 
 created() { ! kept "$1" && ! sudo test -e "$1$BACKUP"; }
 
-# Installs what Bazzite already has from the distribution's packages on plain Fedora (dnf) and Linux Mint (apt)
+# Installs what the suite itself needs from the distribution's packages on plain Fedora (dnf) and Linux Mint (apt):
+# only what Qt needs on apt, and python3-evdev once the Python in use turns out to lack evdev. Each
+# part's own tools (cifs-utils, fuse3, xdotool and the rest, its tools in suite_core.py) are installed when that part
+# is turned on, so a PC never gets a package for a part it doesn't use
 install_packages() {
-    local want=()
-    command -v mount.cifs >/dev/null || want+=(cifs-utils)
-    python3 -c 'import evdev' 2>/dev/null || want+=(python3-evdev)
-    command -v xdotool >/dev/null || want+=(xdotool)
-    command -v jq >/dev/null || want+=(jq)
-    command -v fusermount3 >/dev/null || command -v fusermount >/dev/null || want+=(fuse3)
+    local want=("$@")
     if command -v rpm-ostree >/dev/null; then
         if ((${#want[@]})); then warn "missing ${want[*]}, which an image based system needs layered or in the image"; fi
         return 0
@@ -560,7 +558,11 @@ install_suite() {
     python3 -c 'import tomllib' 2>/dev/null || die "python3 is older than 3.11"
     if [ "$from_tray" = 0 ]; then install_packages; fi
     python=$(pick_python)
-    "$python" -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 close will not run"
+    # The suite's own Python has evdev from the pinned packages, so the distribution's copy is only for a fallback Python
+    if ! "$python" -c 'import evdev' 2>/dev/null; then
+        if [ "$from_tray" = 0 ]; then install_packages python3-evdev; fi
+        "$python" -c 'import evdev' 2>/dev/null || warn "python3-evdev is missing, so L3 + R3 close will not run"
+    fi
 
     say "Staging the opt in parts"
     # Settings staged before the suite kept a copy to merge against, so the refresh can merge into files people changed

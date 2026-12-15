@@ -829,7 +829,7 @@ def pad(query, steps_text):
 
         gamepad = vg.VX360Gamepad()
     except Exception as e:  # noqa: BLE001
-        raise SystemExit(f"no virtual pad ({e}). Turn on Virtual test controller in HTPC Suite, and install.ps1 adds vgamepad")
+        raise SystemExit(f"no virtual pad ({e}). Turn on Virtual test controller in HTPC Suite, which installs vgamepad too")
     gamepad.update()
     folder = PAD_SHOTS / time.strftime("%Y%m%d-%H%M%S")
     folder.mkdir(parents=True, exist_ok=True)

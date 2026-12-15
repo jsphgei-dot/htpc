@@ -479,7 +479,7 @@ COMPONENTS = [
         "A virtual Xbox 360 pad for automated controller tests through Steam Input (steam_input_check.py pad)",
         "Programs",
         None,
-        winget("ViGEm.ViGEmBus"),
+        Spec("test-controller", "ViGEm.ViGEmBus"),
         note="Windows only. Installs the ViGEmBus driver, which asks for administrator rights and may want a restart. The "
         "virtual pad only exists while a test runs, so games never see it otherwise.",
     ),
@@ -612,6 +612,8 @@ COMPONENTS = [
         "System",
         Spec("user-unit", "l3r3-quit.service"),
         Spec("task", "L3R3 Quit", stamp=("l3r3-quit/l3r3-quit", "{localappdata}/Programs/l3r3-quit/source.sha256")),
+        # Alt+F4 on X11 desktops other than KDE, like Cinnamon
+        tools=(("xdotool", "xdotool"),),
     ),
     Component(
         "steam-autostart",
@@ -1481,6 +1483,18 @@ class Winget(Package):
             ],
             f"updating {c.name}",
         )
+
+
+# The Virtual test controller: the ViGEmBus driver through winget, then vgamepad in the suite's own Python, which the
+# pad tests drive it with. Updates add vgamepad only where this part is on (install.ps1 checks for the driver), so
+# turning it on installs it here. vgamepad's own setup would add an older ViGEmBus driver, so that's skipped
+class TestController(Winget):
+    @classmethod
+    def enable(cls, c, params):
+        super().enable(c, params)
+        reqs = Path(source()["repo"]) / "shared/requirements-windows-tests.txt"
+        pip = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--require-hashes", "-r", str(reqs)]
+        check(pip, "installing vgamepad for the virtual test controller", env={**os.environ, "VGAMEPAD_SKIP_VIGEMBUS_INSTALL": "true"})
 
 
 def start_menu(name):
@@ -3692,6 +3706,7 @@ KINDS = {
     "emudeck-hook": EmuDeckHook,
     "flatpak": Flatpak,
     "winget": Winget,
+    "test-controller": TestController,
     "release": Release,
     "user-unit": UserUnit,
     "system-unit": SystemUnit,

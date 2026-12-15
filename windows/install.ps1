@@ -175,8 +175,11 @@ function New-SuiteEnv([string]$Base, [string]$Name) {
 }
 
 # vgamepad drives the Virtual test controller part. Its own setup would install an older ViGEmBus driver beside the
-# one that part installs through winget, so that's skipped. It only ships source, so it is built here
+# one that part installs through winget, so that's skipped. It only ships source, so it is built here. Only PCs with
+# that part turned on (its ViGEmBus driver installed) get it: turning the part on installs it too (TestController in
+# suite_core.py), so an update never adds a test tool nobody asked for
 function Install-TestTools([string]$Python) {
+    if (-not (Get-Service -Name ViGEmBus -ErrorAction SilentlyContinue)) { return }
     if (Invoke-Probe $Python '-c', 'import vgamepad.win.vigem_client; print(1)') { return }
     Say 'Installing vgamepad for automated controller tests'
     $env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = 'true'

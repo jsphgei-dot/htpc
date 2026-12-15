@@ -13,6 +13,10 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Touch games show both screens on the phone** without being set one by one. A list of games played by touch, such as Kirby Mass Attack, Brain Age and Miitopia, lives on the game share, so every PC and Steam account shares it, and **Choose screens for each game** marks those games. A game's own choice still wins.
 * **Open Sunshine page** on the Phone bottom screen row opens the suite's Sunshine signed in, for its settings and paired phones.
 
+### Changed
+
+* Installs and updates add outside packages only for the parts that use them. Windows no longer installs the virtual test controller's Python package unless **Virtual test controller** is on, and a new Linux install no longer adds cifs-utils, FUSE, xdotool and jq up front: each part installs its own tools when it's turned on.
+
 ### Fixed
 
 * The phone showed only black: the suite's Sunshine couldn't find the PC's video drivers and fell back to an encoder whose stream phones couldn't show. It now uses the PC's drivers.

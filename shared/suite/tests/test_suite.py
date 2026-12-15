@@ -2223,12 +2223,32 @@ class WindowsComponents(unittest.TestCase):
             self.assertEqual(spec.kind, "release", key)
             self.assertEqual(core.dest_path(spec.dest), core.SHARE / "programs" / key)
             self.assertTrue(spec.portable, key)
-        self.assertEqual(core.BY_KEY["vigembus"].spec.kind, "winget")
+        # the driver through winget, then vgamepad when the part turns on, so updates never add it to PCs without the part
+        self.assertEqual(core.BY_KEY["vigembus"].spec.kind, "test-controller")
+        self.assertTrue(issubclass(core.KINDS["test-controller"], core.Winget))
         kiosk = core.dest_path(core.BY_KEY["youtube-tv-kiosk"].spec.files[0][1])
         self.assertEqual(kiosk, core.SHARE / "programs/youtube-tv-kiosk")
         self.assertEqual(kiosk, core.KIOSK_DIR)
         linux = set(self.load_as("linux").BY_KEY)
         self.assertFalse({"developer-mode", "vigembus"} & linux)
+
+    def test_the_virtual_test_controller_adds_vgamepad_only_when_turned_on(self):
+        core = self.load_as("win32")
+        calls = []
+
+        def check(cmd, what, ok=(), **kw):
+            calls.append((cmd, kw.get("env", {}).get("VGAMEPAD_SKIP_VIGEMBUS_INSTALL")))
+
+        with mock.patch.object(core, "check", side_effect=check), mock.patch.object(core, "source", return_value={"repo": "/repo", "commit": "x"}):
+            core.KINDS["test-controller"].enable(core.BY_KEY["vigembus"], {})
+        self.assertEqual(calls[0][0][:4], ["winget", "install", "--id", "ViGEm.ViGEmBus"])
+        self.assertIn("-m", calls[1][0])
+        self.assertEqual(Path(calls[1][0][-1]).as_posix(), "/repo/shared/requirements-windows-tests.txt")
+        self.assertEqual(calls[1][1], "true")
+        # the installer leaves vgamepad out on a PC without the part's driver
+        ps1 = (HERE.parents[1] / "windows/install.ps1").read_text(encoding="utf-8")
+        body = ps1[ps1.index("function Install-TestTools") :]
+        self.assertLess(body.index("Get-Service -Name ViGEmBus"), body.index("pip install"))
 
     def test_every_kind_is_handled(self):
         for platform in ("linux", "win32"):

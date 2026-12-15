@@ -1,5 +1,6 @@
 # Linux Mint 22 for the same end to end run as Containerfile, with LightDM's config dir in place of Plasma's login screen
-# cifs-utils, python3-venv and libxcb-cursor0 are left out on purpose, since install.sh should get them itself
+# python3-venv and libxcb-cursor0 are left out on purpose, since install.sh should get them itself. cifs-utils comes with
+# the Shared ROM folder part when it is turned on
 FROM docker.io/linuxmintd/mint22.2-amd64
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         systemd systemd-sysv udev dbus dbus-user-session polkitd pkexec sudo git procps diffutils findutils ca-certificates \
