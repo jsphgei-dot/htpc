@@ -21,7 +21,12 @@ def prompt_params(c):
             raise core.SuiteError(f"{c.name} needs {', '.join(required)}, so pass them as JSON with --params-stdin")
         return {}
     print(f"{c.name} needs a few details")
-    return {p.name: (getpass.getpass if p.secret else input)(f"  {p.prompt}: ") for p in params}
+    answers = {}
+    for p in params:
+        if p.example:
+            print(f"  {p.example}")
+        answers[p.name] = (getpass.getpass if p.secret else input)(f"  {p.prompt}: ")
+    return answers
 
 
 def cli_list():

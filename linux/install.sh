@@ -696,7 +696,7 @@ uninstall_suite() {
     stop_tray_app || true
     if [ -x "$BIN/htpc-suite" ]; then
         say "Putting back everything the suite changed"
-        suite --reset || warn "some parts could not be put back, see above"
+        suite --reset || die "some parts could not be put back, see above, so nothing was removed. Close any open games and emulators, then run the uninstall again"
     fi
     if created "$USER_UNITS/l3r3-quit.service"; then
         systemctl --user disable --now l3r3-quit.service 2>/dev/null || true
@@ -722,6 +722,14 @@ uninstall_suite() {
     fi
     for c in "${!COMMANDS[@]}"; do rm -f "$BIN/$c"; done
     rm -f "$AUTOSTART/htpc-suite.desktop" "$HOME/.local/share/applications/htpc-suite.desktop"
+    # Copies the save and settings backups to Documents before the suite folder is removed
+    kept="$(xdg-user-dir DOCUMENTS 2>/dev/null || echo "$HOME/Documents")/HTPC Suite saves $(date '+%F %H%M')"
+    for name in save-backups settings-backups; do
+        [ -d "$SHARE/$name" ] || continue
+        mkdir -p "$kept" && cp -a "$SHARE/$name" "$kept/" ||
+            die "couldn't copy $SHARE/$name to $kept, so the suite's folder was left in place"
+    done
+    [ -d "$kept" ] && say "Your save and settings backups are in $kept"
     rm -rf "$SHARE"
     sudo rm -rf "$HELPER" "$SYS_SHARE" "$POLKIT_RULE"
     sudo systemctl daemon-reload

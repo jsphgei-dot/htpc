@@ -70,6 +70,7 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ROM_SHARE_LINK = HOME / "Emulation/roms-share"
 # The share details without the password, which stays in the root only login file or Windows Credential Manager
 SHARE_DETAILS = CONFIG / "rom-share.json"
+SETTINGS_BACKUPS = SHARE / "settings-backups"
 CONTROLLERS = r"controller|xbox|gamepad|xinput|game pad"
 USER_RELOAD = ("systemctl", "--user", "daemon-reload")
 # The phone bottom screen's settings, which ds-bottom-screen and the Steam panel read too: turned off for games with
@@ -138,16 +139,18 @@ class Param:
     secret: bool = False
     required: bool = True
     unless_exists: Path = None
+    example: str = ""
+    choices: object = None
 
     def wanted(self):
         return not (self.unless_exists and self.unless_exists.exists())
 
 
 SHARE_PARAMS = (
-    Param("server", "Server name or IP address"),
-    Param("share", "Share name"),
-    Param("username", "User name"),
-    Param("password", "Password", secret=True),
+    Param("server", "Server name or IP address", example="For example, 192.168.1.20 or mynas", choices=lambda: share_servers()),
+    Param("share", "Share name", example="For example, ROMs (the folder name after the server)"),
+    Param("username", "User name", example="For example, redacted, or PCNAME\\redacted for a Windows PC"),
+    Param("password", "Password", secret=True, example="The password for that user name"),
 )
 SGDB_KEY = Param(
     "sgdb_key",
@@ -1040,6 +1043,16 @@ class UserFiles(Kind):
     def place(c, enable):
         if enable and not any(s for s, _, _ in _files(c)):
             raise SuiteError("nothing staged for it so rerun the installer")
+        profiles = {HOME / rel.split("/htpc/config/")[0] / "htpc" for _, rel, _ in c.spec.files if "/htpc/config/" in rel}
+        if c.spec.settings and not enable and profiles:
+            import save_sync
+
+            if save_sync.emulator_running():
+                raise SuiteError("an emulator is open and would write its settings back as it closes, so close it and try again")
+            kept = SETTINGS_BACKUPS / time.strftime("%Y-%m-%d %H%M%S")
+            for profile in profiles:
+                if profile.is_dir():
+                    shutil.copytree(profile, kept / profile.parent.name, symlinks=True)
         owned = _owned()
         for src, dest, mode in _files(c):
             backup = Path(f"{dest}{BACKUP}")
@@ -1056,7 +1069,7 @@ class UserFiles(Kind):
                 backup.rename(dest)
         _save_owned(owned)
         if c.spec.settings and not enable:
-            for profile in {HOME / rel.split("/htpc/config/")[0] / "htpc" for _, rel, _ in c.spec.files if "/htpc/config/" in rel}:
+            for profile in profiles:
                 shutil.rmtree(profile, ignore_errors=True)
         if c.spec.settings:
             _save_base(c, enable)
@@ -2222,18 +2235,38 @@ def rom_share_units():
 
 def tailscale_peer(name):
     """Tailscale address of the device called name, ignoring case and dashes"""
-    if not shutil.which("tailscale"):
-        return None
-    try:
-        peers = json.loads(run(["tailscale", "status", "--json"]).stdout or "{}").get("Peer") or {}
-    except ValueError:
-        return None
+    peers = tailscale_peers()
     want = re.sub(r"[^a-z0-9]", "", name.lower())
     for p in peers.values():
         names = (p.get("HostName", ""), p.get("DNSName", "").split(".")[0])
         if any(re.sub(r"[^a-z0-9]", "", n.lower()) == want for n in names) and p.get("TailscaleIPs"):
             return p["TailscaleIPs"][0]
     return None
+
+
+# The parts a new PC sets up first, in order, for the checklist at the top of the window
+SETUP_STEPS = ("rom-share", "rom-links", "steam-games", "l3r3-quit")
+
+
+def setup_steps(states):
+    return [(BY_KEY[key], bool(states.get(key))) for key in SETUP_STEPS if key in BY_KEY]
+
+
+def tailscale_peers():
+    if not shutil.which("tailscale"):
+        return {}
+    try:
+        return json.loads(run(["tailscale", "status", "--json"], timeout=5).stdout or "{}").get("Peer") or {}
+    except (ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+# Names of the PCs on Tailscale that are online now, for the server box to offer
+def share_servers():
+    names = {
+        p.get("DNSName", "").split(".")[0] for p in tailscale_peers().values() if p.get("Online") and p.get("OS") in ("windows", "linux", "macOS")
+    }
+    return sorted(name for name in names if name)
 
 
 def smb_open(address, timeout=4):
@@ -2276,7 +2309,11 @@ class RomShareMount(SystemFile):
 
     @staticmethod
     def enable(c, params):
-        Elevated.enable(c, {**params, "server": find_share_host(params.get("server", "").strip().lstrip("/\\"))})
+        server, share, user, password = clean_share(params)
+        params = split_share(params)
+        host = find_share_host(server)
+        check_share_sign_in(host, share, user, password)
+        Elevated.enable(c, {**params, "server": host})
         save_share_details(params)
 
     @staticmethod
@@ -2480,6 +2517,111 @@ def valid_share(server, share):
     return re.fullmatch(r"[A-Za-z0-9.\-]+", server or "") and re.fullmatch(r"[A-Za-z0-9._$\-]+", share or "")
 
 
+SHARE_INTRO = "Enter the network folder that holds your games.\nYou can also paste its whole path, like \\\\mynas\\ROMs, into the first box."
+
+
+# A whole path pasted into the server box, as \\server\share, //server/share or smb://server/share, fills both boxes
+def split_share(params):
+    found = re.fullmatch(r"(?:smb:)?[\\/]{2}([^\\/]+)[\\/]+([^\\/]+)[\\/]*", params.get("server", "").strip())
+    if not found:
+        return params
+    return {**params, "server": found[1], "share": found[2]}
+
+
+# What's wrong with the shared folder details, or None. The Linux helper checks the same rules again as root
+def share_problem(params):
+    params = split_share(params)
+    server, share, user = (params.get(name, "").strip().lstrip("/\\") for name in ("server", "share", "username"))
+    if not server or not share or not user:
+        return "Enter the server, the share name and the user name."
+    if not valid_share(server, share):
+        return "The server or share name has characters a network path can't use. Use letters, numbers, dots and hyphens."
+    if not re.fullmatch(r"[A-Za-z0-9._@\\-]+", user):
+        return "The user name can only have letters, numbers and the characters . _ @ \\ -"
+    return None
+
+
+# The shared folder details split, checked and trimmed, as server, share, user and password
+def clean_share(params):
+    problem = share_problem(params)
+    if problem:
+        raise SuiteError(problem)
+    params = split_share(params)
+    server, share, user = (params.get(name, "").strip().lstrip("/\\") for name in ("server", "share", "username"))
+    return server, share, user, params.get("password", "")
+
+
+SIGN_IN_REFUSED = "The server turned down that user name and password. Check them and try again."
+NO_SHARE = "The server has no shared folder by that name. Check the share name and try again."
+NO_SERVER = "Couldn't reach that server. Check its name or IP address, and that it's on."
+SMBCLIENT_REPLIES = {
+    "LOGON_FAILURE": SIGN_IN_REFUSED,
+    "ACCESS_DENIED": SIGN_IN_REFUSED,
+    "ACCOUNT_": SIGN_IN_REFUSED,
+    "BAD_NETWORK_NAME": NO_SHARE,
+    "CONNECTION_REFUSED": NO_SERVER,
+    "HOST_UNREACHABLE": NO_SERVER,
+    "IO_TIMEOUT": NO_SERVER,
+    "Connection to": NO_SERVER,
+}
+
+
+# Signs in to the shared folder once and leaves again before anything is saved
+# Linux uses smbclient and skips the test without it
+def check_share_sign_in(server, share, user, password):
+    if WINDOWS:
+        import ctypes
+        from ctypes import wintypes
+
+        class NetResource(ctypes.Structure):
+            _fields_ = [(name, wintypes.DWORD) for name in ("scope", "type", "display_type", "usage")] + [
+                (name, wintypes.LPWSTR) for name in ("local_name", "remote_name", "comment", "provider")
+            ]
+
+        remote = f"\\\\{server}\\{share}"
+        resource = NetResource(type=1, remote_name=remote)
+        mpr = ctypes.WinDLL("mpr")
+        error = mpr.WNetAddConnection2W(ctypes.byref(resource), password, user, 0)
+        if error == 0:
+            mpr.WNetCancelConnection2W(remote, 0, True)
+        elif error in (86, 1272, 1326):
+            raise SuiteError(SIGN_IN_REFUSED)
+        elif error == 67:
+            raise SuiteError(NO_SHARE if smb_open(server) else NO_SERVER)
+        elif error in (53, 1231):
+            raise SuiteError(NO_SERVER)
+        return
+    if not shutil.which("smbclient"):
+        return
+    import tempfile
+
+    with tempfile.NamedTemporaryFile("w", prefix="htpc-share-", suffix=".auth") as auth:
+        auth.write(f"username={user}\npassword={password}\n")
+        auth.flush()
+        try:
+            out = run(["smbclient", f"//{server}/{share}", "-A", auth.name, "-t", "10", "-c", "ls"], stdin=subprocess.DEVNULL, timeout=30)
+        except subprocess.TimeoutExpired:
+            raise SuiteError(NO_SERVER)
+    if out.returncode == 0:
+        return
+    for marker, message in SMBCLIENT_REPLIES.items():
+        if marker in out.stdout + out.stderr:
+            raise SuiteError(message)
+
+
+# Text above a part's details dialog and the check its details must pass, by the details the part asks for
+PARAM_FORMS = {SHARE_PARAMS: (SHARE_INTRO, share_problem)}
+
+
+# Why a part can't be turned on yet, as the part that has to be on first, or None
+def needed_first(c):
+    if WINDOWS and c.key in ("rom-share", "rom-links"):
+        dev = BY_KEY.get("developer-mode")
+        if dev and not is_enabled(dev):
+            return dev
+    return None
+
+
 def share_target():
     return read_link(ROM_SHARE_LINK)
 
@@ -2508,9 +2650,8 @@ class RomShareLink(Kind):
 
     @staticmethod
     def enable(c, params):
-        server, share, user, password = (params.get(p.name, "") for p in SHARE_PARAMS)
-        if not valid_share(server, share):
-            raise SuiteError("the server or share name has characters a network path can't use, so check them and try again")
+        server, share, user, password = clean_share(params)
+        params = split_share(params)
         if os.path.lexists(ROM_SHARE_LINK):
             if not ROM_SHARE_LINK.is_symlink():
                 raise SuiteError(f"{ROM_SHARE_LINK} already exists and isn't a link, so move it somewhere else and try again")
@@ -2527,6 +2668,7 @@ class RomShareLink(Kind):
                 )
             raise SuiteError(f"making the folder link failed ({e})")
         try:
+            check_share_sign_in(server, share, user, password)
             check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share user name and password")
         except SuiteError:
             ROM_SHARE_LINK.unlink()

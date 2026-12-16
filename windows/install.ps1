@@ -573,12 +573,27 @@ function Uninstall-Suite {
     if (Test-Path -LiteralPath $Py) {
         Say 'Putting back everything the suite changed'
         Invoke-Suite --reset
-        if ($script:Failed) { Write-Warning 'Some parts could not be put back, see above' }
+        if ($script:Failed) {
+            Write-Warning 'Some parts could not be put back, see above, so nothing was removed. Close any open games and emulators, then run the uninstall again'
+            return
+        }
     }
     Remove-Item -LiteralPath $StartMenu, $Startup -Force -ErrorAction SilentlyContinue
     Remove-UserPath
     # The venv junction goes first, so the recursive delete never walks through a link
     if ((Get-Item -LiteralPath $Venv -Force -ErrorAction SilentlyContinue).LinkType -eq 'Junction') { [IO.Directory]::Delete($Venv) }
+    # Copies emulator saves and save backups to Documents before the suite folder is removed
+    $kept = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ('HTPC Suite saves ' + (Get-Date -Format 'yyyy-MM-dd HHmm'))
+    foreach ($name in 'program-data', 'save-backups') {
+        $source = Join-Path $Share $name
+        if (-not (Test-Path -LiteralPath $source)) { continue }
+        robocopy $source (Join-Path $kept $name) /E /XJ /COPY:DAT /DCOPY:T /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) {
+            Write-Warning "Couldn't copy $source to $kept, so the suite's folder was left in place. Copy it yourself, then run the uninstall again"
+            return
+        }
+    }
+    if (Test-Path -LiteralPath $kept) { Say "Your emulator saves and save backups are in $kept" }
     Remove-Item -LiteralPath $Share -Recurse -Force -ErrorAction SilentlyContinue
     Say 'Done. Programs you had before the suite were left installed'
 }

@@ -1074,11 +1074,17 @@ class Window(QWidget):
                     inner.addWidget(self.rows[c.key])
             inner.addSpacing(8)
         inner.addStretch()
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(body)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setWidget(body)
+        self.checklist = QLabel()
+        self.checklist.setObjectName("setup-checklist")
+        self.checklist.setWordWrap(True)
+        self.checklist.linkActivated.connect(lambda key: self.scroll.ensureWidgetVisible(self.rows[key]))
+        self.checklist.hide()
         layout = QVBoxLayout(self)
-        layout.addWidget(scroll, 1)
+        layout.addWidget(self.checklist)
+        layout.addWidget(self.scroll, 1)
         layout.addWidget(self.update_suite)
         layout.addWidget(self.update_all)
         layout.addWidget(self.add_games)
@@ -1546,6 +1552,7 @@ class Window(QWidget):
             for c in core.AVAILABLE:
                 if c.key not in self.busy:
                     self.show_state(c, self.states[c.key])
+            self.show_checklist()
             names = [core.BY_KEY[k].name for k in sorted(self.behind)]
             self.update_all.setText(f"Update {len(names)} part{'s' if len(names) != 1 else ''}: {', '.join(names)}")
             self.update_all.setEnabled(not self.updating())
@@ -1559,6 +1566,14 @@ class Window(QWidget):
         again, self.probe_again = self.probe_again, None
         if again is not None:
             self.refresh(again)
+
+    # Lists the setup steps still to do until every one is on, each a link to its part
+    def show_checklist(self):
+        steps = core.setup_steps(self.states)
+        left = [c for c, done in steps if not done]
+        self.checklist.setVisible(bool(left))
+        lines = [f'{"✔" if done else "○"} <a href="{c.key}">{html.escape(c.name)}</a>' for c, done in steps]
+        self.checklist.setText(f"<b>Set up this PC</b> ({len(steps) - len(left)} of {len(steps)} done)<br>" + "<br>".join(lines))
 
     def suite_updates(self):
         suite, kiosk = self.suite_behind, self.kiosk_behind
@@ -1696,6 +1711,17 @@ class Window(QWidget):
         if (change or verb == "Uninstall") and not confirm(self, f"{verb} {c.name}?", change or "Your settings for it are kept.", verb):
             self.show_state(c, self.states.get(c.key, False))
             return
+        first = enable and core.needed_first(c)
+        if first:
+            if confirm(
+                self,
+                f"Turn on {first.name} first?",
+                f"{c.name} needs {first.name}, which {first.description[0].lower()}{first.description[1:]}.",
+                f"Turn on {first.name}",
+            ):
+                self.toggle(first, True)
+            self.show_state(c, self.states.get(c.key, False))
+            return
         if params is None and enable and c.params:
             params = ask_params(self, c)
             if params is None:
@@ -1725,8 +1751,9 @@ class Window(QWidget):
             self.states[c.key] = enable
         else:
             lines = [l for l in output.splitlines() if l.strip()]
-            reason = lines[-1] if lines else proc.errorString() or f"exit code {code}"
-            self.show_status(reason if reason.startswith("Couldn't") else f"Couldn't change {c.name}: {reason}")
+            reason = lines.pop() if lines else proc.errorString() or f"exit code {code}"
+            lines.append(reason if reason.startswith("Couldn't") else f"Couldn't change {c.name}: {reason}")
+            self.show_status("\n".join(lines))
         self.show_state(c, self.states.get(c.key, False))
         proc.deleteLater()
         self.refresh()
@@ -2491,21 +2518,62 @@ def confirm_updates(parent, keys):
     return not changes or confirm(parent, "Update programs that were already installed?", "\n\n".join(changes), "Update")
 
 
+# Adds a box's suggestions once they arrive, so a slow lookup never holds the dialog up
+def fill_choices(dialog, box, choices):
+    probe = Probe(dialog)
+
+    def add(names):
+        typed = box.currentText()
+        box.addItems(names)
+        box.setEditText(typed)
+
+    probe.finished.connect(add)
+    threading.Thread(target=lambda: probe.finished.emit(choices()), daemon=True).start()
+
+
 def ask_params(parent, c):
     dialog = QDialog(parent)
     dialog.setWindowTitle(c.name)
+    dialog.setMinimumWidth(560)
     form = QFormLayout(dialog)
+    intro, problem_of = core.PARAM_FORMS.get(c.spec.params, ("", None))
+    if intro:
+        label = QLabel(intro)
+        label.setWordWrap(True)
+        form.addRow(label)
     edits = {}
     for p in c.params:
-        edit = QLineEdit()
+        if p.choices:
+            box = WheelSafeComboBox()
+            box.setEditable(True)
+            edit = box.lineEdit()
+            fill_choices(dialog, box, p.choices)
+        else:
+            box = edit = QLineEdit()
         edit.setObjectName(p.name)
+        edit.setPlaceholderText(p.example)
         if p.secret:
             edit.setEchoMode(QLineEdit.EchoMode.Password)
-        form.addRow(p.prompt, edit)
+        form.addRow(p.prompt, box)
         edits[p.name] = edit
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
     buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Turn on")
-    buttons.accepted.connect(dialog.accept)
+    error = QLabel()
+    error.setWordWrap(True)
+    error.setStyleSheet("color: #c42b1c")
+    error.hide()
+    form.addRow(error)
+
+    # Keeps the dialog open with what was typed while the details have a problem
+    def check():
+        problem = problem_of and problem_of({f: e.text() for f, e in edits.items()})
+        if problem:
+            error.setText(problem)
+            error.show()
+        else:
+            dialog.accept()
+
+    buttons.accepted.connect(check)
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
     if dialog.exec() != QDialog.DialogCode.Accepted:

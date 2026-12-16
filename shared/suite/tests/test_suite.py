@@ -2584,6 +2584,54 @@ class WindowsComponents(unittest.TestCase):
         self.assertFalse(core.valid_share("file server", "ROMs"))
         self.assertFalse(core.valid_share("fileserver", "../x"))
 
+    def test_a_pasted_share_path_fills_both_boxes_and_bad_details_are_named(self):
+        core = self.load_as("win32")
+        for path in ("\\\\mynas\\ROMs", "//mynas/ROMs/", "smb://mynas/ROMs"):
+            self.assertEqual(core.split_share({"server": path, "share": ""}), {"server": "mynas", "share": "ROMs"})
+        self.assertEqual(core.split_share({"server": "mynas", "share": "ROMs"}), {"server": "mynas", "share": "ROMs"})
+        self.assertIsNone(core.share_problem({"server": "\\\\mynas\\ROMs", "username": "PC\\redacted"}))
+        self.assertIn("Enter", core.share_problem({"server": "mynas", "share": "ROMs", "username": ""}))
+        self.assertIn("network path", core.share_problem({"server": "my nas", "share": "ROMs", "username": "redacted"}))
+        self.assertIn("user name", core.share_problem({"server": "mynas", "share": "ROMs", "username": "jo ey"}))
+
+    def test_the_shared_folder_asks_for_developer_mode_first_on_windows(self):
+        core = self.load_as("win32")
+        with mock.patch.object(core, "is_enabled", return_value=False):
+            self.assertEqual(core.needed_first(core.BY_KEY["rom-share"]).key, "developer-mode")
+        with mock.patch.object(core, "is_enabled", return_value=True):
+            self.assertIsNone(core.needed_first(core.BY_KEY["rom-share"]))
+
+    def test_share_sign_in_names_what_the_server_turned_down(self):
+        core = self.load_as("linux")
+        replies = {
+            "session setup failed: NT_STATUS_LOGON_FAILURE": core.SIGN_IN_REFUSED,
+            "tree connect failed: NT_STATUS_BAD_NETWORK_NAME": core.NO_SHARE,
+            "do_connect: Connection to 192.0.2.1 failed (Error NT_STATUS_IO_TIMEOUT)": core.NO_SERVER,
+        }
+        with mock.patch.object(core.shutil, "which", return_value="/usr/bin/smbclient"), mock.patch.object(core, "run") as run:
+            for reply, message in replies.items():
+                run.return_value = subprocess.CompletedProcess([], 1, "", reply)
+                with self.assertRaises(core.SuiteError) as raised:
+                    core.check_share_sign_in("mynas", "ROMs", "redacted", "secret")
+                self.assertEqual(str(raised.exception), message)
+                self.assertNotIn("secret", " ".join(run.call_args.args[0]))
+            run.return_value = subprocess.CompletedProcess([], 0, "", "")
+            core.check_share_sign_in("mynas", "ROMs", "redacted", "secret")
+
+    def test_the_server_box_lists_online_pcs_and_the_checklist_follows_the_parts(self):
+        core = self.load_as("linux")
+        peers = {
+            "a": {"DNSName": "redacted.tail.ts.net.", "Online": True, "OS": "windows"},
+            "b": {"DNSName": "redacted.tail.ts.net.", "Online": False, "OS": "linux"},
+            "c": {"DNSName": "phone.tail.ts.net.", "Online": True, "OS": "android"},
+        }
+        status = subprocess.CompletedProcess([], 0, json.dumps({"Peer": peers}), "")
+        with mock.patch.object(core.shutil, "which", return_value="/usr/bin/tailscale"), mock.patch.object(core, "run", return_value=status):
+            self.assertEqual(core.SHARE_PARAMS[0].choices(), ["redacted"])
+        steps = core.setup_steps({"rom-share": True})
+        self.assertEqual([c.key for c, _ in steps], [k for k in core.SETUP_STEPS if k in core.BY_KEY])
+        self.assertEqual([done for _, done in steps][:2], [True, False])
+
 
 class ManifestMerge(unittest.TestCase):
     def test_new_version_merges_with_suite_edits(self):
@@ -3880,6 +3928,7 @@ class Updates(unittest.TestCase):
             mock.patch.object(core, "HOME", tmp),
             mock.patch.object(core, "OWNED", tmp / "owned"),
             mock.patch.object(core, "SETTINGS_BASE", tmp / "base"),
+            mock.patch.object(core, "SETTINGS_BACKUPS", tmp / "settings-backups"),
             mock.patch.object(core, "AVAILABLE", [part]),
             mock.patch.object(core, "SCRIPTS", [part]),
             mock.patch("save_sync.emulator_running", return_value=False) as running,
@@ -3898,6 +3947,33 @@ class Updates(unittest.TestCase):
             core.UserFiles.disable(part)
             self.assertFalse((tmp / "base" / part.key).exists())
 
+    def test_turning_settings_off_waits_for_the_emulators_and_keeps_a_copy_of_the_profiles(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        part = core.BY_KEY["emulator-settings"]
+        name, rel, _ = part.spec.files[0]
+        touch(tmp / "files" / part.key / name, "[Core]\nA = 1\n")
+        with (
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "OWNED", tmp / "owned"),
+            mock.patch.object(core, "SETTINGS_BASE", tmp / "base"),
+            mock.patch.object(core, "SETTINGS_BACKUPS", tmp / "settings-backups"),
+            mock.patch("save_sync.emulator_running", return_value=False) as running,
+        ):
+            core.UserFiles.enable(part, {})
+            dest = core.dest_path(rel)
+            dest.write_text("[Core]\nA = 9\n")
+            running.return_value = True
+            with self.assertRaises(core.SuiteError):
+                core.UserFiles.disable(part)
+            self.assertEqual(dest.read_text(), "[Core]\nA = 9\n")
+            running.return_value = False
+            core.UserFiles.disable(part)
+            self.assertFalse(dest.exists())
+            copies = list((tmp / "settings-backups").glob(f"*/*/config/{dest.relative_to(dest.parents[2] / 'config')}"))
+            self.assertEqual([c.read_text() for c in copies], ["[Core]\nA = 9\n"])
+
     def test_refresh_places_settings_files_a_newer_suite_added(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
@@ -3909,6 +3985,7 @@ class Updates(unittest.TestCase):
             mock.patch.object(core, "HOME", tmp),
             mock.patch.object(core, "OWNED", tmp / "owned"),
             mock.patch.object(core, "SETTINGS_BASE", tmp / "base"),
+            mock.patch.object(core, "SETTINGS_BACKUPS", tmp / "settings-backups"),
             mock.patch.object(core, "AVAILABLE", [part]),
             mock.patch.object(core, "SCRIPTS", [part]),
             mock.patch("save_sync.emulator_running", return_value=False) as running,
