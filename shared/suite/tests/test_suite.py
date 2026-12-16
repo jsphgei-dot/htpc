@@ -6210,7 +6210,7 @@ class AfterGameHandOff(unittest.TestCase):
         log.assert_called_once_with("another sync held the lock for 60s, so this azahar sync was skipped")
 
     def test_a_force_closed_game_is_synced_once_its_emulator_is_gone(self):
-        with mock.patch.object(self.ss, "run_locked", return_value=None):
+        with mock.patch.object(self.ss, "run_locked", return_value=None), mock.patch.object(self.ss, "_deadline", None):
             self.ss.before_game(4242, ["azahar"])
         with mock.patch.object(self.ss, "pid_alive", return_value=True):
             self.assertIsNone(self.ss.ended_game())
