@@ -1,7 +1,8 @@
-# DS and 3DS games played by touch, which show both screens on the phone (held upright) unless a game has its own
-# choice in Choose screens for each game. One title per line. A title matches a ROM file name with its extension,
-# (region) and [tags] left out, ignoring case, spaces and punctuation, so "Kirby Mass Attack" matches
-# "Kirby Mass Attack (USA).nds".
+# DS and 3DS games that touch alone can play, where less than 5 percent of the game needs a controller (the owner's
+# rule). A game with on screen controls for moving counts, and one where only buttons move the character doesn't.
+# They show both screens on the phone (held upright) unless a game has its own choice in Choose screens for each game.
+# One title per line. A title matches a ROM file name with its extension, (region) and [tags] left out, ignoring case,
+# spaces and punctuation, so "Kirby Mass Attack" matches "Kirby Mass Attack (USA).nds".
 #
 # HTPC Suite copies this list to the game share as "HTPC Suite/touch-games.txt", and every PC and Steam account reads
 # that copy, so edit it there. The suite's own copy is used only when the share is out of reach.
@@ -10,7 +11,7 @@
 Kirby Mass Attack
 Miitopia
 
-# DS, played mostly or only by touch
+# DS
 Kirby Canvas Curse
 Kirby Power Paintbrush
 The Legend of Zelda - Phantom Hourglass
@@ -49,19 +50,11 @@ Magnetica
 Planet Puzzle League
 Personal Trainer - Cooking
 Style Savvy
-Wario - Master of Disguise
 Star Fox Command
 Another Code - Two Memories
 Trace Memory
 
-# DS, with a lot of touch beside the buttons. The TV keeps the hybrid layout, so a controller still plays them, and
-# listing a game costs only the bottom screen's size on the phone
-Mario Party DS
-Star Wars - The Clone Wars - Jedi Alliance
-Animal Crossing - Wild World
-Mario & Luigi - Bowser's Inside Story
-
-# 3DS, played mostly or only by touch
+# 3DS
 Nintendogs + Cats
 Tomodachi Life
 Professor Layton and the Miracle Mask
@@ -83,10 +76,3 @@ Pokemon Picross
 Pokemon Art Academy
 Art Academy - Lessons for Everyone!
 Nintendo Badge Arcade
-
-# 3DS, with a lot of touch beside the buttons
-Mario Party - Island Tour
-Kid Icarus - Uprising
-Rhythm Heaven Megamix
-Terraria
-Animal Crossing - New Leaf
