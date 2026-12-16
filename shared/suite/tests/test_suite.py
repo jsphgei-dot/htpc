@@ -5473,6 +5473,24 @@ class AfterGameHandOff(unittest.TestCase):
             self.assertEqual(self.ss.main(["before-game", "123", ""]), 0)
         self.assertEqual(before.call_args_list, [mock.call(123, ["retroarch"]), mock.call(123, None)])
 
+    def test_a_sync_skipped_for_a_held_lock_is_logged(self):
+        with mock.patch.object(self.ss, "locked", return_value=False), mock.patch.object(self.ss, "log") as log:
+            self.assertIsNone(self.ss.run_locked(wait=60, timeout=15, only=["azahar"]))
+            self.assertIsNone(self.ss.run_locked(wait=0, timeout=30))
+        log.assert_called_once_with("another sync held the lock for 60s, so this azahar sync was skipped")
+
+    def test_a_force_closed_game_is_synced_once_its_emulator_is_gone(self):
+        with mock.patch.object(self.ss, "run_locked", return_value=None):
+            self.ss.before_game(4242, ["azahar"])
+        with mock.patch.object(self.ss, "pid_alive", return_value=True):
+            self.assertIsNone(self.ss.ended_game())
+        with mock.patch.object(self.ss, "pid_alive", return_value=False), mock.patch.object(self.ss, "emulator_running", return_value=True):
+            self.assertIsNone(self.ss.ended_game())
+        with mock.patch.object(self.ss, "pid_alive", return_value=False), mock.patch.object(self.ss, "emulator_running", return_value=False):
+            self.assertEqual(self.ss.ended_game(), ["azahar"])
+            self.assertIsNone(self.ss.ended_game())
+        self.assertFalse((self.tmp / "playing").exists())
+
     def test_hand_off_command_syncs_here_when_no_unit_can_start(self):
         with (
             mock.patch.object(self.ss, "hand_off_after_game", return_value=False),

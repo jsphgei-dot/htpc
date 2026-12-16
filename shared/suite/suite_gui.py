@@ -1048,19 +1048,22 @@ class Window(QWidget):
             proc.deleteLater()
         self.check_conflicts()
 
-    # Takes the save sync a game hands over as it closes (see save_sync.hand_off_after_game), and shows Steam Input issues
+    # Takes the save sync a game hands over as it closes (see save_sync.hand_off_after_game), or the one a force closed
+    # game never handed over, and shows Steam Input issues
     def check_game(self):
         request = save_sync.read_json(save_sync.AFTER_GAME_REQUEST)
         try:
             save_sync.AFTER_GAME_REQUEST.unlink()
         except OSError:
-            pass
+            only = save_sync.ended_game()
         else:
+            only = request.get("only") or []
+        if only is not None:
             proc = QProcess(self)
             self.busy["saves-after"] = proc
             proc.finished.connect(lambda *_: self.saves_synced(proc, "saves-after"))
             proc.errorOccurred.connect(lambda *_: self.saves_synced(proc, "saves-after"))
-            proc.start(PYTHON, [SAVE_SYNC, "after-game", ",".join(request.get("only") or [])])
+            proc.start(PYTHON, [SAVE_SYNC, "after-game", ",".join(only)])
         self.check_power()
         # A banner about a game goes when the game closes. An update banner has no game and waits for its own timer
         if self.banner and self.banner.session and not steam_input_check.session_running(self.banner.session):

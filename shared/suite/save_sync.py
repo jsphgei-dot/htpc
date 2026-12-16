@@ -728,6 +728,8 @@ def locked(wait):
 def run_locked(wait, timeout, only=None):
     SHARE.mkdir(parents=True, exist_ok=True)
     if not locked(wait):
+        if wait:
+            log(f"another sync held the lock for {wait}s, so this {', '.join(only) if only else 'full'} sync was skipped")
         return None
     try:
         return sync(timeout, only)
@@ -809,7 +811,7 @@ def before_game(pid, only=None):
     t = threading.Thread(target=lambda: result.append(run_locked(wait=GAME_LOCK_WAIT, timeout=GAME_SHARE_TIMEOUT, only=only)), daemon=True)
     t.start()
     t.join(GAME_WAIT)
-    write_json(PLAYING, {"pid": pid, "since": time.time()})
+    write_json(PLAYING, {"pid": pid, "since": time.time(), "only": list(only or [])})
     return result[0] if result else None
 
 
@@ -846,6 +848,16 @@ def hand_off_after_game(only=None, wait=HAND_OFF_WAIT):
     except FileNotFoundError:
         return True
     return False
+
+
+# Steam's Exit game kills the launcher before it hands off its sync, so the tray takes it once the launcher and its
+# emulator are gone. The saves list of that game, all saves when empty, or None while the game still runs
+def ended_game():
+    info = read_json(PLAYING)
+    if not info or pid_alive(info.get("pid", 0)) or emulator_running():
+        return None
+    PLAYING.unlink(missing_ok=True)
+    return info.get("only") or []
 
 
 def background():
