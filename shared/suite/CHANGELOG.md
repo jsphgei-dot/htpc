@@ -28,6 +28,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### Fixed
 
 * L3 + R3 on an emulator's bottom screen window closes the whole emulator, not only that window.
+* On Windows, when an administrator prompt is canceled or nobody answers it, the part now shows an error instead of saying it was updated.
 * A game showing both screens on the phone no longer puts the virtual bottom screen on top of the TV, and the TV stays the main screen, so the QR code and the taskbar stay on it. Such games also start faster.
 * The emulator window rules match Azahar and melonDS again, so their windows go to the right screens.
 * Wii U games open Cemu's GamePad view in its own window for the bottom screen.

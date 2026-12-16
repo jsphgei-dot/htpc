@@ -2131,7 +2131,7 @@ def through_elevator(args, stdin=None):
 def elevate(args, stdin=None):
     if WINDOWS:
         arglist = ",".join(f"'{a}'" for a in ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f'"{HELPER}"', *args])
-        script = f"$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList {arglist}; exit $p.ExitCode"
+        script = f"try {{ $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList {arglist} }} catch {{ [Console]::Error.WriteLine($_); exit 1 }}; exit $p.ExitCode"
         return check(["powershell", "-NoProfile", "-Command", script], "the elevated helper")
     graphical = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
     sudo = os.environ.get("HTPC_SUITE_SUDO") == "1" or not graphical or os.environ.get("SSH_CONNECTION")
