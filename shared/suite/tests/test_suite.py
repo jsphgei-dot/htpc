@@ -4682,6 +4682,13 @@ class SaveSync(unittest.TestCase):
                 (self.tmp / "on").write_text("")
                 self.assertEqual(self.ss.after_game()["pushed"], ["melonds/Kart.sav"])
 
+    def test_a_slow_walk_of_the_share_stops_at_the_deadline(self):
+        self.save("laptop", "Kart.sav", "lap 1")
+        with mock.patch.object(self.ss, "_deadline", time.monotonic() - 1):
+            with self.assertRaises(self.ss.Deadline):
+                self.ss.scan(self.tmp, ["**"], [], timed=True)
+            self.assertIn("Kart.sav", "".join(self.ss.scan(self.tmp, ["**"], [])))
+
     def test_a_save_travels_to_the_other_machine(self):
         self.save("laptop", "Kart.sav", "lap 1")
         self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["melonds/Kart.sav"])

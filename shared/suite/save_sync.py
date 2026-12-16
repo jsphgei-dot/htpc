@@ -205,10 +205,13 @@ def glob_regex(glob):
     return re.compile(out + r"\Z")
 
 
-def scan(root, include, exclude):
+# A sync before a game stops between folders, since one walk over a slow share can outlast the game's deadline
+def scan(root, include, exclude, timed=False):
     inc, exc = [glob_regex(g) for g in include], [glob_regex(g) for g in exclude]
     found = {}
     for dirpath, dirs, files in os.walk(root):
+        if timed:
+            check_deadline()
         dirs[:] = [d for d in dirs if not d.startswith(".htpc")]
         for name in files:
             if name.endswith(TMP):
@@ -479,10 +482,10 @@ def check_deadline():
 
 def sync_set(acct, state, name, root, include, exclude, when, report, label):
     check_deadline()
-    local = scan(root, include, exclude) if root.is_dir() else {}
+    local = scan(root, include, exclude, timed=True) if root.is_dir() else {}
     remote_root = REMOTE / acct / name
     check_deadline()
-    remote = scan(remote_root, ["**"], []) if remote_root.is_dir() else {}
+    remote = scan(remote_root, ["**"], [], timed=True) if remote_root.is_dir() else {}
     base, conflicts = state["base"], state["conflicts"]
     lcache, rcache = state["stat"]["local"], state["stat"]["remote"]
     names = sorted(set(local) | set(remote))
