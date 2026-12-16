@@ -448,17 +448,20 @@ class Provision(unittest.TestCase):
             )
             credentials.write_text('[rom-share]\npassword = "hunter2"\n[steam-games]\nsgdb_key = "abc"\n')
             credentials.chmod(0o600)
-            with mock.patch.object(suite_core, "WINDOWS", False):
+            # The file mode check runs on Linux only
+            private = mock.patch.object(suite_core, "check_private") if sys.platform == "win32" else contextlib.nullcontext()
+            with mock.patch.object(suite_core, "WINDOWS", False), private:
                 channel, steps = suite_core.provision_plan(profile, credentials)
                 self.assertEqual(channel, "nightly")
                 self.assertEqual([c.key for c, _ in steps], ["rom-share", "steam-games"])
                 self.assertEqual(steps[0][1], {"server": "mynas", "share": "ROMs", "username": "redacted", "password": "hunter2"})
                 self.assertEqual(steps[1][1], {"sgdb_key": "abc"})
 
-                credentials.chmod(0o644)
-                with self.assertRaisesRegex(suite_core.SuiteError, "chmod 600"):
-                    suite_core.provision_plan(profile, credentials)
-                credentials.chmod(0o600)
+                if sys.platform != "win32":
+                    credentials.chmod(0o644)
+                    with self.assertRaisesRegex(suite_core.SuiteError, "chmod 600"):
+                        suite_core.provision_plan(profile, credentials)
+                    credentials.chmod(0o600)
 
                 profile.write_text('parts = ["rom-share"]\n[rom-share]\nservr = "mynas"\n')
                 with self.assertRaisesRegex(suite_core.SuiteError, "steam-games, which isn't in"):
@@ -3498,6 +3501,7 @@ class GameWindows(unittest.TestCase):
     # With Phone bottom screen on, the suite's Sunshine streams the second screen while the game runs, the pairing code
     # shows, and both stop with the game
     def test_the_phone_stream_runs_sunshine_on_the_second_screen_for_the_game(self):
+        import phone_hotspot
         import play
         import suite_core
 
@@ -3521,6 +3525,7 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(suite_core, "stop_sunshine") as stop_sun,
                 mock.patch.object(play.screens, "device_name", return_value="\\\\.\\DISPLAY2"),
                 mock.patch.object(play.screens, "tie_to_me"),
+                mock.patch.object(phone_hotspot, "run_for_game"),
                 mock.patch.object(play.subprocess, "Popen", return_value=code) as popen,
             ):
                 play.phone_stream("melonDS.exe", (1920, 0, 768, 1024), stop, session)
