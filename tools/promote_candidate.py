@@ -3,7 +3,7 @@
 # Run daily by .github/workflows/stable-release.yml, from a full clone with tags. A candidate is a candidate/X.Y.Z-N
 # tag that a release signer (not the CI key) signed on nightly, which says the release checklist's live tests passed.
 # A bug is a GitHub issue labeled bug opened since the candidate, or a BUG row in nightly's TESTING.md that the
-# candidate's TESTING.md doesn't have, unless the row's part is a program the suite doesn't ship (OTHER_PROGRAMS).
+# candidate's TESTING.md doesn't have and whose Holds back column names the candidate's version (a row without one counts).
 # When it's clear, this dates the changelog in a commit on top of the candidate, tags it vX.Y.Z signed with the CI
 # key, moves stable there and merges stable into nightly.
 #   tools/promote_candidate.py [--dry-run]
@@ -58,23 +58,25 @@ def candidate_signer(tag):
     return m[1] if out.returncode == 0 and m else None
 
 
-# Parts of the register that are programs the suite doesn't ship: their bugs go out in that program's own releases, so
-# they don't hold a suite release back. Moonlight HTPC is the phone app, released from its own repo
-OTHER_PROGRAMS = {"moonlight-htpc"}
-
-
 def bug_ids(text):
+    return set(re.findall(r"(?m)^\| `(BUG-\d+)` \|", text))
+
+
+# Bug rows that hold this version back, read from the bug table's Holds back column
+def holding_back(text, version):
+    header = re.search(r"(?m)^\| Id \|.*\| Holds back \|.*$", text)
+    at = [c.strip() for c in header[0].strip(" |").split("|")].index("Holds back") if header else None
     ids = set()
-    for m in re.finditer(r"(?m)^\| `(BUG-\d+)` \|(.*)$", text):
-        part = m[2].split("|")[0].strip().strip("`")
-        if part not in OTHER_PROGRAMS:
+    for m in re.finditer(r"(?m)^\| `(BUG-\d+)` \|.*$", text):
+        cells = [c.strip() for c in m[0].strip(" |").split("|")]
+        if at is None or at >= len(cells) or cells[at] in ("", version):
             ids.add(m[1])
     return ids
 
 
-def new_testing_bugs(tag):
+def new_testing_bugs(tag, version):
     then = bug_ids(git("show", f"{tag}^{{commit}}:TESTING.md").stdout)
-    now = bug_ids(git("show", "origin/nightly:TESTING.md").stdout)
+    now = holding_back(git("show", "origin/nightly:TESTING.md").stdout, version)
     return sorted(now - then, key=lambda b: int(b.split("-")[1]))
 
 
@@ -150,7 +152,7 @@ def main():
     if time.time() - when < WAIT:
         print(f"{tag}: on Nightly for {(time.time() - when) / 3600:.0f} of 72 hours")
         return
-    bugs = [f"`{b}` in TESTING.md" for b in new_testing_bugs(tag)] + [f"#{i['number']} {i['title']}" for i in new_issue_bugs(when)]
+    bugs = [f"`{b}` in TESTING.md" for b in new_testing_bugs(tag, version)] + [f"#{i['number']} {i['title']}" for i in new_issue_bugs(when)]
     if bugs:
         report(
             f"Release candidate {tag} has bugs reported",

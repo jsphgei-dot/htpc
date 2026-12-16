@@ -499,8 +499,15 @@ class PromoteCandidate(unittest.TestCase):
     def test_finds_bug_rows_and_candidate_versions(self):
         p = self.promote
         self.assertEqual(p.bug_ids("| `BUG-7` | `azahar` | x |\n| `BUG-12` | y |\n| `BUG-9 ` |\nsee `BUG-8`\n"), {"BUG-7", "BUG-12"})
-        # a bug in the phone app goes out in the phone app's own release, so it doesn't hold the suite back
-        self.assertEqual(p.bug_ids("| `BUG-87` | `moonlight-htpc` | x |\n| `BUG-88` | `phone-screen` | y |\n"), {"BUG-88"})
+        table = (
+            "| Id | Part | Found in | Holds back | Found |\n|---|---|---|---|---|\n"
+            "| `BUG-87` | `moonlight-htpc` | 12.2-htpc4 | N/A | x |\n| `BUG-88` | `save-sync` | 0.6.0 | 0.6.0 | y |\n"
+            "| `BUG-90` | `installer` | 0.1.0 | 0.7.0 | z |\n| `BUG-91` | `rom-share` | 0.6.0 |  | w |\n"
+        )
+        self.assertEqual(p.holding_back(table, "0.6.0"), {"BUG-88", "BUG-91"})
+        self.assertEqual(p.holding_back(table, "0.7.0"), {"BUG-90", "BUG-91"})
+        # an older table without the column holds the release back with every new row
+        self.assertEqual(p.holding_back("| Id | Part |\n| `BUG-5` | `rom-share` |\n", "0.6.0"), {"BUG-5"})
         self.assertEqual(p.version_of("candidate/0.6.0-2"), (0, 6, 0, 2))
         self.assertIsNone(p.version_of("v0.6.0"))
         self.assertGreater(p.version_of("candidate/0.10.0-1"), p.version_of("candidate/0.9.3-4"))
