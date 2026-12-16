@@ -53,6 +53,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 
+* A game closed with Steam's **Exit game** now syncs its saves as soon as the emulator closes, instead of waiting for the next background sync.
 * The phone bottom screen showed only black on PCs with AMD graphics: the suite's Sunshine couldn't find the PC's video drivers and fell back to an encoder whose stream phones couldn't show. It now uses the PC's drivers.
 * Power saving now works in the PC's first minute after it starts. Before, the suite waited a minute before it knew how to switch.
 * On Linux, turning off **Use the phone** in the Steam panel stays off after a suite update. Before, an update turned it back on.
