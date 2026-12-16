@@ -338,6 +338,15 @@ namespace L3R3Quit
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool AttachThreadInput(uint attach, uint attachTo, bool join);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
         public static RAWINPUTDEVICE RawInputDevice(ushort page, ushort usage, IntPtr target)
         {
             var d = new RAWINPUTDEVICE();
@@ -402,20 +411,21 @@ namespace L3R3Quit
 
         private const uint GW_OWNER = 4;
         private const uint MONITOR_DEFAULTTONEAREST = 2;
+        private const uint MONITOR_DEFAULTTOPRIMARY = 1;
 
-        private static long Area(IntPtr hWnd)
+        private static long Rank(IntPtr hWnd)
         {
             RECT rect;
             if (!GetWindowRect(hWnd, out rect)) return 0;
-            return (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
+            long area = (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
+            return MainWindow.Rank(area, MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(IntPtr.Zero, MONITOR_DEFAULTTOPRIMARY));
         }
 
-        // The process's largest shown top level window on another screen, so a focused bottom screen window closes the
-        // emulator itself while a dialog or popup on the same screen as its app still closes alone
+        // The process's unowned window on another screen that ranks above the focused one, so a focused bottom screen
+        // window closes the emulator while a dialog over the game shares its screen and still closes alone
         private static IntPtr MainWindowOf(IntPtr focused, uint pid)
         {
             var others = new List<KeyValuePair<IntPtr, long>>();
-            if (GetWindow(focused, GW_OWNER) != IntPtr.Zero) return focused;
             IntPtr screen = MonitorFromWindow(focused, MONITOR_DEFAULTTONEAREST);
             EnumWindows(delegate (IntPtr hWnd, IntPtr lParam)
             {
@@ -423,10 +433,10 @@ namespace L3R3Quit
                 GetWindowThreadProcessId(hWnd, out windowPid);
                 if (windowPid == pid && hWnd != focused && IsWindowVisible(hWnd) && !IsIconic(hWnd) && GetWindow(hWnd, GW_OWNER) == IntPtr.Zero
                     && MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST) != screen)
-                    others.Add(new KeyValuePair<IntPtr, long>(hWnd, Area(hWnd)));
+                    others.Add(new KeyValuePair<IntPtr, long>(hWnd, Rank(hWnd)));
                 return true;
             }, IntPtr.Zero);
-            return MainWindow.Pick(focused, Area(focused), others);
+            return MainWindow.Pick(focused, Rank(focused), others);
         }
 
         // Alt+F4 on the focused window, or on its app's bigger window on another screen when the focus is on a second
@@ -446,6 +456,17 @@ namespace L3R3Quit
             try { owner = Process.GetProcessById((int)pid).ProcessName; } catch (Exception) { }
             IntPtr target = MainWindowOf(hWnd, pid);
             string which = target == hWnd ? "" : ", its main window since another of its windows had the focus";
+            if (target != hWnd)
+            {
+                // melonDS crashes when its main window closes while its bottom screen window has the focus
+                uint ignoredPid;
+                uint focusedThread = GetWindowThreadProcessId(hWnd, out ignoredPid);
+                uint ownThread = GetCurrentThreadId();
+                bool attached = AttachThreadInput(ownThread, focusedThread, true);
+                SetForegroundWindow(target);
+                if (attached) AttachThreadInput(ownThread, focusedThread, false);
+                Thread.Sleep(200);
+            }
             if (!PostMessage(target, WM_SYSCOMMAND, new IntPtr(SC_CLOSE), IntPtr.Zero))
                 return "close failed for " + owner + " (error " + Marshal.GetLastWin32Error() + ")";
             return "closed " + owner + " (" + className + which + ")";

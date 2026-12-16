@@ -31,6 +31,10 @@ The kernel setting `tsc=nowatchdog` keeps the cores aligned. Set it with `sudo r
 
 With Tailscale on and the share not answering, the kernel waits on the share's close work, freezing fails after 20 s and the laptop wakes straight back up (`BUG-50`). Turning Tailscale off before sleeping avoids it.
 
+### Cemu crashes while loading when Windows has no sound output (Windows)
+
+Cemu 2.6 closes with code 0xC0000409 while loading a game when the Windows session has no sound device, right after its log says "can't initialize tv audio: failed to find selected device" (`BUG-99`). It showed up in an RDP session with sound turned off. Connect with sound on, or plug in an output, and the game loads.
+
 ## Lessons
 
 ### Another PC's shortcut took over the kiosk on the laptop (Linux)

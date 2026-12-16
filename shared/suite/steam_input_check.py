@@ -732,7 +732,9 @@ def test(query, delay=0.0, play=15.0, during=None):
             closed = close_like_l3r3(pid) if pid else 0
             print(f"--- test closed {closed} window(s) of PID {pid} the way L3 + R3 does", flush=True)
     closed_at = time.monotonic()
-    ok, pos = wait_for(PLAY_LOG, pos, r"=== finished", 120, lines)
+    ok = any("=== finished" in line for line in lines)
+    if not ok:
+        ok, pos = wait_for(PLAY_LOG, pos, r"=== finished", 120, lines)
     ended = None
     while time.monotonic() - closed_at < 60:
         if any(

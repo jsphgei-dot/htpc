@@ -2587,6 +2587,26 @@ class WindowsComponents(unittest.TestCase):
             touch(tmp / "files" / c.spec.stamp[0] / "A.cs", "two")
             self.assertEqual(core.Task.outdated([c]), {"l3r3-quit"})
 
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_l3r3_close_picks_the_game_window_on_same_size_screens(self):
+        source = (HERE.parent.parent / "linux/bin/l3r3-quit.py").read_text()
+        script = re.search(r'CLOSE_APP_SCRIPT = """(.*?)"""', source, re.S).group(1)
+        fake = (
+            "const closed = [];\n"
+            "function win(name, output, wantsInput) {\n"
+            "  return { name: name, pid: 7, output: output, wantsInput: wantsInput, normalWindow: true, minimized: false,\n"
+            "    transient: false, frameGeometry: { width: 1280, height: 800 }, closeWindow: function () { closed.push(name); } };\n"
+            "}\n"
+            "const game = win('game', 'tv', true);\n"
+            "const bottom = win('bottom', 'panel', false);\n"
+            "const workspace = { activeWindow: ACTIVE, windowList: function () { return [game, bottom]; } };\n"
+        )
+        for active in ("bottom", "game"):
+            run = subprocess.run(
+                ["node", "-e", fake.replace("ACTIVE", active) + script + "\nconsole.log(closed.join());"], capture_output=True, text=True
+            )
+            self.assertEqual(run.stdout.strip(), "game", run.stderr)
+
     def test_untouched_configs_follow_the_shipped_copy(self):
         core = self.load_as("win32")
         tmp = Path(tempfile.mkdtemp())

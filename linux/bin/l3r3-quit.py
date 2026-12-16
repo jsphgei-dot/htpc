@@ -41,11 +41,11 @@ CLOSE_APP_SCRIPT = """
         callDBus("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", "Window Close");
         return;
     }
-    const area = function (w) { return w.frameGeometry.width * w.frameGeometry.height; };
+    const rank = function (w) { return (w.wantsInput ? 1e12 : 0) + w.frameGeometry.width * w.frameGeometry.height; };
     let target = active;
     if (!active.transient) {
         for (const w of workspace.windowList()) {
-            if (w !== active && w.pid === active.pid && w.normalWindow && !w.minimized && w.output !== active.output && area(w) > area(target)) {
+            if (w !== active && w.pid === active.pid && w.normalWindow && !w.minimized && w.output !== active.output && rank(w) > rank(target)) {
                 target = w;
             }
         }

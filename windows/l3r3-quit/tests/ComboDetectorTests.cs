@@ -45,6 +45,10 @@ internal static class ComboDetectorTests
         Check(MainWindow.Pick(main, 100, new List<KeyValuePair<IntPtr, long>>()) == main, "a lone window closes itself");
         var tie = new List<KeyValuePair<IntPtr, long>> { new KeyValuePair<IntPtr, long>(bottom, 100) };
         Check(MainWindow.Pick(main, 100, tie) == main, "the focused window wins a tie");
+        var sameSize = new List<KeyValuePair<IntPtr, long>> { new KeyValuePair<IntPtr, long>(main, MainWindow.Rank(1280L * 800, true)) };
+        Check(MainWindow.Pick(bottom, MainWindow.Rank(1280L * 800, false), sameSize) == main, "on same size screens the main screen window closes");
+        var smallTv = new List<KeyValuePair<IntPtr, long>> { new KeyValuePair<IntPtr, long>(main, MainWindow.Rank(1280L * 720, true)) };
+        Check(MainWindow.Pick(bottom, MainWindow.Rank(1920L * 1080, false), smallTv) == main, "the main screen window closes even when smaller");
 
         Console.WriteLine(failures == 0 ? "all tests passed" : failures + " test(s) failed");
         return failures == 0 ? 0 : 1;
