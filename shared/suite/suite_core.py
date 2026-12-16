@@ -2578,6 +2578,8 @@ def check_share_sign_in(server, share, user, password):
                 (name, wintypes.LPWSTR) for name in ("local_name", "remote_name", "comment", "provider")
             ]
 
+        if not smb_open(server):
+            raise SuiteError(NO_SERVER)
         remote = f"\\\\{server}\\{share}"
         resource = NetResource(type=1, remote_name=remote)
         mpr = ctypes.WinDLL("mpr")
@@ -2587,7 +2589,7 @@ def check_share_sign_in(server, share, user, password):
         elif error in (86, 1272, 1326):
             raise SuiteError(SIGN_IN_REFUSED)
         elif error == 67:
-            raise SuiteError(NO_SHARE if smb_open(server) else NO_SERVER)
+            raise SuiteError(NO_SHARE)
         elif error in (53, 1231):
             raise SuiteError(NO_SERVER)
         return
