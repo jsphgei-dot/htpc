@@ -3209,6 +3209,67 @@ class WhereThingsAre(unittest.TestCase):
         self.assertIn("Version 0.5.1", window.text.toPlainText())
         self.assertNotIn("# Changelog", window.text.toPlainText())
         window.close()
+
+    def test_abxy_held_needs_all_four_on_one_pad(self):
+        import types
+
+        import suite_gui
+
+        patcher = mock.patch.object(suite_gui.core, "WINDOWS", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        pads = suite_gui.PadPresses.__new__(suite_gui.PadPresses)
+        pads.evdev = types.SimpleNamespace(ecodes=types.SimpleNamespace(BTN_SOUTH=304, BTN_EAST=305, BTN_NORTH=307, BTN_WEST=308))
+        one, other = mock.Mock(), mock.Mock()
+        one.active_keys.return_value = [304, 305]
+        other.active_keys.return_value = [307, 308]
+        pads.devices = [one, other]
+        self.assertFalse(pads.abxy_held())
+        other.active_keys.return_value = [304, 305, 307, 308, 310]
+        self.assertTrue(pads.abxy_held())
+
+    @unittest.skipUnless(importlib.util.find_spec("segno"), "needs segno")
+    def test_holding_abxy_hides_the_pairing_code_and_brings_it_back(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        core = suite_gui.core
+        with (
+            mock.patch.object(suite_gui, "PadPresses") as pads,
+            mock.patch.object(core, "new_pair_pin", return_value=None),
+            mock.patch.object(core, "phone_pair_link", return_value="https://example.invalid/pair/"),
+            mock.patch.object(core, "other_sunshine", return_value=False),
+            mock.patch.object(suite_gui.time, "monotonic") as clock,
+        ):
+            pads.return_value.found.return_value = True
+            code = suite_gui.PairCode()
+            code.show()
+            held = pads.return_value.abxy_held
+
+            def hold(at, down=True):
+                held.return_value = down
+                clock.return_value = at
+                code.poll_hold()
+
+            hold(100)
+            hold(103)
+            self.assertTrue(code.isVisible())
+            self.assertAlmostEqual(code.meter.progress, 0.75)
+            hold(104)
+            self.assertFalse(code.isVisible())
+            hold(110)
+            self.assertFalse(code.isVisible())
+            self.assertFalse(code.corner.isVisible())
+            hold(111, down=False)
+            hold(120)
+            hold(122)
+            self.assertTrue(code.corner.isVisible())
+            hold(124)
+            self.assertTrue(code.isVisible())
+            self.assertFalse(code.corner.isVisible())
+            code.close()
+
         with mock.patch.object(suite_gui.Changelog, "FILE", HERE / "no-such-changelog.md"):
             window = suite_gui.Changelog(None)
         self.assertIn("isn't on this PC", window.text.toPlainText())

@@ -80,6 +80,10 @@ SERVICES = ("l3r3-quit.service", "htpc-motion.service", "ds-phone-screen.service
 GAME_CHECK_MS = 2000
 BANNER_MS = 30000
 XINPUT_X = 0x4000
+# A B X and Y in the XInput button mask
+XINPUT_ABXY = 0xF000
+# Holding A B X and Y this long hides the pairing code or brings it back
+PAIR_HOLD_SECONDS = 4
 
 
 # Reads the controllers directly since the banner never has the focus, through evdev on Linux and XInput on Windows
@@ -144,6 +148,20 @@ class PadPresses:
             except OSError:
                 self.devices.remove(dev)
         return hit
+
+    # True while one controller holds A B X and Y together
+    def abxy_held(self):
+        if core.WINDOWS:
+            return any((self.read_slot(n) or 0) & XINPUT_ABXY == XINPUT_ABXY for n in self.buttons)
+        ecodes = self.evdev.ecodes
+        abxy = {ecodes.BTN_SOUTH, ecodes.BTN_EAST, ecodes.BTN_NORTH, ecodes.BTN_WEST}
+        for dev in list(self.devices):
+            try:
+                if abxy <= set(dev.active_keys()):
+                    return True
+            except OSError:
+                self.devices.remove(dev)
+        return False
 
     def close(self):
         for dev in self.devices:
@@ -227,9 +245,36 @@ class Banner(QWidget):
         super().closeEvent(event)
 
 
+# A ring that fills clockwise as a held button combo nears its goal
+class HoldMeter(QWidget):
+    def __init__(self, parent=None):
+        flags = Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+        super().__init__(parent, Qt.WindowType.Widget if parent else flags | Qt.WindowType.X11BypassWindowManagerHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFixedSize(36, 36)
+        self.progress = 0.0
+
+    def set_progress(self, progress):
+        if progress != self.progress:
+            self.progress = progress
+            self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.rect(), QColor("#102030"))
+        ring = self.rect().adjusted(5, 5, -5, -5)
+        painter.setPen(QPen(QColor("#90a4ae"), 4))
+        painter.drawEllipse(ring)
+        if self.progress > 0:
+            painter.setPen(QPen(QColor("#ffc107"), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawArc(ring, 90 * 16, -round(self.progress * 360 * 16))
+
+
 # The pairing QR code shown on the TV when a DS or 3DS game starts streaming its bottom screen. Like the banner it
 # never takes the focus. Scanning it with the phone's camera opens Moonlight HTPC, which pairs with the code's PIN while
 # this window enters the same PIN in Sunshine. It closes once a phone connects, after PAIR_CODE_WAIT, or on a click
+# Holding A B X and Y for PAIR_HOLD_SECONDS hides it and holding them again brings it back
 class PairCode(QWidget):
     status = Signal(str)
 
@@ -264,6 +309,20 @@ class PairCode(QWidget):
         )
         text.setFont(QFont(text.font().family(), 11))
         layout.addWidget(text)
+        self.pads = PadPresses()
+        if self.pads.found():
+            layout.setContentsMargins(18, 14, 18, 56)
+            hold = QLabel(f"Hold A, B, X and Y for {PAIR_HOLD_SECONDS} seconds to hide this. Hold them again to bring it back.")
+            hold.setObjectName("hint")
+            hold.setFont(QFont(hold.font().family(), 10))
+            layout.addWidget(hold)
+            self.meter = HoldMeter(self)
+            self.corner = HoldMeter()
+            self.hold_start = None
+            self.hold_done = False
+            poll = QTimer(self)
+            poll.timeout.connect(self.poll_hold)
+            poll.start(50)
         self.hint = QLabel("Waiting for the phone")
         self.hint.setObjectName("hint")
         self.hint.setWordWrap(True)
@@ -287,6 +346,26 @@ class PairCode(QWidget):
         self.adjustSize()
         screen = QApplication.primaryScreen().geometry()
         self.move(screen.x() + screen.width() - self.width() - 30, screen.y() + 30)
+        if self.pads.found():
+            self.meter.move(10, self.height() - self.meter.height() - 10)
+
+    # The ring on the code shows the hold while it is up and the corner ring stands in for it while it is hidden
+    def poll_hold(self):
+        if not self.pads.abxy_held():
+            self.hold_start, self.hold_done = None, False
+            progress = 0.0
+        elif self.hold_done:
+            progress = 0.0
+        else:
+            self.hold_start = self.hold_start or time.monotonic()
+            progress = min(1.0, (time.monotonic() - self.hold_start) / PAIR_HOLD_SECONDS)
+        if progress >= 1:
+            self.hold_done, progress = True, 0.0
+            self.setVisible(not self.isVisible())
+        self.meter.set_progress(progress)
+        self.corner.set_progress(progress)
+        self.corner.move(self.mapToGlobal(self.meter.pos()))
+        self.corner.setVisible(not self.isVisible() and progress > 0)
 
     # A phone already paired never asks, so this just ends when the code closes
     # A pairing the phone started the usual way, with Moonlight's own PIN, fails with this one, so keep answering
@@ -315,6 +394,12 @@ class PairCode(QWidget):
 
     def mousePressEvent(self, _event):
         self.close()
+
+    def closeEvent(self, event):
+        self.pads.close()
+        if hasattr(self, "corner"):
+            self.corner.close()
+        super().closeEvent(event)
 
 
 def pair_code_main():
