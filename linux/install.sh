@@ -53,6 +53,9 @@ Usage: $0 [options]
                     turn on the shared ROM folder for this share and ask
                     for its user name and password
   --sgdb-key KEY    save a SteamGridDB API key for the Steam game art
+                    A first install with none of these options turns on the
+                    parts in ~/.config/htpc-suite/provision.toml, with the
+                    details there and in credentials.toml
                     distrobox and VNC password it needs
   --kiosk DIR       take the YouTube TV kiosk from this checkout instead of
                     ../youtube-tv-kiosk or the latest GitHub release
@@ -650,6 +653,12 @@ install_suite() {
         say "Turning off $disable"
         suite --disable "$disable" "${confirmed[@]}" || failed=1
     fi
+    local provisioned=0
+    if [ "$first" = 1 ] && [ -z "$enable$rom_share" ] && [ "$all" = 0 ] && [ -e "$HOME/.config/htpc-suite/provision.toml" ]; then
+        say "Setting up from the profile in ~/.config/htpc-suite/provision.toml"
+        suite --provision "${confirmed[@]}" || failed=1
+        provisioned=1
+    fi
 
     if [ "$kargs" = 1 ]; then
         say "Adding kernel arguments"
@@ -682,7 +691,7 @@ install_suite() {
     case "$python" in "$RUNTIMES"/*) prune_runtimes "${python%/bin/python3}" ;; esac
     if [ "$failed" = 1 ]; then
         warn "some parts could not be changed, see above"
-    elif [ "$first" = 1 ] && [ -z "$enable$rom_share" ] && [ "$all" = 0 ]; then
+    elif [ "$first" = 1 ] && [ -z "$enable$rom_share" ] && [ "$all" = 0 ] && [ "$provisioned" = 0 ]; then
         say "Done. Everything starts off, so open HTPC Suite or run $0 --list to choose what to turn on"
     else
         say "Done. Your on and off choices were kept"

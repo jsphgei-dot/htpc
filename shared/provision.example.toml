@@ -1,0 +1,25 @@
+# Example setup profile. Copy it to ~/.config/htpc-suite/provision.toml (on Windows
+# %USERPROFILE%\.config\htpc-suite\provision.toml) and fill in your own values. Keep it out
+# of the repo. A first install with no part options turns these parts on in this order, and
+# htpc-suite --provision does the same at any time. Parts that are already on are left alone.
+channel = "stable"
+parts = [
+    "rom-share",
+    "rom-links",
+    "steam-games",
+    "l3r3-quit",
+]
+
+# Details for a part go in a table named after it, with the names from the part's setup box
+[rom-share]
+server = "mynas"
+share = "ROMs"
+username = "redacted"
+
+# Passwords and keys go in credentials.toml in the same folder, in the same tables, for example
+#   [rom-share]
+#   password = "..."
+#   [steam-games]
+#   sgdb_key = "..."
+# Only your user may read it (chmod 600 on Linux, an owner only ACL on Windows), or the
+# suite refuses to use it.

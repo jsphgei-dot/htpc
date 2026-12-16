@@ -129,6 +129,36 @@ def cli_switch(keys, enable, params_stdin, confirmed):
     return 1 if failed else 0
 
 
+def cli_provision(confirmed):
+    try:
+        channel, steps = core.provision_plan()
+        if channel:
+            core.set_update_channel(channel)
+            print(f"Update channel: {channel.capitalize()}")
+    except (core.SuiteError, OSError, ValueError) as e:
+        print(f"Couldn't read the setup profile: {e}", file=sys.stderr)
+        return 1
+    failed = False
+    states = core.all_states()
+    for c, params in steps:
+        if states[c.key]:
+            print(f"{c.name} {'is already installed' if c.program else 'is already on'}")
+            continue
+        if not allowed(c, "enable", confirmed):
+            continue
+        try:
+            first = core.needed_first(c)
+            if first:
+                core.set_state(first, True)
+                print(f"{first.name} is on")
+            core.set_state(c, True, params, False)
+            print(f"{c.name} {'is installed' if c.program else 'is on'}")
+        except (core.SuiteError, OSError) as e:
+            print(f"Couldn't change {c.name}: {e}", file=sys.stderr)
+            failed = True
+    return 1 if failed else 0
+
+
 def keys_arg(value):
     return [k for k in value.split(",") if k]
 
@@ -156,6 +186,11 @@ def main():
         "--channel", nargs="?", const="", choices=["", *core.CHANNELS], help="show the update channel, or set it to stable or nightly"
     )
     parser.add_argument("--confirmed", action="store_true", help="allow changes to programs and files that were on this PC before HTPC Suite")
+    parser.add_argument(
+        "--provision",
+        action="store_true",
+        help="turn on the parts in ~/.config/htpc-suite/provision.toml with the details there and in credentials.toml",
+    )
     parser.add_argument("--params-stdin", action="store_true", help="read details like the share's user name and password as JSON from stdin")
     parser.add_argument("--refresh-files", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--repoint-steam", action="store_true", help=argparse.SUPPRESS)
@@ -204,6 +239,8 @@ def main():
         for p in problems:
             print(f"Couldn't undo the change to {p}", file=sys.stderr)
         return 1 if problems else 0
+    if args.provision:
+        return cli_provision(args.confirmed)
     if args.list:
         cli_list()
         return 0

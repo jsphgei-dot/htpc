@@ -2691,6 +2691,51 @@ def save_secret(path, text):
         f.write(text.strip() + "\n")
 
 
+# A setup profile kept outside the public repo, so a new PC needs nothing typed in
+PROVISION = CONFIG / "provision.toml"
+CREDENTIALS = CONFIG / "credentials.toml"
+# shortcut: icacls prints these names in the PC's language, so a non English Windows passes unchecked
+OPEN_TO_OTHERS = ("Everyone", "BUILTIN\\Users", "Authenticated Users")
+
+
+# Refuses a credential file that other users of the PC can read
+def check_private(path):
+    if WINDOWS:
+        listing = subprocess.run(["icacls", str(path)], capture_output=True, text=True, timeout=10).stdout
+        if any(name in listing for name in OPEN_TO_OTHERS):
+            fix = f'icacls "{path}" /inheritance:r /grant:r "{getpass.getuser()}:F"'
+            raise SuiteError(f"Other users of this PC can read {path}. Run {fix} and try again")
+    elif path.stat().st_mode & 0o077:
+        raise SuiteError(f"Other users of this PC can read {path}. Run chmod 600 {path} and try again")
+
+
+# The update channel and the parts a profile turns on in its order, each with its details from both files
+def provision_plan(profile=PROVISION, credentials=CREDENTIALS):
+    import tomllib
+
+    plan = tomllib.loads(profile.read_text(encoding="utf-8"))
+    private = {}
+    if credentials.exists():
+        check_private(credentials)
+        private = tomllib.loads(credentials.read_text(encoding="utf-8"))
+    keys = plan.get("parts", [])
+    for source, tables in ((profile, set(plan) - {"channel", "parts"}), (credentials, set(private))):
+        stray = sorted(tables - set(keys))
+        if stray:
+            raise SuiteError(f"{source} has details for {', '.join(stray)}, which isn't in the profile's parts list")
+    steps = []
+    for key in keys:
+        c = BY_KEY.get(key)
+        if not c:
+            raise SuiteError(f"{profile} names {key}, which isn't a part on this platform")
+        params = {**plan.get(key, {}), **private.get(key, {})}
+        unknown = sorted(set(params) - {p.name for p in c.spec.params})
+        if unknown:
+            raise SuiteError(f"{c.name} has no detail called {', '.join(unknown)}")
+        steps.append((c, params))
+    return plan.get("channel"), steps
+
+
 class SteamGames(Kind):
     @staticmethod
     def state(c):

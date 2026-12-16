@@ -21,6 +21,8 @@ linux/build-installer.sh                  # build dist/htpc-suite-setup.run, the
 linux/dev-gui.sh                          # open the window from this checkout, Ctrl+C closes it and brings the tray app back
 ```
 
+**A setup profile skips the typing.** Put the parts to turn on and their details in `~/.config/htpc-suite/provision.toml`, and the share password and SteamGridDB key in `credentials.toml` beside it, readable only by you (`chmod 600`). A first install with no part options then turns those parts on by itself, and `htpc-suite --provision` does the same later. Both files stay outside the repo and survive an uninstall. `shared/provision.example.toml` shows the format.
+
 `build-installer.sh` packs the suite, the YouTube TV kiosk from its checkout next to this repo (so unreleased kiosk fixes ship) and uBlock Origin from the kiosk's latest release into one self extracting file. Opened with no options it installs the suite and opens the HTPC Suite window; any `install.sh` option passes through, like `./htpc-suite-setup.run --uninstall`. Started by a double click, it opens a terminal for the password prompt.
 
 Run it as your normal user. It asks for sudo for the system files, and paths are rewritten for whoever runs it. Options combine, and a rerun with new options keeps every earlier choice.

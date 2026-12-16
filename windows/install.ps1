@@ -554,13 +554,19 @@ function Install-Suite {
         Say "Turning off $Disable"
         Invoke-Suite --disable $Disable
     }
+    $profilePath = Join-Path $env:USERPROFILE '.config\htpc-suite\provision.toml'
+    $provisioned = $first -and -not ($Enable -or $All -or $RomShare) -and (Test-Path -LiteralPath $profilePath)
+    if ($provisioned) {
+        Say "Setting up from the profile in $profilePath"
+        Invoke-Suite --provision
+    }
 
     if (Stop-TrayApp) { Say 'Restarting the running tray app' }
     Start-TrayApp
     if ($script:Failed) {
         Write-Warning 'Some parts could not be changed, see above'
         exit 1
-    } elseif ($first -and -not ($Enable -or $All -or $RomShare)) {
+    } elseif ($first -and -not ($Enable -or $All -or $RomShare -or $provisioned)) {
         Say 'Done. Everything starts off, so open HTPC Suite from the Start menu or run this with -List to choose what to turn on'
     } else {
         Say 'Done. Your on and off choices were kept'

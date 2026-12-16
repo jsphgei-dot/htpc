@@ -14,6 +14,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Open Sunshine page** on the Phone bottom screen row opens the suite's Sunshine signed in, for its settings and paired phones.
 * **A WiFi network for the phone.** While a downloaded DS, 3DS or Wii U game shows its bottom screen on the phone, the PC runs its own WiFi network for it, so the stream no longer goes through the router, which made the video stall while you touched the screen. Moonlight HTPC joins it when you select the PC. Turn it off with **Use a WiFi network for the phone**, and pair the phone again after turning it on.
 * **Phone bottom screen on Windows.** On a PC with a second screen, a DS, 3DS or Wii U game streams the bottom screen from that screen to Moonlight HTPC on the phone, touch included, with the same QR code to pair and **Open Sunshine page**. Both screens on the phone and the phone's motion are still Linux only.
+* **Set up a PC from a profile.** List the parts to turn on and their details in `provision.toml`, with the passwords in a `credentials.toml` only you can read, and a first install sets the PC up with nothing typed in. `htpc-suite --provision` runs it later too.
 
 ### Changed
 

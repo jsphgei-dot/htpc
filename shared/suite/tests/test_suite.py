@@ -437,6 +437,41 @@ appid = 2
         self.assertEqual(apply.call_args.kwargs["only"], {steam_games.local_id(new["appid"])})
 
 
+class Provision(unittest.TestCase):
+    def test_profile_and_credentials_combine_and_typos_or_open_files_are_refused(self):
+        import suite_core
+
+        with tempfile.TemporaryDirectory() as tmp:
+            profile, credentials = Path(tmp) / "provision.toml", Path(tmp) / "credentials.toml"
+            profile.write_text(
+                'channel = "nightly"\nparts = ["rom-share", "steam-games"]\n[rom-share]\nserver = "mynas"\nshare = "ROMs"\nusername = "redacted"\n'
+            )
+            credentials.write_text('[rom-share]\npassword = "hunter2"\n[steam-games]\nsgdb_key = "abc"\n')
+            credentials.chmod(0o600)
+            with mock.patch.object(suite_core, "WINDOWS", False):
+                channel, steps = suite_core.provision_plan(profile, credentials)
+                self.assertEqual(channel, "nightly")
+                self.assertEqual([c.key for c, _ in steps], ["rom-share", "steam-games"])
+                self.assertEqual(steps[0][1], {"server": "mynas", "share": "ROMs", "username": "redacted", "password": "hunter2"})
+                self.assertEqual(steps[1][1], {"sgdb_key": "abc"})
+
+                credentials.chmod(0o644)
+                with self.assertRaisesRegex(suite_core.SuiteError, "chmod 600"):
+                    suite_core.provision_plan(profile, credentials)
+                credentials.chmod(0o600)
+
+                profile.write_text('parts = ["rom-share"]\n[rom-share]\nservr = "mynas"\n')
+                with self.assertRaisesRegex(suite_core.SuiteError, "steam-games, which isn't in"):
+                    suite_core.provision_plan(profile, credentials)
+                credentials.unlink()
+                with self.assertRaisesRegex(suite_core.SuiteError, "no detail called servr"):
+                    suite_core.provision_plan(profile, credentials)
+
+                profile.write_text('parts = ["no-such-part"]\n')
+                with self.assertRaisesRegex(suite_core.SuiteError, "no-such-part, which isn't a part"):
+                    suite_core.provision_plan(profile, credentials)
+
+
 class ShareHost(unittest.TestCase):
     def test_tailscale_name_wins_over_a_router_that_answers_every_name(self):
         import suite_core
