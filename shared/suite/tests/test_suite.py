@@ -530,6 +530,19 @@ class PhoneScreen(unittest.TestCase):
             mock.patch.object(suite_core, "RELEASE_PINS", self.tmp / "share/release-pins"),
             mock.patch.object(suite_core, "FLATPAK_SUNSHINE", self.tmp / "flatpak/sunshine"),
         ]
+        import phone_hotspot
+
+        self.hotspot = phone_hotspot
+        settings = self.tmp / "home/.config/htpc-suite/phone-screen"
+        # The real PC may have the hotspot set up, and its settings must never be read or written by a test
+        self.patches += [
+            mock.patch.object(phone_hotspot, "SETTINGS", settings / "hotspot.json"),
+            mock.patch.object(phone_hotspot, "OFF", settings / "hotspot-off"),
+            mock.patch.object(phone_hotspot, "BEFORE", settings / "hotspot-before.json"),
+            mock.patch.object(phone_hotspot, "ready", return_value=False),
+            mock.patch.object(suite_core, "PHONE_SETTINGS", settings),
+            mock.patch.object(suite_core, "PHONE_OFF", settings / "off"),
+        ]
         for p in self.patches:
             p.start()
         touch(self.tmp / "share/release-pins", "# pins\nazahar 2127.1.1-htpc2\nsunshine 2026.914.1-htpc1\n")
@@ -593,6 +606,118 @@ class PhoneScreen(unittest.TestCase):
         self.assertRegex(self.core.new_pair_pin(), r"^\d{4}$")
         with mock.patch.object(self.core, "phone_addresses", return_value=[]), self.assertRaises(self.core.SuiteError):
             self.core.phone_pair_link("0427")
+
+    def test_the_pairing_code_hands_over_the_phone_hotspot_once_it_is_set_up(self):
+        import urllib.parse
+
+        with (
+            mock.patch.object(self.core, "phone_addresses", return_value=["192.168.1.65"]),
+            mock.patch.object(self.core, "sunshine_cert_sha256", return_value="ab" * 32),
+        ):
+            # not set up yet: nothing about the hotspot
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.core.phone_pair_link("0427")).fragment)
+            self.assertNotIn("w", query)
+            with mock.patch.object(self.hotspot, "ready", return_value=True):
+                first = urllib.parse.parse_qs(urllib.parse.urlparse(self.core.phone_pair_link("0427")).fragment)
+                again = urllib.parse.parse_qs(urllib.parse.urlparse(self.core.phone_pair_link("1234")).fragment)
+                self.hotspot.OFF.touch()
+                off = urllib.parse.parse_qs(urllib.parse.urlparse(self.core.phone_pair_link("0427")).fragment)
+        self.assertTrue(first["w"][0].startswith("HTPC "))
+        self.assertGreaterEqual(len(first["k"][0]), 8)
+        self.assertEqual(first["h"], [self.hotspot.ADDRESS])
+        # the name and password are made once and kept, so a phone paired earlier still finds the network
+        self.assertEqual((first["w"], first["k"]), (again["w"], again["k"]))
+        self.assertNotIn("w", off)
+
+    def test_the_hotspot_shares_the_home_connections_channel(self):
+        iw = (
+            "phy#0\n\tInterface htpcap0\n\t\ttype AP\n\t\tchannel 11 (2462 MHz), width: 20 MHz\n"
+            "\tInterface wlp4s0\n\t\ttype managed\n\t\tchannel 44 (5220 MHz), width: 80 MHz, center1: 5210 MHz\n"
+        )
+        with mock.patch.object(self.hotspot.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, iw, "")):
+            self.assertEqual(self.hotspot.home_channel(), ("a", 44))
+        with mock.patch.object(
+            self.hotspot.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "phy#0\n\tInterface wlp4s0\n\t\ttype managed\n", "")
+        ):
+            self.assertEqual(self.hotspot.home_channel(), ("bg", 6))
+
+    def test_the_hotspot_waits_for_a_download_in_progress(self):
+        import rom_stream
+
+        status = self.tmp / "rom-stream-status.json"
+        with mock.patch.object(rom_stream, "STATUS", status):
+            self.assertFalse(self.hotspot.downloading())
+            status.write_text(json.dumps({"games": [{"game": "a.3ds", "copying": True}], "time": time.time()}))
+            self.assertTrue(self.hotspot.downloading())
+            # a cache that stopped long ago holds nothing up
+            status.write_text(json.dumps({"games": [{"game": "a.3ds", "copying": True}], "time": time.time() - 600}))
+            self.assertFalse(self.hotspot.downloading())
+            status.write_text(json.dumps({"games": [{"game": "a.3ds", "copying": False}], "time": time.time()}))
+            self.assertFalse(self.hotspot.downloading())
+
+    @unittest.skipIf(sys.platform == "win32", "the NetworkManager hotspot is Linux only")
+    def test_the_linux_hotspot_is_the_suites_own_networkmanager_connection(self):
+        calls = []
+
+        def nmcli(*args, timeout=30):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with mock.patch.object(self.hotspot, "ap_interface", return_value=None):
+            self.assertIn("isn't set up", self.hotspot.start())
+        with (
+            mock.patch.object(self.hotspot, "ap_interface", return_value="htpcap0"),
+            mock.patch.object(self.hotspot, "home_channel", return_value=("a", 44)),
+            mock.patch.object(self.hotspot, "nmcli", side_effect=nmcli),
+        ):
+            self.assertIsNone(self.hotspot.start())
+            self.hotspot.stop()
+        add = next(c for c in calls if c[:2] == ("connection", "add"))
+        pairs = dict(zip(add[2::2], add[3::2]))
+        self.assertEqual(pairs["ifname"], "htpcap0")
+        self.assertEqual((pairs["mode"], pairs["802-11-wireless.band"], pairs["802-11-wireless.channel"]), ("ap", "a", "44"))
+        self.assertEqual((pairs["ipv4.method"], pairs["connection.zone"], pairs["autoconnect"]), ("shared", "htpc-phone", "no"))
+        self.assertEqual(pairs["wifi-sec.psk"], self.hotspot.details()["password"])
+        self.assertEqual(calls[-1], ("connection", "down", self.hotspot.CONNECTION))
+
+    def test_the_hotspot_starts_after_the_download_and_stops_with_the_game(self):
+        stop = threading.Event()
+        events = []
+        downloads = iter([True, False])
+        with (
+            mock.patch.object(self.hotspot, "ready", return_value=True),
+            mock.patch.object(self.hotspot, "downloading", side_effect=lambda: next(downloads)),
+            mock.patch.object(self.hotspot, "start", side_effect=lambda: events.append("start")),
+            mock.patch.object(self.hotspot, "stop", side_effect=lambda: events.append("stop")),
+            mock.patch.object(stop, "wait", side_effect=lambda t=None: events.append("wait") and False),
+        ):
+            self.hotspot.run_for_game(stop, note=lambda line: None)
+        self.assertEqual(events, ["wait", "start", "wait", "stop"])
+        # turned off: nothing starts
+        with mock.patch.object(self.hotspot, "ready", return_value=True), mock.patch.object(self.hotspot, "start") as start:
+            self.hotspot.OFF.parent.mkdir(parents=True, exist_ok=True)
+            self.hotspot.OFF.touch()
+            self.hotspot.run_for_game(stop, note=lambda line: None)
+        start.assert_not_called()
+
+    def test_the_windows_mobile_hotspot_gets_the_owners_settings_back(self):
+        calls = []
+        state = {"on": True, "ssid": "Owner phone", "password": "owner-secret"}
+
+        def windows(action, ssid="", password="", on=False):
+            calls.append((action, ssid, password, on))
+            return ({**state, "status": "Success"}, None)
+
+        with mock.patch.object(self.hotspot, "_windows", side_effect=windows):
+            self.assertIsNone(self.hotspot._windows_start())
+            mine = self.hotspot.details()
+            # a second game doesn't save the suite's own settings as the owner's
+            state.update(ssid=mine["ssid"], password=mine["password"])
+            self.assertIsNone(self.hotspot._windows_start())
+            self.assertIsNone(self.hotspot._windows_stop())
+        self.assertEqual(calls[1], ("start", mine["ssid"], mine["password"], False))
+        self.assertEqual(calls[-1], ("stop", "Owner phone", "owner-secret", True))
+        self.assertFalse(self.hotspot.BEFORE.exists())
 
     def phone_settings(self):
         settings = self.tmp / "home/.config/htpc-suite/phone-screen"

@@ -194,7 +194,13 @@ def phone_stream(exe, rect, stop, session):
     session.note(f"Sunshine (PID {sun.pid}) streams {name} {width}x{height} to the phone")
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     code = subprocess.Popen([str(pythonw if pythonw.exists() else sys.executable), str(Path(__file__).with_name("htpc_suite.py")), "--pair-code"])
+    # The PC's own WiFi network for the phone (the Mobile hotspot), up once the game's download is done and down with the game
+    import phone_hotspot
+
+    hotspot = threading.Thread(target=guarded, args=(phone_hotspot.run_for_game, session, stop, session.note), daemon=True)
+    hotspot.start()
     stop.wait()
+    hotspot.join(60)
     if code.poll() is None:
         code.terminate()
     core.stop_sunshine(sun)

@@ -16,9 +16,9 @@ USER_UNITS=$HOME/.config/systemd/user
 AUTOSTART=$HOME/.config/autostart
 SYSTEM_UNITS=(usb-wake.service)
 SWITCHABLE_UNITS=(usb-wake.service)
-UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
+UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules 70-htpc-phone-hotspot.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer htpc-stream.service)
-SUITE_PY=(htpc_suite.py bezels.py power_saving.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py steam_update.py)
+SUITE_PY=(htpc_suite.py bezels.py power_saving.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py steam_update.py phone_hotspot.py)
 declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py [htpc-save-sync]=save_sync.py [htpc-rom-stream]=rom_stream.py [htpc-suite-update]=steam_update.py)
 BACKUP=.htpc-suite.bak
 KIOSK_REPO=jsphgei-dot/youtube-tv-kiosk
@@ -485,7 +485,7 @@ install_system_files() {
     for rule in "${UDEV_RULES[@]}"; do
         sudo install -D -m 0644 "$here/udev/$rule" "$SYS_SHARE/udev/$rule"
     done
-    for f in plasmalogin.conf sddm-autologin.conf lightdm-autologin.conf; do sudo install -D -m 0644 "$here/etc/$f" "$SYS_SHARE/$f"; done
+    for f in plasmalogin.conf sddm-autologin.conf lightdm-autologin.conf htpc-phone.xml; do sudo install -D -m 0644 "$here/etc/$f" "$SYS_SHARE/$f"; done
     for u in "${SYSTEM_UNITS[@]}"; do
         put "$here/systemd-system/$u" "/etc/systemd/system/$u" 0644 sudo
     done
@@ -502,7 +502,7 @@ install_system_files() {
 system_digest() {
     {
         cat "$here/suite/htpc-suite-helper" "$here/suite/htpc-suite-elevator.py" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
-            "$here/etc/sddm-autologin.conf" "$here/etc/lightdm-autologin.conf" \
+            "$here/etc/sddm-autologin.conf" "$here/etc/lightdm-autologin.conf" "$here/etc/htpc-phone.xml" \
             "${DECKY_FILES[@]/#/$here/decky/htpc-suite/}"
         for u in "${SYSTEM_UNITS[@]}"; do render "$here/systemd-system/$u"; done
         echo "$USER"

@@ -2,15 +2,20 @@
 # Root side of the htpc suite tray app run through pkexec
 # Takes enable or disable and a component key or packages and package names or refresh or purge for the installer
 # heal-share starts the shared ROM folder's automount again after it gave up, and serve starts the elevator
+# any-command on or off lets run take any command on this PC, and is off unless the owner turns it on
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 SHARE=/usr/local/share/htpc-suite
 OWNED=$SHARE/owned
 BACKUP=.htpc-suite.bak
-RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
+RULES=(99-controller-wakeup.rules 70-htpc-motion.rules 70-htpc-phone-hotspot.rules)
+# The phone hotspot's firewall zone: DHCP, DNS and Sunshine's ports
+PHONE_ZONE=/etc/firewalld/zones/htpc-phone.xml
 CRED=/etc/htpc-suite/rom-share.cred
 FSTAB_MARK='#htpc-suite# '
+# While this file exists, run takes any command, for working on the suite on a PC whose owner chose that
+ANY_COMMAND=/etc/htpc-suite/any-command
 # What this helper will install as root. The Decky lines are only changed by tools/refresh_pins.py
 DECKY_TAG=v3.3.1
 DECKY_SHA256_X86_64=7bb73b0502c49e7194f34f9ce4ddb6777764e9277d7a5e54665f66460d50c315
@@ -103,6 +108,7 @@ source_of() {
         */zz-htpc-suite-autologin.conf) sed -e "s/@USER@/$(login_user)/" -e "s/@SESSION@/$(sddm_session)/" "$SHARE/sddm-autologin.conf" ;;
         */90-htpc-suite-autologin.conf) sed "s/@USER@/$(login_user)/" "$SHARE/lightdm-autologin.conf" ;;
         /etc/gdm/custom.conf|/etc/gdm3/*) gdm_conf "$1" ;;
+        "$PHONE_ZONE") cat "$SHARE/htpc-phone.xml" ;;
         *) cat "$SHARE/udev/$(basename "$1")" ;;
     esac
 }
@@ -138,6 +144,28 @@ unplace() {
 managed() {
     if [ -n "$LOGIN" ]; then echo "$LOGIN"; fi
     for rule in "${RULES[@]}"; do echo "/etc/udev/rules.d/$rule"; done
+    if [ -d /etc/firewalld ]; then echo "$PHONE_ZONE"; fi
+}
+
+# The phone's WiFi network: a second interface on each WiFi card (made now and by the udev rule at every boot), and its
+# firewall zone. NetworkManager's connection on it is the user's own, which the suite makes and removes without root
+phone_hotspot() {
+    local phy n
+    file "$1" /etc/udev/rules.d/70-htpc-phone-hotspot.rules
+    udevadm control --reload 2>/dev/null || true
+    for phy in /sys/class/ieee80211/phy*; do
+        [ -e "$phy" ] || continue
+        n=${phy##*/phy}
+        if [ "$1" = enable ]; then
+            [ -e "/sys/class/net/htpcap$n" ] || iw phy "phy$n" interface add "htpcap$n" type __ap || true
+        elif [ -e "/sys/class/net/htpcap$n" ]; then
+            iw dev "htpcap$n" del || true
+        fi
+    done
+    if [ -d /etc/firewalld ]; then
+        file "$1" "$PHONE_ZONE"
+        firewall-cmd --reload >/dev/null 2>&1 || true
+    fi
 }
 
 reload_udev() {
@@ -597,6 +625,7 @@ case "${1:-}" in
             usb-wake) systemctl "$1" --now usb-wake.service ;;
             controller-wake) file "$1" /etc/udev/rules.d/99-controller-wakeup.rules; reload_udev usb ;;
             motion) file "$1" /etc/udev/rules.d/70-htpc-motion.rules; reload_udev input ;;
+            phone-hotspot) phone_hotspot "$1" ;;
             autologin)
                 if [ -z "$LOGIN" ]; then
                     echo "autologin knows Plasma's login screen, SDDM, LightDM and GDM, and this machine uses none of them" >&2
@@ -648,6 +677,23 @@ case "${1:-}" in
     flatpak-bundle) install_azahar_bundle "${2:-}" "${3:-}" ;;
     # The elevator runs these same actions for one user after one password, until it sits idle for a while
     serve) exec /usr/bin/python3 -I "$SHARE/elevator.py" "${PKEXEC_UID:-${SUDO_UID:-}}" ;;
+    # Off by default. The owner turns it on for one PC to let tools run root commands through the elevator
+    any-command)
+        case "${2:-}" in
+            on) install -D -m 0600 /dev/null "$ANY_COMMAND" ;;
+            off) rm -f "$ANY_COMMAND" ;;
+            *) echo "any-command takes on or off" >&2; exit 2 ;;
+        esac
+        ;;
+    run)
+        if [ ! -f "$ANY_COMMAND" ]; then
+            echo "run is off on this PC (turn it on with any-command on)" >&2
+            exit 126
+        fi
+        shift
+        [ $# -gt 0 ] || { echo "run needs a command" >&2; exit 2; }
+        exec "$@"
+        ;;
     purge)
         while read -r dest; do
             if owned "$dest"; then rm -f "$dest"; fi
@@ -656,8 +702,10 @@ case "${1:-}" in
             fi
         done < <(managed)
         if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null; then (unplace_decky) || true; fi
+        (phone_hotspot disable) || true
         rm -f "$OWNED"
         purge_rom_share
+        rm -f "$ANY_COMMAND"
         flatpak_installation disable
         reload_udev
         ;;

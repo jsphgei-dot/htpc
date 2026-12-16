@@ -3408,7 +3408,15 @@ def phone_pair_link(pin):
         cert = sunshine_cert_sha256()
     except (OSError, ValueError) as e:
         raise SuiteError(f"couldn't read Sunshine's certificate ({e})")
-    query = urllib.parse.urlencode({"a": ",".join(addresses), "p": pin, "f": cert, "n": socket.gethostname()})
+    fields = {"a": ",".join(addresses), "p": pin, "f": cert, "n": socket.gethostname()}
+    # The PC's own WiFi network for the phone, which Moonlight HTPC joins when this PC is tapped, and pairs through
+    # first when it is up already. Handed over even before it starts, since its name and password never change
+    import phone_hotspot
+
+    if phone_hotspot.wanted() and phone_hotspot.ready():
+        d = phone_hotspot.details()
+        fields.update({"w": d["ssid"], "k": d["password"], "h": phone_hotspot.ADDRESS})
+    query = urllib.parse.urlencode(fields)
     return f"{PAIR_PAGE}#{query}"
 
 
@@ -3626,12 +3634,22 @@ class PhoneScreen(UserFiles):
         install_sunshine()
         setup_sunshine()
         super().enable(c, params)
+        # The phone's WiFi network is on by default with the phone screen, and its interface needs root once
+        import phone_hotspot
+
+        if phone_hotspot.wanted():
+            set_phone_hotspot(True)
 
     @classmethod
     def disable(cls, c):
         run(["systemctl", "--user", "stop", "ds-phone-screen.service"])
         super().disable(c)
         shutil.rmtree(SUNSHINE, ignore_errors=True)
+        import phone_hotspot
+
+        if phone_hotspot.ready():
+            phone_hotspot.remove()
+            elevate(["disable", "phone-hotspot"])
 
 
 # The phone bottom screen on Windows: only the suite's Sunshine, which play.py starts for each DS, 3DS or Wii U game
@@ -3654,6 +3672,29 @@ class SunshineOnly(Kind):
             if _own_sunshine_path(path):
                 run(["taskkill", "/PID", str(pid), "/F"])
         shutil.rmtree(SUNSHINE, ignore_errors=True)
+        import phone_hotspot
+
+        # Puts the owner's own Mobile hotspot back if a game left the suite's on
+        if phone_hotspot.BEFORE.exists():
+            phone_hotspot.remove()
+
+
+# Use a WiFi network for the phone: on Linux turning it on makes the hotspot's interface and firewall zone through the
+# helper, and off removes them with the suite's NetworkManager connection; on Windows the Mobile hotspot needs nothing
+# set up beforehand
+def set_phone_hotspot(on):
+    import phone_hotspot
+
+    PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
+    if on:
+        if not WINDOWS:
+            elevate(["enable", "phone-hotspot"])
+        phone_hotspot.OFF.unlink(missing_ok=True)
+    else:
+        phone_hotspot.OFF.touch()
+        phone_hotspot.remove()
+        if not WINDOWS and phone_hotspot.ready():
+            elevate(["disable", "phone-hotspot"])
 
 
 # A switch the launch hooks and the tray app read, which needs the shared folder to sync with

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<zone>
+  <short>HTPC Suite phone</short>
+  <description>The HTPC Suite's WiFi network for the phone: addresses and names from NetworkManager, and the suite's Sunshine streaming ports.</description>
+  <service name="dhcp"/>
+  <service name="dns"/>
+  <port protocol="tcp" port="47984"/>
+  <port protocol="tcp" port="47989"/>
+  <port protocol="tcp" port="48010"/>
+  <port protocol="udp" port="47998-48000"/>
+  <port protocol="udp" port="48002"/>
+  <port protocol="udp" port="48010"/>
+</zone>

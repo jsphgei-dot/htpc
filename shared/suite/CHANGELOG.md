@@ -12,6 +12,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Pair a phone by QR code.** A DS or 3DS game shows a QR code over the TV; scanning it with the phone's camera pairs Moonlight HTPC, after checking it's this PC, and the code closes when the phone connects. A phone without Moonlight HTPC gets its install page instead.
 * **Touch games show both screens on the phone** without being set one by one. A list of games played by touch, such as Kirby Mass Attack, Brain Age and Miitopia, lives on the game share, so every PC and Steam account shares it, and **Choose screens for each game** marks those games. A game's own choice still wins.
 * **Open Sunshine page** on the Phone bottom screen row opens the suite's Sunshine signed in, for its settings and paired phones.
+* **A WiFi network for the phone.** While a downloaded DS, 3DS or Wii U game shows its bottom screen on the phone, the PC runs its own WiFi network for it, so the stream no longer goes through the router, which made the video stall while you touched the screen. Moonlight HTPC joins it when you select the PC. Turn it off with **Use a WiFi network for the phone**, and pair the phone again after turning it on.
 * **Phone bottom screen on Windows.** On a PC with a second screen, a DS, 3DS or Wii U game streams the bottom screen from that screen to Moonlight HTPC on the phone, touch included, with the same QR code to pair and **Open Sunshine page**. Both screens on the phone and the phone's motion are still Linux only.
 
 ### Changed

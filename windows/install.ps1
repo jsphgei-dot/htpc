@@ -52,7 +52,7 @@ $KioskRepo = 'jsphgei-dot/youtube-tv-kiosk'
 $KioskAsset = 'youtube-tv-kiosk-windows.zip'
 $SuitePy = 'update_guard.py', 'htpc_suite.py', 'bezels.py', 'power_saving.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
     'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py', 'save_sync.py', 'ps2_cards.py', 'rom_stream.py', 'mfusepy.py', 'settings_merge.py', 'rom_keep.py', 'restart.py',
-    'steam_input_check.py', 'steam_update.py'
+    'steam_input_check.py', 'steam_update.py', 'phone_hotspot.py'
 $script:Failed = $false
 # Problems that don't stop the install but must reach the tray's result, which a warning in the log never did
 $script:Notes = @()

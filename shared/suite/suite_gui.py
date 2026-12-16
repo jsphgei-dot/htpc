@@ -556,6 +556,23 @@ class ScriptRow(QWidget):
             games.clicked.connect(self.choose_phone_games)
             self.extras.append(games)
         if c.key == "phone-screen":
+            import phone_hotspot
+
+            self.hotspot = QCheckBox("Use a WiFi network for the phone")
+            self.hotspot.setObjectName(f"{c.key}-hotspot")
+            self.hotspot.setChecked(phone_hotspot.wanted() and phone_hotspot.ready())
+            self.hotspot.setToolTip(
+                tip(
+                    "While a game shows its bottom screen on the phone, this PC runs its own WiFi network for it once the "
+                    "game is downloaded, so the stream doesn't go through the router. Moonlight HTPC joins it by itself "
+                    "when you select this PC. Pair the phone again after turning this on."
+                    + ("" if core.WINDOWS else " Turning it on asks for your password once.")
+                )
+            )
+            self.hotspot.clicked.connect(self.phone_hotspot)
+            self.extras.append(self.hotspot)
+            self.hotspot_done = Probe()
+            self.hotspot_done.finished.connect(self.phone_hotspot_done)
             page = QPushButton("Open Sunshine page")
             page.setObjectName(f"{c.key}-page")
             page.setToolTip(
@@ -915,6 +932,27 @@ class ScriptRow(QWidget):
             f"Sign in as {self.page_login['username']}. The password is copied, so paste it in. Your browser warns about "
             "Sunshine's own certificate the first time, which is safe to accept for this PC's page.",
         )
+
+    # In the background, since turning it on or off on Linux waits for the password prompt
+    def phone_hotspot(self, on):
+        self.hotspot.setEnabled(False)
+
+        def work():
+            try:
+                core.set_phone_hotspot(on)
+                self.hotspot_done.finished.emit("")
+            except core.SuiteError as e:
+                self.hotspot_done.finished.emit(str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def phone_hotspot_done(self, error):
+        import phone_hotspot
+
+        self.hotspot.setEnabled(True)
+        self.hotspot.setChecked(phone_hotspot.wanted() and phone_hotspot.ready())
+        if error:
+            QMessageBox.warning(self, APP_NAME, f"Couldn't change the phone's WiFi network: {error}")
 
     def phone_paired(self, error):
         if error:

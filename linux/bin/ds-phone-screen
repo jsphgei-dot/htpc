@@ -36,7 +36,8 @@ map_touch() {
 }
 sun=""
 code=""
-trap '[ -n "$code" ] && kill "$code" 2>/dev/null; [ -n "$sun" ] && kill "$sun" 2>/dev/null' EXIT
+hotspot=""
+trap '[ -n "$code" ] && kill "$code" 2>/dev/null; [ -n "$hotspot" ] && kill "$hotspot" 2>/dev/null && wait "$hotspot"; [ -n "$sun" ] && kill "$sun" 2>/dev/null' EXIT
 # The system's VAAPI drivers. The AppImage's libva looks only in its own folders, finds no AMD or Intel driver there,
 # so Sunshine can't use VAAPI
 va_drivers() {
@@ -95,12 +96,24 @@ while true; do
         ~/.local/bin/htpc-suite --pair-code >/dev/null 2>&1 &
         code=$!
     fi
+    # The PC's own WiFi network for the phone, up once the game's download is done (Use a WiFi network for the phone),
+    # and down when this stops it at the game's close
+    hotspot=""
+    if [ -x ~/.local/bin/htpc-suite ]; then
+        ~/.local/bin/htpc-suite --phone-hotspot &
+        hotspot=$!
+    fi
     while x getwindowname "$wid" >/dev/null && kill -0 "$sun" 2>/dev/null; do
         map_touch "$output"
         sleep 3
     done
     [ -n "$code" ] && kill "$code" 2>/dev/null
     code=""
+    if [ -n "$hotspot" ]; then
+        kill "$hotspot" 2>/dev/null
+        wait "$hotspot" 2>/dev/null
+        hotspot=""
+    fi
     if kill -0 "$sun" 2>/dev/null; then
         kill "$sun"
         for _ in $(seq 20); do kill -0 "$sun" 2>/dev/null || break; sleep 0.5; done

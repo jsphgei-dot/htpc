@@ -163,7 +163,22 @@ def main():
     parser.add_argument("--reset", action="store_true", help="undo everything HTPC Suite changed")
     parser.add_argument("--hidden", action="store_true", help="start in the system tray")
     parser.add_argument("--pair-code", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--phone-hotspot", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+
+    # The phone's WiFi network for one game, started by ds-phone-screen: up once the game's download is done, down when
+    # ds-phone-screen stops this process at the game's close
+    if args.phone_hotspot:
+        import signal
+        import threading
+
+        import phone_hotspot
+
+        done = threading.Event()
+        signal.signal(signal.SIGTERM, lambda *_: done.set())
+        signal.signal(signal.SIGINT, lambda *_: done.set())
+        phone_hotspot.run_for_game(done, note=lambda line: print(line, flush=True))
+        return 0
 
     # The phone pairing QR code over a game, started by ds-phone-screen
     if args.pair_code:
