@@ -27,6 +27,10 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 
+* L3 + R3 on an emulator's bottom screen window closes the whole emulator, not only that window.
+* A game showing both screens on the phone no longer puts the virtual bottom screen on top of the TV, and the TV stays the main screen, so the QR code and the taskbar stay on it. Such games also start faster.
+* The emulator window rules match Azahar and melonDS again, so their windows go to the right screens.
+* Wii U games open Cemu's GamePad view in its own window for the bottom screen.
 * Uninstalling the suite no longer deletes your saves. Emulator saves on Windows and the save sync backups on both platforms are copied to an **HTPC Suite saves** folder in Documents first. If a part can't be put back, the uninstall now stops before removing anything, so running it again can still restore your settings.
 * On Linux, turning off **Emulator settings** waits until no emulator is open, and keeps a copy of the suite's emulator settings, your own changes included, in `settings-backups`. Uninstalling copies it to Documents too.
 * The phone showed only black: the suite's Sunshine couldn't find the PC's video drivers and fell back to an encoder whose stream phones couldn't show. It now uses the PC's drivers.

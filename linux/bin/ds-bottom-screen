@@ -41,6 +41,8 @@ melon=~/.var/app/net.kuribo64.melonDS/htpc/config/melonDS/melonDS.toml
 [ -f "$melon" ] || melon=~/.var/app/net.kuribo64.melonDS/config/melonDS/melonDS.toml
 azahar=~/.var/app/org.azahar_emu.Azahar/htpc/config/azahar-emu/qt-config.ini
 [ -f "$azahar" ] || azahar=~/.config/azahar-emu/qt-config.ini
+cemu=~/.var/app/info.cemu.Cemu/htpc/config/Cemu/settings.xml
+[ -f "$cemu" ] || cemu=~/.config/Cemu/settings.xml
 
 # melonDS: Window0 is the TV window, Window1 the extra window.
 # ScreenSizing 0 = even, 3 = auto, 4 = top only, 5 = bottom only. ScreenLayout 0 = natural, 3 = hybrid
@@ -102,7 +104,7 @@ azahar_restore() {
 }
 
 # Cemu: open_pad opens the Wii U GamePad screen in its own window
-set_cemu() { sed -i "s#<open_pad>[a-z]*</open_pad>#<open_pad>$1</open_pad>#" ~/.config/Cemu/settings.xml; }
+set_cemu() { sed -i "s#<open_pad>[a-z]*</open_pad>#<open_pad>$1</open_pad>#" "$cemu"; }
 
 tv_connected() {
     # kernel connector state; instant and needs no session services (kscreen-doctor -j hung inside a launcher)
@@ -131,22 +133,40 @@ unmirror_args() {
     for o in $(tv_outputs); do echo "output.$o.mirror.none"; done
 }
 
-# True once the panel is a screen of its own at 1920,0 and no screen mirrors another. The window rules force the
-# bottom screen window full screen at 1920,0, and with no screen there KWin kept failing to make it full screen
-panel_split_ok() {
+# True once the bottom screen ($1, eDP-1 or the virtual screen) is at 1920,0 with every TV at 0,0 and no screen
+# mirrors another. The window rules force the bottom screen window full screen at 1920,0, and with no screen there KWin
+# kept failing to make it full screen. A new virtual screen made KWin move the TV to 1920,0 under it
+split_ok() {  # $1 = the bottom screen's output
     local i out
     for i in $(seq 6); do
         out=$(timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
-        if ! grep -q 'replication source:[1-9]' <<< "$out" && awk '
-            /^Output:/ {p = $3 == "eDP-1"}
-            p && /^[[:space:]]+enabled$/ {on = 1}
-            p && /Geometry: 1920,0 / {at = 1}
-            END {exit !(on && at)}' <<< "$out"; then
+        if ! grep -q 'replication source:[1-9]' <<< "$out" && split_layout_ok "$1" <<< "$out"; then
             return 0
         fi
         sleep 0.5
     done
     return 1
+}
+split_layout_ok() {  # $1 = the bottom screen's output, kscreen-doctor -o on stdin
+    awk -v bottom="$1" '
+        /^Output:/ {name = $3; names[name] = 1}
+        /^[[:space:]]+enabled$/ {on[name] = 1}
+        /Geometry:/ {at[name] = $2}
+        END {
+            ok = at[bottom] == "1920,0" && (bottom != "eDP-1" || on[bottom])
+            for (n in names) if (n != bottom && n != "eDP-1" && n !~ /^Virtual-/ && on[n] && at[n] != "0,0") ok = 0
+            exit !ok
+        }'
+}
+
+# Every TV at 0,0, so the bottom screen at 1920,0 sits beside it rather than on it
+# Puts every TV at 0,0 and keeps the first one the primary screen that holds the taskbar and popups
+tv_home_args() {
+    local o first=""
+    for o in $(tv_outputs); do
+        echo "output.$o.position.0,0"
+        [ -z "$first" ] && first=$o && echo "output.$o.priority.1"
+    done
 }
 
 log() { logger -t ds-bottom-screen -- "$*" 2>/dev/null; }
@@ -184,8 +204,11 @@ virtual_on() {  # $1 = size, 1024x768 or 768x1024 for both screens
         # kscreen-doctor succeeds even for an output that is not there yet, so wait until it is listed
         if timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor -o 2>/dev/null | grep -q "Virtual-$virtual"; then
             # Extend rather than mirror the panel so windows and XWayland can use it
-            kscreen output."Virtual-$virtual".mirror.none output."Virtual-$virtual".position.1920,0
-            return 0
+            mapfile -t home < <(tv_home_args)
+            kscreen output."Virtual-$virtual".mirror.none "${home[@]}" output."Virtual-$virtual".position.1920,0
+            split_ok "Virtual-$virtual" && return 0
+            log "the virtual screen didn't end up at 1920,0 beside the TV"
+            break
         fi
         sleep 0.5
     done
@@ -273,20 +296,20 @@ prep)
     # Both screens go on a portrait virtual screen, so the panel stays as it is and the TV keeps the hybrid layout
     elif [ -z "$both" ] && tv_connected && panel_free; then
         split_layouts panel
-        mapfile -t unmirror < <(unmirror_args)
+        mapfile -t unmirror < <(unmirror_args; tv_home_args)
         if [ -f "$full_panel" ]; then
             kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.position.1920,0
         else
             kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0 \
                 && touch "$lowered"
         fi
-        if panel_split_ok; then
+        if split_ok eDP-1; then
             log "bottom screen on the laptop panel"
             start_guard "$launcher_pid"
             systemctl --user start ds-phone-screen.service
         else
             # The game keeps its normal layout rather than a bottom screen window with no screen to go to
-            log "the laptop panel didn't become a screen of its own at 1920,0, so the game uses its normal layout"
+            log "the laptop panel didn't become a screen of its own at 1920,0 beside the TV, so the game uses its normal layout"
             "$0" restore
         fi
     elif virtual_on "$([ -n "$both" ] && echo 768x1024 || echo 1024x768)"; then

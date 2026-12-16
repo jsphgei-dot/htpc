@@ -810,6 +810,38 @@ class PhoneScreen(unittest.TestCase):
         self.assertFalse(both("htpc-emu org.azahar_emu.Azahar /r/n3ds/Pokemon Y.3ds", "Pokemon Y.3ds"))
         self.assertFalse(both("htpc-emu info.cemu.Cemu /r/wiiu/Game.wua", "Game.wua"))
 
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash") and shutil.which("awk"), "the bottom screen script is Linux only")
+    def test_the_bottom_screen_counts_only_beside_the_tv(self):
+        script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^split_layout_ok\(\) \{.*?^\}", script, re.M | re.S)[0]
+
+        def ok(bottom, screens):
+            listing = "".join(
+                f"Output: {n} {name} id\n" + ("\tenabled\n" if on else "\tdisabled\n") + f"\tGeometry: {at} 1x1\n"
+                for n, (name, on, at) in enumerate(screens, 1)
+            )
+            return subprocess.run(["bash", "-c", f'{fn}\nsplit_layout_ok "$1"', "t", bottom], input=listing, text=True).returncode == 0
+
+        # A new virtual screen moved the TV under it at 1920,0
+        self.assertFalse(ok("Virtual-dsbottom", [("Virtual-dsbottom", False, "1920,0"), ("HDMI-A-1", True, "1920,0"), ("eDP-1", False, "0,0")]))
+        self.assertTrue(ok("Virtual-dsbottom", [("Virtual-dsbottom", False, "1920,0"), ("HDMI-A-1", True, "0,0"), ("eDP-1", False, "0,0")]))
+        self.assertTrue(ok("eDP-1", [("HDMI-A-1", True, "0,0"), ("eDP-1", True, "1920,0")]))
+        self.assertFalse(ok("eDP-1", [("HDMI-A-1", True, "0,0"), ("eDP-1", False, "1920,0")]))
+        self.assertFalse(ok("eDP-1", [("HDMI-A-1", True, "1920,0"), ("eDP-1", True, "1920,0")]))
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash"), "the bottom screen script is Linux only")
+    def test_the_gamepad_window_turns_on_in_the_profile_cemu_reads(self):
+        script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        lines = "\n".join(line for line in script.splitlines() if line.startswith(("cemu=", '[ -f "$cemu" ]', "set_cemu()")))
+        tmp = Path(tempfile.mkdtemp())
+        profile = tmp / ".var/app/info.cemu.Cemu/htpc/config/Cemu/settings.xml"
+        owner = tmp / ".config/Cemu/settings.xml"
+        touch(profile, "<open_pad>false</open_pad>")
+        touch(owner, "<open_pad>false</open_pad>")
+        subprocess.run(["bash", "-c", f"{lines}\nset_cemu true"], env={**os.environ, "HOME": str(tmp)}, check=True)
+        self.assertEqual(profile.read_text(), "<open_pad>true</open_pad>")
+        self.assertEqual(owner.read_text(), "<open_pad>false</open_pad>")
+
     @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash"), "the bottom screen script is Linux only")
     def test_the_touch_list_matches_titles_the_same_in_the_suite_and_the_script(self):
         script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
@@ -1407,10 +1439,11 @@ class WindowRules(unittest.TestCase):
             self.assertTrue(Path(f"{rc}{suite_core.BACKUP}").exists())
             cp = kind._load(rc)
             self.assertEqual(
-                kind._rules(cp), ["melonds-bottom-screen", "azahar-bottom-screen", "melonds-fullscreen", "cemu-gamepad-screen", "cemu-tv", "mine"]
+                kind._rules(cp),
+                ["melonds-bottom-screen", "azahar-bottom-screen", "azahar-tv", "melonds-fullscreen", "cemu-gamepad-screen", "cemu-tv", "mine"],
             )
-            self.assertEqual(cp["cemu-gamepad-screen"]["wmclass"], "Cemu")
-            self.assertEqual(cp["General"]["count"], "6")
+            self.assertEqual(cp["cemu-gamepad-screen"]["wmclass"], "(?i)Cemu")
+            self.assertEqual(cp["General"]["count"], "7")
             kind.disable(c)
             cp = kind._load(rc)
             self.assertEqual(kind._rules(cp), ["mine"])

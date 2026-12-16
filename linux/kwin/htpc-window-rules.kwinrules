@@ -1,5 +1,6 @@
 # KWin window rules the htpc suite merges into ~/.config/kwinrulesrc
 # Bottom screens go fullscreen at 1920,0 (the laptop panel or the virtual screen beside the TV), games fullscreen on the TV
+# KWin holds classes as the program sets them (Azahar, melonDS) and compares case sensitively, so classes match without case
 # Bottom screens never take focus, so L3+R3 (which closes the focused window) closes the game and not the bottom screen
 
 [melonds-bottom-screen]
@@ -13,8 +14,8 @@ positionrule=2
 title=[w2]
 titlematch=2
 types=1
-wmclass=melonds
-wmclassmatch=2
+wmclass=(?i)melonds
+wmclassmatch=3
 
 [azahar-bottom-screen]
 Description=Azahar bottom screen on phone monitor
@@ -27,16 +28,26 @@ positionrule=3
 title=Secondary Window
 titlematch=2
 types=1
-wmclass=azahar
-wmclassmatch=2
+wmclass=(?i)azahar
+wmclassmatch=3
+
+[azahar-tv]
+Description=Azahar main window on the TV, since Azahar reopens where it last was
+position=0,0
+positionrule=3
+title=^[^|]*(\\|[^|]*)?$
+titlematch=3
+types=1
+wmclass=(?i)azahar
+wmclassmatch=3
 
 [melonds-fullscreen]
 Description=melonDS fullscreen
 fullscreen=true
 fullscreenrule=3
 types=1
-wmclass=melonds
-wmclassmatch=2
+wmclass=(?i)melonds
+wmclassmatch=3
 
 [cemu-gamepad-screen]
 Description=Cemu GamePad View fullscreen on the laptop panel
@@ -49,9 +60,9 @@ positionrule=2
 title=GamePad View
 titlematch=2
 types=1
-wmclass=Cemu
+wmclass=(?i)Cemu
 wmclasscomplete=false
-wmclassmatch=2
+wmclassmatch=3
 
 [cemu-tv]
 Description=Cemu main window fullscreen on the TV
@@ -60,6 +71,6 @@ fullscreenrule=3
 position=0,0
 positionrule=2
 types=1
-wmclass=Cemu
+wmclass=(?i)Cemu
 wmclasscomplete=false
-wmclassmatch=2
+wmclassmatch=3

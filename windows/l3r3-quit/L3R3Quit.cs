@@ -1,4 +1,5 @@
-// L3 + R3 closes the focused window (the same as Alt+F4), for any controller.
+// L3 + R3 closes the focused window (the same as Alt+F4), for any controller. When that is an app's second
+// screen window, such as an emulator's bottom screen, it closes the app's main window instead.
 // Windows port of linux/bin/l3r3-quit.py. It's the couch's primary defense
 // against a window that can't be driven with a controller, so it acts the
 // instant both sticks are down, everywhere.
@@ -311,6 +312,29 @@ namespace L3R3Quit
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint command);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
+
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
@@ -376,7 +400,37 @@ namespace L3R3Quit
             return buffer;
         }
 
-        // The same as pressing Alt+F4 on the focused window.
+        private const uint GW_OWNER = 4;
+        private const uint MONITOR_DEFAULTTONEAREST = 2;
+
+        private static long Area(IntPtr hWnd)
+        {
+            RECT rect;
+            if (!GetWindowRect(hWnd, out rect)) return 0;
+            return (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
+        }
+
+        // The process's largest shown top level window on another screen, so a focused bottom screen window closes the
+        // emulator itself while a dialog or popup on the same screen as its app still closes alone
+        private static IntPtr MainWindowOf(IntPtr focused, uint pid)
+        {
+            var others = new List<KeyValuePair<IntPtr, long>>();
+            if (GetWindow(focused, GW_OWNER) != IntPtr.Zero) return focused;
+            IntPtr screen = MonitorFromWindow(focused, MONITOR_DEFAULTTONEAREST);
+            EnumWindows(delegate (IntPtr hWnd, IntPtr lParam)
+            {
+                uint windowPid;
+                GetWindowThreadProcessId(hWnd, out windowPid);
+                if (windowPid == pid && hWnd != focused && IsWindowVisible(hWnd) && !IsIconic(hWnd) && GetWindow(hWnd, GW_OWNER) == IntPtr.Zero
+                    && MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST) != screen)
+                    others.Add(new KeyValuePair<IntPtr, long>(hWnd, Area(hWnd)));
+                return true;
+            }, IntPtr.Zero);
+            return MainWindow.Pick(focused, Area(focused), others);
+        }
+
+        // Alt+F4 on the focused window, or on its app's bigger window on another screen when the focus is on a second
+        // screen window like Cemu's GamePad View
         public static string CloseForegroundWindow()
         {
             IntPtr hWnd = GetForegroundWindow();
@@ -390,9 +444,11 @@ namespace L3R3Quit
             if (pid == (uint)Process.GetCurrentProcess().Id) return "skipped own window";
             string owner = "pid " + pid;
             try { owner = Process.GetProcessById((int)pid).ProcessName; } catch (Exception) { }
-            if (!PostMessage(hWnd, WM_SYSCOMMAND, new IntPtr(SC_CLOSE), IntPtr.Zero))
+            IntPtr target = MainWindowOf(hWnd, pid);
+            string which = target == hWnd ? "" : ", its main window since another of its windows had the focus";
+            if (!PostMessage(target, WM_SYSCOMMAND, new IntPtr(SC_CLOSE), IntPtr.Zero))
                 return "close failed for " + owner + " (error " + Marshal.GetLastWin32Error() + ")";
-            return "closed " + owner + " (" + className + ")";
+            return "closed " + owner + " (" + className + which + ")";
         }
 
         public static bool IsElevated()

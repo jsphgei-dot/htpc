@@ -45,4 +45,25 @@ namespace L3R3Quit
             return true;
         }
     }
+
+    // Emulators with a second screen window keep running when only that window
+    // closes, so the close goes to the largest of the app's windows on other
+    // screens when it is bigger than the focused one. The focused window wins a tie.
+    public static class MainWindow
+    {
+        public static IntPtr Pick(IntPtr focused, long focusedArea, IList<KeyValuePair<IntPtr, long>> others)
+        {
+            IntPtr best = focused;
+            long bestArea = focusedArea;
+            foreach (KeyValuePair<IntPtr, long> window in others)
+            {
+                if (window.Value > bestArea)
+                {
+                    best = window.Key;
+                    bestArea = window.Value;
+                }
+            }
+            return best;
+        }
+    }
 }

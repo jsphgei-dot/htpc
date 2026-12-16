@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using L3R3Quit;
 
 internal static class ComboDetectorTests
@@ -34,6 +35,16 @@ internal static class ComboDetectorTests
         Check(b.Allow(t), "first close is allowed");
         Check(!b.Allow(t.AddMilliseconds(100)), "a duplicate 100 ms later is ignored");
         Check(b.Allow(t.AddMilliseconds(600)), "a new press 600 ms later is allowed");
+
+        var main = new IntPtr(1);
+        var bottom = new IntPtr(2);
+        var tv = new List<KeyValuePair<IntPtr, long>> { new KeyValuePair<IntPtr, long>(main, 1920L * 1080) };
+        Check(MainWindow.Pick(bottom, 768L * 1024, tv) == main, "a focused bottom screen window closes the main window");
+        var small = new List<KeyValuePair<IntPtr, long>> { new KeyValuePair<IntPtr, long>(bottom, 768L * 1024) };
+        Check(MainWindow.Pick(main, 1920L * 1080, small) == main, "a focused main window closes itself");
+        Check(MainWindow.Pick(main, 100, new List<KeyValuePair<IntPtr, long>>()) == main, "a lone window closes itself");
+        var tie = new List<KeyValuePair<IntPtr, long>> { new KeyValuePair<IntPtr, long>(bottom, 100) };
+        Check(MainWindow.Pick(main, 100, tie) == main, "the focused window wins a tie");
 
         Console.WriteLine(failures == 0 ? "all tests passed" : failures + " test(s) failed");
         return failures == 0 ? 0 : 1;

@@ -51,7 +51,7 @@ Platforms: **L** Linux, **W** Windows.
 
 | Part | Key | On | What it gives you | Doc |
 |---|---|---|---|---|
-| L3 + R3 close | `l3r3-quit` | L W | Both sticks close the focused window | `docs/input.md` |
+| L3 + R3 close | `l3r3-quit` | L W | Both sticks close the focused window, or the whole emulator from its bottom screen window | `docs/input.md` |
 | Steam Big Picture at sign in | `steam-autostart` | L W | Steam starts in Big Picture | `docs/boot-to-couch.md` |
 | Xbox Game Bar off | `game-bar-off` | W | Xbox button goes to Steam | `docs/windows.md` |
 | Steam Remote Play off | `remote-play-off` | L W | Steam never streams a game from another PC | `docs/boot-to-couch.md` |

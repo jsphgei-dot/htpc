@@ -10,6 +10,7 @@ up automatically without editing this script.
 """
 
 import os
+import re
 import select
 import subprocess
 import time
@@ -30,7 +31,61 @@ KWIN_CLOSE = (
 )
 
 
+# On KDE the close goes to the focused window, or to its app's bigger window on another screen when the focus is on a
+# second screen window like Cemu's GamePad View, since closing only that window leaves the emulator running. Older
+# KWin without the window list API gets the plain Window Close shortcut
+CLOSE_APP_SCRIPT = """
+(function () {
+    const active = workspace.activeWindow;
+    if (!active || !workspace.windowList || !(active.pid > 0)) {
+        callDBus("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", "Window Close");
+        return;
+    }
+    const area = function (w) { return w.frameGeometry.width * w.frameGeometry.height; };
+    let target = active;
+    if (!active.transient) {
+        for (const w of workspace.windowList()) {
+            if (w !== active && w.pid === active.pid && w.normalWindow && !w.minimized && w.output !== active.output && area(w) > area(target)) {
+                target = w;
+            }
+        }
+    }
+    target.closeWindow();
+})();
+"""
+SCRIPT_NAME = "htpc-l3r3-close"
+script_written = False
+SCRIPTING = ["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting"]
+
+
+# True once KWin ran the close script. The last one is unloaded first since KWin keeps a script loaded until asked
+def close_app_with_kwin():
+    path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "htpc-l3r3-close.js")
+    try:
+        global script_written
+        if not script_written:
+            with open(path, "w") as f:
+                f.write(CLOSE_APP_SCRIPT)
+            script_written = True
+        subprocess.run(SCRIPTING + ["unloadScript", "s", SCRIPT_NAME], check=False, capture_output=True, timeout=2)
+        loaded = subprocess.run(SCRIPTING + ["loadScript", "ss", path, SCRIPT_NAME], check=False, capture_output=True, text=True, timeout=2)
+        number = re.search(r"\d+", loaded.stdout) if loaded.returncode == 0 else None
+        if not number:
+            return False
+        ran = subprocess.run(
+            ["busctl", "--user", "call", "org.kde.KWin", f"/Scripting/Script{number.group()}", "org.kde.kwin.Script", "run"],
+            check=False,
+            capture_output=True,
+            timeout=2,
+        )
+        return ran.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def invoke_close_window():
+    if close_app_with_kwin():
+        return
     for cmd in KWIN_CLOSE:
         try:
             if subprocess.run(cmd, check=False, capture_output=True, timeout=2).returncode == 0:

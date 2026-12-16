@@ -26,6 +26,7 @@ Every connected controller drives the kiosk, not just the first. AntiMicroX only
 * User service: [`linux/systemd-user/l3r3-quit.service`](../linux/systemd-user/l3r3-quit.service), installed at `~/.config/systemd/user/`, enabled for the graphical session
 * On Windows, the same job is done by `l3r3-quit.exe`. See [Windows](windows.md#l3--r3-quit-helper).
 * It listens to every gamepad without grabbing it, so games still get all input, and it picks up newly connected controllers within 5 seconds.
+* When the focused window is an app's second screen window, such as an emulator's bottom screen, it closes the app's bigger window on the other screen instead, since closing only the bottom screen window leaves melonDS and Cemu running. A dialog still closes on its own. On Linux this runs as a small KWin script, with KWin's Window Close shortcut as the fallback.
 * It fires the moment both sticks are down, with no hold delay, by design. In the YouTube kiosk this means L3 + R3 closes it instantly instead of showing the kiosk's own exit menu; see [Known issues](known-issues.md#l3--r3-closes-the-youtube-kiosk-instantly-without-its-exit-menu).
 
 ## Phone as a remote
