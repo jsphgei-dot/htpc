@@ -6213,6 +6213,51 @@ class SettingsTv(unittest.TestCase):
         nav.act("right")
         self.assertEqual(spin.value(), 11)
 
+    def test_the_pad_still_drives_a_dialog_its_a_button_opened(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QDialog
+
+        shell = self.shell()
+        pads = self.Pads()
+        nav = self.tv.Navigator(shell, pads)
+        nav.timer.setInterval(5)
+        page = shell.pages.widget(1).widget()
+        dialog = QDialog(shell)
+        opener = self.tv.QPushButton("Open", page)
+        opener.clicked.connect(dialog.exec)
+        page.layout().addWidget(opener)
+        shell.enter_page(1)
+        opener.setFocus()
+        su = self.tv.steam_update
+        pads.hits = [su.PAD_A] + [0] * 5 + [su.PAD_B]
+        closed = []
+        dialog.finished.connect(closed.append)
+        QTimer.singleShot(500, dialog.reject)
+        deadline = time.monotonic() + 1
+        while not closed and time.monotonic() < deadline:
+            self.tv.QApplication.processEvents()
+        self.assertEqual(closed, [QDialog.DialogCode.Rejected])
+        self.assertEqual(pads.hits, [])
+
+    def test_left_and_right_move_between_tiles_in_a_grid(self):
+        from PySide6.QtWidgets import QListWidget
+
+        shell = self.shell()
+        nav = self.tv.Navigator(shell, self.Pads())
+        nav.timer.stop()
+        page = shell.pages.widget(1).widget()
+        grid = QListWidget(page)
+        grid.setViewMode(QListWidget.ViewMode.IconMode)
+        grid.addItems(["One", "Two", "Three"])
+        page.layout().addWidget(grid)
+        shell.enter_page(1)
+        self.tv.QApplication.processEvents()
+        grid.setFocus()
+        grid.setCurrentRow(0)
+        nav.act("right")
+        self.assertIs(self.tv.QApplication.focusWidget(), grid)
+        self.assertEqual(grid.currentRow(), 1)
+
     def test_a_held_direction_repeats_after_a_pause(self):
         nav = self.tv.Navigator.__new__(self.tv.Navigator)
         pads = self.Pads()

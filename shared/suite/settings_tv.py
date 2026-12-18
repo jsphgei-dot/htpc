@@ -720,7 +720,8 @@ class Navigator(QObject):
         hit = self.presses()
         for bit, action in self.BUTTONS:
             if hit & bit:
-                self.act(action)
+                # A dialog run from inside the poll would hold its timer and leave the pad dead until the dialog closes
+                QTimer.singleShot(0, functools.partial(self.act, action))
 
     def eventFilter(self, obj, event):
         kind = event.type()
@@ -759,7 +760,8 @@ class Navigator(QObject):
                 self.send(popup.focusWidget() or popup, self.POPUP_KEYS[action])
                 self.sounds.play(action if action in ("select", "back") else "move")
             return
-        dialog = QApplication.activeModalWidget()
+        window = QApplication.activeWindow()
+        dialog = QApplication.activeModalWidget() or (window if isinstance(window, QDialog) else None)
         focus = QApplication.focusWidget()
         if dialog is not None:
             area = dialog
@@ -778,13 +780,12 @@ class Navigator(QObject):
                 self.sounds.play("page")
         elif action in ("up", "down"):
             if isinstance(focus, QAbstractScrollArea) and not isinstance(focus, QComboBox):
-                before = self.position(focus)
-                self.send(focus, Qt.Key.Key_Up if action == "up" else Qt.Key.Key_Down)
-                if self.position(focus) != before:
-                    self.sounds.play("move")
+                if self.nudge(focus, Qt.Key.Key_Up if action == "up" else Qt.Key.Key_Down):
                     return
             self.move_to(step_focus(focus, area, action == "down"))
         elif action in ("left", "right"):
+            if isinstance(focus, QAbstractItemView) and self.nudge(focus, Qt.Key.Key_Left if action == "left" else Qt.Key.Key_Right):
+                return
             if isinstance(focus, (QAbstractSpinBox, QAbstractSlider)):
                 self.send(focus, Qt.Key.Key_Down if action == "left" else Qt.Key.Key_Up)
                 self.sounds.play("move")
@@ -808,10 +809,19 @@ class Navigator(QObject):
             else:
                 shell.current_tab().setFocus(Qt.FocusReason.TabFocusReason)
 
+    # Moves inside a list or scroll area and says whether anything moved, so its edge passes the focus on
+    def nudge(self, widget, key):
+        before = self.position(widget)
+        self.send(widget, key)
+        if self.position(widget) == before:
+            return False
+        self.sounds.play("move")
+        return True
+
     @staticmethod
     def position(widget):
         if isinstance(widget, QAbstractItemView):
-            return widget.currentIndex().row(), widget.verticalScrollBar().value()
+            return widget.currentIndex().row(), widget.currentIndex().column(), widget.verticalScrollBar().value()
         if isinstance(widget, QAbstractScrollArea):
             return widget.verticalScrollBar().value()
         return widget.value()
