@@ -1576,6 +1576,40 @@ class ShippedPins(unittest.TestCase):
         steam_games.follow_shipped(local, shipped)
         self.assertEqual(Path(local).read_text(), before)
 
+    def test_shipped_art_goes_in_once_and_wins_over_steamgriddb(self):
+        import types
+
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "art/mine/tall.png", "first")
+        touch(tmp / "grid/77p.jpg", "old")
+        account = types.SimpleNamespace(name="1")
+        w = {"fields": {"appname": "HTPC Settings"}, "sgdb": 5, "art": {}, "art_files": "mine"}
+        record = {}
+        with (
+            mock.patch.object(steam_games, "ART_FILES", tmp / "art"),
+            mock.patch.object(steam_games, "BACKUP", tmp / "backup"),
+            mock.patch.object(steam_games, "art_url", side_effect=AssertionError("asked SteamGridDB")) as art_url,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            grid = steam_games.Grid(tmp / "grid")
+            steam_games.place_files(account, grid, 77, w, record)
+            self.assertEqual((tmp / "grid/77p.png").read_text(), "first")
+            self.assertFalse((tmp / "grid/77p.jpg").exists())
+            self.assertEqual((tmp / "backup/1/77p.jpg").read_text(), "old")
+            placed = dict(record["art"]["1"]["77"]["tall"])
+            steam_games.place_files(account, grid, 77, w, record)
+            self.assertEqual(record["art"]["1"]["77"]["tall"], placed)
+            touch(tmp / "art/mine/tall.png", "second")
+            steam_games.place_files(account, grid, 77, w, record)
+            self.assertEqual((tmp / "grid/77p.png").read_text(), "second")
+            # The kinds it ships never reach SteamGridDB, and nothing looks it up there
+            with mock.patch.object(steam_games, "ART", {"tall": steam_games.ART["tall"]}):
+                steam_games.place_art(account, grid, 77, w, record, "key")
+            art_url.assert_not_called()
+            with mock.patch.object(steam_games, "sgdb_search") as search, mock.patch.object(steam_games, "pin_games"):
+                steam_games.resolve(tmp / "m.toml", "key", {77: dict(w, sgdb=None)})
+            search.assert_not_called()
+
 
 class Vdf(unittest.TestCase):
     def test_round_trip(self):
@@ -5859,12 +5893,13 @@ class InstallLists(unittest.TestCase):
 
     def test_windows_installs_what_its_programs_import(self):
         listed = self.listed("windows/install.ps1", r"\$SuitePy = (.*?)\n\n")
-        for entry in ("htpc_suite.py", "play.py", "steam_update.py", "steam_input_check.py"):
+        for entry in ("htpc_suite.py", "play.py", "steam_update.py", "settings_tv.py", "steam_input_check.py"):
             self.assertEqual(self.needs(entry) - listed, set(), entry)
 
     def test_linux_installs_what_its_programs_import(self):
         listed = self.listed("linux/install.sh", r"SUITE_PY=\((.*?)\)")
-        self.assertEqual(self.needs("htpc_suite.py") - listed - self.WINDOWS_ONLY, set())
+        for entry in ("htpc_suite.py", "settings_tv.py"):
+            self.assertEqual(self.needs(entry) - listed - self.WINDOWS_ONLY, set(), entry)
 
     # Only Windows code paths import these, so Linux leaves them out
     WINDOWS_ONLY = {"screens.py", "play.py", "emulator_settings.py"}
@@ -5873,9 +5908,13 @@ class InstallLists(unittest.TestCase):
         import steam_update
 
         m = steam_games.load_manifest(HERE / "steam-games.toml")
-        app = next(a for a in m["app"] if a["title"] == "Update HTPC Suite")
-        self.assertIn("steam_update.py", app["windows"]["options"])
-        self.assertIn("htpc-suite-update", app["linux"]["exe"])
+        app = next(a for a in m["app"] if a["title"] == "HTPC Settings")
+        self.assertIn("settings_tv.py", app["windows"]["options"])
+        self.assertIn("htpc-settings", app["linux"]["exe"])
+        # Its updates still run in the update window, which the settings start
+        self.assertIn("steam_update.py", (HERE / "settings_tv.py").read_text(encoding="utf-8"))
+        for kind in steam_games.ART:
+            self.assertTrue((HERE.parent / "steam-art" / app["art_files"] / f"{kind}.png").is_file(), kind)
         self.assertEqual(steam_update.summary(0, ["melonDS updated"]), "Updates installed")
         # The live run on 4 November 2026 said "Updates installed" with nothing to update
         self.assertEqual(steam_update.summary(0, ["HTPC Suite and the YouTube TV kiosk are up to date"]), "Everything is already up to date")
@@ -5965,7 +6004,9 @@ class InstallLists(unittest.TestCase):
 
         import steam_update as s
 
-        e = types.SimpleNamespace(EV_KEY=1, EV_ABS=3, BTN_SOUTH=304, BTN_EAST=305, ABS_X=0, ABS_HAT0X=16)
+        e = types.SimpleNamespace(
+            EV_KEY=1, EV_ABS=3, BTN_SOUTH=304, BTN_EAST=305, BTN_TL=310, BTN_TR=311, ABS_X=0, ABS_Y=1, ABS_HAT0X=16, ABS_HAT0Y=17
+        )
         info = lambda value: types.SimpleNamespace(value=value, min=0, max=255)  # noqa: E731
 
         class Dev:
@@ -5993,6 +6034,11 @@ class InstallLists(unittest.TestCase):
         self.assertEqual(len(pads.devices), 1)
         self.assertEqual(pads.read_evdev(Dev("p", [e.BTN_SOUTH], 10)), s.PAD_A | s.PAD_LEFT)
         self.assertEqual(pads.read_evdev(Dev("p")), 0)
+        self.assertEqual(pads.read_evdev(Dev("p", [e.BTN_TR])), s.PAD_RB)
+        # The left stick counts as up and down too, for HTPC Settings
+        upright = Dev("q", x=10)
+        upright.capabilities = lambda: {e.EV_KEY: [e.BTN_SOUTH], e.EV_ABS: [(e.ABS_Y, info(128))]}
+        self.assertEqual(pads.read_evdev(upright), s.PAD_UP)
 
     def test_a_cancel_stops_between_parts_and_before_the_installer(self):
         import types
@@ -6070,6 +6116,143 @@ class LinuxRuntime(unittest.TestCase):
 
 # The list of third party packages the suite needs, enforced so a new import fails here instead of on someone's PC.
 # Run by the git hook in .githooks and by CI (.github/workflows/tests.yml)
+class SettingsTv(unittest.TestCase):
+    def setUp(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import settings_tv
+
+        self.tv = settings_tv
+        self.tmp = Path(tempfile.mkdtemp())
+        for name, value in (("MADE", self.tmp / "made"), ("PREFS", self.tmp / "prefs.json")):
+            patcher = mock.patch.object(settings_tv, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.app = settings_tv.QApplication.instance() or settings_tv.QApplication([])
+
+    class Pads:
+        def __init__(self):
+            self.buttons, self.hits = {}, []
+
+        def newly(self):
+            return self.hits.pop(0) if self.hits else 0
+
+    def shell(self):
+        import suite_core as core
+        import suite_gui
+
+        tv = self.tv
+        parts = tv.QWidget()
+        parts.status, parts.checklist = tv.QLabel(), tv.QLabel()
+        parts.add_games, parts.remove_games, parts.save_conflicts = tv.QPushButton("Add"), tv.QPushButton("Remove"), tv.QPushButton("Saves")
+        parts.update_all, parts.update_suite = tv.QPushButton(), tv.QPushButton()
+        parts.probe, parts.states = suite_gui.Probe(), {}
+        parts.channel = tv.QComboBox()
+        parts.rows = {c.key: tv.QCheckBox(c.name) for c in core.AVAILABLE}
+        for name in ("check-updates", "whats-new", "where-things-are", "restart-services"):
+            tv.QPushButton(name, parts).setObjectName(name)
+        look = tv.Look(self.app)
+        look.sounds.on = False
+        shell = tv.Shell(parts, look)
+        self.addCleanup(shell.deleteLater)
+        shell.show()
+        shell.activateWindow()
+        shell.current_tab().setFocus()
+        self.app.processEvents()
+        return shell
+
+    def test_the_controller_moves_between_the_sidebar_and_the_page(self):
+        shell = self.shell()
+        pads = self.Pads()
+        nav = self.tv.Navigator(shell, pads)
+        nav.timer.stop()
+        focus = self.tv.QApplication.focusWidget
+        self.assertIs(focus(), shell.tabs[0])
+        nav.act("down")
+        self.assertIs(focus(), shell.tabs[1], focus().text())
+        self.assertEqual(shell.pages.currentIndex(), 1)
+        nav.act("right")
+        self.assertTrue(shell.pages.currentWidget().isAncestorOf(focus()))
+        first = focus()
+        nav.act("down")
+        self.assertIsNot(focus(), first)
+        self.assertTrue(shell.pages.currentWidget().isAncestorOf(focus()))
+        nav.act("left")
+        self.assertIs(focus(), shell.tabs[1])
+        nav.act("next")
+        self.assertEqual(shell.pages.currentIndex(), 2)
+        # A on a switch turns it on and B from the sidebar closes the window
+        nav.act("select")
+        box = focus()
+        before = box.isChecked()
+        nav.act("select")
+        self.assertNotEqual(box.isChecked(), before)
+        with mock.patch.object(shell, "close") as close:
+            nav.act("back")
+            close.assert_not_called()
+            nav.act("back")
+            close.assert_called_once()
+
+    def test_up_and_down_leave_a_spin_box_without_changing_it(self):
+        from PySide6.QtWidgets import QSpinBox
+
+        shell = self.shell()
+        nav = self.tv.Navigator(shell, self.Pads())
+        nav.timer.stop()
+        page = shell.pages.widget(1)
+        spin = QSpinBox(page.widget())
+        spin.setRange(1, 100)
+        spin.setValue(10)
+        page.widget().layout().addWidget(spin)
+        shell.enter_page(1)
+        self.tv.QApplication.processEvents()
+        spin.setFocus()
+        for action in ("up", "down"):
+            nav.act(action)
+            self.assertEqual(spin.value(), 10)
+            spin.setFocus()
+        nav.act("right")
+        self.assertEqual(spin.value(), 11)
+
+    def test_a_held_direction_repeats_after_a_pause(self):
+        nav = self.tv.Navigator.__new__(self.tv.Navigator)
+        pads = self.Pads()
+        nav.pads, nav.held, nav.started, nav.last_repeat, nav.clock = pads, 0, 0, 0, 0
+        down = self.tv.steam_update.PAD_DOWN
+        pads.buttons = {0: down}
+        pads.hits = [down]
+        seen = [nav.presses() & down for _ in range(30)]
+        poll = self.tv.steam_update.POLL_MS
+        first_repeat = next(n for n in range(1, 30) if seen[n])
+        self.assertEqual(seen[0], down)
+        self.assertGreaterEqual(first_repeat * poll, self.tv.REPEAT_AFTER_MS)
+        pads.buttons = {0: 0}
+        self.assertEqual([nav.presses() for _ in range(20)], [0] * 20)
+
+    def test_accessibility_choices_are_kept_and_resize_the_text(self):
+        look = self.tv.Look(self.app)
+        normal = look.scale
+        look.change("text_size", "Largest")
+        look.change("contrast", True)
+        self.assertAlmostEqual(look.scale, normal * 1.5)
+        self.assertEqual(look.theme, self.tv.THEMES["contrast"])
+        self.assertEqual(self.tv.read_prefs(), {"text_size": "Largest", "contrast": True, "reduce_motion": False, "sounds": True})
+        self.assertIn(f"font-size: {round(self.tv.BODY * look.scale)}px", self.app.styleSheet())
+        look.change("text_size", "Default")
+        look.change("contrast", False)
+        self.app.setStyleSheet("")
+
+    def test_sounds_are_short_tones_made_once(self):
+        sounds = self.tv.Sounds()
+        for name in self.tv.SOUNDS:
+            path = self.tv.MADE / f"{name}.wav"
+            with self.tv.wave.open(str(path)) as tone:
+                self.assertLess(tone.getnframes() / tone.getframerate(), 0.2)
+        sounds.on = False
+        with mock.patch.object(self.tv.subprocess, "Popen") as popen:
+            sounds.play("move")
+        popen.assert_not_called()
+
+
 class Requirements(unittest.TestCase):
     ROOT = HERE.parent.parent
     FILES = ("shared/requirements.txt", "shared/requirements-windows-tests.txt")

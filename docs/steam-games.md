@@ -11,7 +11,7 @@ Switch it on from the tray app or with `linux/install.sh --enable steam-games` (
 * Leaves shortcuts it doesn't manage alone, and remembers the original fields of any existing shortcut it takes over.
 * Places art from SteamGridDB: the pinned image when there is one, otherwise the top ranked image for the pinned game. Art already in Steam for a shortcut is kept on first run, so on the laptop nothing changes until you fix an entry.
 * Puts every game in a library collection for its console (Nintendo 3DS, Nintendo DS, GameCube, Wii U, PlayStation 2 and so on), so new games land in the right place too. A collection you already have with that name (in any letter case) is used as it is. A game you take out of its collection in Steam stays out.
-* Puts every shortcut that isn't a console game in an **Apps** collection: the YouTube TV kiosk, Switchfin, Update HTPC Suite on Windows, and any app added to the manifest. An app keeps "HTPC Suite" as its label when it shares a name with one of your shortcuts.
+* Puts every shortcut that isn't a console game in an **Apps** collection: the YouTube TV kiosk, Switchfin, HTPC Settings, and any app added to the manifest. An app keeps "HTPC Suite" as its label when it shares a name with one of your shortcuts.
 * Closes Steam while it writes (Steam rewrites `shortcuts.vdf` on exit) and starts it again in Big Picture if it was running.
 
 Collections live in Steam's cloud storage file (`userdata/<account>/config/cloudstorage/cloud-storage-namespace-1.json`). Each one is written with the current time as its version, as Steam ROM Manager does, so Steam keeps the local copy and syncs it up.

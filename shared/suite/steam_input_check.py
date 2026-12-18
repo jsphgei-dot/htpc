@@ -587,7 +587,7 @@ def update_event(found):
         "session": None,
         "detail": f"Updates are ready for {', '.join(found)}.",
         "steps": [
-            "To install them, start Update HTPC Suite from your Steam library.",
+            "To install them, open HTPC Settings from your Steam library and select Update now.",
             "On the desktop, Update now in the HTPC Suite tray menu does the same.",
         ],
     }

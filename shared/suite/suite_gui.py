@@ -839,7 +839,7 @@ class ScriptRow(QWidget):
             self.cache_timer = QTimer(self)
             self.cache_timer.timeout.connect(self.show_cache_used)
         layout.addWidget(self.box)
-        controls = QHBoxLayout()
+        self.controls = controls = QHBoxLayout()
         controls.setContentsMargins(26, 0, 0, 0)
         for w in self.extras:
             controls.addWidget(w)

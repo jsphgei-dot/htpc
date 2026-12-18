@@ -67,12 +67,13 @@ linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.loca
 windows = { exe = '"{localappdata}/htpc-suite/programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '{kiosk_data}-BravePath "{exe?:brave.exe}" -AntiMicroX "{exe?:antimicrox.exe}"' }
 sgdb = 5329929
 
-# Installs HTPC Suite's updates from Big Picture with the controller
+# Every HTPC Suite setting and its updates from Big Picture with the controller, with art the suite ships
 [[app]]
-title = "Update HTPC Suite"
+title = "HTPC Settings"
 appid = 2840515135
-linux = { exe = '"{home}/.local/bin/htpc-suite-update"', start = "{home}/.local/share/htpc-suite/" }
-windows = { exe = '"{localappdata}/htpc-suite/venv/Scripts/pythonw.exe"', options = '"{localappdata}/htpc-suite/steam_update.py"', start = "{localappdata}/htpc-suite/" }
+linux = { exe = '"{home}/.local/bin/htpc-settings"', start = "{home}/.local/share/htpc-suite/" }
+windows = { exe = '"{localappdata}/htpc-suite/venv/Scripts/pythonw.exe"', options = '"{localappdata}/htpc-suite/settings_tv.py"', start = "{localappdata}/htpc-suite/" }
+art_files = "htpc-settings"
 
 [[app]]
 title = "Switchfin"

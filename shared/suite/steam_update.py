@@ -1,4 +1,4 @@
-# What the "Update HTPC Suite" shortcut in Steam runs, so updates install from the couch with no mouse or desktop.
+# The update window HTPC Settings opens from Steam, so updates install from the couch with no mouse or desktop.
 # It runs the tray's one click update (htpc_suite.py --update-all) full screen, and follows the suite's own installer,
 # which runs on after it and restarts the tray. Without --confirmed, an update that would change a program installed
 # before HTPC Suite is skipped with a note, since its confirmation needs the desktop. It never holds the focus, so other
@@ -34,8 +34,12 @@ GOOD = ("Updates installed", "Everything is already up to date", "HTPC Suite upd
 # Often enough that a controller press feels immediate
 POLL_MS = 40
 # XInput's button bits
+PAD_UP = 0x0001
+PAD_DOWN = 0x0002
 PAD_LEFT = 0x0004
 PAD_RIGHT = 0x0008
+PAD_LB = 0x0100
+PAD_RB = 0x0200
 PAD_A = 0x1000
 PAD_B = 0x2000
 # How far the left stick has to move to count as a press on the directional pad
@@ -156,14 +160,23 @@ class PadButtons:
         try:
             keys = set(dev.active_keys())
             x = dev.absinfo(e.ABS_HAT0X).value if e.ABS_HAT0X in abs_codes else 0
-            stick = dev.absinfo(e.ABS_X) if e.ABS_X in abs_codes else None
+            y = dev.absinfo(e.ABS_HAT0Y).value if e.ABS_HAT0Y in abs_codes else 0
+            x = x or self.stick_side(dev.absinfo(e.ABS_X) if e.ABS_X in abs_codes else None)
+            y = y or self.stick_side(dev.absinfo(e.ABS_Y) if e.ABS_Y in abs_codes else None)
         except OSError:
             return None
-        if stick and stick.max > stick.min:
-            middle, half = (stick.max + stick.min) / 2, (stick.max - stick.min) / 2
-            x = x or (-1 if stick.value - middle < -half / 2 else 1 if stick.value - middle > half / 2 else 0)
         held = (PAD_A if e.BTN_SOUTH in keys else 0) | (PAD_B if e.BTN_EAST in keys else 0)
+        held |= (PAD_LB if e.BTN_TL in keys else 0) | (PAD_RB if e.BTN_TR in keys else 0)
+        held |= (PAD_UP if y < 0 else 0) | (PAD_DOWN if y > 0 else 0)
         return held | (PAD_LEFT if x < 0 else 0) | (PAD_RIGHT if x > 0 else 0)
+
+    # Which way a stick is pushed past half way, as -1, 0 or 1
+    @staticmethod
+    def stick_side(stick):
+        if not stick or stick.max <= stick.min:
+            return 0
+        middle, half = (stick.max + stick.min) / 2, (stick.max - stick.min) / 2
+        return -1 if stick.value - middle < -half / 2 else 1 if stick.value - middle > half / 2 else 0
 
     # The buttons held, with the left stick counted as the left and right of the directional pad
     def read(self, n):
@@ -173,6 +186,9 @@ class PadButtons:
             return None
         held = int.from_bytes(bytes(self.state[4:6]), "little")
         stick = int.from_bytes(bytes(self.state[8:10]), "little", signed=True)
+        # XInput's stick Y grows upward
+        rise = int.from_bytes(bytes(self.state[10:12]), "little", signed=True)
+        held |= (PAD_UP if rise > STICK_PUSH else 0) | (PAD_DOWN if rise < -STICK_PUSH else 0)
         return held | (PAD_LEFT if stick < -STICK_PUSH else 0) | (PAD_RIGHT if stick > STICK_PUSH else 0)
 
     # The buttons that went down since the last look. A pad seen for the first time only sets its starting state

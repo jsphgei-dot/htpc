@@ -269,7 +269,7 @@ def shortcut(item, spec, values, category):
     if not start:
         start = os.path.dirname(program)
     fields = {"appname": item["title"], "exe": exe, "StartDir": start, "LaunchOptions": options}
-    return {"fields": fields, "category": category, "art": item.get("art", {}), "sgdb": item.get("sgdb")}
+    return {"fields": fields, "category": category, "art": item.get("art", {}), "sgdb": item.get("sgdb"), "art_files": item.get("art_files")}
 
 
 def new_entry(appid, w):
@@ -373,7 +373,7 @@ def steam_command():
     return ["steam"] if shutil.which("steam") else ["flatpak", "run", "com.valvesoftware.Steam"]
 
 
-# The Update HTPC Suite shortcut in steam-games.toml, as the game id Steam gives what it starts
+# The HTPC Settings shortcut in steam-games.toml, as the game id Steam gives what it starts
 UPDATE_APPID = 2840515135
 
 
@@ -526,10 +526,49 @@ def art_elsewhere(account, stem, appid, kind, pin, record):
     return None, None
 
 
+# Art HTPC Suite ships for its own shortcuts, one folder per shortcut with a png for each kind of art
+ART_FILES = SHARE / "files" / "steam-art"
+
+
+def shipped_art(w, kind):
+    path = ART_FILES / w["art_files"] / f"{kind}.png" if w.get("art_files") else None
+    return path if path and path.is_file() else None
+
+
+# Backs up and removes the art files already there, puts the new one in through fill, and says which files it replaced
+def swap_art(account, grid, stem, present, dest, fill, before):
+    for old in present:
+        backup(account, old)
+        old.unlink()
+    fill(dest)
+    grid.replace(stem, dest)
+    return before.get("replaced", []) if before.get("file") else [p.name for p in present]
+
+
+# Places the shipped art files of a shortcut and replaces any that changed since the last run
+def place_files(account, grid, appid, w, record):
+    placed = record.setdefault("art", {}).setdefault(account.name, {}).setdefault(str(appid), {})
+    for kind, (suffix, _, _) in ART.items():
+        src = shipped_art(w, kind)
+        if src is None:
+            continue
+        pin = "file:" + hashlib.sha256(src.read_bytes()).hexdigest()[:16]
+        stem = f"{appid}{suffix}"
+        present = grid.get(stem)
+        if present and placed.get(kind, {}).get("pin") == pin:
+            continue
+        dest = grid.path / f"{stem}.png"
+        replaced = swap_art(account, grid, stem, present, dest, lambda to, src=src: shutil.copy2(src, to), placed.get(kind, {}))
+        placed[kind] = {"game": None, "pin": pin, "file": dest.name, "replaced": replaced}
+        print(f"  {kind} art for {w['fields']['appname']}")
+
+
 # Places each pinned art file and skips ones already in place from an earlier run
 def place_art(account, grid, appid, w, record, key):
     placed = record.setdefault("art", {}).setdefault(account.name, {}).setdefault(str(appid), {})
     for kind, (suffix, _, _) in ART.items():
+        if shipped_art(w, kind):
+            continue
         stem = f"{appid}{suffix}"
         present = grid.get(stem)
         pin = {"game": w["sgdb"], "pin": w["art"].get(kind)}
@@ -548,16 +587,12 @@ def place_art(account, grid, appid, w, record, key):
                 continue
         ext = src.suffix if src else os.path.splitext(urllib.parse.urlparse(url).path)[1] or ".png"
         dest = grid.path / f"{stem}{ext}"
-        for old in present:
-            backup(account, old)
-            old.unlink()
         if src:
-            shutil.copy2(src, dest)
             pin = {k: got.get(k) for k in pin}
+            fill = lambda to, src=src: shutil.copy2(src, to)
         else:
-            download(url, dest, timeout=60)
-        grid.replace(stem, dest)
-        replaced = placed.get(kind, {}).get("replaced", []) if placed.get(kind, {}).get("file") else [p.name for p in present]
+            fill = lambda to, url=url: download(url, to, timeout=60)
+        replaced = swap_art(account, grid, stem, present, dest, fill, placed.get(kind, {}))
         placed[kind] = dict(pin, id=art_id, file=dest.name, replaced=replaced)
         print(f"  {kind} art for {w['fields']['appname']}" + (f", copied from Steam account {src.parents[2].name}" if src else ""))
 
@@ -970,6 +1005,12 @@ def apply(manifest, art=True, only=None):
                 if w["category"]:
                     entry["tags"] = entry.get("tags") or {"0": w["category"]}
             grid = Grid(account / "config/grid")
+            for appid, w in todo.items():
+                if w.get("art_files"):
+                    try:
+                        place_files(account, grid, appid, w, record)
+                    except OSError as e:
+                        print(f"  art for {w['fields']['appname']} failed: {e}")
             # An account new here takes the other accounts' art even when SteamGridDB isn't asked
             if art or account.name not in record.get("art", {}):
                 for n, (appid, w) in enumerate(todo.items(), 1):
@@ -1317,7 +1358,7 @@ def fix(manifest, title, game):
 # Looks up a SteamGridDB game for each wanted entry without one and records the picks in the manifest
 def resolve(manifest, key, want):
     picks = {}
-    missing = {appid: w for appid, w in want.items() if not w["sgdb"]}
+    missing = {appid: w for appid, w in want.items() if not w["sgdb"] and not w.get("art_files")}
     try:
         for n, (appid, w) in enumerate(missing.items(), 1):
             print(f"Looking up {n} of {len(missing)} on SteamGridDB: {w['fields']['appname']}")
