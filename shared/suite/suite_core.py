@@ -289,10 +289,13 @@ SETTINGS_FILES = (
     ("retroarch-snesna.cfg", f"{RETROARCH_PROFILE}/config/Snes9x/snesna.cfg", 0o644),
     ("retroarch-nes.cfg", f"{RETROARCH_PROFILE}/config/Mesen/nes.cfg", 0o644),
     ("retroarch-gba.cfg", f"{RETROARCH_PROFILE}/config/mGBA/gba.cfg", 0o644),
+    ("retroarch-gb.cfg", f"{RETROARCH_PROFILE}/config/mGBA/gb.cfg", 0o644),
+    ("retroarch-gbc.cfg", f"{RETROARCH_PROFILE}/config/mGBA/gbc.cfg", 0o644),
     ("retroarch-n64.cfg", f"{RETROARCH_PROFILE}/config/Mupen64Plus-Next/n64.cfg", 0o644),
     ("Snes9x.opt", f"{RETROARCH_PROFILE}/config/Snes9x/Snes9x.opt", 0o644),
     ("Mesen.opt", f"{RETROARCH_PROFILE}/config/Mesen/Mesen.opt", 0o644),
     ("mGBA.opt", f"{RETROARCH_PROFILE}/config/mGBA/mGBA.opt", 0o644),
+    ("mGBA-gb.opt", f"{RETROARCH_PROFILE}/config/mGBA/gb.opt", 0o644),
     ("Mupen64Plus-Next.opt", f"{RETROARCH_PROFILE}/config/Mupen64Plus-Next/Mupen64Plus-Next.opt", 0o644),
     # Core overrides that read the pad through SDL so Steam hides the real controller behind its virtual one
     ("retroarch-core.cfg", f"{RETROARCH_PROFILE}/config/Mesen/Mesen.cfg", 0o644),
@@ -1119,9 +1122,9 @@ def apply_bezels(force=False):
     prefs = bezels.read_prefs()
     if part is None or not UserFiles.state(part) or (bezels.is_default(prefs) and not force):
         return
-    for core in bezels.ART:
-        for path in bezels.overrides(HOME / RETROARCH_PROFILE / "config" / core):
-            bezels.write_keys(path, bezels.wanted(core, prefs, f"~/{RETROARCH}/overlays/pegasus"))
+    for key in bezels.ART:
+        for path in bezels.overrides(HOME / RETROARCH_PROFILE / "config" / key[0], key[1]):
+            bezels.write_keys(path, bezels.wanted(key, prefs, f"~/{RETROARCH}/overlays/pegasus"))
 
 
 # Saves the bezel choice from the suite window and applies it for the next game

@@ -18,6 +18,16 @@ category = "Nintendo Game Boy Advance"
 linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'org.libretro.RetroArch -L "{home}/.var/app/org.libretro.RetroArch/config/retroarch/cores/mgba_libretro.so" "{rom}"', flatpak = "org.libretro.RetroArch" }
 windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/mgba_libretro.dll "{rom}"' }
 
+[systems.gb]
+category = "Nintendo Game Boy"
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'org.libretro.RetroArch -L "{home}/.var/app/org.libretro.RetroArch/config/retroarch/cores/mgba_libretro.so" "{rom}"', flatpak = "org.libretro.RetroArch" }
+windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/mgba_libretro.dll "{rom}"' }
+
+[systems.gbc]
+category = "Nintendo Game Boy Color"
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'org.libretro.RetroArch -L "{home}/.var/app/org.libretro.RetroArch/config/retroarch/cores/mgba_libretro.so" "{rom}"', flatpak = "org.libretro.RetroArch" }
+windows = { exe = '"{exe:retroarch.exe}"', options = '-L cores/mgba_libretro.dll "{rom}"' }
+
 [systems.nes]
 category = "Nintendo NES"
 linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'org.libretro.RetroArch -L "{home}/.var/app/org.libretro.RetroArch/config/retroarch/cores/mesen_libretro.so" "{rom}"', flatpak = "org.libretro.RetroArch" }

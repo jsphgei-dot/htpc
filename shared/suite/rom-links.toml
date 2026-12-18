@@ -28,6 +28,16 @@ system = "gba"
 match = ["*.gba"]
 
 [[rule]]
+folder = "Game Boy"
+system = "gb"
+match = ["*.gb"]
+
+[[rule]]
+folder = "Game Boy"
+system = "gbc"
+match = ["*.gbc"]
+
+[[rule]]
 folder = "NES ROMs"
 system = "nes"
 match = ["*.nes"]

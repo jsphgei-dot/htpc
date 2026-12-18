@@ -307,6 +307,9 @@ class RomLinkGuesses(unittest.TestCase):
         touch(self.share / "SNES ROMs/Mario World.sfc")
         touch(self.share / "SNES ROMs/bios/bios.sfc")
         touch(self.share / "Genesis ROMs/Sonic.md")
+        touch(self.share / "Game Boy/Kirby.gb")
+        touch(self.share / "Game Boy/Zelda DX.gbc")
+        touch(self.share / "Game Boy/No-Intro.dat")
 
     def test_disc_headers(self):
         kinds = {p.name: rom_links.disc_kind(str(p)) for p in (self.share / "Wii ROMs").iterdir()}
@@ -316,7 +319,19 @@ class RomLinkGuesses(unittest.TestCase):
         conf = {"share": str(self.share), "roms": str(self.tmp / "roms"), "skip": [], "renames": {}, "rule": []}
         conf["rule"] = rom_links.guessed_rules(conf["share"], [])
         names = {os.path.relpath(l, conf["roms"]).replace(os.sep, "/") for l in rom_links.plan(conf)}
-        self.assertEqual(names, {"gc/Melee.iso", "gc/Pikmin.rvz", "gc/Unknown.iso", "wii/Wii Sports.iso", "wii/Galaxy.rvz", "snes/Mario World.sfc"})
+        self.assertEqual(
+            names,
+            {
+                "gc/Melee.iso",
+                "gc/Pikmin.rvz",
+                "gc/Unknown.iso",
+                "wii/Wii Sports.iso",
+                "wii/Galaxy.rvz",
+                "snes/Mario World.sfc",
+                "gb/Kirby.gb",
+                "gbc/Zelda DX.gbc",
+            },
+        )
 
     def test_a_disc_header_lost_to_the_network_keeps_the_game_where_it_was(self):
         conf = {"share": str(self.share), "roms": str(self.tmp / "roms"), "skip": [], "renames": {}, "rule": []}
@@ -338,12 +353,24 @@ class RomLinkGuesses(unittest.TestCase):
 
     def test_folders_with_rules_are_not_guessed(self):
         rules = [{"folder": "SNES ROMs/Keep", "system": "snes"}]
-        self.assertEqual({r["folder"] for r in rom_links.guessed_rules(str(self.share), rules)}, {"Wii ROMs"})
+        self.assertEqual({r["folder"] for r in rom_links.guessed_rules(str(self.share), rules)}, {"Wii ROMs", "Game Boy"})
 
     def test_shipped_rules_need_no_guesses_on_the_laptop_share(self):
         with open(HERE / "rom-links.toml", "rb") as f:
             rules = __import__("tomllib").load(f)["rule"]
-        for folder in ("3DS ROMs", "GBA ROMs", "N64 ROMs", "NDS ROMs", "NES ROMs", "PS2 ROMs", "SNES ROMs", "Switch ROMs", "Wii ROMs", "Wii U ROMs"):
+        for folder in (
+            "3DS ROMs",
+            "Game Boy",
+            "GBA ROMs",
+            "N64 ROMs",
+            "NDS ROMs",
+            "NES ROMs",
+            "PS2 ROMs",
+            "SNES ROMs",
+            "Switch ROMs",
+            "Wii ROMs",
+            "Wii U ROMs",
+        ):
             (self.tmp / "laptop" / folder).mkdir(parents=True)
         self.assertEqual(rom_links.guessed_rules(str(self.tmp / "laptop"), rules), [])
 
@@ -3788,8 +3815,12 @@ class EmulatorSettings(unittest.TestCase):
         with hashes, download:
             files = self.es.bezel_files(cfg, record)
         by_core = {path.parent.name: wanted for path, _, wanted in files}
-        self.assertEqual(set(by_core), {"Mesen", "Snes9x", "Mupen64Plus-Next"})
+        self.assertEqual(set(by_core), {"Mesen", "Snes9x", "Mupen64Plus-Next", "mGBA"})
         self.assertEqual(files[0][0], self.tmp / "config/Mesen/Mesen.cfg")
+        by_file = {path.name: wanted for path, _, wanted in files}
+        self.assertNotIn("mGBA.cfg", by_file)
+        self.assertTrue(by_file["gbc.cfg"][(None, "input_overlay")].endswith("overlays/htpc-suite/gbc.cfg"))
+        self.assertEqual(by_file["gb.cfg"][(None, "aspect_ratio_index")], "21")
         n64 = by_core["Mupen64Plus-Next"]
         self.assertEqual(n64[(None, "input_overlay_scale_landscape")], "1.065000")
         self.assertEqual(n64[(None, "input_overlay_aspect_adjust_landscape")], "-0.025000")
@@ -3829,6 +3860,7 @@ class EmulatorSettings(unittest.TestCase):
         self.assertTrue(by_core["Snes9x"][(None, "input_overlay")].endswith("/snes.cfg"))
         self.assertEqual(by_core["Snes9x"][(None, "aspect_ratio_index")], "0")
         self.assertTrue(by_core["Mupen64Plus-Next"][(None, "input_overlay")].endswith("/N64.cfg"))
+        self.assertTrue(by_core["mGBA"][(None, "input_overlay")].endswith("/gbc.cfg"))
 
     def test_clearing_the_checkbox_turns_bezels_off_without_downloading(self):
         cfg = self.tmp / "retroarch.cfg"
@@ -3844,6 +3876,18 @@ class EmulatorSettings(unittest.TestCase):
         self.assertEqual(wanted[existing], {(None, "input_overlay_enable"): "false", (None, "aspect_ratio_index"): "0"})
         self.assertNotIn(mine, wanted)
         self.assertFalse((self.tmp / "config/Mesen/Mesen.cfg").exists())
+
+    def test_game_boy_bezels_leave_gba_alone_and_keep_square_pixels_when_off(self):
+        cfg = self.tmp / "retroarch.cfg"
+        touch(cfg, "")
+        gb = self.tmp / "config/mGBA/gb.cfg"
+        touch(gb, 'input_overlay = "C:/art/gb.cfg"\ninput_overlay_enable = "true"\n')
+        mine = self.tmp / "config/mGBA/gba.cfg"
+        touch(mine, 'input_overlay = "C:/art/gb.cfg"\n')
+        self.bz.save_prefs(False, "american")
+        wanted = {path: keys for path, _, keys in self.es.bezel_files(cfg, {})}
+        self.assertEqual(wanted[gb], {(None, "input_overlay_enable"): "false", (None, "aspect_ratio_index"): "21"})
+        self.assertNotIn(mine, wanted)
 
     def test_bezel_choice_defaults_to_american_and_ignores_a_bad_file(self):
         self.assertEqual(self.bz.read_prefs(), {"on": True, "region": "american"})
@@ -3905,6 +3949,13 @@ class EmulatorSettings(unittest.TestCase):
             text = (root / name).read_text()
             self.assertIn("overlays/pegasus/snes87.cfg", text)
             self.assertIn('aspect_ratio_index = "15"', text)
+        import bezels
+
+        for name in ("gb", "gbc"):
+            text = (root / f"retroarch-{name}.cfg").read_text()
+            for key, value in bezels.wanted(("mGBA", name), bezels.read_prefs(), "~/x").items():
+                if key != "input_overlay":
+                    self.assertIn(f'{key} = "{value}"', text)
 
     def test_a_failed_bezel_download_leaves_the_game_alone_and_retries(self):
         cfg = self.tmp / "retroarch.cfg"

@@ -593,7 +593,9 @@ def retroarch_files():
     cfg = retroarch_dir() / "retroarch.cfg"
     if retroarch_dir() == RETROARCH and not cfg.exists() and (APPDATA / "RetroArch/retroarch.cfg").exists():
         cfg = APPDATA / "RetroArch/retroarch.cfg"
-    return [(cfg, "cfg", wanted)]
+    # Super Game Boy games keep their colors but lose the border, which would cover the Game Boy bezel
+    sgb = (retroarch_config_dir(cfg) / "mGBA/gb.opt", "cfg", {(None, "mgba_sgb_borders"): "OFF"})
+    return [(cfg, "cfg", wanted), sgb]
 
 
 CORES = "https://buildbot.libretro.com/nightly/windows/x86_64/latest/{}.dll.zip"
@@ -641,6 +643,10 @@ BEZEL_FILES = {
     "snes.png": "02dafaac6c230d29385ed0f652d13aa572dacb22c77fc12a78bf1f475c12f36d",
     "N64.cfg": "1c85fd4bb8c5699508daeb3b1ffd7431c40972579cc1ab4ebb3abab6e48db8da",
     "n64.png": "253d920996914824a8a9f0a9bbf328ce263ea8878fd24b22448a93b133e2af53",
+    "gb.cfg": "4a23853e78b1aae6c6d967bf1aca622631a5a48895531ff8a58b560b492c86bf",
+    "gb.png": "4881686e1aec20cd602a82ba98920b342997d44dcc2d9a1279bc1da222c830c7",
+    "gbc.cfg": "2cfc423337c50f6ee5001a07924a3b9704fc59e15819b85401bdb377747b0a23",
+    "gbc.png": "a826f76d73b3146033496c9e08b7df3cc811722d41317f8ac65cd6acc0f8b8c2",
 }
 
 
@@ -681,8 +687,8 @@ def bezel_files(cfg, record):
     folder = cfg.parent / "overlays/htpc-suite"
     config = retroarch_config_dir(cfg)
     files, record["bezels_pending"] = [], False
-    for core, regions in bezels.ART.items():
-        own = config / core / f"{core}.cfg"
+    for (core, content), regions in bezels.ART.items():
+        own = config / core / f"{content or core}.cfg"
         if prefs["on"]:
             overlay, image = regions[prefs["region"]][:2]
             try:
@@ -690,10 +696,10 @@ def bezel_files(cfg, record):
                 fetch_bezel(image, folder, record)
             except (OSError, ValueError) as e:
                 record["bezels_pending"] = True
-                print(f"  RetroArch bezel for {core} not fetched: {e}")
+                print(f"  RetroArch bezel for {content or core} not fetched: {e}")
                 continue
-        keys = {(None, k): v for k, v in bezels.wanted(core, prefs, folder.as_posix()).items()}
-        targets = bezels.overrides(config / core)
+        keys = {(None, k): v for k, v in bezels.wanted((core, content), prefs, folder.as_posix()).items()}
+        targets = bezels.overrides(config / core, content)
         if own not in targets and (prefs["on"] or own.exists()):
             targets.insert(0, own)
         files += [(path, "cfg", keys) for path in targets]

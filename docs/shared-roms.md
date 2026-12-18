@@ -78,7 +78,7 @@ It only ever creates or removes **symlinks that point into the share**. A real f
 
 ### Folders without a rule
 
-A top level folder on the share that no rule mentions gets a rule guessed from its name: `3DS`, `DS`/`NDS`, `GBA`, `N64`, `SNES`, `NES`, `PS2`, `PSP`, `Wii U`, and `Wii` or `GameCube` (sorted into `gc` and `wii` by disc header). Guessed rules look in subfolders, name a game after its folder when that's where it sits, and skip folders with `bios` or `nand` in the name. So a share laid out like the table below works with no editing, and a folder you add later is picked up on the next run. Write a rule for a folder to take over from the guess.
+A top level folder on the share that no rule mentions gets a rule guessed from its name: `3DS`, `DS`/`NDS`, `GBA`, `Game Boy Color`/`GBC`, `Game Boy`/`GB` (which takes `.gbc` games too), `N64`, `SNES`, `NES`, `PS2`, `PSP`, `Wii U`, and `Wii` or `GameCube` (sorted into `gc` and `wii` by disc header). Guessed rules look in subfolders, name a game after its folder when that's where it sits, and skip folders with `bios` or `nand` in the name. So a share laid out like the table below works with no editing, and a folder you add later is picked up on the next run. Write a rule for a folder to take over from the guess.
 
 Bracketed tags like `[Game] [0005000010145c00]` are dropped from folder names automatically.
 
@@ -92,6 +92,7 @@ Bracketed tags like `[Game] [0005000010145c00]` are dropped from folder names au
 |---|---|---|
 | `3DS ROMs` (`.cci`) | `n3ds` | Azahar |
 | `3DS ROMs` (`.nds`), `NDS ROMs` | `nds` | melonDS |
+| `Game Boy` (`.gb`, `.gbc`) | `gb`, `gbc` | RetroArch mGBA |
 | `GBA ROMs` | `gba` | RetroArch mGBA |
 | `NES ROMs` | `nes` | RetroArch Mesen |
 | `SNES ROMs` | `snes` | RetroArch Snes9x |

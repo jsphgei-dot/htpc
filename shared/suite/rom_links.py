@@ -93,6 +93,8 @@ GUESSES = (
     (r"3ds", {"system": "n3ds", "match": ["*.cci", "*.3ds"]}),
     (r"\bn?ds\b|nintendo ds", {"system": "nds", "match": ["*.nds"]}),
     (r"gba|game ?boy advance", {"system": "gba", "match": ["*.gba"]}),
+    (r"gbc|game ?boy colou?r", {"system": "gbc", "match": ["*.gbc"]}),
+    (r"\bgb\b|game ?boy", {"system": "gb", "match": ["*.gb"]}),
     (r"n64|nintendo 64", {"system": "n64", "match": ["*.z64", "*.n64", "*.v64"]}),
     (r"snes|super nintendo", {"system": "snes", "match": ["*.sfc", "*.smc"]}),
     (r"\bnes\b|famicom", {"system": "nes", "match": ["*.nes"]}),
@@ -121,6 +123,8 @@ def guessed_rules(share, rules, ignore=()):
                 out.append(base)
                 if rule.get("disc") == "gc":
                     out.append(dict(base, system="wii", disc="wii"))
+                if rule["system"] == "gb":
+                    out.append(dict(base, system="gbc", match=["*.gbc"]))
                 break
     return out
 
