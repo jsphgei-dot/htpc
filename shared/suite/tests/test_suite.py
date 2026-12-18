@@ -694,18 +694,6 @@ class PhoneScreen(unittest.TestCase):
         self.assertEqual((first["w"], first["k"]), (again["w"], again["k"]))
         self.assertNotIn("w", off)
 
-    def test_the_hotspot_shares_the_home_connections_channel(self):
-        iw = (
-            "phy#0\n\tInterface htpcap0\n\t\ttype AP\n\t\tchannel 11 (2462 MHz), width: 20 MHz\n"
-            "\tInterface wlp4s0\n\t\ttype managed\n\t\tchannel 44 (5220 MHz), width: 80 MHz, center1: 5210 MHz\n"
-        )
-        with mock.patch.object(self.hotspot.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, iw, "")):
-            self.assertEqual(self.hotspot.home_channel(), ("a", 44))
-        with mock.patch.object(
-            self.hotspot.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "phy#0\n\tInterface wlp4s0\n\t\ttype managed\n", "")
-        ):
-            self.assertEqual(self.hotspot.home_channel(), ("bg", 6))
-
     def test_the_hotspot_waits_for_a_download_in_progress(self):
         import rom_stream
 
@@ -719,31 +707,107 @@ class PhoneScreen(unittest.TestCase):
             self.assertFalse(self.hotspot.downloading())
             status.write_text(json.dumps({"games": [{"game": "a.3ds", "copying": False}], "time": time.time()}))
             self.assertFalse(self.hotspot.downloading())
+            # the cache lists a game that is fully on this PC as copying for as long as it is open
+            cache = rom_stream.Stream(self.tmp / "share", self.tmp / "cache")
+            game = cache.games["3DS ROMs/a.3ds"] = rom_stream.Game("3DS ROMs/a.3ds", self.tmp / "cache/1")
+            game.started, game.done, game.opens = True, True, 1
+            game.copies["a.3ds"] = mock.Mock(chunks=4, left=0, size=4)
+            status.write_text(json.dumps(cache.status()))
+            self.assertFalse(self.hotspot.downloading())
+            game.done, game.copies["a.3ds"].left = False, 2
+            status.write_text(json.dumps(cache.status()))
+            self.assertTrue(self.hotspot.downloading())
 
-    @unittest.skipIf(sys.platform == "win32", "the NetworkManager hotspot is Linux only")
-    def test_the_linux_hotspot_is_the_suites_own_networkmanager_connection(self):
+    @unittest.skipIf(sys.platform == "win32", "the hotspot service is Linux only")
+    def test_the_linux_hotspot_is_the_helpers_unit_and_keeps_its_name(self):
+        self.hotspot.SETTINGS.parent.mkdir(parents=True)
+        self.hotspot.SETTINGS.write_text(json.dumps({"ssid": "HTPC fedora", "password": "kept-password"}))
         calls = []
 
-        def nmcli(*args, timeout=30):
-            calls.append(args)
+        def systemctl(action):
+            calls.append(action)
+            return subprocess.CompletedProcess([], 1 if action == "start" and len(calls) > 2 else 0, "", "failed")
+
+        with mock.patch.object(self.hotspot, "systemctl", side_effect=systemctl):
+            self.assertIn("isn't set up", self.hotspot.start())
+            with mock.patch.object(self.hotspot, "ready", return_value=True), mock.patch.object(self.hotspot, "ERROR", self.tmp / "error"):
+                self.assertIsNone(self.hotspot.start())
+                self.hotspot.stop()
+                (self.tmp / "error").write_text("wpa_supplicant said: busy\n")
+                self.assertEqual(self.hotspot.start(), "couldn't start the hotspot: wpa_supplicant said: busy")
+        self.assertEqual(calls, ["start", "stop", "start"])
+        # A phone paired with an older version still finds the network
+        self.assertEqual(self.hotspot.details(), {"ssid": "HTPC fedora", "password": "kept-password"})
+
+    @unittest.skipIf(sys.platform == "win32", "the hotspot service is Linux only")
+    def test_the_hotspots_root_side_checks_the_users_file_and_finds_the_home_channel(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("root_hotspot", HERE.parents[1] / "linux/suite/htpc-phone-hotspot.py")
+        root = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(root)
+        settings = self.tmp / "home/.config/htpc-suite/phone-screen/hotspot.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"ssid": "HTPC fedora", "password": "a-good-password"}))
+        self.assertEqual(root.settings(settings), ("HTPC fedora", "a-good-password"))
+        for bad in ({"ssid": "two\nlines", "password": "a-good-password"}, {"ssid": "HTPC fedora", "password": "short"}):
+            settings.write_text(json.dumps(bad))
+            with self.assertRaises(RuntimeError):
+                root.settings(settings)
+        link = settings.with_name("link.json")
+        link.symlink_to(settings)
+        with self.assertRaises(OSError):
+            root.settings(link)
+        iw = (
+            "phy#0\n\tUnnamed/non-netdev interface\n\t\ttype P2P-device\n\tInterface p2p-wlp2s0-0\n\t\ttype P2P-GO\n"
+            "\tInterface wlp2s0\n\t\ttype managed\n\t\tchannel 44 (5220 MHz), width: 80 MHz\n"
+        )
+        with mock.patch.object(root.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, iw, "")):
+            self.assertEqual(root.home(), ("wlp2s0", 5220))
+        with mock.patch.object(
+            root.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "phy#0\n\tInterface wlp4s0\n\t\ttype managed\n", "")
+        ):
+            self.assertEqual(root.home(), ("wlp4s0", root.FALLBACK_FREQUENCY))
+        # The network gets a wpa_supplicant of its own, which NetworkManager can't see, on an interface it is told to
+        # leave alone before that exists
+        settings.write_text(json.dumps({"ssid": "HTPC fedora", "password": "a-good-password"}))
+        steps = []
+        unmanaged = self.tmp / "conf.d/phone.conf"
+
+        def run(args, **kwargs):
+            steps.append((" ".join(args), unmanaged.exists()))
             return subprocess.CompletedProcess(args, 0, "", "")
 
-        with mock.patch.object(self.hotspot, "ap_interface", return_value=None):
-            self.assertIn("isn't set up", self.hotspot.start())
         with (
-            mock.patch.object(self.hotspot, "ap_interface", return_value="htpcap0"),
-            mock.patch.object(self.hotspot, "home_channel", return_value=("a", 44)),
-            mock.patch.object(self.hotspot, "nmcli", side_effect=nmcli),
+            mock.patch.object(root.subprocess, "run", side_effect=run),
+            mock.patch.object(root.subprocess, "Popen") as supplicant,
+            mock.patch.object(root.shutil, "which", return_value="/usr/bin/x"),
+            mock.patch.object(root, "home", return_value=("wlp2s0", 5220)) as home,
+            mock.patch.object(root, "is_up", return_value=True),
+            mock.patch.object(root, "ON", settings),
+            mock.patch.object(root, "CONFIG", self.tmp / "wpa.conf"),
+            mock.patch.object(root, "UNMANAGED", unmanaged),
+            mock.patch.object(root, "IFACE", "htpcap-test"),
         ):
-            self.assertIsNone(self.hotspot.start())
-            self.hotspot.stop()
-        add = next(c for c in calls if c[:2] == ("connection", "add"))
-        pairs = dict(zip(add[2::2], add[3::2]))
-        self.assertEqual(pairs["ifname"], "htpcap0")
-        self.assertEqual((pairs["mode"], pairs["802-11-wireless.band"], pairs["802-11-wireless.channel"]), ("ap", "a", "44"))
-        self.assertEqual((pairs["ipv4.method"], pairs["connection.zone"], pairs["autoconnect"]), ("shared", "htpc-phone", "no"))
-        self.assertEqual(pairs["wifi-sec.psk"], self.hotspot.details()["password"])
-        self.assertEqual(calls[-1], ("connection", "down", self.hotspot.CONNECTION))
+            root.start(settings)
+            names = [step for step, _ in steps]
+            added = names.index("iw dev wlp2s0 interface add htpcap-test type __ap")
+            self.assertLess(names.index("nmcli general reload conf"), added)
+            self.assertTrue(steps[added][1])
+            self.assertNotIn("-u", supplicant.call_args[0][0])
+            self.assertEqual(root.CONFIG.stat().st_mode & 0o777, 0o600)
+            config = root.CONFIG.read_text()
+            self.assertIn("frequency=5220\n", config)
+            self.assertIn("ssid=" + b"HTPC fedora".hex() + "\n", config)
+            self.assertNotIn("a-good-password", config)
+            root.stop()
+            self.assertFalse(root.CONFIG.exists() or unmanaged.exists())
+            # A home connection still on the old hotspot interface is never cut
+            home.return_value = ("htpcap-test", 5220)
+            steps.clear()
+            with self.assertRaisesRegex(RuntimeError, "restart this PC"):
+                root.start(settings)
+            self.assertEqual(steps, [])
 
     def test_the_hotspot_starts_after_the_download_and_stops_with_the_game(self):
         stop = threading.Event()
@@ -3177,6 +3241,65 @@ class RiskyProcedures(unittest.TestCase):
             )
             core.check_release_signature(str(repo))
 
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash"), "the root helper is Linux only")
+    def test_an_update_moves_the_old_hotspot_over_without_cutting_the_wifi(self):
+        helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
+        # The helper, its service and the suite look at one switch, in a folder the user can open
+        switch = "/usr/local/share/htpc-suite/phone-hotspot-on"
+        self.assertIn("\nSHARE=/usr/local/share/htpc-suite\n", helper)
+        self.assertIn("\nHOTSPOT_ON=$SHARE/phone-hotspot-on\n", helper)
+        self.assertIn(f'ON = Path("{switch}")', (HERE.parents[1] / "linux/suite/htpc-phone-hotspot.py").read_text(encoding="utf-8"))
+        self.assertIn(f'HELPER_ON = Path("{switch}")', (HERE.parents[1] / "shared/suite/phone_hotspot.py").read_text(encoding="utf-8"))
+        refresh = re.search(r"^    refresh\).*?^        ;;", helper, re.M | re.S)[0]
+        self.assertIn("(migrate_phone_hotspot) || true", refresh)
+        names = ("owned", "own", "disown_path", "phone_hotspot", "migrate_phone_hotspot")
+        functions = "\n".join(re.search(rf"^{name}\(\) (\{{.*?^\}}|\{{[^\n]*\}}$)", helper, re.M | re.S)[0] for name in names)
+        for had_rule, operstate, deleted in ((True, "up", False), (True, "down", True), (False, "down", False)):
+            with self.subTest(had_rule=had_rule, operstate=operstate), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                rule = root / "etc/udev/rules.d/70-htpc-phone-hotspot.rules"
+                interface = root / "net/htpcap0"
+                rule.parent.mkdir(parents=True)
+                interface.mkdir(parents=True)
+                (interface / "operstate").write_text(operstate + "\n")
+                (root / "owned").write_text("/another/file\n" + (f"{rule}\n" if had_rule else ""))
+                if had_rule:
+                    rule.write_text("old rule\n")
+                # Every path is moved into the test's folder and every command that would reach the PC is a stub
+                body = functions.replace("/etc/", f"{root}/etc/").replace("/sys/class/net/", f"{root}/net/")
+                stubs = f'iw() {{ echo "$*" >> "{root}/iw"; }}\nudevadm() {{ :; }}\nsystemctl() {{ :; }}\nfirewall-cmd() {{ :; }}\nfile() {{ :; }}\n'
+                script = f'set -euo pipefail\nOWNED="{root}/owned"\nHOTSPOT_ON="{root}/on"\nPHONE_ZONE=zone\n{stubs}{body}\nmigrate_phone_hotspot\n'
+                subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True)
+                self.assertFalse(rule.exists())
+                self.assertEqual((root / "owned").read_text(), "/another/file\n")
+                self.assertEqual((root / "on").exists(), had_rule)
+                self.assertEqual((root / "iw").exists(), deleted)
+
+    def test_sunshine_may_make_the_phones_motion_controller(self):
+        linux = HERE.parents[1] / "linux"
+        rule = (linux / "udev/70-htpc-motion.rules").read_text(encoding="utf-8")
+        self.assertRegex(rule, r'(?m)^KERNEL=="uhid",.*TAG\+="uaccess"')
+        # Turning the part on and an update both have to reach the device, which is in the misc subsystem
+        helper = (linux / "suite/htpc-suite-helper").read_text(encoding="utf-8")
+        self.assertRegex(helper, r"(?m)^ +motion\) .*70-htpc-motion\.rules; reload_udev .*\bmisc\b")
+        refresh = re.search(r"^    refresh\).*?^        ;;", helper, re.M | re.S)[0]
+        self.assertRegex(refresh, r"reload_udev .*\bmisc\b")
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash"), "the Linux installer needs bash")
+    def test_an_update_restarts_the_tray_app_and_leaves_a_games_phone_network(self):
+        script = (HERE.parents[1] / "linux/install.sh").read_text(encoding="utf-8")
+        function = re.search(r"^tray_pids\(\) \{.*\}$", script, re.M)[0]
+        for running, expected in (
+            ("11 python3 /s/htpc_suite.py --hidden\n12 python3 /s/htpc_suite.py --phone-hotspot\n13 python3 /s/htpc_suite.py --pair-code", "11"),
+            ("14 python3 /s/htpc_suite.py", "14"),
+            ("12 python3 /s/htpc_suite.py --phone-hotspot", ""),
+        ):
+            with self.subTest(running=running):
+                code = f"set -euo pipefail\npgrep() {{ printf '%s\\n' '{running}'; }}\n{function}\ntray_pids"
+                done = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env=dict(os.environ, USER="me"))
+                self.assertEqual(done.stdout.strip(), expected)
+                self.assertEqual(done.returncode == 0, bool(expected))
+
     def test_the_helper_pins_what_it_installs_as_root(self):
         helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
         for key in ("DECKY_SHA256_X86_64", "DECKY_SHA256_ARM64"):
@@ -3207,6 +3330,23 @@ class RiskyProcedures(unittest.TestCase):
 
         self.assertEqual(bottom(listing), "Virtual-dsbottom 768x1024")
         self.assertEqual(bottom(listing.split("Output: 2")[0].replace("disable unsupported", "disabled")), "")
+
+    @unittest.skipUnless(sys.platform != "win32", "the phone screen script is Linux only")
+    def test_a_tap_on_the_phone_leaves_the_main_screen_active(self):
+        script = (HERE.parents[1] / "linux/bin/ds-phone-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^keep_main_active\(\) \{.*?^\}", script, re.M | re.S)[0]
+        self.assertIn('keep_main_active "$output"', script)
+        with tempfile.TemporaryDirectory() as d:
+            for active, switches in (("Virtual-dsbottom", 1), ("eDP-1", 0)):
+                calls = Path(d, active)
+                stub = (
+                    'busctl() { case "$*" in *activeOutputName) printf \'s "%s"\\n\' "$ACTIVE";; '
+                    '*invokeShortcut*"Switch to Screen 0") echo switch >> "$CALLS";; esac; }'
+                )
+                env = {**os.environ, "ACTIVE": active, "CALLS": str(calls)}
+                run = f"{stub}\n{fn}\nkeep_main_active Virtual-dsbottom"
+                subprocess.run(["bash", "-c", run], env=env, check=True)
+                self.assertEqual(calls.read_text().count("switch") if calls.exists() else 0, switches)
 
     @unittest.skipUnless(sys.platform != "win32", "the bottom screen script is Linux only")
     def test_the_bottom_screen_puts_back_an_azahar_layout_saved_as_a_variant(self):
@@ -3785,6 +3925,9 @@ class ScreenOnWithoutKde(unittest.TestCase):
         self.assertEqual(json.loads((home / "ledger.json").read_text()), ledger)
 
 
+# EmuDeck's Steam layout sends Ctrl+Tab for Select + X. melonDS swaps on Ctrl alone, since Steam lets go of Ctrl
+# before Tab and melonDS then never sees the Ctrl+Tab hotkey released, so it swaps only once
+class SwapScreensKey(unittest.TestCase):
     def test_melonds_and_azahar_swap_on_select_x(self):
         emulators = HERE.parents[1] / "linux/emulators"
         melon = (emulators / "melonDS.toml").read_text(encoding="utf-8")

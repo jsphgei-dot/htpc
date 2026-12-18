@@ -3729,9 +3729,8 @@ class SunshineOnly(Kind):
             phone_hotspot.remove()
 
 
-# Use a WiFi network for the phone: on Linux turning it on makes the hotspot's interface and firewall zone through the
-# helper, and off removes them with the suite's NetworkManager connection; on Windows the Mobile hotspot needs nothing
-# set up beforehand
+# Use a WiFi network for the phone: on Linux turning it on sets the hotspot's switch and firewall zone through the
+# helper, and off removes them; on Windows the Mobile hotspot needs nothing set up beforehand
 def set_phone_hotspot(on):
     import phone_hotspot
 

@@ -2,6 +2,8 @@
 # Bottom screens go fullscreen at 1920,0 (the laptop panel or the virtual screen beside the TV), games fullscreen on the TV
 # KWin holds classes as the program sets them (Azahar, melonDS) and compares case sensitively, so classes match without case
 # Bottom screens never take focus, so L3+R3 (which closes the focused window) closes the game and not the bottom screen
+# They go on the layer of a focused fullscreen window, since KWin draws a taskbar over one that has no focus, and a
+# window kept above shares the taskbar's layer, so either can end up on top
 
 [melonds-bottom-screen]
 Description=melonDS bottom screen fullscreen on the bottom screen
@@ -9,6 +11,8 @@ acceptfocus=false
 acceptfocusrule=2
 fullscreen=true
 fullscreenrule=2
+layer=fullscreen
+layerrule=2
 position=1920,0
 positionrule=2
 title=[w2]
@@ -23,6 +27,8 @@ acceptfocus=false
 acceptfocusrule=2
 fullscreen=true
 fullscreenrule=3
+layer=fullscreen
+layerrule=2
 position=1920,0
 positionrule=3
 title=Secondary Window
@@ -55,6 +61,8 @@ acceptfocus=false
 acceptfocusrule=2
 fullscreen=true
 fullscreenrule=2
+layer=fullscreen
+layerrule=2
 position=1920,0
 positionrule=2
 title=GamePad View

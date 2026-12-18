@@ -1,0 +1,10 @@
+[Unit]
+Description=HTPC Suite WiFi network for the phone
+After=NetworkManager.service wpa_supplicant.service
+
+# Started and stopped by the user's game launch through polkit, never at boot
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -I /usr/local/share/htpc-suite/phone-hotspot.py start @HOME@/.config/htpc-suite/phone-screen/hotspot.json
+ExecStop=/usr/bin/python3 -I /usr/local/share/htpc-suite/phone-hotspot.py stop

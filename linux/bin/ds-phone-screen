@@ -34,6 +34,13 @@ map_touch() {
             echo "touchscreen $dev mapped to $output"
     done
 }
+# A tap makes KWin call the tapped screen the active one, where the start menu and new windows open. This makes the main
+# screen active again, which KWin calls Screen 0
+keep_main_active() {
+    [[ $(busctl --user call org.kde.KWin /KWin org.kde.KWin activeOutputName 2>/dev/null) == "s \"$1\"" ]] || return 0
+    busctl --user call org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component invokeShortcut s \
+        "Switch to Screen 0" >/dev/null 2>&1
+}
 sun=""
 code=""
 hotspot=""
@@ -105,7 +112,10 @@ while true; do
     fi
     while x getwindowname "$wid" >/dev/null && kill -0 "$sun" 2>/dev/null; do
         map_touch "$output"
-        sleep 3
+        for _ in 1 2 3 4 5 6; do
+            keep_main_active "$output"
+            sleep 0.5
+        done
     done
     [ -n "$code" ] && kill "$code" 2>/dev/null
     code=""

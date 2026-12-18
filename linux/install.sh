@@ -14,9 +14,9 @@ POLKIT_RULE=/etc/polkit-1/rules.d/49-htpc-suite.rules
 BIN=$HOME/.local/bin
 USER_UNITS=$HOME/.config/systemd/user
 AUTOSTART=$HOME/.config/autostart
-SYSTEM_UNITS=(usb-wake.service)
+SYSTEM_UNITS=(usb-wake.service htpc-phone-hotspot.service)
 SWITCHABLE_UNITS=(usb-wake.service)
-UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules 70-htpc-phone-hotspot.rules)
+UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer htpc-stream.service)
 SUITE_PY=(htpc_suite.py bezels.py power_saving.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py steam_update.py settings_tv.py phone_hotspot.py)
 declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py [htpc-save-sync]=save_sync.py [htpc-rom-stream]=rom_stream.py [htpc-suite-update]=steam_update.py [htpc-settings]=settings_tv.py)
@@ -270,12 +270,15 @@ start_tray() {
     setsid -f "$BIN/htpc-suite" --hidden >/dev/null 2>&1
 }
 
+# Lists the tray app's PIDs without a running game's phone network and pairing code
+tray_pids() { pgrep -u "$USER" -af 'htpc_suite[.]py' | grep -vE -- ' --(phone-hotspot|pair-code)$' | cut -d' ' -f1 | grep .; }
+
 stop_tray_app() {
     local pids
-    pids=$(pgrep -u "$USER" -f 'htpc_suite[.]py') || return 1
+    pids=$(tray_pids) || return 1
     kill $pids
     for _ in $(seq 20); do
-        pgrep -u "$USER" -f 'htpc_suite[.]py' >/dev/null || return 0
+        tray_pids >/dev/null || return 0
         sleep 0.25
     done
 }
@@ -487,6 +490,8 @@ print(json.dumps({k: os.environ[v] for k, v in keys.items()}))' | suite --enable
 install_system_files() {
     sudo install -D -m 0755 "$here/suite/htpc-suite-helper" "$HELPER"
     sudo install -D -m 0644 "$here/suite/htpc-suite-elevator.py" "$SYS_SHARE/elevator.py"
+    sudo install -D -m 0644 "$here/suite/htpc-phone-hotspot.py" "$SYS_SHARE/phone-hotspot.py"
+    sudo rm -f "$SYS_SHARE/udev/70-htpc-phone-hotspot.rules"
     for rule in "${UDEV_RULES[@]}"; do
         sudo install -D -m 0644 "$here/udev/$rule" "$SYS_SHARE/udev/$rule"
     done
@@ -506,7 +511,7 @@ install_system_files() {
 # Changes whenever a file install_system_files writes would change
 system_digest() {
     {
-        cat "$here/suite/htpc-suite-helper" "$here/suite/htpc-suite-elevator.py" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
+        cat "$here/suite/htpc-suite-helper" "$here/suite/htpc-suite-elevator.py" "$here/suite/htpc-phone-hotspot.py" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
             "$here/etc/sddm-autologin.conf" "$here/etc/lightdm-autologin.conf" "$here/etc/htpc-phone.xml" \
             "${DECKY_FILES[@]/#/$here/decky/htpc-suite/}"
         for u in "${SYSTEM_UNITS[@]}"; do render "$here/systemd-system/$u"; done
@@ -540,7 +545,7 @@ finish_from_tray() {
     else
         echo "HTPC Suite could not update, see $SHARE/suite-update.log" > "$SHARE/suite-update.result"
     fi
-    if ! pgrep -u "$USER" -f 'htpc_suite[.]py' >/dev/null && [ -x "$BIN/htpc-suite" ]; then
+    if ! tray_pids >/dev/null && [ -x "$BIN/htpc-suite" ]; then
         start_tray
     fi
 }

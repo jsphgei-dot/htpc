@@ -16,3 +16,13 @@ polkit.addRule(function (action, subject) {
         return polkit.Result.YES;
     }
 });
+
+// Lets the installing user start and stop the phone's WiFi network for a game. The unit only reads the user's own
+// name and password and runs nothing else
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "htpc-phone-hotspot.service" &&
+        (action.lookup("verb") == "start" || action.lookup("verb") == "stop") && subject.user == "@USER@") {
+        return polkit.Result.YES;
+    }
+});

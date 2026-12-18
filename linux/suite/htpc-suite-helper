@@ -9,9 +9,11 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 SHARE=/usr/local/share/htpc-suite
 OWNED=$SHARE/owned
 BACKUP=.htpc-suite.bak
-RULES=(99-controller-wakeup.rules 70-htpc-motion.rules 70-htpc-phone-hotspot.rules)
+RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 # The phone hotspot's firewall zone: DHCP, DNS and Sunshine's ports
 PHONE_ZONE=/etc/firewalld/zones/htpc-phone.xml
+# The phone hotspot's switch, which the suite reads as the user, so not in /etc/htpc-suite, which only root can open
+HOTSPOT_ON=$SHARE/phone-hotspot-on
 CRED=/etc/htpc-suite/rom-share.cred
 FSTAB_MARK='#htpc-suite# '
 # While this file exists, run takes any command, for working on the suite on a PC whose owner chose that
@@ -147,25 +149,35 @@ managed() {
     if [ -d /etc/firewalld ]; then echo "$PHONE_ZONE"; fi
 }
 
-# The phone's WiFi network: a second interface on each WiFi card (made now and by the udev rule at every boot), and its
-# firewall zone. NetworkManager's connection on it is the user's own, which the suite makes and removes without root
+# The phone's WiFi network: the switch htpc-phone-hotspot.service checks and its firewall zone. Older versions made a
+# second interface and a udev rule for it, which are removed either way. An interface in use stays until the next
+# restart, since it can be the one carrying the home WiFi and NetworkManager may have given up on the real one
 phone_hotspot() {
-    local phy n
-    file "$1" /etc/udev/rules.d/70-htpc-phone-hotspot.rules
-    udevadm control --reload 2>/dev/null || true
-    for phy in /sys/class/ieee80211/phy*; do
-        [ -e "$phy" ] || continue
-        n=${phy##*/phy}
-        if [ "$1" = enable ]; then
-            [ -e "/sys/class/net/htpcap$n" ] || iw phy "phy$n" interface add "htpcap$n" type __ap || true
-        elif [ -e "/sys/class/net/htpcap$n" ]; then
-            iw dev "htpcap$n" del || true
-        fi
+    local iface
+    if owned /etc/udev/rules.d/70-htpc-phone-hotspot.rules; then
+        rm -f /etc/udev/rules.d/70-htpc-phone-hotspot.rules
+        disown_path /etc/udev/rules.d/70-htpc-phone-hotspot.rules
+        udevadm control --reload 2>/dev/null || true
+    fi
+    for iface in /sys/class/net/htpcap*; do
+        [ -e "$iface" ] || continue
+        [ "$(cat "$iface/operstate")" = up ] || iw dev "${iface##*/}" del || true
     done
+    if [ "$1" = enable ]; then
+        install -D -m 0644 /dev/null "$HOTSPOT_ON"
+    else
+        systemctl stop htpc-phone-hotspot.service 2>/dev/null || true
+        rm -f "$HOTSPOT_ON"
+    fi
     if [ -d /etc/firewalld ]; then
         file "$1" "$PHONE_ZONE"
         firewall-cmd --reload >/dev/null 2>&1 || true
     fi
+}
+
+# An update from a version with the udev rule moves the hotspot over, since the rule is only there while it is on
+migrate_phone_hotspot() {
+    if owned /etc/udev/rules.d/70-htpc-phone-hotspot.rules; then phone_hotspot enable; fi
 }
 
 reload_udev() {
@@ -624,7 +636,7 @@ case "${1:-}" in
         case "${2:-}" in
             usb-wake) systemctl "$1" --now usb-wake.service ;;
             controller-wake) file "$1" /etc/udev/rules.d/99-controller-wakeup.rules; reload_udev usb ;;
-            motion) file "$1" /etc/udev/rules.d/70-htpc-motion.rules; reload_udev input ;;
+            motion) file "$1" /etc/udev/rules.d/70-htpc-motion.rules; reload_udev input misc ;;
             phone-hotspot) phone_hotspot "$1" ;;
             autologin)
                 if [ -z "$LOGIN" ]; then
@@ -663,7 +675,8 @@ case "${1:-}" in
                 changed=1
             fi
         done < <(managed)
-        [ "$changed" = 0 ] || reload_udev usb
+        [ "$changed" = 0 ] || reload_udev usb misc
+        (migrate_phone_hotspot) || true
         (rom_share_paths && [ -d "$EMULATION" ] && own_emulation_folder) || true
         (guard_share) || true
         # A Decky Loader that was removed since leaves nothing to refresh

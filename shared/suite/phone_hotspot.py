@@ -3,9 +3,9 @@
 # touch upload; straight from the PC it stayed smooth (TODO.md, tested 2026-12-15). Moonlight HTPC joins it by itself
 # when the PC is tapped, with the name and password the pairing QR code handed over.
 #
-# On Linux the hotspot runs on a second WiFi interface beside the home connection (htpcap0, made by the helper's udev
-# rule, since adding an interface needs root) as a NetworkManager connection the user may start without a password. On
-# Windows it is the Mobile hotspot, whose own name, password and state are put back afterwards.
+# On Linux it is an access point that a wpa_supplicant of its own runs beside the home connection, started through the
+# helper's htpc-phone-hotspot.service, which the user may start without a password. On Windows it is the Mobile
+# hotspot, whose own name, password and state are put back afterwards.
 import json
 import os
 import re
@@ -21,10 +21,12 @@ SETTINGS = core.PHONE_SETTINGS / "hotspot.json"
 OFF = core.PHONE_SETTINGS / "hotspot-off"
 # The owner's own Mobile hotspot settings while the suite has it (Windows)
 BEFORE = core.PHONE_SETTINGS / "hotspot-before.json"
+# The NetworkManager connection older versions made, removed when the hotspot is turned off
 CONNECTION = "htpc-phone-hotspot"
-# The firewall zone the helper installs: DHCP, DNS and Sunshine's streaming ports, nothing else
-ZONE = "htpc-phone"
-INTERFACE_PREFIX = "htpcap"
+UNIT = "htpc-phone-hotspot.service"
+# The helper's switch for the hotspot and where its root side leaves the last error (Linux)
+HELPER_ON = Path("/usr/local/share/htpc-suite/phone-hotspot-on")
+ERROR = Path("/run/htpc-phone-hotspot/error")
 # Where the phone finds the PC on the hotspot: NetworkManager's shared network and Windows' Mobile hotspot always use these
 ADDRESS = "192.168.137.1" if core.WINDOWS else "10.42.0.1"
 # A download status older than this is from a cache that stopped, so it holds nothing up
@@ -54,14 +56,8 @@ def details():
     return saved
 
 
-# The second WiFi interface the helper's udev rule makes, or None before the hotspot was set up (Linux)
-def ap_interface():
-    found = sorted(p.name for p in Path("/sys/class/net").glob(f"{INTERFACE_PREFIX}*"))
-    return found[0] if found else None
-
-
 def ready():
-    return core.WINDOWS or ap_interface() is not None
+    return core.WINDOWS or HELPER_ON.exists()
 
 
 # Whether the streaming cache is still copying a game. The hotspot shares the radio with the home connection, so it
@@ -75,63 +71,38 @@ def downloading():
         return False
     if time.time() - float(status.get("time") or 0) > STATUS_FRESH:
         return False
-    return any(g.get("copying") for g in status.get("games") or [])
-
-
-# The home connection's channel, so the hotspot shares it: this card runs a hotspot beside a connection only on one
-# channel (iw list: managed plus AP, #channels <= 1). With no connection, 2.4 GHz channel 6, which every card may send on
-def home_channel():
-    try:
-        out = subprocess.run(["iw", "dev"], capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
-        out = ""
-    name = kind = None
-    for line in out.splitlines():
-        line = line.strip()
-        if line.startswith("Interface "):
-            name, kind = line.split()[1], None
-        elif line.startswith("type "):
-            kind = line.split()[1]
-        elif line.startswith("channel ") and kind == "managed" and name and not name.startswith(INTERFACE_PREFIX):
-            m = re.match(r"channel (\d+) \((\d+) MHz\)", line)
-            if m:
-                channel, freq = int(m[1]), int(m[2])
-                return ("a" if freq > 4900 else "bg"), channel
-    return "bg", 6
+    # A finished copy stays listed while its game is open
+    return any(g.get("copying") and g.get("percent", 0) < 100 for g in status.get("games") or [])
 
 
 def nmcli(*args, timeout=30):
     return subprocess.run(["nmcli", *args], capture_output=True, text=True, timeout=timeout)
 
 
+def systemctl(action):
+    return subprocess.run(["systemctl", action, UNIT], capture_output=True, text=True, timeout=90)
+
+
 def start():
     if core.WINDOWS:
         return _windows_start()
-    iface = ap_interface()
-    if not iface:
+    if not ready():
         return "the hotspot isn't set up on this PC (turn Use a WiFi network for the phone off and on again)"
-    band, channel = home_channel()
-    d = details()
-    # Made again each time, so a changed channel, name or password always applies
-    nmcli("connection", "delete", CONNECTION)
-    added = nmcli(
-        "connection", "add", "type", "wifi", "ifname", iface, "con-name", CONNECTION, "autoconnect", "no",
-        "ssid", d["ssid"], "mode", "ap", "802-11-wireless.band", band, "802-11-wireless.channel", str(channel),
-        "ipv4.method", "shared", "ipv6.method", "disabled", "connection.zone", ZONE,
-        "wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", d["password"],
-    )  # fmt: skip
-    if added.returncode != 0:
-        return f"couldn't make the hotspot: {(added.stderr or added.stdout).strip()}"
-    up = nmcli("connection", "up", CONNECTION, timeout=60)
-    if up.returncode != 0:
-        return f"couldn't start the hotspot: {(up.stderr or up.stdout).strip()}"
+    details()
+    started = systemctl("start")
+    if started.returncode != 0:
+        try:
+            reason = ERROR.read_text(encoding="utf-8").strip()
+        except OSError:
+            reason = (started.stderr or started.stdout).strip()
+        return f"couldn't start the hotspot: {reason}"
     return None
 
 
 def stop():
     if core.WINDOWS:
         return _windows_stop()
-    nmcli("connection", "down", CONNECTION)
+    systemctl("stop")
     return None
 
 
@@ -141,6 +112,7 @@ def remove():
         _windows_stop()
     else:
         try:
+            systemctl("stop")
             nmcli("connection", "delete", CONNECTION)
         except (OSError, subprocess.SubprocessError):
             pass
