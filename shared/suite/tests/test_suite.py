@@ -6114,8 +6114,51 @@ class LinuxRuntime(unittest.TestCase):
         self.assertIn("shared\\requirements-windows-tests.txt", self.text("windows/install.ps1"))
 
 
-# The list of third party packages the suite needs, enforced so a new import fails here instead of on someone's PC.
-# Run by the git hook in .githooks and by CI (.github/workflows/tests.yml)
+class AddGamesDialog(unittest.TestCase):
+    def test_every_game_starts_selected_and_clear_all_clears_them(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        picker = suite_gui.AddGames(None, [("Pikmin 3", True), ("Super Mario World", False)])
+        self.addCleanup(picker.deleteLater)
+        self.assertEqual(picker.checked(), ["Pikmin 3", "Super Mario World"])
+        picker.clear_all()
+        self.assertEqual(picker.checked(), [])
+
+
+class DialogShortcuts(unittest.TestCase):
+    def setUp(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+
+        self.gui = suite_gui
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+
+    def test_rb_jumps_from_a_long_list_to_the_buttons_under_it(self):
+        import settings_tv
+
+        picker = self.gui.RemoveGames(None, [f"/roms/game{n}.z64" for n in range(60)])
+        self.addCleanup(picker.deleteLater)
+        picker.show()
+        landed = settings_tv.dialog_end(picker, True, picker.games)
+        self.assertIsInstance(landed, self.gui.QPushButton)
+        self.assertEqual(settings_tv.dialog_end(picker, False, landed), picker.games)
+
+    def test_keep_all_asks_first_and_does_nothing_when_cancelled(self):
+        conflicts = {"dolphin/a.sav": {"here_time": 1, "shared_time": 2}, "pcsx2/b.sav": {"here_time": 1, "shared_time": 2}}
+        status = {"account_name": "", "conflicts": conflicts}
+        with mock.patch.object(self.gui.save_sync, "status", return_value=status), mock.patch.object(self.gui.save_sync, "resolve_keys") as resolve:
+            chooser = self.gui.SaveConflicts(None)
+            self.addCleanup(chooser.deleteLater)
+            with mock.patch.object(self.gui, "confirm", return_value=False):
+                chooser.pick_all("here")
+            resolve.assert_not_called()
+            with mock.patch.object(self.gui, "confirm", return_value=True):
+                chooser.pick_all("here")
+            resolve.assert_called_once_with(["dolphin/a.sav", "pcsx2/b.sav"], "here")
+
+
 class SettingsTv(unittest.TestCase):
     def setUp(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -6298,6 +6341,8 @@ class SettingsTv(unittest.TestCase):
         popen.assert_not_called()
 
 
+# The list of third party packages the suite needs, enforced so a new import fails here instead of on someone's PC.
+# Run by the git hook in .githooks and by CI (.github/workflows/tests.yml)
 class Requirements(unittest.TestCase):
     ROOT = HERE.parent.parent
     FILES = ("shared/requirements.txt", "shared/requirements-windows-tests.txt")

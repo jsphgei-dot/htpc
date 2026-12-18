@@ -20,6 +20,8 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Changed
 
+* In a dialog with a long list, RB jumps to the buttons under it and LB back to the top, so you don't press Down through every row. **Review missing games** has **Select all**, and the save conflict chooser puts **Keep all from this PC** and **Use all shared copies** at the top and asks before either one.
+* **Add games to Steam** starts with every game selected, so you clear only the ones you don't want instead of selecting each one. **Clear all** replaces **Select all**.
 * The shared ROM folder setup shows an example in each box and checks the details before it closes, so a mistake shows right there with what you typed kept. You can paste a whole path like `\\mynas\ROMs` into the first box. On Windows it offers to turn on Developer Mode first, before you fill anything in.
 * The shared ROM folder setup signs in to the folder before it saves anything, and says whether the server, the share name or the user name and password was the problem. The server box lists the PCs on your Tailscale network that are on.
 * Hold A, B, X and Y on a controller for 4 seconds to hide the pairing QR code, and hold them again to bring it back. A ring fills as you hold.
@@ -29,6 +31,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 
+* Long save names in the save conflict chooser wrap, so each save's buttons stay on screen. The dropdowns in **Choose screens for each game** and **Choose what each app counts as** show their whole choice, and the save sync log is readable inside HTPC Settings.
 * L3 + R3 on an emulator's bottom screen window closes the whole emulator, not only that window, also when both screens are the same size. On Windows, melonDS no longer crashes on that close.
 * On Windows, when an administrator prompt is canceled or nobody answers it, the part now shows an error instead of saying it was updated.
 * A game showing both screens on the phone no longer puts the virtual bottom screen on top of the TV, and the TV stays the main screen, so the QR code and the taskbar stay on it. Such games also start faster.

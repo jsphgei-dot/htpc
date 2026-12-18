@@ -208,7 +208,7 @@ def style_sheet(scale, theme):
     QComboBox QAbstractItemView {{
         background: {t["chosen"]}; selection-background-color: {t["focus"]}; selection-color: {t["focus_text"]};
     }}
-    QListWidget, QTableWidget, QTextBrowser, QTextEdit {{
+    QListWidget, QTableWidget, QTextBrowser, QTextEdit, QPlainTextEdit {{
         background: {t["list"]}; border: 1px solid {t["line"]}; border-radius: {px(6)};
     }}
     QListWidget::item, QTableWidget::item {{ padding: {px(10)}; }}
@@ -263,6 +263,21 @@ def step_focus(current, inside, forward):
         return order[0] if order else None
     index = order.index(current) + (1 if forward else -1)
     return order[index] if 0 <= index < len(order) else None
+
+
+# RB jumps past a long list to the next button outside any list and LB back to the top
+def dialog_end(dialog, forward, focus=None):
+    order = in_order(dialog)
+    if not forward:
+        return order[0] if order else None
+    start = order.index(focus) + 1 if focus in order else 0
+    for widget in order[start:] + order[:start]:
+        holder = widget.parentWidget()
+        while holder is not None and holder is not dialog and not isinstance(holder, QAbstractScrollArea):
+            holder = holder.parentWidget()
+        if isinstance(widget, QAbstractButton) and holder is dialog:
+            return widget
+    return order[-1] if order else None
 
 
 def first_focusable(inside):
@@ -778,6 +793,8 @@ class Navigator(QObject):
                 index = (shell.pages.currentIndex() + (1 if action == "next" else -1)) % len(shell.tabs)
                 shell.tabs[index].setFocus(Qt.FocusReason.TabFocusReason)
                 self.sounds.play("page")
+            else:
+                self.move_to(dialog_end(dialog, action == "next", focus))
         elif action in ("up", "down"):
             if isinstance(focus, QAbstractScrollArea) and not isinstance(focus, QComboBox):
                 if self.nudge(focus, Qt.Key.Key_Up if action == "up" else Qt.Key.Key_Down):

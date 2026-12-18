@@ -1522,7 +1522,7 @@ class Window(QWidget):
         if not games:
             self.show_status("Every game already has a Steam shortcut")
             return
-        picker = AddGames(self, games, set(steam_games.pending()))
+        picker = AddGames(self, games)
         titles = picker.checked() if picker.exec() == QDialog.DialogCode.Accepted else []
         if titles:
             n = f"{len(titles)} game{'s' if len(titles) != 1 else ''}"
@@ -1961,14 +1961,19 @@ TILE_CELL = QSize(140, 252)
 TILE_COLUMNS = 6
 
 
-# A checklist of the games without a Steam shortcut, with new games and ones the timer found already ticked
+def check_all(games, state):
+    for i in range(games.count()):
+        games.item(i).setCheckState(state)
+
+
+# A checklist of the games without a Steam shortcut, all ticked to start
 class AddGames(QDialog):
-    def __init__(self, parent, games, found):
+    def __init__(self, parent, games):
         super().__init__(parent)
         self.setWindowTitle("Add games to Steam")
         layout = QVBoxLayout(self)
         intro = QLabel(
-            "These games have no Steam shortcut. Tick the ones to add. Steam closes for a moment while their "
+            "These games have no Steam shortcut, and all of them are selected. Clear any you don't want to add. Steam closes for a moment while their "
             "shortcuts and art go in, then reopens in Big Picture."
         )
         intro.setWordWrap(True)
@@ -1979,27 +1984,37 @@ class AddGames(QDialog):
             item = QListWidgetItem(title + (" (new)" if new else ""))
             item.setData(Qt.ItemDataRole.UserRole, title)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if new or title in found else Qt.CheckState.Unchecked)
+            item.setCheckState(Qt.CheckState.Checked)
             item.setToolTip("New on the shared folder" if new else "In the game list but not in Steam, for example after you removed it there")
             self.games.addItem(item)
         layout.addWidget(self.games, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Add to Steam")
-        select_all = buttons.addButton("Select all", QDialogButtonBox.ButtonRole.ActionRole)
-        select_all.setObjectName("add-games-all")
-        select_all.clicked.connect(self.select_all)
+        clear_all = buttons.addButton("Clear all", QDialogButtonBox.ButtonRole.ActionRole)
+        clear_all.setObjectName("add-games-none")
+        clear_all.clicked.connect(self.clear_all)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.resize(460, 520)
 
-    def select_all(self):
-        for i in range(self.games.count()):
-            self.games.item(i).setCheckState(Qt.CheckState.Checked)
+    def clear_all(self):
+        check_all(self.games, Qt.CheckState.Unchecked)
 
     def checked(self):
         items = (self.games.item(i) for i in range(self.games.count()))
         return [item.data(Qt.ItemDataRole.UserRole) for item in items if item.checkState() == Qt.CheckState.Checked]
+
+
+# Sizes the dropdown column and the rows to the dropdowns at the current text size
+def fit_boxes(table, boxes):
+    sizes = []
+    for box in boxes:
+        box.ensurePolished()
+        sizes.append(box.sizeHint())
+    if sizes:
+        table.setColumnWidth(1, max(size.width() for size in sizes) + 48)
+        table.verticalHeader().setDefaultSectionSize(max(size.height() for size in sizes) + 4)
 
 
 # Each Steam app with what power saving counts it as, where Default keeps the suite's own sorting
@@ -2035,6 +2050,7 @@ class PowerApps(QDialog):
             box.setCurrentIndex(max(0, box.findData(marks.get(str(appid)))))
             self.table.setCellWidget(i, 1, box)
             self.boxes[appid] = box
+        fit_boxes(self.table, self.boxes.values())
         layout.addWidget(self.table, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
@@ -2085,6 +2101,7 @@ class PhoneGames(QDialog):
             box.setCurrentIndex(max(0, box.findData(choices.get(name))))
             self.table.setCellWidget(i, 1, box)
             self.boxes[name] = box
+        fit_boxes(self.table, self.boxes.values())
         layout.addWidget(self.table, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
@@ -2122,14 +2139,16 @@ class RemoveGames(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Remove links")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
+        select_all = buttons.addButton("Select all", QDialogButtonBox.ButtonRole.ActionRole)
+        select_all.setObjectName("remove-games-all")
+        select_all.clicked.connect(self.select_all)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.resize(460, 520)
 
     def select_all(self):
-        for i in range(self.games.count()):
-            self.games.item(i).setCheckState(Qt.CheckState.Checked)
+        check_all(self.games, Qt.CheckState.Checked)
 
     def checked(self):
         items = (self.games.item(i) for i in range(self.games.count()))
@@ -2577,6 +2596,13 @@ class SaveConflicts(QDialog):
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
+        everything = QHBoxLayout()
+        for label, keep in (("Keep all from this PC", "here"), ("Use all shared copies", "shared")):
+            b = QPushButton(label)
+            b.clicked.connect(lambda _=False, keep=keep: self.pick_all(keep))
+            everything.addWidget(b)
+        everything.addStretch()
+        layout.addLayout(everything)
         body = QWidget()
         rows = QVBoxLayout(body)
         for key, c in sorted(save_sync.status()["conflicts"].items()):
@@ -2587,10 +2613,6 @@ class SaveConflicts(QDialog):
         scroll.setWidget(body)
         layout.addWidget(scroll, 1)
         buttons = QHBoxLayout()
-        for label, keep in (("Keep all from this PC", "here"), ("Use all shared copies", "shared")):
-            b = QPushButton(label)
-            b.clicked.connect(lambda _=False, keep=keep: self.pick(list(save_sync.status()["conflicts"]), keep))
-            buttons.addWidget(b)
         buttons.addStretch()
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
@@ -2602,6 +2624,7 @@ class SaveConflicts(QDialog):
         line = QHBoxLayout(row)
         line.setContentsMargins(0, 4, 0, 4)
         text = QLabel(f"<b>{save_name(key)}</b><br>This PC: {when(c['here_time'])}<br>Shared: {when(c['shared_time'])}")
+        text.setWordWrap(True)
         line.addWidget(text, 1)
         for label, keep in (("Keep this PC's", "here"), ("Use shared copy", "shared")):
             b = QPushButton(label)
@@ -2609,6 +2632,14 @@ class SaveConflicts(QDialog):
             b.clicked.connect(lambda _=False, keep=keep: self.pick([key], keep, row))
             line.addWidget(b)
         return row
+
+    ASK_ALL = {"here": ("Keep this PC's copy of all {} saves?", "Keep all"), "shared": ("Use the shared copy of all {} saves?", "Use all")}
+
+    def pick_all(self, keep):
+        keys = list(save_sync.status()["conflicts"])
+        title, verb = self.ASK_ALL[keep]
+        if confirm(self, title.format(len(keys)), "The other copies go to the save-backups folder for 30 days.", verb):
+            self.pick(keys, keep)
 
     def pick(self, keys, keep, row=None):
         try:
