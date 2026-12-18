@@ -32,11 +32,22 @@ KWIN_CLOSE = (
 
 
 # On KDE the close goes to the focused window, or to its app's bigger window on another screen when the focus is on a
-# second screen window like Cemu's GamePad View, since closing only that window leaves the emulator running. Older
+# second screen window like Cemu's GamePad View, since closing only that window leaves the emulator running. When the
+# focus is on Plasma itself, like its menu after the Windows key, the top app window is closed instead. Older
 # KWin without the window list API gets the plain Window Close shortcut
 CLOSE_APP_SCRIPT = """
 (function () {
-    const active = workspace.activeWindow;
+    const isApp = function (w) { return w.pid > 0 && !w.minimized && (w.normalWindow || w.dialog) && w.resourceClass !== "plasmashell"; };
+    let active = workspace.activeWindow;
+    if (workspace.stackingOrder && (!active || !isApp(active))) {
+        active = null;
+        const stack = workspace.stackingOrder;
+        for (let i = stack.length - 1; i >= 0 && !active; i--) {
+            if (isApp(stack[i]) && stack[i].wantsInput) {
+                active = stack[i];
+            }
+        }
+    }
     if (!active || !workspace.windowList || !(active.pid > 0)) {
         callDBus("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", "Window Close");
         return;

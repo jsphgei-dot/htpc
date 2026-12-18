@@ -31,6 +31,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 - Select + X on a controller swaps the DS screens in melonDS every time. Before, melonDS listened for a different key than the Steam layout sends.
+- L3 + R3 closes the game even after the Windows key opens Plasma's menu.
 
 * Long save names in the save conflict chooser wrap, so each save's buttons stay on screen. The dropdowns in **Choose screens for each game** and **Choose what each app counts as** show their whole choice, and the save sync log is readable inside HTPC Settings.
 * L3 + R3 on an emulator's bottom screen window closes the whole emulator, not only that window, also when both screens are the same size. On Windows, melonDS no longer crashes on that close.
