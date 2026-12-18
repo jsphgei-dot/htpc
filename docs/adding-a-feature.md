@@ -68,8 +68,8 @@ runs in `TESTING.md`.
 23. **Which bugs did it find or fix?** Register rows: Unconfirmed or Open when found, Fixed only after a live run where
     it was found.
 24. **Do the unit tests cover the new code?** Stub every network call and every restart. Run them with the suite's own
-    Python. A new window, page, popup or dialog also gets a pass from the `gui-qa` agent, which screenshots every
-    state off screen and reports what looks wrong.
+    Python. A new kind of window, page, popup or dialog, not one reused from an existing one, also gets a pass from
+    the `gui-qa` agent, which screenshots every state off screen and reports what looks wrong.
 25. **What changed for the owner?** A `CHANGELOG.md` line in plain words, `FEATURESET.md` for new or removed
     capabilities, and the docs page for the part.
 26. **What was learned that will be reused?** Into `CLAUDE.md`'s shared memory. One off details stay out.
