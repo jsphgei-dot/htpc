@@ -3785,6 +3785,17 @@ class ScreenOnWithoutKde(unittest.TestCase):
         self.assertEqual(json.loads((home / "ledger.json").read_text()), ledger)
 
 
+    def test_melonds_and_azahar_swap_on_select_x(self):
+        emulators = HERE.parents[1] / "linux/emulators"
+        melon = (emulators / "melonDS.toml").read_text(encoding="utf-8")
+        keyboard = melon.split("[Instance0.Keyboard]")[1].split("[")[0]
+        ctrl = 0x01000021
+        self.assertIn(f"HK_SwapScreens = {ctrl}", keyboard)
+        self.assertEqual(keyboard.count(f"= {ctrl}"), 1)
+        azahar = (emulators / "qt-config.ini").read_text(encoding="utf-8")
+        self.assertIn("Swap%20Screens\\KeySeq=Ctrl+Tab", azahar)
+
+
 class EmulatorSettings(unittest.TestCase):
     def setUp(self):
         import emulator_settings
