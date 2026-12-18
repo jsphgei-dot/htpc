@@ -161,12 +161,14 @@ split_layout_ok() {  # $1 = the bottom screen's output, kscreen-doctor -o on std
 
 # Every TV at 0,0, so the bottom screen at 1920,0 sits beside it rather than on it
 # Puts every TV at 0,0 and keeps the first one the primary screen that holds the taskbar and popups
+# With no TV the laptop panel stays primary so the taskbar never moves to the virtual bottom screen
 tv_home_args() {
     local o first=""
     for o in $(tv_outputs); do
         echo "output.$o.position.0,0"
         [ -z "$first" ] && first=$o && echo "output.$o.priority.1"
     done
+    if [ -z "$first" ]; then echo "output.eDP-1.priority.1"; fi
 }
 
 log() { logger -t ds-bottom-screen -- "$*" 2>/dev/null; }

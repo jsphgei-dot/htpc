@@ -812,6 +812,18 @@ class PhoneScreen(unittest.TestCase):
         with self.assertRaises(self.core.SuiteError):
             self.core.set_phone_game("x.nds", "sideways")
 
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash"), "the bottom screen script is Linux only")
+    def test_the_taskbar_screen_is_never_the_bottom_screen(self):
+        script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^tv_home_args\(\) \{.*?^\}", script, re.M | re.S)[0]
+
+        def home(tvs):
+            run = f'tvs="$1"; tv_outputs() {{ printf "%s" "$tvs"; }}\n{fn}\ntv_home_args'
+            return subprocess.run(["bash", "-c", run, "t", tvs], capture_output=True, text=True).stdout.split()
+
+        self.assertEqual(home(""), ["output.eDP-1.priority.1"])
+        self.assertEqual(home("HDMI-A-1\nDP-1\n"), ["output.HDMI-A-1.position.0,0", "output.HDMI-A-1.priority.1", "output.DP-1.position.0,0"])
+
     @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash") and shutil.which("awk"), "the bottom screen script is Linux only")
     def test_a_games_own_choice_wins_over_the_default_and_wii_u_shows_one_screen(self):
         settings = self.phone_settings()
