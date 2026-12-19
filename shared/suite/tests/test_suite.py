@@ -165,6 +165,8 @@ class RomLinks(unittest.TestCase):
             self.assertEqual(rom_links.remove_links(conf, [link]), [link])
         self.assertFalse(os.path.lexists(link))
         self.assertEqual(rom_links.removals(removals), [])
+        rom_links.write_json(removals, {"links": [link]})
+        self.assertEqual(rom_links.removals(removals), [])
         backup = next((self.tmp / "removed").iterdir())
         self.assertEqual((backup / "saves/retroarch/Zelda.srm").read_text(), "save")
         self.assertEqual((self.saves() / "Zelda.srm").read_text(), "save")

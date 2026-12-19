@@ -269,8 +269,9 @@ def apply(conf, dry_run=False):
     return True
 
 
+# Lists the links waiting for review and leaves out any that no longer exist
 def removals(path=REMOVALS):
-    return read_json(path).get("links", [])
+    return [link for link in read_json(path).get("links", []) if os.path.lexists(link)]
 
 
 def same_path(path):
