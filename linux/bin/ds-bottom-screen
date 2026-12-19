@@ -106,6 +106,17 @@ azahar_restore() {
 # Cemu: open_pad opens the Wii U GamePad screen in its own window
 set_cemu() { sed -i "s#<open_pad>[a-z]*</open_pad>#<open_pad>$1</open_pad>#" "$cemu"; }
 
+# Points Azahar and melonDS at the phone's microphone, which ds-phone-screen makes, and back at the PC's default one.
+# A microphone the owner chose stays. Azahar's input_type 0 is its default too
+set_mic() {  # $1 = on or off
+    local old=Auto new="Phone microphone" default=false old_melon="" new_melon="Phone microphone"
+    [ "$1" = on ] || { old="Phone microphone" new=Auto default=true old_melon="Phone microphone" new_melon=""; }
+    if [ -f "$azahar" ] && grep -qx "input_device=\"\?$old\"\?" "$azahar"; then
+        sed -i -E "s/^input_device=.*/input_device=$new/; s/^input_device\\\\default=.*/input_device\\\\default=$default/" "$azahar"
+    fi
+    [ -f "$melon" ] && sed -i "/^\[Mic\]\$/,/^\[/ s/^Device = \"$old_melon\"\$/Device = \"$new_melon\"/" "$melon"
+}
+
 tv_connected() {
     # kernel connector state; instant and needs no session services (kscreen-doctor -j hung inside a launcher)
     local c
@@ -227,11 +238,13 @@ split_layouts() {  # $1 = panel or virtual, $2 = both to show both screens on th
     if [ "$1" = virtual ]; then set_melon 3 3 true $second; else set_melon 4 0 true $second; fi
     azahar_split "$1" "${2:-}"
     set_cemu true
+    set_mic on
 }
 normal_layouts() {
     set_melon 3 3 false 5
     azahar_restore
     set_cemu false
+    set_mic off
 }
 
 # A title as the touch list compares it: no file extension, (region) or [tags], & as "and", letters and digits only,

@@ -41,10 +41,26 @@ keep_main_active() {
     busctl --user call org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component invokeShortcut s \
         "Switch to Screen 0" >/dev/null 2>&1
 }
+# The phone's microphone: Sunshine plays it into a sink nobody hears, and "Phone microphone" records that sink, which
+# ds-bottom-screen sets in the emulators. It comes first, since the emulator looks for it as the game starts. The low
+# priorities keep both from becoming the PC's default speakers and microphone
+mic_off() {
+    pactl list short modules 2>/dev/null | awk '/(sink|source)_name=htpc_phone_mic/ { print $1 }' | sort -rn |
+        while read -r module; do pactl unload-module "$module" 2>/dev/null; done
+}
+mic_on() {
+    mic_off
+    pactl load-module module-null-sink sink_name=htpc_phone_mic_in channels=1 rate=48000 \
+        "sink_properties='device.description=\"Phone microphone input\" priority.session=1'" >/dev/null &&
+        pactl load-module module-remap-source source_name=htpc_phone_mic master=htpc_phone_mic_in.monitor \
+            "source_properties='device.description=\"Phone microphone\" priority.session=1'" >/dev/null && return
+    echo "couldn't make the phone's microphone"
+    mic_off
+}
 sun=""
 code=""
 hotspot=""
-trap '[ -n "$code" ] && kill "$code" 2>/dev/null; [ -n "$hotspot" ] && kill "$hotspot" 2>/dev/null && wait "$hotspot"; [ -n "$sun" ] && kill "$sun" 2>/dev/null' EXIT
+trap 'mic_off; [ -n "$code" ] && kill "$code" 2>/dev/null; [ -n "$hotspot" ] && kill "$hotspot" 2>/dev/null && wait "$hotspot"; [ -n "$sun" ] && kill "$sun" 2>/dev/null' EXIT
 # The system's VAAPI drivers. The AppImage's libva looks only in its own folders, finds no AMD or Intel driver there,
 # so Sunshine can't use VAAPI
 va_drivers() {
@@ -53,6 +69,7 @@ va_drivers() {
     done
 }
 
+mic_on
 while true; do
     wid=$(find_bottom)
     if [ -z "$wid" ]; then sleep 2; continue; fi
@@ -84,6 +101,7 @@ while true; do
         # Sunshine tries Vulkan before VAAPI, and its Vulkan stream shows black on phones from AMD graphics. Naming
         # VAAPI still falls back to the others when it fails
         [ -n "$(va_drivers)" ] && echo "encoder = vaapi"
+        echo "phone_microphone = htpc_phone_mic_in"
         # Moonlight HTPC sends the phone's motion as a gamepad that Sunshine makes a DualSense, whose motion the
         # suite's motion server hands to Azahar and Cemu. melonDS has no motion and could take the extra pad for a
         # player, so its games get none

@@ -3418,6 +3418,32 @@ class RiskyProcedures(unittest.TestCase):
             self.assertEqual(ini.read_text(encoding="utf-8"), original)
 
     @unittest.skipUnless(sys.platform != "win32", "the bottom screen script is Linux only")
+    def test_games_hear_the_phone_unless_the_owner_chose_a_microphone(self):
+        script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^set_mic\(\) \{.*?^\}", script, re.M | re.S)[0]
+        ini = "[Audio]\ninput_device=%s\ninput_device\\default=%s\nmic_input_device=Old\n"
+        toml = '[Mic]\nWavPath = ""\nDevice = "%s"\nInputType = 1\n\n[Audio]\nDevice = ""\n'
+        with tempfile.TemporaryDirectory() as d:
+            azahar, melon = Path(d, "qt-config.ini"), Path(d, "melonDS.toml")
+
+            def after(way):
+                subprocess.run(["bash", "-c", f'azahar="$1" melon="$2"\n{fn}\nset_mic "$3"', "t", str(azahar), str(melon), way])
+                return azahar.read_text(encoding="utf-8"), melon.read_text(encoding="utf-8")
+
+            defaults = (ini % ("Auto", "true"), toml % "")
+            azahar.write_text(defaults[0], encoding="utf-8")
+            melon.write_text(defaults[1], encoding="utf-8")
+            phone = (ini % ("Phone microphone", "false"), toml % "Phone microphone")
+            self.assertEqual(after("on"), phone)
+            self.assertEqual(after("on"), phone)
+            self.assertEqual(after("off"), defaults)
+            chosen = (ini % ("Blue Yeti", "false"), toml % "Blue Yeti")
+            azahar.write_text(chosen[0], encoding="utf-8")
+            melon.write_text(chosen[1], encoding="utf-8")
+            self.assertEqual(after("on"), chosen)
+            self.assertEqual(after("off"), chosen)
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("ssh-keygen"), "needs ssh-keygen")
     def test_the_helper_installs_only_an_azahar_bundle_its_key_signed(self):
         helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
         fn = re.search(r"^azahar_signed\(\) \{.*?^\}", helper, re.M | re.S)[0]
