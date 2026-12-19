@@ -41,7 +41,7 @@ runs in `TESTING.md`.
 11. **Is it a setting or a patch?** Exhaust settings first. If a patch is needed, read the source to find where.
 12. **Where does the patched build live?** A public fork under the owner's account, its default branch named `htpc`,
     a README listing every change, and the footnote "this code was made using ai assistance". No personal details.
-13. **Where does it build?** `redacted` first (the shared build lock keeps builds one at a time), GitHub's runners as
+13. **Where does it build?** The Windows build PC first (the shared build lock keeps builds one at a time), GitHub's runners as
     the fallback. Every build runs in the background with a watcher.
 14. **How is it signed and pinned?** A release signed with the suite's key, its tag pinned in a file in this repo, so
     every suite version installs exactly the build it was tested with.

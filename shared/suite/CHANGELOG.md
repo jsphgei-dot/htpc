@@ -62,16 +62,15 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
-* **Set power state** in the System group sets the PC's power state while gaming, while watching the YouTube TV kiosk or Switchfin, and while idle, each from the states the PC has, or holds one state all the time. While gaming counts the games HTPC Suite added, and Steam store games too when **Include Steam games** is ticked. Don't change leaves the PC's own state, which also comes back when the part is turned off. **Choose apps** marks any Steam app or shortcut, including ones you added yourself, as a game, media or neither.
+* **Set power state** in the System group sets the PC's power state while gaming, while watching Switchfin, and while idle, each from the states the PC has, or holds one state all the time. While gaming counts the games HTPC Suite added, and Steam store games too when **Include Steam games** is ticked. Don't change leaves the PC's own state, which also comes back when the part is turned off. **Choose apps** marks any Steam app or shortcut, including ones you added yourself, as a game, media or neither.
 * The suite keeps its own copies of programs, so it leaves the ones already on the PC alone. Windows gets portable emulators, Switchfin, Brave and AntiMicroX. Linux gets its own Flatpak installation and emulator settings profile.
-* The Windows kiosk keeps its data in the suite's folders.
 * Starting a game that's gone from the shared folder now offers to remove or keep its link.
 * A failed update now goes back to the previous version automatically and isn't offered again.
 * Stable releases can be signed, and an update that isn't signed by a trusted key isn't installed.
 * Each save keeps its five newest backups, however old they are.
 * Stable and Nightly update channels. Stable is the default and gets tested releases, and Nightly gets every change as soon as it's merged.
 * A changelog, opened with the **What's new** button in the suite window.
-* An **Apps** collection in the Steam library holds the YouTube TV kiosk, Switchfin, Update HTPC Suite and the other apps the suite adds, next to the console collections.
+* An **Apps** collection in the Steam library holds Switchfin, Update HTPC Suite and the other apps the suite adds, next to the console collections.
 * The Update HTPC Suite window has buttons you can select with a controller, and **Cancel** stops an update before it installs anything else.
 * The **Update HTPC Suite** shortcut in Steam works on Linux too, so updates install from Big Picture with the controller on every PC.
 * The app's text follows the Microsoft Writing Style Guide. Some names change, including **Close HTPC Suite**, **L3 + R3 close** and **Automatic sign in**.
@@ -102,13 +101,11 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * A 3DS or DS game turns off mirroring between the TV and the laptop panel, so the bottom screen gets the panel instead of trying to go full screen over and over.
 * An update adds the apps a new version brings to Steam, like the Update HTPC Suite shortcut, instead of waiting for **Add games to Steam**.
 * On Linux, Switchfin gets its own controller layout from Steam, so the controller no longer moves the mouse in Steam while you browse.
-* On Windows, the YouTube TV kiosk installs and finds its updates with the GitHub sign in Git already has, so the GitHub CLI isn't needed.
-* The YouTube TV kiosk updates again on Windows. Its download was refused because the check couldn't read the release's checksum, so every update ended with an error.
 * Steam no longer stops a game behind a Controller Conflict prompt after a suite update, since unchanged shortcuts and layouts aren't written again.
 * Saves and settings are flushed to disk when written, so a power cut can't leave a damaged file.
-* Decky Loader and the kiosk are checked against their expected SHA-256 before they're installed.
+* Decky Loader is checked against its expected SHA-256 before it's installed.
 * Game links are removed only after you confirm it, and their saves and Steam details are backed up first.
-* Updates started from Steam finish properly, end their Steam session and restart the kiosk on its own copies.
+* Updates started from Steam finish properly and end their Steam session.
 * Cemu installs correctly from its zip release.
 * A false controller banner no longer appears.
 * Screens reset after games, and patched Azahar starts correctly.
@@ -137,17 +134,16 @@ November 29, 2026, commit `2b83c5f`.
 November 21, 2026, commit `d65d9b5`.
 
 * Adds console bezels with a region choice and an off switch. These are untested on Windows.
-* Windows runs on the suite's own pinned Python, and failed kiosk updates are no longer hidden.
+* Windows runs on the suite's own pinned Python.
 
 ## Version 0.4.0
 
 November 19, 2026, commit `acccc6b`.
 
 * Linux runs on the suite's own pinned Python, so an OS Python upgrade can't break the tray app.
-* Banners close with the controller, show kiosk errors and appear over full screen windows on KDE Wayland.
+* Banners close with the controller and appear over full screen windows on KDE Wayland.
 * Adds **Where things are**, which lists the suite's folders and logs.
 * Updates install a missing program that a part that's turned on needs.
-* The Linux kiosk starts again after a fix to its client hints files.
 * Tray part toggles are grouped into submenus.
 * A lost ROM share no longer hangs a game launch, and saves sync when it returns.
 * The Azahar bottom screen stays on the phone.

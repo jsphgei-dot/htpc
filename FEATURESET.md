@@ -90,10 +90,10 @@ Platforms: **L** Linux, **W** Windows.
 
 Useful when judging what a new idea would cost.
 
-* **Tailscale** on every PC (`tailscaled`, from Homebrew on Linux). The share is reached by its Tailscale device name, so it works from any home without port forwarding. Today's share PC is `redacted`, a Windows machine on the tailnet.
+* **Tailscale** on every PC (`tailscaled`, from Homebrew on Linux). The share is reached by its Tailscale device name, so it works from any home without port forwarding. Today's share PC is `share-pc`, a Windows machine on the tailnet.
 * **SMB share** with a login, readable and writable by save sync. The suite installs nothing on the share PC itself.
 * **SSH, KDE remote desktop and KDE Connect** for remote management (`docs/remote-access.md`).
-* **Azahar ships `azahar-room`**, a standalone multiplayer room server, inside its Flatpak (checked on `redacted`, 2026-11-11). The suite doesn't use it yet.
+* **Azahar ships `azahar-room`**, a standalone multiplayer room server, inside its Flatpak (checked 2026-11-11). The suite doesn't use it yet.
 
 ## Not built yet
 

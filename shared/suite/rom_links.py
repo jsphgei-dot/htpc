@@ -433,9 +433,7 @@ def azahar_sdmc():
 
 
 # Links the games installed into Azahar's storage that the Steam games manifest names by title ID, and returns the titles
-# of the ones that had no link before. They aren't files on
-# the share, so nothing else links them, and without a link a PC gets no shortcut for them. On 6 December 2026 redacted had
-# Pokemon Blue and 14 more installed but no links, so it had no shortcuts for them while the laptop had hand made links
+# of the ones that had no link before. They aren't files on the share, so without this a PC gets no shortcut for them
 def link_titles(manifest=None, sdmc=None, dry_run=False):
     import steam_games
 

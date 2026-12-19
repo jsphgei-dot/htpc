@@ -14,9 +14,9 @@ So the first step is automatic updates that work, with tighter detection of each
 
 ## Azahar (3DS): a neutral room on the share PC
 
-Azahar emulates the 3DS local wireless link over the network. Its Flatpak ships a standalone room server, `azahar-room` (checked on `redacted`). It takes a room name, port (default `24872`), player limit, password, ban list file and log file. Its `--username`, `--token` and `--web-api-url` options only list the room in the public lobby, which isn't wanted.
+Azahar emulates the 3DS local wireless link over the network. Its Flatpak ships a standalone room server, `azahar-room`. It takes a room name, port (default `24872`), player limit, password, ban list file and log file. Its `--username`, `--token` and `--web-api-url` options only list the room in the public lobby, which isn't wanted.
 
-**Where it runs.** On the share PC (`redacted`, Windows), next to the ROMs and Jellyfin. The owner's reason: nobody's own PC hosts the room, so every player's network path is equal and nobody gets a host's advantage. Two limits remain:
+**Where it runs.** On the share PC (`share-pc`, Windows), next to the ROMs and Jellyfin. The owner's reason: nobody's own PC hosts the room, so every player's network path is equal and nobody gets a host's advantage. Two limits remain:
 
 * A player sitting at the share PC would be next to the room and get the advantage back.
 * 3DS local wireless games still pick one console as the host inside the game, so whoever starts the match keeps a small edge. Taking turns spreads it.

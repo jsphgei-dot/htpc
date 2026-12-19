@@ -14,7 +14,7 @@ A capability free copy of the KDE Connect daemon, from the workaround below. No 
 
 ### Wii U games stall when the CPU cores' clocks disagree (Linux)
 
-On `redacted` (Ryzen 7 4700U, BIOS V1.06) the kernel's clock watchdog wrongly rejected the CPU clock (TSC) at every boot and left the cores unaligned. After a deep sleep, CPU 0 kept its count while the other seven restarted from zero, 18.9 hours apart. Cemu's emulated clock never runs backward, so it froze whenever its reading moved off CPU 0. Games stalled on their first screen or near 0 FPS, Kirby 64 was unplayable, and Cemu could hang on close.
+On a test laptop (Ryzen 7 4700U, BIOS V1.06) the kernel's clock watchdog wrongly rejected the CPU clock (TSC) at every boot and left the cores unaligned. After a deep sleep, CPU 0 kept its count while the other seven restarted from zero, 18.9 hours apart. Cemu's emulated clock never runs backward, so it froze whenever its reading moved off CPU 0. Games stalled on their first screen or near 0 FPS, Kirby 64 was unplayable, and Cemu could hang on close.
 
 The kernel setting `tsc=nowatchdog` keeps the cores aligned. Set it with `sudo rpm-ostree kargs --append-if-missing=tsc=nowatchdog` and reboot. To check for the problem, read `/sys/devices/system/clocksource/clocksource0/current_clocksource`, which should say `tsc`. The suite doesn't detect or apply this yet (`BUG-49`), and only one short deep sleep has been checked.
 
@@ -86,7 +86,7 @@ On 4 November 2026 at 22:25, 20 s after boot, the game cache touched `~/Emulatio
 
 ### A suite update failed at the password step after a system upgrade (Linux)
 
-On 12 December 2026 on `redacted`, a `dnf upgrade` moved Qt to 6.12.1 while the session ran on 6.12.0. When the suite update asked for the password to install system files, KDE's password agent crashed (`uses incompatible Qt library`), `pkexec` said Not authorized, and the update went back and was skipped with no popup, so the suite looked up to date while 23 commits behind (`BUG-72`). Now the installer checks for a password agent older than its own libraries and asks for a restart first, and an update stopped at the password step goes back with a banner and is offered again. After a Fedora upgrade, restart before updating the suite.
+On 12 December 2026 on a Fedora laptop, a `dnf upgrade` moved Qt to 6.12.1 while the session ran on 6.12.0. When the suite update asked for the password to install system files, KDE's password agent crashed (`uses incompatible Qt library`), `pkexec` said Not authorized, and the update went back and was skipped with no popup, so the suite looked up to date while 23 commits behind (`BUG-72`). Now the installer checks for a password agent older than its own libraries and asks for a restart first, and an update stopped at the password step goes back with a banner and is offered again. After a Fedora upgrade, restart before updating the suite.
 
 ### Hard power offs lose pending updates
 

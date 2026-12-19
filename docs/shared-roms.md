@@ -45,7 +45,7 @@ In the tray app, ticking **Shared ROM folder** asks for the server, share name, 
 | Login | `/etc/htpc-suite/rom-share.cred`, readable only by root. The password is never in a unit file or on a command line | Windows Credential Manager (`cmdkey`) |
 | Library links | `rom-links.timer`, every 15 minutes and 2 minutes after login | Scheduled task **HTPC ROM links**, every 15 minutes |
 
-**The server name.** Type the name you know the PC by, like `redacted`. When a Tailscale device has that name (ignoring case and dashes, so `redacted` matches too), its Tailscale address is used, even if the PC is asleep at the time. That matters because many home routers answer *any* name with their own address: on the laptop's network `redacted` resolves to the router. Otherwise the suite uses the address the name resolves to if it answers for file sharing, or the name as typed (with a note) so the share opens once the PC is reachable.
+**The server name.** Type the name you know the PC by, like `sharepc`. When a Tailscale device has that name (ignoring case and dashes, so `share-pc` matches too), its Tailscale address is used, even if the PC is asleep at the time. That matters because many home routers answer *any* name with their own address: on the laptop's network `sharepc` resolves to the router. Otherwise the suite uses the address the name resolves to if it answers for file sharing, or the name as typed (with a note) so the share opens once the PC is reachable.
 
 If `/etc/fstab` already mounts something at `~/Emulation/roms-share` (as the laptop's hand made setup did), the folder shows as **on** before the suite touches it. Switching it on with new details comments that fstab line out with a `#htpc-suite#` marker, and uninstall puts it back.
 

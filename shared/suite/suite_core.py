@@ -145,7 +145,7 @@ class Param:
 SHARE_PARAMS = (
     Param("server", "Server name or IP address", example="For example, 192.168.1.20 or mynas", choices=lambda: share_servers()),
     Param("share", "Share name", example="For example, ROMs (the folder name after the server)"),
-    Param("username", "User name", example="For example, redacted, or PCNAME\\redacted for a Windows PC"),
+    Param("username", "User name", example="For example, sam, or PCNAME\\sam for a Windows PC"),
     Param("password", "Password", secret=True, example="The password for that user name"),
 )
 SGDB_KEY = Param(

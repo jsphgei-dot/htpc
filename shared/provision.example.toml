@@ -14,7 +14,7 @@ parts = [
 [rom-share]
 server = "mynas"
 share = "ROMs"
-username = "redacted"
+username = "sam"
 
 # Passwords and keys go in credentials.toml in the same folder, in the same tables, for example
 #   [rom-share]

@@ -485,7 +485,7 @@ class Provision(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             profile, credentials = Path(tmp) / "provision.toml", Path(tmp) / "credentials.toml"
             profile.write_text(
-                'channel = "nightly"\nparts = ["rom-share", "steam-games"]\n[rom-share]\nserver = "mynas"\nshare = "ROMs"\nusername = "redacted"\n'
+                'channel = "nightly"\nparts = ["rom-share", "steam-games"]\n[rom-share]\nserver = "mynas"\nshare = "ROMs"\nusername = "sam"\n'
             )
             credentials.write_text('[rom-share]\npassword = "hunter2"\n[steam-games]\nsgdb_key = "abc"\n')
             credentials.chmod(0o600)
@@ -495,7 +495,7 @@ class Provision(unittest.TestCase):
                 channel, steps = suite_core.provision_plan(profile, credentials)
                 self.assertEqual(channel, "nightly")
                 self.assertEqual([c.key for c, _ in steps], ["rom-share", "steam-games"])
-                self.assertEqual(steps[0][1], {"server": "mynas", "share": "ROMs", "username": "redacted", "password": "hunter2"})
+                self.assertEqual(steps[0][1], {"server": "mynas", "share": "ROMs", "username": "sam", "password": "hunter2"})
                 self.assertEqual(steps[1][1], {"sgdb_key": "abc"})
 
                 if sys.platform != "win32":
@@ -525,7 +525,7 @@ class ShareHost(unittest.TestCase):
             mock.patch.object(suite_core.socket, "gethostbyname", return_value="192.168.1.1"),
             mock.patch.object(suite_core, "smb_open", side_effect=lambda a: a == "100.64.0.1"),
         ):
-            self.assertEqual(suite_core.find_share_host("redacted"), "100.64.0.1")
+            self.assertEqual(suite_core.find_share_host("sharepc"), "100.64.0.1")
 
     def test_sleeping_tailscale_device_still_wins(self):
         import suite_core
@@ -534,7 +534,7 @@ class ShareHost(unittest.TestCase):
             mock.patch.object(suite_core, "tailscale_peer", return_value="100.64.0.1"),
             mock.patch.object(suite_core, "smb_open", return_value=False),
         ):
-            self.assertEqual(suite_core.find_share_host("redacted"), "100.64.0.1")
+            self.assertEqual(suite_core.find_share_host("sharepc"), "100.64.0.1")
 
     def test_unknown_server_keeps_its_name(self):
         import suite_core
@@ -2250,12 +2250,12 @@ class LoginConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             conf = Path(d, "custom.conf")
             conf.write_text("[daemon]\nWaylandEnable=false\nAutomaticLogin=old\n\n[security]\n")
-            script = f'BACKUP=.bak\nlogin_user() {{ echo redacted; }}\n{fn}\ngdm_conf "$1"\n'
+            script = f'BACKUP=.bak\nlogin_user() {{ echo sam; }}\n{fn}\ngdm_conf "$1"\n'
             out = subprocess.run(["bash", "-c", script, "bash", str(conf)], capture_output=True, text=True, check=True).stdout
-            self.assertEqual(out, "[daemon]\nWaylandEnable=false\n\nAutomaticLoginEnable=True\nAutomaticLogin=redacted\n[security]\n")
+            self.assertEqual(out, "[daemon]\nWaylandEnable=false\n\nAutomaticLoginEnable=True\nAutomaticLogin=sam\n[security]\n")
             conf.write_text("[security]\n")
             out = subprocess.run(["bash", "-c", script, "bash", str(conf)], capture_output=True, text=True, check=True).stdout
-            self.assertEqual(out, "[security]\n[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=redacted\n")
+            self.assertEqual(out, "[security]\n[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=sam\n")
 
 
 class PowerSaving(unittest.TestCase):
@@ -2995,9 +2995,9 @@ class WindowsComponents(unittest.TestCase):
         for path in ("\\\\mynas\\ROMs", "//mynas/ROMs/", "smb://mynas/ROMs"):
             self.assertEqual(core.split_share({"server": path, "share": ""}), {"server": "mynas", "share": "ROMs"})
         self.assertEqual(core.split_share({"server": "mynas", "share": "ROMs"}), {"server": "mynas", "share": "ROMs"})
-        self.assertIsNone(core.share_problem({"server": "\\\\mynas\\ROMs", "username": "PC\\redacted"}))
+        self.assertIsNone(core.share_problem({"server": "\\\\mynas\\ROMs", "username": "PC\\sam"}))
         self.assertIn("Enter", core.share_problem({"server": "mynas", "share": "ROMs", "username": ""}))
-        self.assertIn("network path", core.share_problem({"server": "my nas", "share": "ROMs", "username": "redacted"}))
+        self.assertIn("network path", core.share_problem({"server": "my nas", "share": "ROMs", "username": "sam"}))
         self.assertIn("user name", core.share_problem({"server": "mynas", "share": "ROMs", "username": "jo ey"}))
 
     def test_the_shared_folder_asks_for_developer_mode_first_on_windows(self):
@@ -3018,22 +3018,22 @@ class WindowsComponents(unittest.TestCase):
             for reply, message in replies.items():
                 run.return_value = subprocess.CompletedProcess([], 1, "", reply)
                 with self.assertRaises(core.SuiteError) as raised:
-                    core.check_share_sign_in("mynas", "ROMs", "redacted", "secret")
+                    core.check_share_sign_in("mynas", "ROMs", "sam", "secret")
                 self.assertEqual(str(raised.exception), message)
                 self.assertNotIn("secret", " ".join(run.call_args.args[0]))
             run.return_value = subprocess.CompletedProcess([], 0, "", "")
-            core.check_share_sign_in("mynas", "ROMs", "redacted", "secret")
+            core.check_share_sign_in("mynas", "ROMs", "sam", "secret")
 
     def test_the_server_box_lists_online_pcs_and_the_checklist_follows_the_parts(self):
         core = self.load_as("linux")
         peers = {
-            "a": {"DNSName": "redacted.tail.ts.net.", "Online": True, "OS": "windows"},
-            "b": {"DNSName": "redacted.tail.ts.net.", "Online": False, "OS": "linux"},
+            "a": {"DNSName": "share-pc.tail.ts.net.", "Online": True, "OS": "windows"},
+            "b": {"DNSName": "gamepc.tail.ts.net.", "Online": False, "OS": "linux"},
             "c": {"DNSName": "phone.tail.ts.net.", "Online": True, "OS": "android"},
         }
         status = subprocess.CompletedProcess([], 0, json.dumps({"Peer": peers}), "")
         with mock.patch.object(core.shutil, "which", return_value="/usr/bin/tailscale"), mock.patch.object(core, "run", return_value=status):
-            self.assertEqual(core.SHARE_PARAMS[0].choices(), ["redacted"])
+            self.assertEqual(core.SHARE_PARAMS[0].choices(), ["share-pc"])
         steps = core.setup_steps({"rom-share": True})
         self.assertEqual([c.key for c, _ in steps], [k for k in core.SETUP_STEPS if k in core.BY_KEY])
         self.assertEqual([done for _, done in steps][:2], [True, False])
@@ -7698,7 +7698,7 @@ class SeparablePrograms(unittest.TestCase):
         return es.xml_get((folder / "portable/settings.xml").read_text(), "mlc_path")
 
     # The seed copied the owner's settings.xml as it was, so the suite's Cemu and save sync kept using the owner's mlc
-    # folder (found on redacted on 2026-12-09)
+    # folder
     def test_cemu_seeded_from_the_owners_copy_keeps_its_saves_in_its_own_mlc_folder(self):
         roaming, appdata, shared = self.owner_cemu(str(self.tmp / "Roaming/Cemu/mlc01"))
         with appdata, shared:
