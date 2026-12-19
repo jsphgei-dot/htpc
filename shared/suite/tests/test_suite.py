@@ -2459,6 +2459,32 @@ class PowerSaving(unittest.TestCase):
         self.assertFalse(row.power_states["gaming"].isEnabled())
         self.assertFalse(row.power_steam.isEnabled())
 
+    # A part's controls were in one row, which made the window's content wider than the window and hid the right end
+    def test_a_parts_controls_stay_on_the_right_border_at_its_smallest_width(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_core as core
+        import suite_gui
+        from PySide6.QtTest import QTest
+
+        app = suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        toggled = []
+        for key in ("power-saving", "steam-games"):
+            with mock.patch.object(self.ps, "states", return_value=[("balanced", "Balanced")]):
+                row = suite_gui.ScriptRow(core.BY_KEY[key], lambda c, on: toggled.append((c.key, on)))
+            row.show_state(True, False)
+            widths = [w.sizeHint().width() for w in row.extras]
+            self.assertLess(row.minimumSizeHint().width(), sum(widths))
+            for width in (row.minimumSizeHint().width(), 900):
+                row.resize(width, row.heightForWidth(width))
+                row.show()
+                app.processEvents()
+                for w in (row.box, *row.extras):
+                    self.assertEqual(w.geometry().right(), row.rect().right(), (key, width, w.objectName()))
+            QTest.mouseClick(row.name, suite_gui.Qt.MouseButton.LeftButton)
+            row.hide()
+            self.assertFalse(row.box.isChecked())
+        self.assertEqual(toggled, [("power-saving", False), ("steam-games", False)])
+
     def test_the_owners_marks_override_the_suites_and_survive_mode_changes(self):
         with mock.patch.object(self.ps, "suite_kinds", return_value={10: self.ps.GAMING}):
             self.ps.set_app_kind(10, "none")
