@@ -102,6 +102,9 @@ while true; do
         # VAAPI still falls back to the others when it fails
         [ -n "$(va_drivers)" ] && echo "encoder = vaapi"
         echo "phone_microphone = htpc_phone_mic_in"
+        # The cameras ds-bottom-screen had made, where the PC has the driver for them
+        grep -qsx "Phone front camera" /sys/class/video4linux/video60/name && echo "phone_camera_front = /dev/video60"
+        grep -qsx "Phone back camera" /sys/class/video4linux/video61/name && echo "phone_camera_back = /dev/video61"
         # Moonlight HTPC sends the phone's motion as a gamepad that Sunshine makes a DualSense, whose motion the
         # suite's motion server hands to Azahar and Cemu. melonDS has no motion and could take the extra pad for a
         # player, so its games get none

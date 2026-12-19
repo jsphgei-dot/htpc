@@ -3548,6 +3548,7 @@ class PhoneScreen(UserFiles):
         if phone_hotspot.ready():
             phone_hotspot.remove()
             elevate(["disable", "phone-hotspot"])
+        run(["systemctl", "stop", "htpc-phone-cameras.service"])
 
 
 # The phone bottom screen on Windows: only the suite's Sunshine, which play.py starts for each DS, 3DS or Wii U game

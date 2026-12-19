@@ -17,11 +17,11 @@ polkit.addRule(function (action, subject) {
     }
 });
 
-// Lets the installing user start and stop the phone's WiFi network for a game. The unit only reads the user's own
-// name and password and runs nothing else
+// Lets the installing user start and stop the phone's WiFi network and cameras for a game. The first unit only reads
+// the user's own name and password, the second reads nothing, and neither runs anything else
 polkit.addRule(function (action, subject) {
     if (action.id == "org.freedesktop.systemd1.manage-units" &&
-        action.lookup("unit") == "htpc-phone-hotspot.service" &&
+        ["htpc-phone-hotspot.service", "htpc-phone-cameras.service"].indexOf(action.lookup("unit")) >= 0 &&
         (action.lookup("verb") == "start" || action.lookup("verb") == "stop") && subject.user == "@USER@") {
         return polkit.Result.YES;
     }

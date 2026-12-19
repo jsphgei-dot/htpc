@@ -3443,6 +3443,40 @@ class RiskyProcedures(unittest.TestCase):
             self.assertEqual(after("on"), chosen)
             self.assertEqual(after("off"), chosen)
 
+    @unittest.skipUnless(sys.platform != "win32", "the bottom screen script is Linux only")
+    def test_3ds_games_see_the_phones_cameras_unless_the_owner_chose_one(self):
+        root = HERE.parents[1]
+        script = (root / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^set_cameras\(\) \{.*?^\}", script, re.M | re.S)[0]
+        line = "camera_{0}_config={1}\ncamera_{0}_config\\default={3}\ncamera_{0}_name={2}\ncamera_{0}_name\\default={3}\n"
+
+        def ini(*cameras):
+            names = ("inner", "outer_left", "outer_right")
+            return "[Camera]\n" + "".join(line.format(n, *c) for n, c in zip(names, cameras)) + "[Core]\nname=x\n"
+
+        none, front, back = ("", "blank", "true"), ("Phone front camera", "qt", "false"), ("Phone back camera", "qt", "false")
+        webcam = ("HD User Facing", "qt", "false")
+        with tempfile.TemporaryDirectory() as d:
+            azahar, cameras = Path(d, "qt-config.ini"), Path(d, "video4linux")
+
+            def after(start, way):
+                azahar.write_text(start, encoding="utf-8")
+                run = f'systemctl() {{ :; }}; timeout() {{ :; }}\nazahar="$1" cameras="$2"\n{fn}\nset_cameras "$3"'
+                subprocess.run(["bash", "-c", run, "t", str(azahar), str(cameras), way], check=True)
+                return azahar.read_text(encoding="utf-8")
+
+            self.assertEqual(after(ini(none, none, none), "on"), ini(none, none, none), "no driver for them")
+            unit = (root / "linux/systemd-system/htpc-phone-cameras.service").read_text(encoding="utf-8")
+            for device, name in (("video60", front[0]), ("video61", back[0])):
+                self.assertIn(f'-n "{name}" /dev/{device}\n', unit)
+                Path(cameras, device).mkdir(parents=True)
+                Path(cameras, device, "name").write_text(name + "\n", encoding="utf-8")
+            self.assertEqual(after(ini(none, none, none), "on"), ini(front, back, back))
+            self.assertEqual(after(ini(front, back, back), "on"), ini(front, back, back))
+            self.assertEqual(after(ini(front, back, back), "off"), ini(none, none, none))
+            for way in ("on", "off"):
+                self.assertEqual(after(ini(webcam, webcam, webcam), way), ini(webcam, webcam, webcam))
+
     @unittest.skipUnless(sys.platform != "win32" and shutil.which("ssh-keygen"), "needs ssh-keygen")
     def test_the_helper_installs_only_an_azahar_bundle_its_key_signed(self):
         helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
