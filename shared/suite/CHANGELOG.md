@@ -8,6 +8,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
+* **Install without a GitHub account.** The Linux single file installer and the new Windows `setup.ps1` download the suite into its own folder and update it from there, with no GitHub sign in. A Windows PC without Git gets the suite's own MinGit.
 * **Add-ons.** Optional extras can live outside the suite and still get parts, Steam shortcuts and updates in it.
 * **The window fits any width.** Buttons and checkboxes stay along the right border, and the descriptions wrap beside them. HTPC Settings on the TV has the same layout, and the selected button no longer hides under the footer.
 * **Show both screens on the phone** on the Phone bottom screen row puts both screens of a DS or 3DS game on the phone, stacked in portrait, for games played by touch like Miitopia and Kirby Mass Attack. The TV shows the hybrid layout (a large top screen beside a small bottom one) and the laptop panel stays off. **Choose screens for each game** sets single games to both screens or the bottom screen, and the Steam panel has the same choice for the game that's running. It needs **Moonlight HTPC**, the suite's own Moonlight for Android, which streams upright when the PC's screen is portrait and otherwise follows how you hold the phone, checks for its own updates, and installs beside the official Moonlight.

@@ -352,6 +352,27 @@ source_record() {
     python3 -c 'import json, sys; print(json.dumps({"repo": sys.argv[1], "commit": sys.argv[2]}))' "$top" "$commit"
 }
 
+# The single file installer has no git checkout, so the suite keeps its own clone of the public repo to update from
+SUITE_GIT=${HTPC_SUITE_GIT:-https://github.com/jsphgei-dot/htpc.git}
+use_own_clone() {
+    local clone=$SHARE/source branch
+    [ -z "$(source_record "$here")" ] && [ "$here" != "$clone/linux" ] || return 0
+    command -v git >/dev/null || { warn "git isn't installed, so this copy of the suite can't update itself"; return 0; }
+    branch=$(cat "$SHARE/update-channel" 2>/dev/null || echo stable)
+    export GIT_TERMINAL_PROMPT=0
+    if [ -d "$clone/.git" ]; then
+        say "Updating the suite's own copy of HTPC Suite"
+        git -C "$clone" fetch --quiet origin && git -C "$clone" merge --quiet --ff-only "origin/$(git -C "$clone" branch --show-current)" ||
+            warn "couldn't update $clone, so it installs as it is and the tray app will try again later"
+    else
+        say "Downloading HTPC Suite to $clone so it can update itself"
+        mkdir -p "$SHARE"
+        git clone --quiet --branch "$branch" "$SUITE_GIT" "$clone.new" && mv "$clone.new" "$clone" ||
+            { rm -rf "$clone.new"; warn "couldn't download HTPC Suite from $SUITE_GIT, so this copy can't update itself until the installer runs again online"; return 0; }
+    fi
+    exec "$clone/linux/install.sh" "$@"
+}
+
 stage_all() {
     stage steam-autostart "$here/steam-autostart.desktop" steam.desktop
     sed -i "s#/usr/bin/bazzite-steam#$(steam_command)#" "$FILES/steam-autostart/steam.desktop"
@@ -689,6 +710,7 @@ from_tray=0
 first=0
 confirmed=()
 add() { if [ -n "$1" ]; then echo "$1,$2"; else echo "$2"; fi; }
+args=("$@")
 while [ $# -gt 0 ]; do
     case "$1" in
         --uninstall) mode=uninstall ;;
@@ -723,6 +745,7 @@ if [ "$mode" = system ]; then
     exit 0
 fi
 [ "$(id -u)" -ne 0 ] || die "run this as your normal user, not root"
+if [ "$mode" = install ]; then use_own_clone "${args[@]}"; fi
 if [ "$from_tray" = 1 ]; then trap finish_from_tray EXIT; fi
 
 case "$mode" in

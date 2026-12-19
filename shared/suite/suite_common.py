@@ -20,6 +20,10 @@ CONFIG = HOME / ".config/htpc-suite"
 # has, which updates never touch. Keeping both inside the suite's folder is what lets it come out without a trace
 PROGRAMS = SHARE / "programs"
 PROGRAM_DATA = SHARE / "program-data"
+# The suite's own MinGit, which setup.ps1 downloads on a Windows PC without Git. A Git of the PC's own comes first
+MINGIT = PROGRAMS / "mingit" / "cmd"
+if WINDOWS and MINGIT.is_dir():
+    os.environ["PATH"] += os.pathsep + str(MINGIT)
 # The tray app has no console, so without this every console program it starts opens a window of its own
 NO_WINDOW: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 

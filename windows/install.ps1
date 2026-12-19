@@ -45,6 +45,9 @@ $RuntimeUrl = "https://github.com/astral-sh/python-build-standalone/releases/dow
 # PowerShell drops on the way to python
 $RuntimeCheck = 'import tomllib, ctypes, tkinter, PySide6.QtWidgets, PySide6.QtNetwork; print(1)'
 $App = Join-Path $Share 'htpc_suite.py'
+# The suite's own MinGit from setup.ps1, used when the PC has no Git of its own
+$MinGit = Join-Path $Share 'programs\mingit\cmd'
+if (Test-Path -LiteralPath $MinGit) { $env:PATH += ';' + $MinGit }
 $StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'HTPC Suite.lnk'
 $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HTPC Suite.lnk'
 $SuitePy = 'update_guard.py', 'add_ons.py', 'htpc_suite.py', 'bezels.py', 'power_saving.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
@@ -543,6 +546,8 @@ function Uninstall-Suite {
         }
     }
     if (Test-Path -LiteralPath $kept) { Say "Your emulator saves and save backups are in $kept" }
+    # Leaves the suite's folder first, since this can run from the suite's own copy inside it
+    Set-Location -LiteralPath $env:TEMP
     Remove-Item -LiteralPath $Share -Recurse -Force -ErrorAction SilentlyContinue
     Say 'Done. Programs you had before the suite were left installed'
 }

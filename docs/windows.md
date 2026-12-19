@@ -13,7 +13,9 @@ The same couch setup on Windows 10 or 11: boot into Big Picture, drive everythin
 
 ## HTPC Suite on Windows
 
-The same tray app and the same opt in parts run on Windows, through [`windows/install.ps1`](../windows/install.ps1). Run it from a **normal** PowerShell in the repo (it asks for administrator rights only for the parts that need them):
+The same tray app and the same opt in parts run on Windows, through [`windows/install.ps1`](../windows/install.ps1). **Without a copy of the repo**, download [`setup.ps1`](../windows/setup.ps1) and run `powershell -ExecutionPolicy Bypass -File setup.ps1` from a normal PowerShell. It downloads the suite into `%LOCALAPPDATA%\htpc-suite\source`, and MinGit into `programs\mingit` there when the PC has no Git, then runs that copy's `install.ps1`, which updates come from. No GitHub account is needed, and `install.ps1` options pass through.
+
+From a copy of the repo, run `install.ps1` from a **normal** PowerShell in the repo (it asks for administrator rights only for the parts that need them):
 
 ```
 powershell -ExecutionPolicy Bypass -File .\windows\install.ps1                 # install or update, everything off

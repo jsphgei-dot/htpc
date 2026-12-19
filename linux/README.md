@@ -21,7 +21,7 @@ linux/dev-gui.sh                          # open the window from this checkout, 
 
 **A setup profile skips the typing.** Put the parts to turn on and their details in `~/.config/htpc-suite/provision.toml`, and the share password and SteamGridDB key in `credentials.toml` beside it, readable only by you (`chmod 600`). A first install with no part options then turns those parts on by itself, and `htpc-suite --provision` does the same later. Both files stay outside the repo and survive an uninstall. `shared/provision.example.toml` shows the format.
 
-`build-installer.sh` packs the suite into one self extracting file. Opened with no options it installs the suite and opens the HTPC Suite window; any `install.sh` option passes through, like `./htpc-suite-setup.run --uninstall`. Started by a double click, it opens a terminal for the password prompt.
+`build-installer.sh` packs the suite into one self extracting file. Opened with no options it installs the suite and opens the HTPC Suite window; any `install.sh` option passes through, like `./htpc-suite-setup.run --uninstall`. Started by a double click, it opens a terminal for the password prompt. It keeps the suite's own clone of the public repo in `~/.local/share/htpc-suite/source` and runs that copy's installer, so the tray app can update it with no GitHub sign in. Offline, it installs its own files and can't update until it runs again online.
 
 Run it as your normal user. It asks for sudo for the system files, and paths are rewritten for whoever runs it. Options combine, and a rerun with new options keeps every earlier choice.
 

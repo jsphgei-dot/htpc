@@ -8,7 +8,7 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 
 **Community:** join the [HTPC Forum Discord](https://discord.gg/YXcTSfVxvC) to ask questions and show your setup. Report bugs as [GitHub issues](https://github.com/jsphgei-dot/htpc/issues) so they don't get lost.
 
-**Installing it:** download `htpc-suite-setup.run` (built with `linux/build-installer.sh`), make it executable and open it. It installs the HTPC Suite tray app and opens its window, where each part is one tick box; parts that need details (like the shared ROM folder's login) ask for them in a small form. Everything starts off, so nothing changes until you tick it. From a checkout, `linux/install.sh` does the same.
+**Installing it:** download `htpc-suite-setup.run` (built with `linux/build-installer.sh`), make it executable and open it. It installs the HTPC Suite tray app and opens its window, where each part is one tick box; parts that need details (like the shared ROM folder's login) ask for them in a small form. Everything starts off, so nothing changes until you tick it. From a checkout, `linux/install.sh` does the same. On Windows, download [`windows/setup.ps1`](windows/setup.ps1) and run it from a normal PowerShell with `powershell -ExecutionPolicy Bypass -File setup.ps1`.
 
 **Hardware, briefly:** an Acer Aspire 5 A515-44-R2SA laptop (Ryzen 7 4700U, Radeon Vega graphics with no AV1 hardware decode) connected over HDMI, with a wired PowerA Xbox Series X controller as the main controller. It's a laptop, not a dedicated HTPC. It moves between setups, so the display varies. See [Displays](docs/boot-to-couch.md#displays).
 
@@ -18,7 +18,7 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 * Bazzite (the main target), plain Fedora with KDE Plasma, or Linux Mint 22 with Cinnamon, plus Flatpak with Flathub. Steam comes with Bazzite, and the suite's Programs list installs it on Fedora (from RPM Fusion) and Mint
 * Python 3.11 or newer to run the installer. On Linux (x86_64) the suite then runs on its own Python 3.14 with PySide6 and evdev, which the installer downloads (about 120 MB, 365 MB installed) so an OS update can't break the tray app. Where that download fails, it uses the system Python and a PySide6 environment as before
 * `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
-* A git clone of this repo, so the tray app can tell when the suite has an update (the single file installer can't)
+* git, which Bazzite, Fedora and Mint already have. The installer keeps the suite's own copy of this repo in `~/.local/share/htpc-suite/source` and updates from it, so no GitHub account is needed
 * Automatic sign in works with the Plasma sign in screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 close closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
 * Only for the parts that use them: EmuDeck (its launchers, which save sync, the couch fixes, the phone bottom screen and the Steam game shortcuts build on) and Decky Loader (Panel in Steam), both under Programs in the suite
 
@@ -26,7 +26,7 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 * Windows 10 or 11 with winget and Windows PowerShell 5.1
 * Python 3.11 or newer, which the installer gets with winget if it's missing
 * Developer Mode, for the shared ROM folder and ROM library links. The suite can switch it on under System
-* git, for suite update notifications
+* Git for updates, or none: `setup.ps1` then downloads MinGit into the suite's own folder
 
 **Shared ROM folder and save sync**
 * A PC that shares its game folder over SMB with a login, reachable by name, Tailscale or address. Save sync also needs to write to it
