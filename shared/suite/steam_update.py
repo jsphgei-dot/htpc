@@ -40,8 +40,16 @@ PAD_LEFT = 0x0004
 PAD_RIGHT = 0x0008
 PAD_LB = 0x0100
 PAD_RB = 0x0200
+PAD_L3 = 0x0040
 PAD_A = 0x1000
 PAD_B = 0x2000
+PAD_X = 0x4000
+PAD_Y = 0x8000
+# XInput keeps the triggers apart from the buttons, so they get bits past its own
+PAD_LT = 0x10000
+PAD_RT = 0x20000
+# How far a trigger has to be pulled to count as a press, out of XInput's 255
+TRIGGER_PULL = 128
 # How far the left stick has to move to count as a press on the directional pad
 STICK_PUSH = 16000
 # The pad Steam Input makes on Linux repeats the real one, so reading both would count each press twice
@@ -163,12 +171,20 @@ class PadButtons:
             y = dev.absinfo(e.ABS_HAT0Y).value if e.ABS_HAT0Y in abs_codes else 0
             x = x or self.stick_side(dev.absinfo(e.ABS_X) if e.ABS_X in abs_codes else None)
             y = y or self.stick_side(dev.absinfo(e.ABS_Y) if e.ABS_Y in abs_codes else None)
+            pulls = [self.pulled(dev.absinfo(code)) if code in abs_codes else False for code in (e.ABS_Z, e.ABS_RZ)]
         except OSError:
             return None
         held = (PAD_A if e.BTN_SOUTH in keys else 0) | (PAD_B if e.BTN_EAST in keys else 0)
+        held |= (PAD_X if e.BTN_X in keys else 0) | (PAD_Y if e.BTN_Y in keys else 0) | (PAD_L3 if e.BTN_THUMBL in keys else 0)
         held |= (PAD_LB if e.BTN_TL in keys else 0) | (PAD_RB if e.BTN_TR in keys else 0)
+        held |= (PAD_LT if pulls[0] or e.BTN_TL2 in keys else 0) | (PAD_RT if pulls[1] or e.BTN_TR2 in keys else 0)
         held |= (PAD_UP if y < 0 else 0) | (PAD_DOWN if y > 0 else 0)
         return held | (PAD_LEFT if x < 0 else 0) | (PAD_RIGHT if x > 0 else 0)
+
+    # Whether an analog trigger is pulled past half way
+    @staticmethod
+    def pulled(trigger):
+        return trigger.max > trigger.min and trigger.value - trigger.min > (trigger.max - trigger.min) / 2
 
     # Which way a stick is pushed past half way, as -1, 0 or 1
     @staticmethod
@@ -185,6 +201,7 @@ class PadButtons:
         if self.xinput.XInputGetState(n, self.state) != 0:
             return None
         held = int.from_bytes(bytes(self.state[4:6]), "little")
+        held |= (PAD_LT if self.state[6] > TRIGGER_PULL else 0) | (PAD_RT if self.state[7] > TRIGGER_PULL else 0)
         stick = int.from_bytes(bytes(self.state[8:10]), "little", signed=True)
         # XInput's stick Y grows upward
         rise = int.from_bytes(bytes(self.state[10:12]), "little", signed=True)

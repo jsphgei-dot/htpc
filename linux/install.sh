@@ -18,8 +18,8 @@ SYSTEM_UNITS=(usb-wake.service htpc-phone-hotspot.service)
 SWITCHABLE_UNITS=(usb-wake.service)
 UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer htpc-stream.service)
-SUITE_PY=(htpc_suite.py add_ons.py bezels.py power_saving.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py steam_update.py settings_tv.py phone_hotspot.py)
-declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py [htpc-save-sync]=save_sync.py [htpc-rom-stream]=rom_stream.py [htpc-suite-update]=steam_update.py [htpc-settings]=settings_tv.py)
+SUITE_PY=(htpc_suite.py password_pad.py add_ons.py bezels.py power_saving.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py steam_update.py settings_tv.py phone_hotspot.py)
+declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py [htpc-save-sync]=save_sync.py [htpc-rom-stream]=rom_stream.py [htpc-suite-update]=steam_update.py [htpc-settings]=settings_tv.py [htpc-suite-askpass]=password_pad.py)
 BACKUP=.htpc-suite.bak
 # The distrobox an older suite made for the phone bottom screen over VNC, removed on uninstall
 VNC_BOX=vnc-box
@@ -559,19 +559,25 @@ install_suite() {
     elif system_digest | cmp -s - "$SHARE/system.sha256"; then
         say "System files are unchanged"
     else
-        if stale_password_agent; then
+        if [ ! -x "$BIN/htpc-suite-askpass" ] && stale_password_agent; then
             say "Restart the PC to install the changed system files, since the password dialog runs on libraries an upgrade replaced"
             exit "$EXIT_RESTART_FIRST"
         fi
         say "Installing changed system files (asks for your password)"
         local code=0
-        pkexec env HOME="$HOME" USER="$USER" bash "$here/install.sh" --system-files || code=$?
-        # Pkexec exits 126 when the dialog is closed and 127 when it could not ask at all
-        case $code in
-            0) ;;
-            126 | 127) exit "$EXIT_NO_PASSWORD" ;;
-            *) exit "$code" ;;
-        esac
+        if [ -x "$BIN/htpc-suite-askpass" ]; then
+            # Sudo exits 1 for a canceled or wrong password as well as a failed step, so the password is checked first
+            SUDO_ASKPASS="$BIN/htpc-suite-askpass" sudo -A -v || exit "$EXIT_NO_PASSWORD"
+            SUDO_ASKPASS="$BIN/htpc-suite-askpass" sudo -A env HOME="$HOME" USER="$USER" bash "$here/install.sh" --system-files || exit $?
+        else
+            pkexec env HOME="$HOME" USER="$USER" bash "$here/install.sh" --system-files || code=$?
+            # Pkexec exits 126 when the dialog is closed and 127 when it could not ask at all
+            case $code in
+                0) ;;
+                126 | 127) exit "$EXIT_NO_PASSWORD" ;;
+                *) exit "$code" ;;
+            esac
+        fi
         system_digest > "$SHARE/system.sha256"
     fi
 
@@ -735,8 +741,8 @@ if [ "$mode" = system ]; then
     install_system_files
     # This step already asked for the password, so it starts the elevator for the rest of the update, which would
     # otherwise ask a second time. The update waits a moment for it, and a slow start only means one more prompt
-    if [ -n "${PKEXEC_UID:-}" ]; then
-        PKEXEC_UID=$PKEXEC_UID setsid -f "$HELPER" serve </dev/null >/dev/null 2>&1
+    if [ -n "${PKEXEC_UID:-${SUDO_UID:-}}" ]; then
+        PKEXEC_UID=${PKEXEC_UID:-$SUDO_UID} setsid -f "$HELPER" serve </dev/null >/dev/null 2>&1
         for _ in $(seq 20); do
             [ -S /run/htpc-suite/elevator.sock ] && break
             sleep 0.25

@@ -3411,7 +3411,7 @@ class RiskyProcedures(unittest.TestCase):
                     self.assertIn("\nlayout_option=1\n", ini.read_text(encoding="utf-8"))
             self.assertEqual(ini.read_text(encoding="utf-8"), original)
 
-    @unittest.skipUnless(sys.platform != "win32" and shutil.which("ssh-keygen"), "needs ssh-keygen")
+    @unittest.skipUnless(sys.platform != "win32", "the bottom screen script is Linux only")
     def test_the_helper_installs_only_an_azahar_bundle_its_key_signed(self):
         helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
         fn = re.search(r"^azahar_signed\(\) \{.*?^\}", helper, re.M | re.S)[0]
@@ -6149,7 +6149,23 @@ class InstallLists(unittest.TestCase):
         import steam_update as s
 
         e = types.SimpleNamespace(
-            EV_KEY=1, EV_ABS=3, BTN_SOUTH=304, BTN_EAST=305, BTN_TL=310, BTN_TR=311, ABS_X=0, ABS_Y=1, ABS_HAT0X=16, ABS_HAT0Y=17
+            EV_KEY=1,
+            EV_ABS=3,
+            BTN_SOUTH=304,
+            BTN_EAST=305,
+            BTN_X=307,
+            BTN_Y=308,
+            BTN_TL=310,
+            BTN_TR=311,
+            BTN_TL2=312,
+            BTN_TR2=313,
+            BTN_THUMBL=317,
+            ABS_X=0,
+            ABS_Y=1,
+            ABS_Z=2,
+            ABS_RZ=5,
+            ABS_HAT0X=16,
+            ABS_HAT0Y=17,
         )
         info = lambda value: types.SimpleNamespace(value=value, min=0, max=255)  # noqa: E731
 
@@ -6177,6 +6193,7 @@ class InstallLists(unittest.TestCase):
             pads.open_evdev()
         self.assertEqual(len(pads.devices), 1)
         self.assertEqual(pads.read_evdev(Dev("p", [e.BTN_SOUTH], 10)), s.PAD_A | s.PAD_LEFT)
+        self.assertEqual(pads.read_evdev(Dev("p", [e.BTN_X, e.BTN_TR2])), s.PAD_X | s.PAD_RT)
         self.assertEqual(pads.read_evdev(Dev("p")), 0)
         self.assertEqual(pads.read_evdev(Dev("p", [e.BTN_TR])), s.PAD_RB)
         # The left stick counts as up and down too, for HTPC Settings
@@ -6324,6 +6341,45 @@ class SettingsTv(unittest.TestCase):
 
         def newly(self):
             return self.hits.pop(0) if self.hits else 0
+
+    def password_pad(self):
+        import password_pad
+
+        look = self.tv.Look(self.app)
+        look.sounds.on = False
+        pad = password_pad.PasswordPad(look, False, self.Pads())
+        self.addCleanup(pad.done, 0)
+        pad.resize(1600, 900)
+        pad.show()
+        return pad
+
+    def test_the_password_window_types_with_the_controller(self):
+        pad = self.password_pad()
+        pad.act("enter")
+        self.assertEqual(pad.result(), 0)
+        for action in ("select", "shift", "select", "caps", "select", "delete", "space"):
+            pad.act(action)
+        self.assertTrue(pad.key(2, 0).on)
+        pad.pick(0, 1)
+        pad.act("shift")
+        pad.act("select")
+        self.assertEqual(pad.field.text(), "gG !")
+        pad.move("down")
+        self.assertEqual(pad.key(*pad.picked).name, "Tab")
+        pad.move("left")
+        self.assertEqual(pad.key(*pad.picked).name, "Tab")
+        pad.act("enter")
+        self.assertEqual(pad.result(), self.tv.QDialog.DialogCode.Accepted)
+
+    def test_a_pad_press_that_steam_also_sends_as_a_key_counts_once(self):
+        import password_pad
+
+        pad = self.password_pad()
+        pad.last_pad = 100.0
+        pad.key_action("enter", 100.0 + password_pad.SAME_PRESS_S / 2)
+        self.assertEqual(pad.result(), 0)
+        pad.key_action("right", 100.0 + password_pad.SAME_PRESS_S * 2)
+        self.assertEqual(pad.picked, (2, 6))
 
     def shell(self):
         import suite_core as core
@@ -7112,7 +7168,7 @@ class ElevatorClient(unittest.TestCase):
 
         def popen(cmd, **kw):
             # The elevator in this process runs its stub helper through the same Popen
-            if cmd[0] != "pkexec":
+            if cmd[0] not in ("pkexec", "env"):
                 return real(cmd, **kw)
             self.started.append(cmd)
             if said == "ready\n":
@@ -7131,7 +7187,22 @@ class ElevatorClient(unittest.TestCase):
         helper.write_text('#!/bin/sh\necho "args $*"\n')
         helper.chmod(0o755)
         self.started = []
+        patcher = mock.patch.object(self.core, "ASKPASS", tmp / "askpass")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         return tmp, tmp / "elevator.sock", helper
+
+    def test_the_controller_password_window_asks_when_it_is_installed(self):
+        core = self.core
+        tmp, sock, helper = self.setup_paths()
+        (tmp / "askpass").touch()
+        with (
+            mock.patch.object(core, "ELEVATOR", str(sock)),
+            mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"),
+            mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper)),
+        ):
+            core.through_elevator(["enable", "usb-wake"])
+        self.assertEqual(self.started, [["env", f"SUDO_ASKPASS={tmp / 'askpass'}", "sudo", "-A", core.HELPER, "serve"]])
 
     def test_one_password_covers_every_action(self):
         core = self.core

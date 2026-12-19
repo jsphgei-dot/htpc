@@ -41,6 +41,7 @@ Each angle asks how the screen compares with its archetype. None has a number of
 Score every screen on every angle against its archetype:
 
 * **HTPC Settings and the dialogs it opens:** Steam Big Picture (its settings pages, library and menus). Reference screenshots are in `.claude/archetypes/big-picture/`, listed in its `README.md`. Read the ones that match the screen you're scoring before you score it, and name the file in the finding. They are 1920x1080 like the walker's, so sizes and spacing compare directly.
+* **The password window (`shared/suite/password_pad.py`):** Steam's on screen keyboard, in `keyboard-focused.jpg` beside the Big Picture screenshots. Score how closely the keyboard matches it.
 * **The tray app and its dialogs on the desktop:** KDE System Settings on Linux and Windows Settings on Windows.
 
 Give each angle one of four scores:

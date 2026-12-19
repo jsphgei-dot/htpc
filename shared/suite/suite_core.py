@@ -1982,6 +1982,14 @@ class UserUnit(Kind):
 # Runs the root helper through pkexec or sudo on Linux and through a UAC prompt on Windows
 ELEVATOR = "/run/htpc-suite/elevator.sock"
 ELEVATOR_LOCK = SHARE / "elevator.lock"
+# The controller password window sudo opens, with the desktop password dialog through pkexec when it is missing
+ASKPASS = HOME / ".local/bin/htpc-suite-askpass"
+
+
+def as_root(args):
+    if ASKPASS.exists():
+        return ["env", f"SUDO_ASKPASS={ASKPASS}", "sudo", "-A", *args]
+    return ["pkexec", *args]
 
 
 def ask_elevator(args, stdin=None):
@@ -2002,7 +2010,7 @@ def ask_elevator(args, stdin=None):
 
 
 # Runs a helper action through the elevator, so one password covers every system change for a while. The first
-# action starts it through pkexec, which asks for the password; later ones reach the running one without asking
+# action starts it through sudo or pkexec, which asks for the password. Later ones reach the running one without asking
 def through_elevator(args, stdin=None):
     import fcntl
 
@@ -2019,7 +2027,7 @@ def through_elevator(args, stdin=None):
         except OSError:
             pass
         starter = subprocess.Popen(
-            ["pkexec", HELPER, "serve"],
+            as_root([HELPER, "serve"]),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -2031,7 +2039,7 @@ def through_elevator(args, stdin=None):
         if not ready:
             # A helper from before the elevator doesn't know serve, so the action runs through pkexec on its own
             if starter.wait() == 2:
-                return run(["pkexec", HELPER, *args], input=stdin)
+                return run(as_root([HELPER, *args]), input=stdin)
             raise SuiteError("the password prompt for system changes was canceled or failed")
     return ask_elevator(args, stdin)
 

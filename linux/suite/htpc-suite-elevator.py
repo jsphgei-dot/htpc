@@ -54,7 +54,7 @@ def handle(conn, uid):
 
 def main():
     if os.geteuid() != 0:
-        sys.exit("the elevator runs as root through pkexec")
+        sys.exit("the elevator runs as root through sudo or pkexec")
     uid = int(os.environ.get("PKEXEC_UID") or sys.argv[1])
     os.makedirs(RUN, mode=0o755, exist_ok=True)
     os.chmod(RUN, 0o755)

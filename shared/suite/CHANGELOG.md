@@ -8,6 +8,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
+* **Type the password with a controller.** When the suite needs to change system files on Linux, it asks for the password in a full screen keyboard laid out like Steam's, with A typing the selected key, X deleting, Y adding a space, L2 for Shift, L3 for Caps, R2 for Enter and B to cancel. Without it installed the system password prompt is used as before.
 * **Install without a GitHub account.** The Linux single file installer and the new Windows `setup.ps1` download the suite into its own folder and update it from there, with no GitHub sign in. A Windows PC without Git gets the suite's own MinGit.
 * **Add-ons.** Optional extras can live outside the suite and still get parts, Steam shortcuts and updates in it.
 * **The window fits any width.** Buttons and checkboxes stay along the right border, and the descriptions wrap beside them. HTPC Settings on the TV has the same layout, and the selected button no longer hides under the footer.
