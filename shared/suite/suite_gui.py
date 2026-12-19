@@ -767,7 +767,7 @@ class ScriptRow(QWidget):
                 box.activated.connect(self.change_power_saving)
                 self.power_states[key] = box
             self.power_states["gaming"].setToolTip(tip("The games HTPC Suite added to Steam, and Minecraft."))
-            self.power_states["watching"].setToolTip(tip("The YouTube TV kiosk, Switchfin and any app marked Media in Choose apps."))
+            self.power_states["watching"].setToolTip(tip("Switchfin and any app marked Media in Choose apps."))
             self.power_states["idle"].setToolTip(tip("Everything else, such as the Steam menus."))
             self.power_steam = QCheckBox("Include Steam games")
             self.power_steam.setObjectName(f"{c.key}-steam-games")
@@ -1137,7 +1137,7 @@ class Window(QWidget):
         self.key_rejected_seen = False
         self.behind = set()
         self.suite_behind = 0
-        self.kiosk_behind = ""
+        self.add_ons_behind = {}
         self.notified = set()
         self.update_all = QPushButton()
         self.update_all.setObjectName("update-all")
@@ -1268,7 +1268,7 @@ class Window(QWidget):
         QTimer.singleShot(PENDING_CHECK_MS, self.sync_saves)
         # Issues from before the tray started were already logged, so only new ones are shown
         self.events_pos = steam_input_check.events_end()
-        self.kiosk_pos = steam_input_check.events_end(steam_input_check.KIOSK_ERRORS)
+        self.add_on_logs = [(a, steam_input_check.events_end(a.error_log)) for a in core.add_ons.ADD_ONS if a.error_log]
         self.banner = None
         self.update_banner_due = None
         self.game_timer = QTimer(self)
@@ -1373,8 +1373,10 @@ class Window(QWidget):
         if self.banner and self.banner.session and not steam_input_check.session_running(self.banner.session):
             self.banner.close()
         events, self.events_pos = steam_input_check.read_events(self.events_pos)
-        kiosk, self.kiosk_pos = steam_input_check.kiosk_events(self.kiosk_pos)
-        events += kiosk
+        for index, (add_on, pos) in enumerate(self.add_on_logs):
+            errors, pos = steam_input_check.add_on_events(add_on, pos)
+            self.add_on_logs[index] = (add_on, pos)
+            events += errors
         # An update banner never covers a game, so it waits until Steam is in front with nothing playing
         if self.update_banner_due and not self.banner and steam_input_check.steam_in_front() and not save_sync.playing():
             events.append(steam_input_check.update_event(self.update_banner_due))
@@ -1615,10 +1617,7 @@ class Window(QWidget):
                         result["suite"] = core.suite_behind()
                     except core.SuiteError as e:
                         result["suite_error"] = str(e)
-                    try:
-                        result["kiosk"] = core.kiosk_behind()
-                    except core.SuiteError as e:
-                        result["kiosk_error"] = str(e)
+                    result["add_ons"], result["add_on_problems"] = core.add_ons_behind()
             except Exception as e:  # anything that breaks a probe is shown rather than ending the thread silently
                 result["error"] = str(e)
             self.probe.finished.emit(result)
@@ -1683,8 +1682,8 @@ class Window(QWidget):
             if self.status.text() == "Checking what's on...":
                 self.show_status("")
             if result["check_suite"]:
-                self.suite_behind, self.kiosk_behind = result.get("suite", 0), result.get("kiosk", "")
-                self.show_check(names, result.get("suite_error"), result.get("kiosk_error"))
+                self.suite_behind, self.add_ons_behind = result.get("suite", 0), result["add_ons"]
+                self.show_check(names, result.get("suite_error"), result["add_on_problems"])
             self.show_updates()
         again, self.probe_again = self.probe_again, None
         if again is not None:
@@ -1699,10 +1698,10 @@ class Window(QWidget):
         self.checklist.setText(f"<b>Set up this PC</b> ({len(steps) - len(left)} of {len(steps)} done)<br>" + "<br>".join(lines))
 
     def suite_updates(self):
-        suite, kiosk = self.suite_behind, self.kiosk_behind
-        return ([f"HTPC Suite ({suite} new change{'s' if suite != 1 else ''})"] if suite else []) + ([f"YouTube TV kiosk ({kiosk})"] if kiosk else [])
+        suite = self.suite_behind
+        return ([f"HTPC Suite ({suite} new change{'s' if suite != 1 else ''})"] if suite else []) + list(self.add_ons_behind.values())
 
-    def show_check(self, names, suite_error, kiosk_error):
+    def show_check(self, names, suite_error, add_on_problems):
         suite = self.suite_updates()
         self.update_suite.setText(f"Update {' and '.join(suite)}")
         self.update_suite.setEnabled(not self.updating())
@@ -1711,14 +1710,14 @@ class Window(QWidget):
         text = f"Updates available: {', '.join(found)}" if found else "Everything is up to date"
         if suite_error:
             text += f". Couldn't check for HTPC Suite updates: {suite_error}"
-        if kiosk_error:
-            text += f". Couldn't check for YouTube TV kiosk updates: {kiosk_error}"
+        for problem in add_on_problems:
+            text += f". {problem}"
         self.show_status(text)
 
     # Swaps the tray icon while anything has an update and sends one notification for each new one
     def show_updates(self):
         found = self.suite_updates() + [core.BY_KEY[k].name for k in sorted(self.behind)]
-        keys = ({"suite"} if self.suite_behind else set()) | ({"kiosk"} if self.kiosk_behind else set()) | self.behind
+        keys = ({"suite"} if self.suite_behind else set()) | {f"add-on {key}" for key in self.add_ons_behind} | self.behind
         self.update_now.setText(f"Update now: {', '.join(found)}" if len(found) < 4 else f"Update now ({len(found)} updates)")
         self.update_now.setVisible(bool(found))
         self.update_now.setEnabled(not self.updating())
@@ -2028,7 +2027,7 @@ class PowerApps(QDialog):
         self.setWindowTitle("Choose what each app counts as")
         layout = QVBoxLayout(self)
         intro = QLabel(
-            "Set power state counts the YouTube TV kiosk and Switchfin as media, the games HTPC Suite added as games, and "
+            "Set power state counts Switchfin as media, the games HTPC Suite added as games, and "
             "everything else as Steam games. Change any app here, such as a media app you added to Steam yourself."
         )
         intro.setWordWrap(True)
@@ -2339,9 +2338,8 @@ class KeepGames(QDialog):
 
 # The folders and logs worth knowing about as group, name and path, for this platform
 def important_paths():
-    home, windows = core.HOME, core.WINDOWS
+    windows = core.WINDOWS
     suite_repo = core.read_json(core.SOURCE).get("repo")
-    kiosk_repo = core.read_json(core.KIOSK_SOURCE).get("repo")
     paths = [
         ("HTPC Suite", "Installed suite, its state and logs", core.SHARE),
         ("HTPC Suite", "Settings", core.CONFIG),
@@ -2358,7 +2356,6 @@ def important_paths():
         ]
     else:
         paths += [
-            ("Errors", "YouTube TV kiosk error log", steam_input_check.KIOSK_ERRORS),
             ("Errors", "Game cache log", rom_stream.LOG),
         ]
     paths += [
@@ -2369,16 +2366,8 @@ def important_paths():
     ]
     if not windows:
         paths.append(("Games and saves", "Game cache", rom_stream.CACHE))
-    paths += [
-        (
-            "YouTube TV kiosk",
-            "Kiosk files",
-            core.LOCALAPPDATA / "Programs" / "youtube-tv-kiosk" if windows else home / ".local" / "bin" / "youtube-tv-kiosk.sh",
-        ),
-        ("YouTube TV kiosk", "Kiosk git checkout", Path(kiosk_repo) if kiosk_repo else None),
-    ]
-    if not windows:
-        paths.append(("YouTube TV kiosk", "Controller profile", home / "youtube-tv.gamecontroller.amgp"))
+    for a in core.add_ons.ADD_ONS:
+        paths += a.paths()
     return [(group, name, path) for group, name, path in paths if path is not None]
 
 

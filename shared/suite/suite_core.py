@@ -24,14 +24,11 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import add_ons
 import restart
 from suite_common import (
     CONFIG,
     HOME,
-    KIOSK_DATA,
-    KIOSK_DIR,
-    KIOSK_OLD_DATA,
-    KIOSK_OLD_DIR,
     LOCALAPPDATA,
     NO_WINDOW,
     PAST_SAFE_POINT,
@@ -42,7 +39,6 @@ from suite_common import (
     download,
     fetch_json,
     installed_flatpaks,
-    kiosk_data_option,
     read_json,
     read_link,
     which,
@@ -206,6 +202,8 @@ class Component:
     note: str = ""
     needs: tuple = ()
     tools: tuple = ()
+    # The open program, as a restart.Target, that new files for this part close and start again
+    restarts: object = None
 
     @property
     def spec(self):
@@ -674,39 +672,14 @@ COMPONENTS = [
         "System",
         Spec("power-saving"),
         Spec("power-saving"),
-        note="Follows what Steam is running while the HTPC Suite tray app is open. Watching means the YouTube TV kiosk or "
-        "Switchfin, gaming means the games HTPC Suite added to Steam, plus your other Steam games when you choose, and "
+        note="Follows what Steam is running while the HTPC Suite tray app is open. Watching means Switchfin "
+        "or any app marked Media in Choose apps, gaming means the games HTPC Suite added to Steam, plus your other Steam games when you choose, and "
         "idle means neither. Don't change leaves the PC's own state, which also comes back when the part is turned off."
         + (
             " Offers this PC's power plans, or its power modes where Balanced is the only plan."
             if WINDOWS
             else " Offers the profiles of power-profiles-daemon or TuneD's tuned-ppd, which Bazzite and Fedora have."
         ),
-    ),
-    Component(
-        "youtube-tv-kiosk",
-        "YouTube TV kiosk",
-        "Lets the Steam shortcut open youtube.com/tv in Brave's kiosk mode",
-        "System",
-        Spec(
-            "user-files",
-            files=(
-                ("youtube-tv-kiosk.sh", ".local/bin/youtube-tv-kiosk.sh", 0o755),
-                ("youtube-tv-adlog", ".local/bin/youtube-tv-adlog", 0o755),
-                ("inject.js", ".local/bin/inject.js", 0o644),
-                ("sponsorblock-bridge.js", ".local/bin/sponsorblock-bridge.js", 0o644),
-                ("sponsorblock-background.js", ".local/bin/sponsorblock-background.js", 0o644),
-                ("client-hints.js", ".local/bin/client-hints.js", 0o644),
-                ("client-hints-rules.json", ".local/bin/client-hints-rules.json", 0o644),
-                ("youtube-tv.gamecontroller.amgp", "youtube-tv.gamecontroller.amgp", 0o644),
-                ("ublock-origin", ".var/app/com.brave.Browser/data/ublock-origin", 0o755),
-                ("youtube-tv-kiosk.desktop", ".local/share/applications/youtube-tv-kiosk.desktop", 0o644),
-            ),
-        ),
-        Spec("kiosk", files=(("youtube-tv-kiosk", "{share}/programs/youtube-tv-kiosk", 0o755),)),
-        note="Needs Brave and AntiMicroX"
-        + (", with Steam Input set to Forced Off for the shortcut" if WINDOWS else " in the suite's own Flatpak installation"),
-        needs=("Brave.Brave", "AntiMicroX.antimicrox") if WINDOWS else ("com.brave.Browser", "io.github.antimicrox.antimicrox"),
     ),
     Component(
         "decky-panel",
@@ -757,36 +730,7 @@ BY_KEY = {c.key: c for c in AVAILABLE}
 # Programs a part needs that the suite keeps its own portable copies of on Windows, by the winget id older suites used.
 # Each comes and goes with the part, and a winget copy is never upgraded or removed, since the owner may use it and the
 # suite never recorded whether it installed it
-OWN_NEEDS = (
-    {
-        "AntiMicroX.antimicrox": Component(
-            "antimicrox",
-            "AntiMicroX",
-            "Maps the controller to keys for the YouTube TV kiosk",
-            "Needs",
-            # The portable build always keeps its settings in an ini next to its exe
-            windows=own_copy(
-                "antimicrox",
-                "AntiMicroX/antimicrox",
-                r"antimicrox-[\w.]+-PortableWindows-AMD64\.zip",
-                (),
-                exe="bin/antimicrox.exe",
-                keep=("bin/antimicrox_settings.ini",),
-            ),
-        ),
-        # Brave's own zip build runs without installing and brings no updater. The kiosk gives it its own profile
-        # folder, so it never shares anything with the owner's Brave
-        "Brave.Brave": Component(
-            "brave",
-            "Brave",
-            "Runs the YouTube TV kiosk",
-            "Needs",
-            windows=own_copy("brave", "brave/brave-browser", r"brave-v[\d.]+-win32-x64\.zip", (), exe="brave.exe", checksum=True),
-        ),
-    }
-    if WINDOWS
-    else {}
-)
+OWN_NEEDS = {}
 SCRIPTS = [c for c in AVAILABLE if not c.program]
 GROUPS = [g for g in ("Programs", "Games", "System") if any(c.group == g for c in AVAILABLE)]
 
@@ -850,6 +794,8 @@ def upgradable_winget():
 # Kinds that can go out of date also name which of their switched on components are behind and update them
 class Kind:
     released = False
+    # Its Start menu entry names programs the suite installs, so it is written again whenever they may have moved
+    launcher_names_programs = False
 
     @classmethod
     def states(cls, components):
@@ -923,7 +869,7 @@ def missing_needs(c, installed=None):
         return sorted(own)
     missing = sorted(set(shared) - (installed_packages() if installed is None else installed))
     # winget export leaves out a program it can't match to a source ("Installed package is not available from any
-    # source: Brave"), which made the kiosk look behind forever and its update fail. winget list has the last word
+    # source: Firefox"), which made a part look behind forever and its update fail. winget list has the last word
     return sorted(own + [app for app in missing if not (WINDOWS and winget_listed(app))])
 
 
@@ -1143,7 +1089,7 @@ def file_components():
     return [c for c in SCRIPTS if c.spec.files and issubclass(KINDS[c.spec.kind], (UserFiles, EmuDeckHook))]
 
 
-# A part set up by hand with links, like a kiosk run from its own checkout, is left as it is
+# A part set up by hand with links, like one run from its own checkout, is left as it is
 def linked(c, owned=None):
     owned = _owned() if owned is None else owned
     return any(os.path.islink(dest_path(rel)) and str(dest_path(rel)) not in owned for _, rel, _ in c.spec.files)
@@ -1160,13 +1106,13 @@ def _same_tree(src, dest):
     return all(_same(src / rel, dest / rel) for rel in mine if (src / rel).is_file())
 
 
-# The open programs a part's new files change, which only the kiosk has
+# The open programs a part's new files change
 def file_targets(c):
-    return [restart.kiosk_target()] if c.key == "youtube-tv-kiosk" else []
+    return [c.restarts] if c.restarts else []
 
 
 def refresh_user_files():
-    moved = move_kiosk()
+    moved = [a for a in add_ons.ADD_ONS if a.before_refresh()]
     owned = _owned()
     for c in file_components():
         if c.spec.settings:
@@ -1178,7 +1124,7 @@ def refresh_user_files():
             for src, dest, mode in _files(c)
             if src is not None and (str(dest) in owned or _same(src, dest) or on and not os.path.lexists(dest))
         ]
-        # Only what changed is replaced, since Windows can't replace the files of an open kiosk that has no reason to
+        # Only what changed is replaced, since Windows can't replace the files of an open program that has no reason to
         # close (BUG-32)
         changed = [(src, dest, mode) for src, dest, mode in files if not _same_tree(src, dest)]
         with restart.restarting(file_targets(c) if changed else []):
@@ -1187,10 +1133,13 @@ def refresh_user_files():
                 _copy(src, dest, mode)
         owned.update(str(dest) for _, dest, _ in files)
     _save_owned(owned)
-    # The kiosk's Start menu entry and Steam shortcut follow it to its new place and data folder
-    kiosk = BY_KEY.get("youtube-tv-kiosk")
-    if moved and kiosk and UserFiles.state(kiosk):
-        Kiosk.add_launcher(kiosk)
+    # The Start menu entries and Steam shortcuts follow a part to its new place
+    parts = [BY_KEY[key] for a in moved for key in a.parts if key in BY_KEY]
+    parts = [c for c in parts if KINDS[c.spec.kind].state(c)]
+    if parts:
+        for c in parts:
+            if KINDS[c.spec.kind].launcher_names_programs:
+                KINDS[c.spec.kind].add_launcher(c)
         for problem in repoint_steam():
             print(f"Couldn't update {problem}")
 
@@ -1284,8 +1233,7 @@ def place_launchers():
         kind = KINDS[c.spec.kind]
         if not hasattr(kind, "launcher"):
             continue
-        # The kiosk's entry names the Brave and AntiMicroX it runs, so it is written again in case they moved (BUG-33)
-        if (kind is Kiosk or not kind.launcher(c).exists()) and kind.state(c):
+        if (kind.launcher_names_programs or not kind.launcher(c).exists()) and kind.state(c):
             try:
                 kind.add_launcher(c)
             except (SuiteError, OSError) as e:
@@ -1764,53 +1712,10 @@ def _fix_cemu(folder):
     path.write_text(es.xml_set(text, "mlc_path", str(own)), encoding="utf-8")
 
 
-# AntiMicroX keeps its command line settings in the registry even when portable, under a company name it never sets,
-# so the key is shared with any AntiMicroX the owner runs. Whether it was there before the suite's copy is noted once
-ANTIMICROX_KEY = r"Software\Unknown Organization\antimicrox"
-
-
-def _registry_key_exists(path):
-    import winreg
-
-    try:
-        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, path))
-        return True
-    except OSError:
-        return False
-
-
-def _fix_antimicrox(folder):
-    if not WINDOWS:
-        return
-    ledger = read_json(LEDGER)
-    before = ledger.setdefault("registry-before", {})
-    if ANTIMICROX_KEY not in before:
-        before[ANTIMICROX_KEY] = _registry_key_exists(ANTIMICROX_KEY)
-        before[ANTIMICROX_KEY.rsplit("\\", 1)[0]] = _registry_key_exists(ANTIMICROX_KEY.rsplit("\\", 1)[0])
-        write_json(LEDGER, ledger)
-
-
-# Takes the key back out when the suite's copy made it, and its parent once nothing else is in it
-def _clean_antimicrox():
-    if not WINDOWS:
-        return
-    import winreg
-
-    before = read_json(LEDGER).get("registry-before", {})
-    for path in (ANTIMICROX_KEY, ANTIMICROX_KEY.rsplit("\\", 1)[0]):
-        if before.get(path, True):
-            continue
-        try:
-            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
-        except OSError:
-            # Missing, or it holds something now, in which case it stays
-            pass
-
-
 # Changes a program's own copy needs after every install so it stays apart from the owner's copy, and what switching
 # it off takes back out
-PORTABLE_FIXES = {"retroarch": _fix_retroarch, "cemu": _fix_cemu, "antimicrox": _fix_antimicrox}
-PORTABLE_CLEANUPS = {"antimicrox": _clean_antimicrox}
+PORTABLE_FIXES = {"retroarch": _fix_retroarch, "cemu": _fix_cemu}
+PORTABLE_CLEANUPS = {}
 # Where a program's data was before it got its own, copied in the first time so its saves carry over
 PORTABLE_SEEDS = {
     "dolphin": _seed_dolphin,
@@ -2004,7 +1909,7 @@ class Release(Kind):
     def exe(c):
         return c.spec.exe or f"{c.name}.exe"
 
-    # A program only a part needs, like the kiosk's AntiMicroX, starts with that part, not from the Start menu
+    # A program only a part needs, starts with that part, not from the Start menu
     @classmethod
     def add_launcher(cls, c):
         if c.group != "Needs":
@@ -2994,71 +2899,6 @@ class DeveloperMode(Elevated):
     @staticmethod
     def state(c):
         return Registry.read(c.spec.target, "AllowDevelopmentWithoutDevLicense", "HKEY_LOCAL_MACHINE") == 1
-
-
-# The Windows kiosk also gets a Start menu shortcut that hands it AntiMicroX the way its Steam shortcut does
-class Kiosk(UserFiles):
-    @classmethod
-    def enable(cls, c, params):
-        super().enable(c, params)
-        cls.add_launcher(c)
-
-    @staticmethod
-    def launcher(c):
-        return start_menu(c.name)
-
-    # The kiosk runs the suite's own Brave and AntiMicroX, which find_exe prefers over any the owner has
-    @staticmethod
-    def add_launcher(c):
-        import steam_games
-
-        # An update in this same process may just have installed the suite's own copies
-        steam_games.find_exe.cache_clear()
-        args = [kiosk_data_option().strip()] if kiosk_data_option() else []
-        for flag, exe in (("-BravePath", "brave.exe"), ("-AntiMicroX", "antimicrox.exe")):
-            found = steam_games.find_exe(exe)
-            if found:
-                args.append(f'{flag} "{found}"')
-        add_to_start_menu(c.name, dest_path(c.spec.files[0][1]) / "youtube-tv-kiosk.exe", " ".join(args))
-
-    @classmethod
-    def disable(cls, c):
-        start_menu(c.name).unlink(missing_ok=True)
-        super().disable(c)
-
-
-# Moves the kiosk an older suite put in %LOCALAPPDATA%\Programs, and the data the kiosk kept in
-# %LOCALAPPDATA%\YouTubeTVKiosk, into the suite's own folders. Each is one rename on the same drive, which Windows refuses
-# while the kiosk runs, so nothing is half moved and it tries again on the next refresh. True when anything moved
-def move_kiosk():
-    if not WINDOWS:
-        return False
-    moved = False
-    owned = _owned()
-    if str(KIOSK_OLD_DIR) in owned and KIOSK_OLD_DIR.is_dir() and not os.path.lexists(KIOSK_DIR):
-        try:
-            KIOSK_DIR.parent.mkdir(parents=True, exist_ok=True)
-            KIOSK_OLD_DIR.rename(KIOSK_DIR)
-        except OSError:
-            return False
-        owned.discard(str(KIOSK_OLD_DIR))
-        owned.add(str(KIOSK_DIR))
-        _save_owned(owned)
-        moved = True
-    # The data moves only once the kiosk there can be told where it is, and only data the suite's kiosk made. A kiosk
-    # the owner ran before the suite keeps its data, and the suite's kiosk starts from a copy of it
-    if KIOSK_OLD_DATA.is_dir() and not KIOSK_DATA.exists() and "$DataRoot" in _read_text(KIOSK_DIR / "youtube-tv-kiosk.ps1"):
-        KIOSK_DATA.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            if existed_before(BY_KEY["youtube-tv-kiosk"]):
-                shutil.copytree(KIOSK_OLD_DATA, KIOSK_DATA)
-            else:
-                KIOSK_OLD_DATA.rename(KIOSK_DATA)
-            moved = True
-        except OSError:
-            # A copy that stopped halfway goes again, so the kiosk keeps its old data until a whole copy is there
-            shutil.rmtree(KIOSK_DATA, ignore_errors=True)
-    return moved
 
 
 def _read_text(path):
@@ -4104,7 +3944,6 @@ KINDS = {
     "phone-screen": PhoneScreen,
     "sunshine": SunshineOnly,
     "motion": Motion,
-    "kiosk": Kiosk,
 }
 
 
@@ -4216,7 +4055,7 @@ def kinds_outdated(components=None):
     return out
 
 
-# A switched on part also counts as behind when a program it needs, like Brave for the kiosk, has an update or is missing
+# A switched on part also counts as behind when a program it needs has an update or is missing
 def needs_outdated(components=None):
     components = components or AVAILABLE
     with_needs = [c for c in components if c.needs]
@@ -4468,55 +4307,6 @@ def move_to_channel(repo):
         git(repo, "switch", "--quiet", "--track", f"origin/{want}")
 
 
-# The installers note where the kiosk files came from, a git checkout and its commit or a release tag
-KIOSK_SOURCE = SHARE / "kiosk-source.json"
-KIOSK_REPO = "jsphgei-dot/youtube-tv-kiosk"
-
-
-def kiosk_source():
-    try:
-        return json.loads(KIOSK_SOURCE.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return {}
-
-
-# The GitHub token Git keeps for github.com, read without ever asking for a sign in
-def git_github_token():
-    exe = which("git")
-    if not exe:
-        return ""
-    out = run([exe, "credential", "fill"], input="protocol=https\nhost=github.com\n\n", env=dict(os.environ, **GIT_QUIET))
-    if out.returncode:
-        return ""
-    return next((l.removeprefix("password=") for l in out.stdout.splitlines() if l.startswith("password=")), "")
-
-
-def latest_kiosk_release():
-    gh = which("gh")
-    if gh:
-        out = run([gh, "release", "view", "--repo", KIOSK_REPO, "--json", "tagName", "--jq", ".tagName"])
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.strip()
-    token = git_github_token()
-    headers = {"Authorization": f"Bearer {token}"} if token else None
-    try:
-        return fetch_json(f"https://api.github.com/repos/{KIOSK_REPO}/releases/latest", 10, headers)["tag_name"]
-    except (OSError, ValueError, KeyError):
-        raise SuiteError("couldn't reach the YouTube TV kiosk releases, so sign in to GitHub in Git or with gh auth login and try again")
-
-
-# Says what is newer than the kiosk files the suite installed, or nothing when they are current or their source is unknown
-def kiosk_behind():
-    src = kiosk_source()
-    if src.get("repo") and src.get("commit"):
-        count = commits_behind(src)
-        return f"{count} new change{'s' if count != 1 else ''}" if count else ""
-    if src.get("release"):
-        latest = latest_kiosk_release()
-        return latest if latest != src["release"] else ""
-    return ""
-
-
 # The installer writes how a tray started update went here, and the tray app shows it once
 UPDATE_LOG = SHARE / "suite-update.log"
 UPDATE_RESULT = SHARE / "suite-update.result"
@@ -4625,26 +4415,37 @@ def fast_forward(repo):
     git(repo, "reset", "--hard", "--quiet", "@{u}")
 
 
+# What each add-on has that is newer than its installed files, by key, and why any couldn't be checked
+def add_ons_behind():
+    behind, problems = {}, []
+    for a in add_ons.ADD_ONS:
+        try:
+            newer = a.behind()
+        except (SuiteError, OSError) as e:
+            problems.append(f"Couldn't check for {a.name} updates: {e}")
+            continue
+        if newer:
+            behind[a.key] = f"{a.name} ({newer})"
+    return behind, problems
+
+
 # Pulls the checkouts that are behind and reruns the installer, which restarts the tray app on the new code
 def update_suite():
     src = source()
     behind = suite_behind()
-    kiosk = ""
-    try:
-        kiosk = kiosk_behind()
-    except SuiteError as e:
-        print(f"Couldn't check for YouTube TV kiosk updates: {e}")
-    if not behind and not kiosk:
-        print("HTPC Suite and the YouTube TV kiosk are up to date")
+    newer, problems = add_ons_behind()
+    for problem in problems:
+        print(problem)
+    if not behind and not newer:
+        print("HTPC Suite is up to date")
         return False
-    kiosk_repo = kiosk_source().get("repo")
-    repos = ([src["repo"]] if behind else []) + ([kiosk_repo] if kiosk and kiosk_repo else [])
+    pulled = [a for a in add_ons.ADD_ONS if a.key in newer and a.repo()]
+    repos = ([src["repo"]] if behind else []) + [a.repo() for a in pulled]
     for repo in repos:
         if git(repo, "status", "--porcelain", "--untracked-files=no").stdout.strip():
             raise SuiteError(f"{repo} has uncommitted changes, so commit or put them aside and update again")
-    # A kiosk linked to its checkout changes as the checkout moves on, so it restarts here instead of in the installer
-    kiosk_part = BY_KEY.get("youtube-tv-kiosk")
-    kiosk_moves = bool(kiosk and kiosk_repo and kiosk_part and linked(kiosk_part))
+    # A part linked to its checkout changes as the checkout moves on, so it restarts here instead of in the installer
+    moving = [BY_KEY[key] for a in pulled for key in a.parts if key in BY_KEY and linked(BY_KEY[key])]
     if behind:
         check_release_signature(src["repo"])
     before = [(repo, git(repo, "branch", "--show-current").stdout.strip(), git(repo, "rev-parse", "HEAD").stdout.strip()) for repo in repos]
@@ -4653,7 +4454,7 @@ def update_suite():
         print("Stopped before installing HTPC Suite")
         return False
     print(PAST_SAFE_POINT, flush=True)
-    with restart.restarting(file_targets(kiosk_part) if kiosk_moves else []):
+    with restart.restarting([t for c in moving for t in file_targets(c)]):
         for repo in repos:
             if repo == src["repo"]:
                 move_to_channel(repo)
@@ -4675,9 +4476,7 @@ def update_suite():
     else:
         command = ["bash", str(Path(src["repo"]) / "linux/install.sh"), "--from-tray"]
     start_guarded(before, command)
-    what = ([f"{behind} new HTPC Suite change{'s' if behind != 1 else ''}"] if behind else []) + (
-        [f"the YouTube TV kiosk ({kiosk})"] if kiosk else []
-    )
+    what = ([f"{behind} new HTPC Suite change{'s' if behind != 1 else ''}"] if behind else []) + list(newer.values())
     print(f"Installing {' and '.join(what)}, and HTPC Suite restarts in a moment")
     return True
 
@@ -4708,13 +4507,15 @@ def update(keys=None, confirmed=False):
             print(f"{c.name} updated")
         except (SuiteError, OSError, RuntimeError) as e:
             problems.append(f"{c.name}: {e}")
-    # A kiosk update may have installed the suite's own Brave or AntiMicroX, which its Start menu entry names (BUG-33)
-    kiosk = BY_KEY.get("youtube-tv-kiosk")
-    if kiosk and kiosk.key in kinds | needs and KINDS[kiosk.spec.kind] is Kiosk and Kiosk.state(kiosk):
-        try:
-            Kiosk.add_launcher(kiosk)
-        except (SuiteError, OSError) as e:
-            problems.append(f"{kiosk.name}: {e}")
+    # An update may have installed a program that a part's Start menu entry names (BUG-33)
+    for key in sorted(kinds | needs):
+        c = BY_KEY[key]
+        kind = KINDS[c.spec.kind]
+        if kind.launcher_names_programs and kind.state(c):
+            try:
+                kind.add_launcher(c)
+            except (SuiteError, OSError) as e:
+                problems.append(f"{c.name}: {e}")
     return problems + repoint_steam()
 
 
@@ -4744,3 +4545,21 @@ def reset():
     release_user_files()
     release_configs()
     return problems
+
+
+# Adds an add-on's part, and the class that handles it when it brings its own
+def add_part(c, kind=None):
+    if kind:
+        KINDS[c.spec.kind] = kind
+    COMPONENTS.append(c)
+    if not c.spec:
+        return
+    AVAILABLE.append(c)
+    BY_KEY[c.key] = c
+    if not c.program:
+        SCRIPTS.append(c)
+    if c.group not in GROUPS:
+        GROUPS.append(c.group)
+
+
+add_ons.load(sys.modules[__name__])

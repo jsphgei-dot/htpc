@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -19,7 +20,8 @@ sys.path.insert(0, str(SUITE_SRC))
 import steam_games  # noqa: E402
 import vdf  # noqa: E402
 
-KIOSK_SRC = Path("/youtube-tv-kiosk")
+# A made up add-on in place of a real one, which keeps the add-on loader and staging tested
+ADD_ON_SRC = Path("/src/linux/tests/e2e/couch-tv")
 HOME = Path.home()
 USER = os.environ["USER"]
 BIN = HOME / ".local/bin/htpc-suite"
@@ -42,9 +44,8 @@ else:
     DISTRO_LOGIN, USER_KEY = Path("/etc/sddm.conf.d/kde_settings.conf"), "User"
 DROP_IN_LOGIN = DROPIN is not None
 MY_STEAM = "[Desktop Entry]\nName=My own Steam entry\n"
-KIOSK = HOME / ".local/bin/youtube-tv-kiosk.sh"
-DEV_KIOSK = HOME / "dev/youtube-tv-kiosk.sh"
-UBLOCK = HOME / ".var/app/com.brave.Browser/data/ublock-origin"
+TV = HOME / ".local/bin/couch-tv.sh"
+DEV_TV = HOME / "dev/couch-tv.sh"
 KWINRULES = HOME / ".config/kwinrulesrc"
 MY_KWIN = "[General]\ncount=1\nrules=mine\n\n[mine]\nDescription=Mine\nwmclass=foo\n"
 DENY = Path("/tmp/pkexec-deny")
@@ -73,7 +74,7 @@ os.environ["HTPC_SUITE_SGDB"] = f"http://127.0.0.1:{API}/sgdb"
 EXPECTED = {
     "l3r3-quit": True,
     "steam-autostart": False,
-    "youtube-tv-kiosk": True,
+    "couch-tv": True,
     "autologin": True,
     "usb-wake": False,
     "controller-wake": True,
@@ -88,7 +89,7 @@ EXPECTED = {
 NAMES = {
     "l3r3-quit": "L3 + R3 close",
     "steam-autostart": "Steam Big Picture at sign in",
-    "youtube-tv-kiosk": "YouTube TV kiosk",
+    "couch-tv": "Couch TV",
     "autologin": "Automatic sign in",
     "usb-wake": "USB wake",
     "controller-wake": "Controller wake rule",
@@ -117,7 +118,7 @@ def run(*cmd, **kw):
 
 
 def installer(*args, stdin=None):
-    out = run("bash", str(SRC / "install.sh"), "--kiosk-zip", "/kiosk-release.zip", *args, input=stdin)
+    out = run("bash", str(SRC / "install.sh"), *args, input=stdin)
     print(out.stdout + out.stderr)
     return out
 
@@ -182,8 +183,8 @@ def system_state(key):
         return unit_state("l3r3-quit.service", user=True) == "enabled"
     if key == "steam-autostart":
         return STEAM_AUTOSTART.exists()
-    if key == "youtube-tv-kiosk":
-        return os.path.lexists(KIOSK)
+    if key == "couch-tv":
+        return os.path.lexists(TV)
     if key == "autologin":
         if DROP_IN_LOGIN:
             return DROPIN.exists() and f"{USER_KEY}={USER}" in DROPIN.read_text()
@@ -388,11 +389,16 @@ def seed_steam():
     write(GRID / f"{WIPEOUT}p.png", "OLD")
 
 
+def tv_script():
+    return (ADD_ON_SRC / "couch-tv.sh").read_text().replace("@HOME@", str(HOME))
+
+
 def phase_install():
+    shutil.copytree(ADD_ON_SRC, SHARE / "add-ons/couch-tv")
     write(STEAM_AUTOSTART, MY_STEAM)
-    write(DEV_KIOSK, "# dev checkout\n")
-    KIOSK.parent.mkdir(parents=True, exist_ok=True)
-    KIOSK.symlink_to(DEV_KIOSK)
+    write(DEV_TV, "# dev checkout\n")
+    TV.parent.mkdir(parents=True, exist_ok=True)
+    TV.symlink_to(DEV_TV)
     write(FLATPAKS, "org.libretro.RetroArch\norg.azahar_emu.Azahar\n")
     write(CEMU, MY_CEMU)
     write(CEMU_APPIMAGE, "appimage", 0o755)
@@ -427,19 +433,13 @@ def phase_install():
     helper = run("stat", "-c", "%U %a", "/usr/local/libexec/htpc-suite-helper").stdout.split()
     check(helper == ["root", "755"], "helper is root owned and not writable by the user")
 
-    staged = SHARE / "files/youtube-tv-kiosk"
-    check(
-        (staged / "youtube-tv-kiosk.sh").read_bytes() == (KIOSK_SRC / "linux/youtube-tv-kiosk.sh").read_bytes(),
-        "kiosk staged from the sibling checkout",
-    )
-    check((staged / "inject.js").read_bytes() == (KIOSK_SRC / "shared/inject.js").read_bytes(), "kiosk page script staged")
-    check((staged / "youtube-tv-adlog").exists(), "kiosk log reader staged")
-    check((staged / "ublock-origin/manifest.json").exists(), "uBlock Origin downloaded from the kiosk release")
+    check((SHARE / "files/couch-tv/couch-tv.sh").read_text() == tv_script(), "add-on staged with this user's paths")
+    check('title = "Couch TV"' in (SHARE / "files/config/steam-games.toml").read_text(), "add-on shortcuts added to the shipped list")
     check((SHARE / "files/window-rules/htpc-window-rules.kwinrules").exists(), "window rules staged")
     pcsx2 = (SHARE / "files/emulator-settings/PCSX2.ini").read_text()
     check(f"Bios = {HOME}/Emulation/bios" in pcsx2 and "@HOME@" not in pcsx2, "emulator settings templated to this user")
     for name in ("rom-links.toml", "steam-games.toml"):
-        check((CONFIG / name).read_bytes() == (SUITE_SRC / name).read_bytes(), f"{name} placed for editing")
+        check((CONFIG / name).read_bytes() == (SHARE / "files/config" / name).read_bytes(), f"{name} placed for editing")
 
     for key in (
         "l3r3-quit",
@@ -461,7 +461,7 @@ def phase_install():
         "no programs installed without asking",
     )
     check(STEAM_AUTOSTART.read_text() == MY_STEAM, "existing Steam autostart left alone")
-    check(KIOSK.is_symlink() and DEV_KIOSK.read_text() == "# dev checkout\n", "existing kiosk symlink left alone")
+    check(TV.is_symlink() and DEV_TV.read_text() == "# dev checkout\n", "existing symlink left alone")
     check(CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.exists(), "existing emulator settings and AppImages left alone")
     check(KWINRULES.read_text() == MY_KWIN, "existing KWin rules untouched")
     check(login_config_untouched(), "login config untouched")
@@ -770,22 +770,20 @@ def drive_window():
     check("bigpicture" in STEAM_AUTOSTART.read_text(), "switching on installs the suite Steam entry")
     click("steam-autostart", False)
 
-    click("youtube-tv-kiosk", False)
-    check(Path(f"{KIOSK}{BAK}").is_symlink(), "kiosk symlink kept as a backup")
-    click("youtube-tv-kiosk", True)
-    check(not KIOSK.is_symlink() and KIOSK.read_bytes() == (KIOSK_SRC / "linux/youtube-tv-kiosk.sh").read_bytes(), "kiosk launcher installed")
-    check(os.access(KIOSK, os.X_OK) and (HOME / ".local/bin/inject.js").exists(), "kiosk launcher executable with its page script")
-    check((UBLOCK / "manifest.json").exists(), "uBlock Origin placed for Brave")
-    check((HOME / "youtube-tv.gamecontroller.amgp").exists(), "kiosk controller profile placed")
-    check(DEV_KIOSK.read_text() == "# dev checkout\n", "the symlinked dev checkout was never written through")
+    click("couch-tv", False)
+    check(Path(f"{TV}{BAK}").is_symlink(), "add-on symlink kept as a backup")
+    click("couch-tv", True)
+    check(not TV.is_symlink() and TV.read_text() == tv_script(), "add-on script installed")
+    check(os.access(TV, os.X_OK), "add-on script executable")
+    check(DEV_TV.read_text() == "# dev checkout\n", "the symlinked dev checkout was never written through")
     check(
-        flatpak_installed("com.brave.Browser") and flatpak_installed("io.github.antimicrox.antimicrox"),
-        "switching the kiosk on installs Brave and AntiMicroX",
+        flatpak_installed("org.example.Browser") and flatpak_installed("org.example.Mapper"),
+        "switching the add-on's part on installs the programs it needs",
     )
 
     click("window-rules", True)
     check(
-        kwin_rules()[:5] == ["melonds-bottom-screen", "azahar-bottom-screen", "melonds-fullscreen", "cemu-gamepad-screen", "cemu-tv"]
+        kwin_rules()[:6] == ["melonds-bottom-screen", "azahar-bottom-screen", "azahar-tv", "melonds-fullscreen", "cemu-gamepad-screen", "cemu-tv"]
         and kwin_rules()[-1] == "mine",
         "window rules merged ahead of an existing rule",
     )
@@ -901,7 +899,7 @@ def main_pid(unit):
 def phase_update(old_app):
     app_py = SHARE / "htpc_suite.py"
     quit_py = HOME / ".local/bin/l3r3-quit.py"
-    tampered = [app_py, quit_py, KIOSK]
+    tampered = [app_py, quit_py, TV]
     for path in tampered:
         path.write_text(path.read_text() + "\n# stale\n")
     CEMU_PROFILE.write_text(CEMU_PROFILE.read_text() + "<!-- changed in Cemu -->\n")
@@ -915,7 +913,7 @@ def phase_update(old_app):
     check("Updating the htpc suite" in out.stdout, "rerun is treated as an update")
     check(app_py.read_bytes() == (SUITE_SRC / "htpc_suite.py").read_bytes(), "update refreshes the tray app")
     check(quit_py.read_bytes() == (SRC / "bin/l3r3-quit.py").read_bytes(), "update refreshes l3r3-quit")
-    check(KIOSK.read_bytes() == (KIOSK_SRC / "linux/youtube-tv-kiosk.sh").read_bytes(), "update refreshes the switched on kiosk")
+    check(TV.read_text() == tv_script(), "update refreshes the switched on add-on")
     check("changed in Cemu" in CEMU_PROFILE.read_text(), "update keeps changes made inside an emulator")
     check(f'share = "{FAKE_SHARE}"' in (CONFIG / "rom-links.toml").read_text(), "update keeps an edited ROM link config")
     check(not STEAM_AUTOSTART.exists(), "update leaves a switched off script off")
@@ -936,8 +934,6 @@ def phase_update(old_app):
 
 
 def phase_update_safety():
-    import shutil
-
     # A bundle the suite's Azahar key didn't sign never reaches flatpak as root
     fake = Path("/tmp/not-azahar.flatpak")
     fake.write_text("not the release")
@@ -952,7 +948,6 @@ def phase_update_safety():
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir()
     shutil.copytree("/src", repo)
-    (root / "youtube-tv-kiosk").symlink_to("/youtube-tv-kiosk")
     git = lambda *a: run("git", "-C", str(repo), "-c", "user.email=t@example.invalid", "-c", "user.name=t", *a)
     git("init", "-q", "-b", "main")
     git("add", "-A")
@@ -968,7 +963,7 @@ def phase_update_safety():
         json.dumps(
             {
                 "repos": [{"repo": str(repo), "branch": "main", "from": good, "to": bad}],
-                "command": ["bash", str(script), "--kiosk-zip", "/kiosk-release.zip", "--from-tray"],
+                "command": ["bash", str(script), "--from-tray"],
                 "health": [str(BIN), "--list"],
                 "log": str(log),
                 "result": str(result),
@@ -1001,10 +996,9 @@ def phase_uninstall():
     check(unit_state("l3r3-quit.service", user=True) not in ("enabled", "static"), "l3r3-quit unit gone")
     check(unit_state("rom-links.timer", user=True) not in ("enabled", "static", "disabled"), "ROM link timer gone")
     check(STEAM_AUTOSTART.read_text() == MY_STEAM, "existing Steam entry restored")
-    check(KIOSK.is_symlink() and KIOSK.resolve() == DEV_KIOSK, "kiosk symlink to the dev checkout restored")
-    check(DEV_KIOSK.read_text() == "# dev checkout\n", "dev checkout untouched")
+    check(TV.is_symlink() and TV.resolve() == DEV_TV, "add-on symlink to the dev checkout restored")
+    check(DEV_TV.read_text() == "# dev checkout\n", "dev checkout untouched")
     check(kwin_rules() == ["mine"] and not Path(f"{KWINRULES}{BAK}").exists(), "window rules taken out and the existing rule kept")
-    check(not UBLOCK.exists(), "uBlock Origin copy removed")
     check(
         not flatpak_installed("fun.dragonfly.switchfin") and not flatpak_installed("org.DolphinEmu.dolphin-emu"),
         "programs the suite installed are removed",

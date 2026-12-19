@@ -29,6 +29,18 @@ import vdf  # noqa: E402
 restart.find = lambda targets: []
 
 
+# A made up part from an add-on, with files, programs it needs and a launcher an update restarts
+TV_TARGET = restart.Target("Couch TV", script=str(restart.LAUNCHERS / "couch-tv.sh"))
+
+
+def add_tv(core):
+    files = (("couch-tv.sh", ".local/bin/couch-tv.sh", 0o755), ("couch-tv.desktop", ".local/share/applications/couch-tv.desktop", 0o644))
+    spec = core.Spec("user-files", files=files)
+    part = core.Component("couch-tv", "Couch TV", "", "System", spec, spec, needs=("org.example.Browser", "org.example.Mapper"), restarts=TV_TARGET)
+    core.add_part(part)
+    return part
+
+
 # Every temporary folder a test makes goes in one folder removed after the run. Tests that left theirs behind filled
 # the /tmp quota on 21 November 2026, with about 7,800 folders
 _test_tmp = None
@@ -1743,21 +1755,21 @@ class SteamGames(unittest.TestCase):
         import suite_core
 
         tmp = Path(tempfile.mkdtemp())
-        touch(tmp / "kiosk/inject.js")
-        touch(tmp / "kiosk/youtube-tv-kiosk.exe")
+        touch(tmp / "tv/inject.js")
+        touch(tmp / "tv/couch-tv.exe")
         with mock.patch.object(Path, "rename", side_effect=PermissionError("in use")):
             with self.assertRaises(suite_core.SuiteError):
-                suite_core._remove(tmp / "kiosk")
-        self.assertTrue((tmp / "kiosk/inject.js").exists())
-        suite_core._remove(tmp / "kiosk")
-        self.assertFalse((tmp / "kiosk").exists())
-        self.assertFalse((tmp / "kiosk.old").exists())
+                suite_core._remove(tmp / "tv")
+        self.assertTrue((tmp / "tv/inject.js").exists())
+        suite_core._remove(tmp / "tv")
+        self.assertFalse((tmp / "tv").exists())
+        self.assertFalse((tmp / "tv.old").exists())
 
     def test_missing_optional_program_leaves_out_its_options(self):
         with mock.patch.object(steam_games, "find_exe", return_value=None):
-            self.assertEqual(steam_games.fill('-AntiMicroX "{exe?:antimicrox.exe}"', {}), "")
-        with mock.patch.object(steam_games, "find_exe", return_value="C:\\A\\antimicrox.exe"):
-            self.assertEqual(steam_games.fill('-AntiMicroX "{exe?:antimicrox.exe}"', {}), '-AntiMicroX "C:\\A\\antimicrox.exe"')
+            self.assertEqual(steam_games.fill('-Mapper "{exe?:mapper.exe}"', {}), "")
+        with mock.patch.object(steam_games, "find_exe", return_value="C:\\A\\mapper.exe"):
+            self.assertEqual(steam_games.fill('-Mapper "{exe?:mapper.exe}"', {}), '-Mapper "C:\\A\\mapper.exe"')
 
     def test_winget_links_are_found_without_path(self):
         tmp = Path(tempfile.mkdtemp())
@@ -1864,14 +1876,14 @@ class SteamGames(unittest.TestCase):
         account = tmp / "userdata/123"
         configs = tmp / "steam/steamapps/common/Steam Controller Configs/123/config"
         touch(
-            tmp / "layouts/youtube-tv-kiosksh/controller_xboxone.vdf",
+            tmp / "layouts/couch-tvsh/controller_xboxone.vdf",
             '"controller_mappings"\n{\n\t"url"\t\t"autosave:///home/x/controller_xboxone.vdf"\n}\n',
         )
         touch(configs / "configset_controller_xboxone.vdf", '"controller_config"\n{\n\t"440"\n\t{\n\t\t"autosave"\t\t"1"\n\t}\n}\n')
         record = {}
         with mock.patch.object(steam_games, "LAYOUTS", tmp / "layouts"), mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"):
-            folder = steam_games.layout_folder("youtube-tv-kiosk.sh")
-            self.assertEqual(folder, "youtube-tv-kiosksh")
+            folder = steam_games.layout_folder("couch-tv.sh")
+            self.assertEqual(folder, "couch-tvsh")
             steam_games.place_layout(account, folder, record)
             placed = configs / folder / "controller_xboxone.vdf"
             self.assertIn("autosave://", placed.read_text())
@@ -1949,7 +1961,7 @@ class SteamGames(unittest.TestCase):
         with mock.patch.object(steam_games, "WINDOWS", True):
             self.assertEqual(steam_games.local_id(2499359185), 2499359185)
 
-    # A Windows PC on the same Steam account merges its shortcuts in through Remote Play, and a shared id let its kiosk
+    # A Windows PC on the same Steam account merges its shortcuts in through Remote Play, and a shared id let its tv
     # answer Play on the laptop, so the suite's Linux shortcuts move to their own ids with everything Steam keeps for them
     @unittest.skipIf(sys.platform == "win32", "Windows keeps the manifest's ids")
     def test_shortcuts_move_to_this_machines_ids_with_their_art_play_time_and_records(self):
@@ -1970,11 +1982,11 @@ class SteamGames(unittest.TestCase):
             ),
         )
         shortcuts = {
-            "0": dict(steam_games.new_entry(old, {"category": ""}), appname="youtube-tv-kiosk", LastPlayTime=99, icon=str(grid / f"{old}_icon.png")),
+            "0": dict(steam_games.new_entry(old, {"category": ""}), appname="couch-tv", LastPlayTime=99, icon=str(grid / f"{old}_icon.png")),
             "1": dict(steam_games.new_entry(other, {"category": ""}), appname="Not the suite's"),
         }
         want = {
-            new: {"manifest_id": old, "fields": {"appname": "youtube-tv-kiosk"}},
+            new: {"manifest_id": old, "fields": {"appname": "couch-tv"}},
             steam_games.local_id(other): {"manifest_id": other, "fields": {"appname": "Not the suite's"}},
         }
         record = {
@@ -1992,7 +2004,7 @@ class SteamGames(unittest.TestCase):
             touch(account / "config/shortcuts.vdf", "")
             steam_games.write_shortcuts(account / "config/shortcuts.vdf", shortcuts)
             # Shortcuts still on the manifest's id show as needing an update, which moves them
-            self.assertEqual(steam_games.stale(), ["youtube-tv-kiosk"])
+            self.assertEqual(steam_games.stale(), ["couch-tv"])
             self.assertEqual(steam_games.move_to_local_ids(account, shortcuts, want, record), 1)
         moved = shortcuts["0"]
         self.assertEqual((vdf.unsigned(moved["appid"]), moved["LastPlayTime"]), (new, 99))
@@ -2014,22 +2026,22 @@ class SteamGames(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         account = tmp / "userdata/111"
         # The owner's id differs from the manifest's, since on Windows local_id keeps the manifest's id
-        theirs, suite_id, kiosk = 2404586708, steam_games.local_id(2404586707), steam_games.local_id(2499359185)
+        theirs, suite_id, tv = 2404586708, steam_games.local_id(2404586707), steam_games.local_id(2499359185)
         want = {
             suite_id: {"fields": {"appname": "Wipeout 3", "exe": "emu"}, "collection": "Nintendo 3DS", "category": ""},
-            kiosk: {"fields": {"appname": "youtube-tv-kiosk", "exe": "kiosk"}, "category": ""},
+            tv: {"fields": {"appname": "couch-tv", "exe": "tv"}, "category": ""},
         }
         shortcuts = {
             "0": dict(steam_games.new_entry(theirs, {"category": ""}), appname="WIPEOUT 3", exe="/old/azahar.sh"),
             "1": dict(steam_games.new_entry(suite_id, {"category": ""}), appname="Wipeout 3 (Nintendo 3DS)", exe="emu"),
-            "2": dict(steam_games.new_entry(kiosk, {"category": ""}), appname="youtube-tv-kiosk", exe="kiosk"),
+            "2": dict(steam_games.new_entry(tv, {"category": ""}), appname="couch-tv", exe="tv"),
         }
-        record = {"shortcuts": {"111": {str(suite_id): {"how": "added"}, str(kiosk): {"how": "added"}}}}
+        record = {"shortcuts": {"111": {str(suite_id): {"how": "added"}, str(tv): {"how": "added"}}}}
         named = steam_games.for_account(want, shortcuts, record["shortcuts"]["111"])
         self.assertEqual(named[suite_id]["fields"]["appname"], "Wipeout 3 (Nintendo 3DS)")
         self.assertEqual(named[suite_id]["title"], "Wipeout 3")
         # A shortcut that is the suite's own, or the only one with its name, keeps its name
-        self.assertEqual(named[kiosk]["fields"]["appname"], "youtube-tv-kiosk")
+        self.assertEqual(named[tv]["fields"]["appname"], "couch-tv")
         self.assertEqual(want[suite_id]["fields"]["appname"], "Wipeout 3")
         with (
             mock.patch.object(steam_games, "RECORD", tmp / "record.json"),
@@ -2199,13 +2211,6 @@ class SteamGames(unittest.TestCase):
             self.assertEqual(len(steam_games.read_shortcuts(account)[1]), 2)
             key[0] = "new"
             self.assertFalse(steam_games.key_rejected())
-
-    def test_kiosk_layout_sends_keys_and_volume(self):
-        m = steam_games.load_manifest(HERE / "steam-games.toml")
-        kiosk = next(a["title"] for a in m["app"] if a["appid"] == 2499359185)
-        text = (HERE.parent / "steam-controller-layouts" / steam_games.layout_folder(kiosk) / "controller_xboxone.vdf").read_text(encoding="utf-8")
-        for binding in ("key_press RETURN", "key_press ESCAPE", "key_press VOLUME_DOWN", "key_press VOLUME_UP", "key_press UP_ARROW"):
-            self.assertIn(binding, text)
 
     def test_manifest_pins_resolve(self):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
@@ -2419,7 +2424,7 @@ class PowerSaving(unittest.TestCase):
     def test_manifest_apps_count_by_kind(self):
         manifest = self.tmp / "m.toml"
         manifest.write_text(
-            '[[app]]\ntitle = "Kiosk"\nappid = 2499359185\nkind = "media"\n'
+            '[[app]]\ntitle = "Couch TV"\nappid = 2499359185\nkind = "media"\n'
             '[[app]]\ntitle = "Update"\nappid = 2840515135\n'
             '[[game]]\ntitle = "G"\nsystem = "n3ds"\nrom = "g.cci"\nappid = 4053620769\n'
         )
@@ -2470,7 +2475,7 @@ class PowerSaving(unittest.TestCase):
         import suite_gui
 
         suite_gui.QApplication.instance() or suite_gui.QApplication([])
-        apps = [(10, "Kiosk", self.ps.WATCHING), (440, "TF2", self.ps.STEAM)]
+        apps = [(10, "Couch TV", self.ps.WATCHING), (440, "TF2", self.ps.STEAM)]
         dialog = suite_gui.PowerApps(None, apps, {"440": "none"})
         self.assertEqual(dialog.boxes[10].currentText(), "Default (media)")
         self.assertEqual(dialog.choices(), {10: None, 440: "none"})
@@ -2488,7 +2493,7 @@ class PowerSaving(unittest.TestCase):
     def test_shipped_manifest_marks_the_media_apps(self):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
         kinds = {a["title"]: a.get("kind") for a in m["app"]}
-        self.assertEqual((kinds["youtube-tv-kiosk"], kinds["Switchfin"], kinds["Minecraft"]), ("media", "media", "game"))
+        self.assertEqual((kinds["Switchfin"], kinds["Minecraft"]), ("media", "game"))
 
 
 class TestFeatureSet(unittest.TestCase):
@@ -2629,9 +2634,6 @@ class WindowsComponents(unittest.TestCase):
         # the driver through winget, then vgamepad when the part turns on, so updates never add it to PCs without the part
         self.assertEqual(core.BY_KEY["vigembus"].spec.kind, "test-controller")
         self.assertTrue(issubclass(core.KINDS["test-controller"], core.Winget))
-        kiosk = core.dest_path(core.BY_KEY["youtube-tv-kiosk"].spec.files[0][1])
-        self.assertEqual(kiosk, core.SHARE / "programs/youtube-tv-kiosk")
-        self.assertEqual(kiosk, core.KIOSK_DIR)
         linux = set(self.load_as("linux").BY_KEY)
         self.assertFalse({"developer-mode", "vigembus"} & linux)
 
@@ -2847,7 +2849,7 @@ class WindowsComponents(unittest.TestCase):
         core = self.load_as("win32")
         with (
             mock.patch.object(core, "is_enabled", return_value=True),
-            mock.patch.object(steam_games, "stale", return_value=["youtube-tv-kiosk"]),
+            mock.patch.object(steam_games, "stale", return_value=["couch-tv"]),
             mock.patch.object(steam_games, "apply") as apply,
             mock.patch.object(core, "start_repoint_later") as later,
             mock.patch.dict(os.environ, {"SteamGameId": str(steam_games.local_id(steam_games.UPDATE_APPID))}),
@@ -2885,20 +2887,22 @@ class WindowsComponents(unittest.TestCase):
             self.assertEqual(core.repoint_when_steam_is_free(), 0)
         repoint.assert_not_called()
 
-    # On 20 November 2026 the entry kept the shared Brave and AntiMicroX after the suite installed its own (BUG-33)
-    def test_the_kiosk_start_menu_entry_is_written_again_when_it_exists(self):
+    # On 20 November 2026 an entry kept the shared programs it names after the suite installed its own (BUG-33)
+    def test_a_start_menu_entry_naming_programs_is_written_again_when_it_exists(self):
         core = self.load_as("win32")
         tmp = Path(tempfile.mkdtemp())
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        touch(tmp / "kiosk.lnk")
+        tv = add_tv(core)
+        kind = core.KINDS[tv.spec.kind]
+        touch(tmp / "tv.lnk")
         with (
-            mock.patch.object(core, "AVAILABLE", [kiosk]),
-            mock.patch.object(core.Kiosk, "launcher", return_value=tmp / "kiosk.lnk"),
-            mock.patch.object(core.Kiosk, "state", return_value=True),
-            mock.patch.object(core.Kiosk, "add_launcher") as add,
+            mock.patch.object(core, "AVAILABLE", [tv]),
+            mock.patch.object(kind, "launcher_names_programs", True),
+            mock.patch.object(kind, "launcher", return_value=tmp / "tv.lnk", create=True),
+            mock.patch.object(kind, "state", return_value=True),
+            mock.patch.object(kind, "add_launcher", create=True) as add,
         ):
             core.place_launchers()
-        add.assert_called_once_with(kiosk)
+        add.assert_called_once_with(tv)
 
     def test_share_link_without_developer_mode_saves_no_login(self):
         core = self.load_as("win32")
@@ -3013,25 +3017,25 @@ class ManifestMerge(unittest.TestCase):
 
         base = (
             'roms = "~/Emulation/roms"\n\n[systems.gc]\ncategory = "GameCube"\n\n'
-            '[[app]]\ntitle = "kiosk.sh"\nappid = 1\nwindows = { exe = "k.exe" }\n\n'
+            '[[app]]\ntitle = "tv.sh"\nappid = 1\nwindows = { exe = "k.exe" }\n\n'
             '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n'
         )
         mine = (
             'roms = "D:/roms"\n\n[systems.gc]\ncategory = "GameCube"\n\n'
-            '[[app]]\ntitle = "kiosk.sh"\nappid = 1\nwindows = { exe = "k.exe" }\nsgdb = 9\n\n'
+            '[[app]]\ntitle = "tv.sh"\nappid = 1\nwindows = { exe = "k.exe" }\nsgdb = 9\n\n'
             '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n\n'
             '[[game]]\ntitle = "Found on the share"\nsystem = "gc"\nappid = 3\n'
         )
         new = (
             'roms = "~/Emulation/roms"\n\n[systems.gc]\ncategory = "GameCube"\nfolder = "gc"\n\n'
-            '[[app]]\ntitle = "kiosk"\nappid = 1\nwindows = { exe = "k.exe", options = "-A" }\n\n'
+            '[[app]]\ntitle = "tv"\nappid = 1\nwindows = { exe = "k.exe", options = "-A" }\n\n'
             '[[game]]\ntitle = "Old"\nsystem = "gc"\nappid = 2\n\n'
             '[[game]]\ntitle = "New in the repo"\nsystem = "gc"\nappid = 4\n'
         )
         merged = suite_core.merge_toml(base, mine, new)
         self.assertIn('roms = "D:/roms"', merged)
         self.assertIn('[systems.gc]\ncategory = "GameCube"\nfolder = "gc"', merged)
-        self.assertIn('[[app]]\ntitle = "kiosk"\nappid = 1\nwindows = { exe = "k.exe", options = "-A" }\nsgdb = 9\n', merged)
+        self.assertIn('[[app]]\ntitle = "tv"\nappid = 1\nwindows = { exe = "k.exe", options = "-A" }\nsgdb = 9\n', merged)
         self.assertEqual(merged.count("appid = 1"), 1)
         self.assertIn('title = "New in the repo"', merged)
         self.assertIn('title = "Found on the share"', merged)
@@ -3483,7 +3487,7 @@ class BannerOverFullscreen(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "needs PySide6")
 class WhereThingsAre(unittest.TestCase):
-    def test_every_listed_path_is_named_once_and_the_kiosk_error_log_is_there_on_linux(self):
+    def test_every_listed_path_is_named_once(self):
         import suite_gui
 
         with mock.patch.object(suite_gui.core, "read_json", return_value={}):
@@ -3492,8 +3496,6 @@ class WhereThingsAre(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertNotIn("Suite git checkout", names, "a checkout with no source record is left out")
         self.assertIn("Popup history", names)
-        if sys.platform != "win32":
-            self.assertIn(("Errors", "YouTube TV kiosk error log", suite_gui.steam_input_check.KIOSK_ERRORS), paths)
 
     def test_paths_show_as_links_while_ctrl_is_held_and_open_only_on_ctrl_click(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -4350,7 +4352,7 @@ class Updates(unittest.TestCase):
 
     def test_flatpak_updates_come_only_from_the_suites_installation(self):
         core = self.core
-        listed = {core.SUITE_FLATPAK: "net.pcsx2.PCSX2\n", "--user": "com.brave.Browser\n"}
+        listed = {core.SUITE_FLATPAK: "net.pcsx2.PCSX2\n", "--user": "org.example.Browser\n"}
         fake = lambda cmd, **kw: mock.Mock(returncode=0, stdout=next((v for k, v in listed.items() if k in cmd), ""))
         with mock.patch.object(core.shutil, "which", return_value="flatpak"), mock.patch.object(core, "run", side_effect=fake):
             self.assertEqual(core.flatpak_updates(), {"net.pcsx2.PCSX2"})
@@ -4363,80 +4365,69 @@ class Updates(unittest.TestCase):
         ):
             self.assertEqual(core.Flatpak.outdated([core.BY_KEY["pcsx2"], core.BY_KEY["cemu"]]), {"pcsx2"})
 
-    def test_kiosk_is_behind_when_brave_has_an_update(self):
+    def test_a_part_is_behind_when_a_program_it_needs_has_an_update(self):
         core = self.core
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        tv = add_tv(core)
         with (
-            mock.patch.object(core, "installed_packages", return_value=set(kiosk.needs)),
-            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser"}),
-            mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
+            mock.patch.object(core, "installed_packages", return_value=set(tv.needs)),
+            mock.patch.object(core, "flatpak_updates", return_value={"org.example.Browser"}),
+            mock.patch.object(core, "all_states", return_value={tv.key: True}),
         ):
-            self.assertEqual(core.needs_outdated([kiosk]), {kiosk.key})
+            self.assertEqual(core.needs_outdated([tv]), {tv.key})
         with (
-            mock.patch.object(core, "installed_packages", return_value=set(kiosk.needs)),
-            mock.patch.object(core, "flatpak_updates", return_value={"com.brave.Browser"}),
-            mock.patch.object(core, "all_states", return_value={kiosk.key: False}),
+            mock.patch.object(core, "installed_packages", return_value=set(tv.needs)),
+            mock.patch.object(core, "flatpak_updates", return_value={"org.example.Browser"}),
+            mock.patch.object(core, "all_states", return_value={tv.key: False}),
         ):
-            self.assertEqual(core.needs_outdated([kiosk]), set())
+            self.assertEqual(core.needs_outdated([tv]), set())
 
-    def test_kiosk_that_is_on_without_antimicrox_is_behind_and_the_update_installs_it(self):
+    def test_a_part_that_is_on_without_a_program_it_needs_is_behind_and_the_update_installs_it(self):
         core = self.core
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        tv = add_tv(core)
         with (
-            mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}),
+            mock.patch.object(core, "installed_packages", return_value={"org.example.Browser"}),
             mock.patch.object(core, "flatpak_updates", return_value=set()),
-            mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
+            mock.patch.object(core, "all_states", return_value={tv.key: True}),
         ):
-            self.assertEqual(core.needs_outdated([kiosk]), {kiosk.key})
+            self.assertEqual(core.needs_outdated([tv]), {tv.key})
         with (
-            mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}),
+            mock.patch.object(core, "installed_packages", return_value={"org.example.Browser"}),
             mock.patch.object(core, "flatpak_updates", return_value=set()),
             mock.patch.object(core.Flatpak, "install") as install,
         ):
-            core.update_needs(kiosk)
-        install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox", core.SUITE_FLATPAK)
+            core.update_needs(tv)
+        install.assert_called_once_with("org.example.Mapper", "org.example.Mapper", core.SUITE_FLATPAK)
 
-    def test_the_suite_places_every_extension_file_the_kiosk_launcher_copies(self):
-        launcher = Path(__file__).resolve().parents[4] / "youtube-tv-kiosk" / "linux" / "youtube-tv-kiosk.sh"
-        if not launcher.exists():
-            self.skipTest("no youtube-tv-kiosk checkout next to this repo")
-        needed = set(re.search(r"\nfor file in ([^;]+); do\n", launcher.read_text()).group(1).split())
-        placed = {src for src, _, _ in self.core.BY_KEY["youtube-tv-kiosk"].spec.files}
-        install = (Path(__file__).resolve().parents[3] / "linux" / "install.sh").read_text()
-        copied = set(re.search(r"\n    for f in ([^;]+); do\n", install).group(1).split())
-        self.assertLessEqual(needed, placed)
-        self.assertLessEqual(needed, copied)
-
-    def test_switching_the_kiosk_on_installs_what_it_needs(self):
+    def test_switching_the_tv_on_installs_what_it_needs(self):
         core = self.core
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
+        tv = add_tv(core)
         with (
             mock.patch.object(core, "is_enabled", side_effect=[False, True]),
             mock.patch.object(core, "remember"),
             mock.patch.object(core.UserFiles, "enable"),
-            mock.patch.object(core, "installed_packages", return_value={"com.brave.Browser"}),
+            mock.patch.object(core, "installed_packages", return_value={"org.example.Browser"}),
             mock.patch.object(core.Flatpak, "install") as install,
         ):
-            core.set_state(kiosk, True)
-        install.assert_called_once_with("io.github.antimicrox.antimicrox", "io.github.antimicrox.antimicrox", core.SUITE_FLATPAK)
+            core.set_state(tv, True)
+        install.assert_called_once_with("org.example.Mapper", "org.example.Mapper", core.SUITE_FLATPAK)
 
     def test_refresh_places_new_files_of_a_part_that_is_on(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        for name, _, _ in kiosk.spec.files[:1] + kiosk.spec.files[-1:]:
-            touch(tmp / "files" / kiosk.key / name)
+        tv = add_tv(core)
+        for name, _, _ in tv.spec.files[:1] + tv.spec.files[-1:]:
+            touch(tmp / "files" / tv.key / name)
         with (
             mock.patch.object(core, "FILES", tmp / "files"),
             mock.patch.object(core, "HOME", tmp),
             mock.patch.object(core, "OWNED", tmp / "owned"),
-            mock.patch.object(core, "AVAILABLE", [kiosk]),
-            mock.patch.object(core, "SCRIPTS", [kiosk]),
+            mock.patch.object(core, "AVAILABLE", [tv]),
+            mock.patch.object(core, "SCRIPTS", [tv]),
         ):
-            entry = core.dest_path(kiosk.spec.files[-1][1])
+            entry = core.dest_path(tv.spec.files[-1][1])
             core.refresh_user_files()
             self.assertFalse(entry.exists())
-            touch(core.dest_path(kiosk.spec.files[0][1]))
+            touch(core.dest_path(tv.spec.files[0][1]))
             core.refresh_user_files()
             self.assertTrue(entry.exists())
 
@@ -4444,22 +4435,22 @@ class Updates(unittest.TestCase):
     def test_refresh_leaves_a_part_run_from_its_own_checkout_alone(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        for name, _, _ in kiosk.spec.files[:1] + kiosk.spec.files[-1:]:
-            touch(tmp / "files" / kiosk.key / name)
-        touch(tmp / "checkout/youtube-tv-kiosk.sh")
+        tv = add_tv(core)
+        for name, _, _ in tv.spec.files[:1] + tv.spec.files[-1:]:
+            touch(tmp / "files" / tv.key / name)
+        touch(tmp / "checkout/couch-tv.sh")
         with (
             mock.patch.object(core, "FILES", tmp / "files"),
             mock.patch.object(core, "HOME", tmp),
             mock.patch.object(core, "OWNED", tmp / "owned"),
-            mock.patch.object(core, "AVAILABLE", [kiosk]),
-            mock.patch.object(core, "SCRIPTS", [kiosk]),
+            mock.patch.object(core, "AVAILABLE", [tv]),
+            mock.patch.object(core, "SCRIPTS", [tv]),
         ):
-            script = core.dest_path(kiosk.spec.files[0][1])
+            script = core.dest_path(tv.spec.files[0][1])
             script.parent.mkdir(parents=True, exist_ok=True)
-            script.symlink_to(tmp / "checkout/youtube-tv-kiosk.sh")
+            script.symlink_to(tmp / "checkout/couch-tv.sh")
             core.refresh_user_files()
-            self.assertFalse(core.dest_path(kiosk.spec.files[-1][1]).exists())
+            self.assertFalse(core.dest_path(tv.spec.files[-1][1]).exists())
             self.assertTrue(script.is_symlink())
 
     # A shutdown prompt on the couch stops L3 + R3 from closing the game (BUG-47)
@@ -4641,55 +4632,20 @@ class Updates(unittest.TestCase):
 
     def test_update_takes_needed_flatpaks_only_from_the_suites_installation(self):
         core = self.core
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        updates = {"com.brave.Browser"}
+        tv = add_tv(core)
+        updates = {"org.example.Browser"}
         with (
-            mock.patch.object(core, "installed_packages", return_value=set(kiosk.needs)),
+            mock.patch.object(core, "installed_packages", return_value=set(tv.needs)),
             mock.patch.object(core, "flatpak_updates", return_value=updates),
-            mock.patch.object(core, "all_states", return_value={kiosk.key: True}),
+            mock.patch.object(core, "all_states", return_value={tv.key: True}),
             mock.patch.object(core, "kinds_outdated", return_value=set()),
             mock.patch.object(core, "repoint_steam", return_value=[]),
             mock.patch.object(core, "check") as check,
         ):
-            self.assertEqual(core.update([kiosk.key]), [])
+            self.assertEqual(core.update([tv.key]), [])
         check.assert_called_once_with(
-            ["flatpak", "update", core.SUITE_FLATPAK, "-y", "--noninteractive", "com.brave.Browser"], "updating com.brave.Browser"
+            ["flatpak", "update", core.SUITE_FLATPAK, "-y", "--noninteractive", "org.example.Browser"], "updating org.example.Browser"
         )
-
-    def test_kiosk_checkout_counts_commits_it_is_behind(self):
-        core = self.core
-        tmp = Path(tempfile.mkdtemp())
-        (tmp / "kiosk-source.json").write_text('{"repo": "/k", "commit": "abc"}')
-
-        def git(repo, *args):
-            return mock.Mock(stdout="2\n" if args[0] == "rev-list" else "")
-
-        with mock.patch.object(core, "KIOSK_SOURCE", tmp / "kiosk-source.json"), mock.patch.object(core, "git", side_effect=git):
-            self.assertEqual(core.kiosk_behind(), "2 new changes")
-
-    def test_kiosk_release_compares_tags(self):
-        core = self.core
-        tmp = Path(tempfile.mkdtemp())
-        (tmp / "kiosk-source.json").write_text('{"release": "v1.4"}', encoding="utf-8-sig")
-        with mock.patch.object(core, "KIOSK_SOURCE", tmp / "kiosk-source.json"):
-            with mock.patch.object(core, "latest_kiosk_release", return_value="v1.5"):
-                self.assertEqual(core.kiosk_behind(), "v1.5")
-            with mock.patch.object(core, "latest_kiosk_release", return_value="v1.4"):
-                self.assertEqual(core.kiosk_behind(), "")
-        with mock.patch.object(core, "KIOSK_SOURCE", tmp / "missing.json"):
-            self.assertEqual(core.kiosk_behind(), "")
-
-    def test_kiosk_release_without_gh_uses_the_git_sign_in(self):
-        core = self.core
-        fill = mock.Mock(returncode=0, stdout="protocol=https\nhost=github.com\nusername=me\npassword=tok123\n")
-        with (
-            mock.patch.object(core, "which", side_effect=lambda n: None if n == "gh" else "git"),
-            mock.patch.object(core, "run", return_value=fill) as run,
-            mock.patch.object(core, "fetch_json", return_value={"tag_name": "v1.10"}) as fetch,
-        ):
-            self.assertEqual(core.latest_kiosk_release(), "v1.10")
-        self.assertEqual(run.call_args.kwargs["env"]["GCM_INTERACTIVE"], "never")
-        self.assertEqual(fetch.call_args.args[2], {"Authorization": "Bearer tok123"})
 
     def test_update_result_is_shown_once(self):
         core = self.core
@@ -4705,21 +4661,21 @@ class Updates(unittest.TestCase):
         with (
             mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}),
             mock.patch.object(core, "suite_behind", return_value=0),
-            mock.patch.object(core, "kiosk_behind", return_value=""),
+            mock.patch.object(core, "add_ons_behind", return_value=({}, [])),
             mock.patch.object(core.subprocess, "Popen") as popen,
         ):
             self.assertFalse(core.update_suite())
         popen.assert_not_called()
 
-    def test_kiosk_update_pulls_its_checkout_and_reinstalls_quietly(self):
+    def test_an_add_on_update_pulls_its_checkout_and_reinstalls_quietly(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
-        (tmp / "kiosk-source.json").write_text('{"repo": "/k", "commit": "abc"}')
+        add_on = mock.Mock(key="tv", parts=(), repo=lambda: "/k", behind=lambda: "1 new change")
+        add_on.name = "Couch TV"
         with (
             mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}),
             mock.patch.object(core, "suite_behind", return_value=0),
-            mock.patch.object(core, "kiosk_behind", return_value="1 new change"),
-            mock.patch.object(core, "KIOSK_SOURCE", tmp / "kiosk-source.json"),
+            mock.patch.object(core.add_ons, "ADD_ONS", [add_on]),
             mock.patch.object(core, "UPDATE_LOG", tmp / "log"),
             mock.patch.object(core, "UPDATE_RESULT", tmp / "result"),
             mock.patch.object(core, "git", return_value=mock.Mock(stdout="")),
@@ -4857,7 +4813,7 @@ class Updates(unittest.TestCase):
         with (
             mock.patch.object(core, "source", return_value={"repo": "/h", "commit": "a"}),
             mock.patch.object(core, "suite_behind", return_value=1),
-            mock.patch.object(core, "kiosk_behind", return_value=""),
+            mock.patch.object(core, "add_ons_behind", return_value=({}, [])),
             mock.patch.object(core, "git", return_value=mock.Mock(stdout=" M README\n")),
             mock.patch.object(core, "fast_forward") as ff,
             mock.patch.object(core.subprocess, "Popen") as popen,
@@ -5943,26 +5899,6 @@ class SteamInputCheck(unittest.TestCase):
             f.write("}\n")
         self.assertEqual([e["kind"] for e in self.sic.read_events(pos)[0]], ["b"])
 
-    def test_a_kiosk_error_becomes_a_banner_with_the_suite_steps(self):
-        log = self.tmp / "kiosk" / "errors.jsonl"
-        log.parent.mkdir()
-        log.write_text('{"time": 5, "title": "YouTube TV couldn\'t start", "detail": "AntiMicroX isn\'t installed."}\n')
-        with mock.patch.object(self.sic, "KIOSK_ERRORS", log):
-            events, pos = self.sic.kiosk_events(0)
-            self.assertEqual(self.sic.kiosk_events(pos)[0], [])
-        self.assertEqual(
-            events,
-            [
-                {
-                    "time": 5,
-                    "session": None,
-                    "title": "YouTube TV couldn't start",
-                    "detail": "AntiMicroX isn't installed.",
-                    "steps": self.sic.KIOSK_STEPS,
-                }
-            ],
-        )
-
     def test_stuck_emulator_with_no_window(self):
         s = self.session("azahar.exe", r"C:\roms\n3ds\Super Mario 3D Land.3ds")
         s.started(8960)
@@ -6097,7 +6033,7 @@ class InstallLists(unittest.TestCase):
             self.assertTrue((HERE.parent / "steam-art" / app["art_files"] / f"{kind}.png").is_file(), kind)
         self.assertEqual(steam_update.summary(0, ["melonDS updated"]), "Updates installed")
         # The live run on 4 November 2026 said "Updates installed" with nothing to update
-        self.assertEqual(steam_update.summary(0, ["HTPC Suite and the YouTube TV kiosk are up to date"]), "Everything is already up to date")
+        self.assertEqual(steam_update.summary(0, ["HTPC Suite is up to date"]), "Everything is already up to date")
         self.assertIn("need the desktop", steam_update.summary(0, ["Cemu updated", "Skipped PCSX2 because ..."]))
         self.assertIn("need the desktop", steam_update.summary(0, ["Skipped PCSX2 because ..."]))
         self.assertEqual(steam_update.summary(1, ["Couldn't update Cemu"]), "Couldn't update Cemu")
@@ -6231,6 +6167,8 @@ class InstallLists(unittest.TestCase):
             done = []
 
             class Kind:
+                launcher_names_programs = False
+
                 @staticmethod
                 def update(c):
                     done.append(c.key)
@@ -6255,7 +6193,7 @@ class InstallLists(unittest.TestCase):
                 mock.patch.dict(os.environ, {"HTPC_UPDATE_CANCEL": str(flag)}),
                 mock.patch.object(core, "source", return_value={"repo": d}),
                 mock.patch.object(core, "suite_behind", return_value=2),
-                mock.patch.object(core, "kiosk_behind", return_value=""),
+                mock.patch.object(core, "add_ons_behind", return_value=({}, [])),
                 mock.patch.object(core, "git", return_value=SimpleNamespace(stdout="")),
                 mock.patch.object(core, "fast_forward") as moved,
                 mock.patch.object(core.subprocess, "Popen") as started,
@@ -6743,34 +6681,34 @@ def read_state(path):
 
 # Every process here is made up, and closing or starting one is mocked, so no real program is touched
 class Restarts(unittest.TestCase):
-    KIOSK = "/home/u/.local/bin/youtube-tv-kiosk.sh"
+    TV = "/home/u/.local/bin/couch-tv.sh"
 
-    def kiosk_table(self, steam=True):
+    def tv_table(self, steam=True):
         P = restart.Proc
         table = {
             1: P(1, 0, "systemd"),
             50: P(50, 1, "flatpak-portal"),
             100: P(100, 1, "steam" if steam else "plasmashell"),
-            200: P(200, 100, "reaper", ["/steam/reaper", "SteamLaunch", "AppId=2499359185", "--", self.KIOSK])
+            200: P(200, 100, "reaper", ["/steam/reaper", "SteamLaunch", "AppId=2499359185", "--", self.TV])
             if steam
-            else P(200, 100, "kioskstarter", ["/usr/bin/kioskstarter"]),
-            300: P(300, 200, "systemd-inhibit", ["systemd-inhibit", "--what=idle:sleep", self.KIOSK]),
-            301: P(301, 300, "bash", ["bash", self.KIOSK]),
-            400: P(400, 301, "bwrap", ["bwrap", "--args", "81", "--", "brave", "--kiosk"]),
+            else P(200, 100, "tvstarter", ["/usr/bin/tvstarter"]),
+            300: P(300, 200, "systemd-inhibit", ["systemd-inhibit", "--what=idle:sleep", self.TV]),
+            301: P(301, 300, "bash", ["bash", self.TV]),
+            400: P(400, 301, "bwrap", ["bwrap", "--args", "81", "--", "browser", "--fullscreen"]),
             401: P(401, 400, "bwrap", ["bwrap"]),
-            402: P(402, 401, "brave", ["/app/brave/brave", "--kiosk"]),
-            500: P(500, 301, "bwrap", ["bwrap", "--args", "78", "--", "antimicrox", "--tray"]),
-            501: P(501, 500, "antimicrox", ["antimicrox", "--tray"]),
+            402: P(402, 401, "browser", ["/app/browser/browser", "--fullscreen"]),
+            500: P(500, 301, "bwrap", ["bwrap", "--args", "78", "--", "mapper", "--tray"]),
+            501: P(501, 500, "mapper", ["mapper", "--tray"]),
             600: P(600, 50, "bwrap", ["bwrap", "--args", "79", "--", "/app/bin/zypak-helper"]),
-            # Someone's own Brave window, started from the desktop
-            700: P(700, 1, "bwrap", ["bwrap", "--args", "70", "--", "brave", "--incognito"]),
-            701: P(701, 700, "brave", ["/app/brave/brave"]),
+            # Someone's own Browser window, started from the desktop
+            700: P(700, 1, "bwrap", ["bwrap", "--args", "70", "--", "browser", "--incognito"]),
+            701: P(701, 700, "browser", ["/app/browser/browser"]),
         }
         instances = [
-            (400, "com.brave.Browser", True),
-            (500, "io.github.antimicrox.antimicrox", True),
-            (600, "com.brave.Browser", True),
-            (700, "com.brave.Browser", True),
+            (400, "org.example.Browser", True),
+            (500, "org.example.Mapper", True),
+            (600, "org.example.Browser", True),
+            (700, "org.example.Browser", True),
         ]
         return table, instances
 
@@ -6785,48 +6723,48 @@ class Restarts(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def test_a_steam_started_kiosk_starts_again_through_steam(self):
-        table, instances = self.kiosk_table()
-        found = restart.find_linux(restart.Target("kiosk", script=self.KIOSK), table, instances)
+    def test_a_steam_started_tv_starts_again_through_steam(self):
+        table, instances = self.tv_table()
+        found = restart.find_linux(restart.Target("tv", script=self.TV), table, instances)
         self.assertEqual(len(found), 1)
         r = found[0]
         self.assertEqual((r.root, r.game), (200, (2499359185 << 32) | 0x02000000))
-        # Brave and AntiMicroX close, never Brave's helper sandbox or someone's other Brave window
+        # Browser and Mapper close, never Browser's helper sandbox or someone's other Browser window
         self.assertEqual(sorted(r.close), [402, 501])
 
-    def test_a_brave_update_restarts_the_kiosk_and_other_brave_windows_their_own_way(self):
-        table, instances = self.kiosk_table()
-        found = restart.find_linux(restart.Target("Brave", flatpak="com.brave.Browser"), table, instances)
+    def test_a_browser_update_restarts_the_tv_and_other_browser_windows_their_own_way(self):
+        table, instances = self.tv_table()
+        found = restart.find_linux(restart.Target("Browser", flatpak="org.example.Browser"), table, instances)
         by_root = {r.root: r for r in found}
         self.assertEqual(sorted(by_root), [200, 700])
         self.assertTrue(by_root[200].game)
         own = by_root[700]
-        self.assertEqual(own.argv, ["flatpak", "run", "--installation=htpc-suite", "--command=brave", "com.brave.Browser", "--incognito"])
+        self.assertEqual(own.argv, ["flatpak", "run", "--installation=htpc-suite", "--command=browser", "org.example.Browser", "--incognito"])
         self.assertEqual((own.close, own.env), ([701], {"FROM": "1"}))
 
-    def test_a_brave_the_owner_runs_is_never_restarted(self):
-        table, instances = self.kiosk_table()
+    def test_a_browser_the_owner_runs_is_never_restarted(self):
+        table, instances = self.tv_table()
         instances = [(pid, app, pid != 700) for pid, app, _ in instances]
-        found = restart.find_linux(restart.Target("Brave", flatpak="com.brave.Browser"), table, instances)
+        found = restart.find_linux(restart.Target("Browser", flatpak="org.example.Browser"), table, instances)
         self.assertEqual([r.root for r in found], [200])
 
     @unittest.skipIf(sys.platform == "win32", "reads Linux flatpak instances")
     def test_flatpak_instances_tell_the_suites_copies_apart(self):
         tmp = Path(tempfile.mkdtemp())
-        touch(tmp / ".flatpak/11/info", "[Instance]\napp-path=/var/lib/htpc-suite/flatpak/app/com.brave.Browser/x/files\n")
-        touch(tmp / ".flatpak/22/info", "[Instance]\napp-path=/home/u/.local/share/flatpak/app/com.brave.Browser/x/files\n")
-        ps = "11\t400\tcom.brave.Browser\n22\t700\tcom.brave.Browser\n"
+        touch(tmp / ".flatpak/11/info", "[Instance]\napp-path=/var/lib/htpc-suite/flatpak/app/org.example.Browser/x/files\n")
+        touch(tmp / ".flatpak/22/info", "[Instance]\napp-path=/home/u/.local/share/flatpak/app/org.example.Browser/x/files\n")
+        ps = "11\t400\torg.example.Browser\n22\t700\torg.example.Browser\n"
         with (
             mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(tmp)}),
             mock.patch.object(restart.subprocess, "run", return_value=mock.Mock(stdout=ps)),
         ):
-            self.assertEqual(restart.flatpak_instances(), [(400, "com.brave.Browser", True), (700, "com.brave.Browser", False)])
+            self.assertEqual(restart.flatpak_instances(), [(400, "org.example.Browser", True), (700, "org.example.Browser", False)])
 
     @unittest.skipIf(sys.platform == "win32", "reads Linux process trees")
-    def test_a_desktop_started_kiosk_runs_its_launcher_again_above_the_wrapper(self):
-        table, instances = self.kiosk_table(steam=False)
-        (r,) = restart.find_linux(restart.Target("kiosk", script=self.KIOSK), table, instances)
-        self.assertEqual((r.root, r.game, r.argv), (300, 0, [self.KIOSK]))
+    def test_a_desktop_started_tv_runs_its_launcher_again_above_the_wrapper(self):
+        table, instances = self.tv_table(steam=False)
+        (r,) = restart.find_linux(restart.Target("tv", script=self.TV), table, instances)
+        self.assertEqual((r.root, r.game, r.argv), (300, 0, [self.TV]))
         # The environment of what started systemd-inhibit, so the launcher wraps itself again
         self.assertEqual(r.env, {"FROM": "200"})
 
@@ -6834,42 +6772,43 @@ class Restarts(unittest.TestCase):
         self.assertEqual(restart.game_id(2499359185), (2499359185 << 32) | 0x02000000)
         self.assertEqual(restart.game_id(570), 570)
 
+    @mock.patch.dict(restart.WINDOWS_LAUNCHERS, {"couch-tv.exe": "browser.exe"})
     def test_windows_programs_start_again_through_steam_or_their_launcher(self):
         P = restart.Proc
         table = {
             10: P(10, 1, "explorer.exe"),
             20: P(20, 10, "steam.exe"),
-            30: P(30, 20, "youtube-tv-kiosk.exe", command='"C:\\k\\youtube-tv-kiosk.exe"', path="C:\\k\\youtube-tv-kiosk.exe"),
-            40: P(40, 30, "brave.exe", command="brave.exe --kiosk"),
-            41: P(41, 40, "brave.exe", command="brave.exe --type=renderer"),
-            50: P(50, 10, "youtube-tv-kiosk.exe", command='"C:\\k\\youtube-tv-kiosk.exe"', path="C:\\k\\youtube-tv-kiosk.exe"),
-            60: P(60, 50, "brave.exe", command="brave.exe --kiosk"),
+            30: P(30, 20, "couch-tv.exe", command='"C:\\k\\couch-tv.exe"', path="C:\\k\\couch-tv.exe"),
+            40: P(40, 30, "browser.exe", command="browser.exe --fullscreen"),
+            41: P(41, 40, "browser.exe", command="browser.exe --type=renderer"),
+            50: P(50, 10, "couch-tv.exe", command='"C:\\k\\couch-tv.exe"', path="C:\\k\\couch-tv.exe"),
+            60: P(60, 50, "browser.exe", command="browser.exe --fullscreen"),
         }
-        found = restart.find_windows(restart.Target("Brave", exes=("brave.exe",)), table, appid=2499359185)
+        found = restart.find_windows(restart.Target("Browser", exes=("browser.exe",)), table, appid=2499359185)
         by_root = {r.root: r for r in found}
         self.assertEqual(sorted(by_root), [30, 50])
         self.assertEqual(by_root[30].game, (2499359185 << 32) | 0x02000000)
-        self.assertEqual((by_root[50].game, by_root[50].command, by_root[50].cwd), (0, '"C:\\k\\youtube-tv-kiosk.exe"', "C:\\k"))
+        self.assertEqual((by_root[50].game, by_root[50].command, by_root[50].cwd), (0, '"C:\\k\\couch-tv.exe"', "C:\\k"))
 
-    # The launcher has no window, so an update that asked it to close left the kiosk open (BUG-32)
-    def test_the_windows_kiosk_closes_through_its_browser_window(self):
+    # The launcher has no window, so an update that asked it to close left the tv open (BUG-32)
+    @mock.patch.dict(restart.WINDOWS_LAUNCHERS, {"couch-tv.exe": "browser.exe"})
+    def test_the_windows_tv_closes_through_its_browser_window(self):
         P = restart.Proc
         table = {
             10: P(10, 2, "explorer.exe"),
-            30: P(30, 10, "youtube-tv-kiosk.exe", command="kiosk", path="C:\\k\\youtube-tv-kiosk.exe"),
+            30: P(30, 10, "couch-tv.exe", command="tv", path="C:\\k\\couch-tv.exe"),
             35: P(35, 30, "powershell.exe", command="powershell"),
-            40: P(40, 35, "brave.exe", command="brave.exe --kiosk"),
-            41: P(41, 40, "brave.exe", command="brave.exe --type=renderer"),
-            45: P(45, 35, "antimicrox.exe", command="antimicrox"),
-            # Someone's own Brave window stays open
-            60: P(60, 10, "brave.exe", command="brave.exe"),
+            40: P(40, 35, "browser.exe", command="browser.exe --fullscreen"),
+            41: P(41, 40, "browser.exe", command="browser.exe --type=renderer"),
+            45: P(45, 35, "mapper.exe", command="mapper"),
+            # Someone's own Browser window stays open
+            60: P(60, 10, "browser.exe", command="browser.exe"),
         }
-        # Named here since kiosk_target() on a Linux test runner looks for the Linux launcher
-        (r,) = restart.find_windows(restart.Target("kiosk", exes=("youtube-tv-kiosk.exe",)), table)
+        (r,) = restart.find_windows(restart.Target("tv", exes=("couch-tv.exe",)), table)
         self.assertEqual((r.root, r.close), (30, [40]))
 
     def test_windows_close_goes_to_the_window_and_taskkill_is_only_for_programs_without_one(self):
-        r = restart.Running("kiosk", 1, [2])
+        r = restart.Running("tv", 1, [2])
         for has_window, calls in ((True, 0), (False, 1)):
             with (
                 mock.patch.object(restart, "WINDOWS", True),
@@ -6885,14 +6824,14 @@ class Restarts(unittest.TestCase):
 
     def order(self, windows, closes=True):
         steps = []
-        r = restart.Running("kiosk", 1, [2])
+        r = restart.Running("tv", 1, [2])
         with (
             mock.patch.object(restart, "WINDOWS", windows),
             mock.patch.object(restart, "find", return_value=[r]),
             mock.patch.object(restart, "close", side_effect=lambda f: steps.append("close") or (f if closes else [])),
             mock.patch.object(restart, "start", side_effect=lambda r: steps.append("start")),
         ):
-            with restart.restarting([restart.kiosk_target()]):
+            with restart.restarting([TV_TARGET]):
                 steps.append("update")
         return steps
 
@@ -6910,7 +6849,7 @@ class Restarts(unittest.TestCase):
         find.assert_not_called()
 
     def test_a_program_that_stays_open_is_left_running(self):
-        r = restart.Running("kiosk", 1, [2])
+        r = restart.Running("tv", 1, [2])
         with (
             mock.patch.object(restart, "WINDOWS", False),
             mock.patch.object(restart.os, "kill") as kill,
@@ -6927,45 +6866,47 @@ class UpdateRestarts(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "Linux restarts Flatpaks, Windows restarts programs by exe")
     def test_updates_restart_the_programs_they_change(self):
         core = self.core
-        kiosk, retroarch = core.BY_KEY["youtube-tv-kiosk"], core.BY_KEY["retroarch"]
+        tv, retroarch = add_tv(core), core.BY_KEY["retroarch"]
         self.assertEqual(core.restart_targets(retroarch, True, set()), [restart.Target("RetroArch", flatpak="org.libretro.RetroArch")])
-        self.assertEqual(core.restart_targets(kiosk, False, {"com.brave.Browser"}), [restart.Target("Brave", flatpak="com.brave.Browser")])
-        self.assertEqual(core.restart_targets(kiosk, True, set()), [])
+        self.assertEqual(
+            core.restart_targets(tv, False, {"org.example.Browser"}), [restart.Target("org.example.Browser", flatpak="org.example.Browser")]
+        )
+        self.assertEqual(core.restart_targets(tv, True, set()), [])
 
-    def test_the_kiosk_restarts_only_when_its_files_change(self):
+    def test_the_tv_restarts_only_when_its_files_change(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        name, rel, _ = kiosk.spec.files[0]
-        touch(tmp / "files" / kiosk.key / name, "new")
+        tv = add_tv(core)
+        name, rel, _ = tv.spec.files[0]
+        touch(tmp / "files" / tv.key / name, "new")
         targets = []
         with (
             mock.patch.object(core, "FILES", tmp / "files"),
             mock.patch.object(core, "HOME", tmp),
             mock.patch.object(core, "OWNED", tmp / "owned"),
-            mock.patch.object(core, "AVAILABLE", [kiosk]),
-            mock.patch.object(core, "SCRIPTS", [kiosk]),
+            mock.patch.object(core, "AVAILABLE", [tv]),
+            mock.patch.object(core, "SCRIPTS", [tv]),
             mock.patch.object(core.restart, "restarting", side_effect=lambda t: targets.append(t) or contextlib.nullcontext()),
         ):
             touch(core.dest_path(rel), "old")
             touch(tmp / "owned", f"{core.dest_path(rel)}\n")
             core.refresh_user_files()
             core.refresh_user_files()
-        self.assertEqual(targets, [[restart.kiosk_target()], []])
+        self.assertEqual(targets, [[TV_TARGET], []])
 
-    # On 20 November 2026 an unchanged kiosk stayed open, as it should, and the refresh then failed replacing its files
-    def test_an_unchanged_open_kiosk_is_not_replaced(self):
+    # On 20 November 2026 an unchanged tv stayed open, as it should, and the refresh then failed replacing its files
+    def test_an_unchanged_open_tv_is_not_replaced(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        name, rel, _ = kiosk.spec.files[0]
-        touch(tmp / "files" / kiosk.key / name, "same")
+        tv = add_tv(core)
+        name, rel, _ = tv.spec.files[0]
+        touch(tmp / "files" / tv.key / name, "same")
         with (
             mock.patch.object(core, "FILES", tmp / "files"),
             mock.patch.object(core, "HOME", tmp),
             mock.patch.object(core, "OWNED", tmp / "owned"),
-            mock.patch.object(core, "AVAILABLE", [kiosk]),
-            mock.patch.object(core, "SCRIPTS", [kiosk]),
+            mock.patch.object(core, "AVAILABLE", [tv]),
+            mock.patch.object(core, "SCRIPTS", [tv]),
             mock.patch.object(core, "_remove") as remove,
             mock.patch.object(core.restart, "restarting", side_effect=lambda t: contextlib.nullcontext()),
         ):
@@ -6973,6 +6914,95 @@ class UpdateRestarts(unittest.TestCase):
             touch(tmp / "owned", f"{core.dest_path(rel)}\n")
             core.refresh_user_files()
         remove.assert_not_called()
+
+
+class AddOns(unittest.TestCase):
+    setUp, tearDown = Updates.setUp, Updates.tearDown
+
+    ADD_ON = """
+import add_ons
+
+
+class Tv(add_ons.AddOn):
+    key, name, parts = "tv", "Couch TV", ("couch-tv",)
+    error_title, error_steps = "Couch TV couldn't start", ("Try again.",)
+
+    def register(self, core):
+        spec = core.Spec("user-files", files=(("tv.sh", ".local/bin/tv.sh", 0o755),))
+        core.add_part(core.Component("couch-tv", "Couch TV", "", "Media", spec, spec))
+
+    def behind(self):
+        return "v2"
+
+
+ADD_ON = Tv()
+"""
+
+    # A part that became an add-on moves over on an update, only where it was installed, and never over a newer copy
+    @unittest.skipIf(sys.platform == "win32", "runs the Linux installer's function")
+    def test_the_installer_moves_a_part_that_became_an_add_on(self):
+        script = (HERE.parents[1] / "linux/install.sh").read_text(encoding="utf-8")
+        function = script[script.index("stage_add_ons() {") :]
+        function = function[: function.index("\n}\n") + 3]
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            for name in ("had", "never", "newer"):
+                touch(tmp / "shared/moved-add-ons" / name / "stage.sh", f'echo moved >> "$FILES/{name}-staged"\n')
+            for name in ("had", "newer"):
+                touch(tmp / "files" / name / "part.sh", "")
+            touch(tmp / "share/add-ons/newer/stage.sh", 'echo own >> "$FILES/newer-staged"\n')
+            run = f'set -euo pipefail; warn() {{ echo "$*"; }}; shared={tmp}/shared SHARE={tmp}/share FILES={tmp}/files\n{function}\nstage_add_ons; stage_add_ons'
+            out = subprocess.run(["bash", "-c", run], capture_output=True, text=True)
+            self.assertEqual((out.returncode, out.stdout + out.stderr), (0, ""))
+            self.assertEqual(sorted(p.name for p in (tmp / "share/add-ons").iterdir()), ["had", "newer"])
+            self.assertEqual((tmp / "files/had-staged").read_text(), "moved\nmoved\n")
+            self.assertEqual((tmp / "files/newer-staged").read_text(), "own\nown\n")
+
+    def load(self, **scripts):
+        tmp = Path(tempfile.mkdtemp())
+        for name, text in scripts.items():
+            touch(tmp / name / "add_on.py", text)
+        err = io.StringIO()
+        with mock.patch.object(self.core.add_ons, "FOLDER", tmp), contextlib.redirect_stderr(err):
+            self.core.add_ons.load(self.core)
+        self.addCleanup(self.core.add_ons.ADD_ONS.clear)
+        return err.getvalue()
+
+    def test_an_add_on_adds_its_part_everywhere_parts_are_listed(self):
+        core = self.core
+        self.assertEqual(self.load(tv=self.ADD_ON), "")
+        part = core.BY_KEY["couch-tv"]
+        self.assertIn(part, core.AVAILABLE)
+        self.assertIn(part, core.SCRIPTS)
+        self.assertIn("Media", core.GROUPS)
+        self.assertEqual(core.add_ons_behind(), ({"tv": "Couch TV (v2)"}, []))
+
+    def test_a_broken_add_on_is_left_out_and_never_stops_the_suite(self):
+        err = self.load(broken="raise RuntimeError('boom')", tv=self.ADD_ON)
+        self.assertEqual(err, "Couldn't load the add-on broken: boom\n")
+        self.assertIn("couch-tv", self.core.BY_KEY)
+
+    def test_a_failed_update_check_is_reported_and_the_rest_still_counts(self):
+        self.load(tv=self.ADD_ON)
+        offline = mock.Mock(key="x", behind=mock.Mock(side_effect=self.core.SuiteError("offline")))
+        offline.name = "Other"
+        self.core.add_ons.ADD_ONS.insert(0, offline)
+        self.assertEqual(self.core.add_ons_behind(), ({"tv": "Couch TV (v2)"}, ["Couldn't check for Other updates: offline"]))
+
+    def test_an_add_ons_errors_become_banners_with_its_steps(self):
+        import steam_input_check
+
+        self.load(tv=self.ADD_ON)
+        add_on = self.core.add_ons.ADD_ONS[0]
+        add_on.error_log = Path(tempfile.mkdtemp()) / "errors.jsonl"
+        add_on.error_log.write_text('{"time": 5, "detail": "No browser."}\n')
+        (event,), pos = steam_input_check.add_on_events(add_on, 0)
+        self.assertEqual((event["title"], event["detail"], event["steps"]), ("Couch TV couldn't start", "No browser.", ["Try again."]))
+        self.assertEqual(steam_input_check.add_on_events(add_on, pos)[0], [])
+
+    # An entry a removed add-on left in this PC's list asks for a value nobody has, and must not stop every other shortcut
+    def test_a_shortcut_whose_add_on_is_gone_is_skipped(self):
+        self.assertIsNone(steam_games.fill('"{tv_data}/tv.exe"', {"home": "/h"}))
 
 
 def load_elevator():
@@ -7362,10 +7392,10 @@ class OutsideSteamsJob(unittest.TestCase):
         self.assertIn("C:\\it''s\\a.exe", script)
 
     def test_programs_an_update_starts_again_leave_the_job(self):
-        r = restart.Running("Kiosk", 1, [1], command='"C:\\k\\youtube-tv-kiosk.exe"', cwd="C:\\k")
+        r = restart.Running("Couch TV", 1, [1], command='"C:\\k\\couch-tv.exe"', cwd="C:\\k")
         with mock.patch.object(restart, "WINDOWS", True), mock.patch.object(restart, "start_outside_job") as start:
             restart.start(r)
-        start.assert_called_once_with('"C:\\k\\youtube-tv-kiosk.exe"', "C:\\k", None)
+        start.assert_called_once_with('"C:\\k\\couch-tv.exe"', "C:\\k", None)
         r = restart.Running("Tray", 1, [1], argv=["/bin/tray"], env={"A": "1"}, cwd="/k")
         with mock.patch.object(restart, "WINDOWS", False), mock.patch.object(restart, "start_outside_job") as start:
             restart.start(r)
@@ -7381,9 +7411,9 @@ class OutsideSteamsJob(unittest.TestCase):
         self.assertEqual(script.count("        start_tray\n"), 2)
 
 
-# On 20 November 2026 winget export left out Brave, so the kiosk looked behind on every check, its update ran
+# On 20 November 2026 winget export left out Browser, so the tv looked behind on every check, its update ran
 # winget install, which failed as already installed, and the installer's "HTPC Suite updated" hid that failure
-class KioskUpdateReporting(unittest.TestCase):
+class UpdateReporting(unittest.TestCase):
     load_as = WindowsComponents.load_as
     tearDown = WindowsComponents.tearDown
 
@@ -7395,48 +7425,22 @@ class KioskUpdateReporting(unittest.TestCase):
             self.assertEqual(core.missing_needs(part, {"Some.Mapper"}), [])
             self.assertEqual(core.missing_needs(part, set()), ["Some.Mapper"])
 
-    # The kiosk runs the suite's own Brave and AntiMicroX, so what the owner has installed never counts, and the
-    # owner's winget copies are never upgraded
-    def test_the_kiosk_needs_the_suites_own_brave_and_antimicrox(self):
-        core = self.load_as("win32")
-        kiosk = core.BY_KEY["youtube-tv-kiosk"]
-        self.assertEqual(set(kiosk.needs), set(core.OWN_NEEDS))
-        for need in core.OWN_NEEDS.values():
-            self.assertTrue(core.Release.own(need), need.key)
-        self.assertTrue(core.OWN_NEEDS["Brave.Brave"].spec.checksum)
-        with mock.patch.object(core.Release, "installed", return_value=""):
-            self.assertEqual(core.missing_needs(kiosk, {"Brave.Brave", "AntiMicroX.antimicrox"}), ["AntiMicroX.antimicrox", "Brave.Brave"])
-        with mock.patch.object(core.Release, "installed", return_value="v1"):
-            self.assertEqual(core.missing_needs(kiosk, set()), [])
-            with (
-                mock.patch.object(core.Release, "outdated", return_value=set()),
-                mock.patch.object(core, "upgradable_winget", return_value={"Brave.Brave", "Other.App"}),
-            ):
-                self.assertEqual(core.newer_packages(), {"Other.App"})
-        with mock.patch.object(core.Release, "installed", return_value="v1"), mock.patch.object(core.Release, "update") as update:
-            core.update_needs(kiosk, {"Brave.Brave"})
-        update.assert_called_once_with(core.OWN_NEEDS["Brave.Brave"])
-        # An update of the suite's copy only closes the copy running from the suite's folder
-        with mock.patch.object(restart, "WINDOWS", True):
-            targets = core.restart_targets(kiosk, False, {"Brave.Brave"})
-        self.assertEqual(targets[0].folder, str(core.SHARE / "programs/brave"))
-
     def test_installing_a_program_that_is_already_current_is_not_a_failure(self):
         core = self.load_as("win32")
         with mock.patch.object(core, "run", return_value=mock.Mock(returncode=-1978335189, stdout="", stderr="")):
-            core.Winget.install("Brave.Brave", "Brave")
+            core.Winget.install("Example.Browser", "Browser")
         with mock.patch.object(core, "run", return_value=mock.Mock(returncode=1, stdout="boom", stderr="")):
             with self.assertRaises(core.SuiteError):
-                core.Winget.install("Brave.Brave", "Brave")
+                core.Winget.install("Example.Browser", "Browser")
 
     def test_part_failures_reach_the_restarted_tray(self):
         core = self.load_as("linux")
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         with mock.patch.object(core, "UPDATE_RESULT", tmp / "r"), mock.patch.object(core, "UPDATE_PROBLEMS", tmp / "p"):
-            core.save_update_problems(["YouTube TV kiosk: installing Brave.Brave failed"])
+            core.save_update_problems(["Couch TV: installing Example.Browser failed"])
             (tmp / "r").write_text("HTPC Suite updated\n")
-            self.assertEqual(core.take_update_result(), "Couldn't update YouTube TV kiosk: installing Brave.Brave failed\nHTPC Suite updated")
+            self.assertEqual(core.take_update_result(), "Couldn't update Couch TV: installing Example.Browser failed\nHTPC Suite updated")
             (tmp / "r").write_text("HTPC Suite updated\n")
             self.assertEqual(core.take_update_result(), "HTPC Suite updated")
 
@@ -7458,14 +7462,9 @@ class KioskUpdateReporting(unittest.TestCase):
     def test_steam_update_keeps_part_failures_next_to_the_installer_result(self):
         import steam_update
 
-        lines = ["Couldn't update YouTube TV kiosk: x", "Installing the YouTube TV kiosk, and HTPC Suite restarts in a moment"]
-        self.assertEqual(steam_update.summary(1, lines, "HTPC Suite updated"), "Couldn't update YouTube TV kiosk: x\nHTPC Suite updated")
+        lines = ["Couldn't update Couch TV: x", "Installing Couch TV, and HTPC Suite restarts in a moment"]
+        self.assertEqual(steam_update.summary(1, lines, "HTPC Suite updated"), "Couldn't update Couch TV: x\nHTPC Suite updated")
         self.assertEqual(steam_update.summary(0, [], "HTPC Suite updated"), "HTPC Suite updated")
-
-    def test_the_installer_reports_a_kiosk_it_could_not_get(self):
-        script = (HERE.parent.parent / "windows" / "install.ps1").read_text(encoding="utf-8")
-        self.assertIn("$script:Notes += \"Couldn't download the YouTube TV kiosk", script)
-        self.assertIn("@($script:Notes) + 'HTPC Suite updated'", script)
 
 
 # The suite keeps its own copy of a program and that copy's data inside its own folders, so it never shares settings or
@@ -7763,13 +7762,13 @@ class SeparablePrograms(unittest.TestCase):
         Proc = restart.Proc
         table = {
             1: Proc(1, 0, "explorer.exe", command="explorer.exe", path=r"C:\Windows\explorer.exe"),
-            2: Proc(2, 1, "antimicrox.exe", command="antimicrox.exe", path=r"C:\Program Files\AntiMicroX\bin\antimicrox.exe"),
-            3: Proc(3, 1, "antimicrox.exe", command="antimicrox.exe", path=r"C:\Share\programs\antimicrox\bin\antimicrox.exe"),
-            4: Proc(4, 1, "antimicrox.exe", command="antimicrox.exe", path=""),
+            2: Proc(2, 1, "mapper.exe", command="mapper.exe", path=r"C:\Program Files\Mapper\bin\mapper.exe"),
+            3: Proc(3, 1, "mapper.exe", command="mapper.exe", path=r"C:\Share\programs\mapper\bin\mapper.exe"),
+            4: Proc(4, 1, "mapper.exe", command="mapper.exe", path=""),
         }
-        own = restart.Target("AntiMicroX", exes=("antimicrox.exe",), folder=r"C:\Share\programs\antimicrox")
+        own = restart.Target("Mapper", exes=("mapper.exe",), folder=r"C:\Share\programs\mapper")
         self.assertEqual([r.root for r in restart.find_windows(own, table)], [3])
-        anywhere = restart.Target("AntiMicroX", exes=("antimicrox.exe",))
+        anywhere = restart.Target("Mapper", exes=("mapper.exe",))
         self.assertEqual(sorted(r.root for r in restart.find_windows(anywhere, table)), [2, 3, 4])
 
     def test_a_download_that_fails_its_checksum_changes_nothing(self):
@@ -7783,70 +7782,6 @@ class SeparablePrograms(unittest.TestCase):
         with mock.patch.object(self.core, "download", fake_download), self.assertRaises(self.core.SuiteError):
             self.enable(2)
         self.assertEqual((self.folder() / "Dolphin.exe").read_text(), "release 1")
-
-    def kiosk_paths(self):
-        import suite_common
-
-        paths = {
-            "KIOSK_DIR": self.tmp / "share/programs/youtube-tv-kiosk",
-            "KIOSK_DATA": self.tmp / "share/program-data/youtube-tv-kiosk",
-            "KIOSK_OLD_DIR": self.tmp / "Programs/youtube-tv-kiosk",
-            "KIOSK_OLD_DATA": self.tmp / "YouTubeTVKiosk",
-        }
-        for name, path in paths.items():
-            for module in (self.core, suite_common):
-                patcher = mock.patch.object(module, name, path)
-                patcher.start()
-                self.addCleanup(patcher.stop)
-        for target, value in (("WINDOWS", True), ("OWNED", self.tmp / "owned")):
-            patcher = mock.patch.object(self.core, target, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        return paths
-
-    def test_the_suites_kiosk_and_its_data_move_into_the_suites_folders(self):
-        p = self.kiosk_paths()
-        touch(p["KIOSK_OLD_DIR"] / "youtube-tv-kiosk.ps1", "param([string]$DataRoot)")
-        touch(p["KIOSK_OLD_DATA"] / "profile/Default/Cookies", "login")
-        self.core._save_owned({str(p["KIOSK_OLD_DIR"])})
-        with mock.patch.object(self.core, "existed_before", return_value=False):
-            self.assertTrue(self.core.move_kiosk())
-        self.assertFalse(p["KIOSK_OLD_DIR"].exists())
-        self.assertFalse(p["KIOSK_OLD_DATA"].exists())
-        self.assertEqual((p["KIOSK_DATA"] / "profile/Default/Cookies").read_text(), "login")
-        self.assertEqual(self.core._owned(), {str(p["KIOSK_DIR"])})
-        self.assertEqual(self.core.kiosk_data_option(), f'-DataRoot "{p["KIOSK_DATA"]}" ')
-
-    def test_the_kiosk_keeps_its_old_data_until_it_can_be_told_where_the_new_one_is(self):
-        p = self.kiosk_paths()
-        touch(p["KIOSK_OLD_DIR"] / "youtube-tv-kiosk.ps1", "param([string]$UserAgent)")
-        touch(p["KIOSK_OLD_DATA"] / "profile/Default/Cookies", "login")
-        self.core._save_owned({str(p["KIOSK_OLD_DIR"])})
-        with mock.patch.object(self.core, "existed_before", return_value=False):
-            self.core.move_kiosk()
-        # v1.9 would stop at an option it doesn't know, and an empty profile would lose the login
-        self.assertTrue((p["KIOSK_OLD_DATA"] / "profile/Default/Cookies").exists())
-        self.assertFalse(p["KIOSK_DATA"].exists())
-        self.assertEqual(self.core.kiosk_data_option(), "")
-
-    def test_a_kiosk_the_owner_ran_first_keeps_its_data_and_the_suites_starts_from_a_copy(self):
-        p = self.kiosk_paths()
-        touch(p["KIOSK_DIR"] / "youtube-tv-kiosk.ps1", "param([string]$DataRoot)")
-        touch(p["KIOSK_OLD_DATA"] / "profile/Default/Cookies", "theirs")
-        with mock.patch.object(self.core, "existed_before", return_value=True):
-            self.core.move_kiosk()
-        self.assertEqual((p["KIOSK_OLD_DATA"] / "profile/Default/Cookies").read_text(), "theirs")
-        self.assertEqual((p["KIOSK_DATA"] / "profile/Default/Cookies").read_text(), "theirs")
-        self.assertTrue(self.core.kiosk_data_option().startswith("-DataRoot"))
-
-    def test_a_running_kiosk_is_left_where_it_is(self):
-        p = self.kiosk_paths()
-        touch(p["KIOSK_OLD_DIR"] / "youtube-tv-kiosk.exe")
-        self.core._save_owned({str(p["KIOSK_OLD_DIR"])})
-        with mock.patch.object(Path, "rename", side_effect=PermissionError("in use")):
-            self.assertFalse(self.core.move_kiosk())
-        self.assertTrue(p["KIOSK_OLD_DIR"].exists())
-        self.assertEqual(self.core._owned(), {str(p["KIOSK_OLD_DIR"])})
 
     def test_seeding_copies_data_never_program_files(self):
         shared = self.tmp / "owner-melonds"

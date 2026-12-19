@@ -34,7 +34,6 @@ from suite_common import (
     durable_replace,
     expand,
     installed_flatpaks,
-    kiosk_data_option,
     read_json,
     toml_string,
     which,
@@ -165,7 +164,10 @@ def fill(template, values):
             if not exe:
                 (optional if key.startswith("exe?") else missing).append(name)
             return exe or ""
-        return values[key]
+        # A shortcut left behind by an add-on that is gone asks for values nobody has, so it is skipped
+        if key not in values:
+            missing.append(key)
+        return values.get(key, "")
 
     out = re.sub(r"\{([^}]+)\}", sub, template)
     return None if missing else "" if optional else out
@@ -173,8 +175,10 @@ def fill(template, values):
 
 def template_values(m):
     values = {"launchers": m["launchers"], "home": str(HOME), "localappdata": str(LOCALAPPDATA)}
-    if WINDOWS:
-        values["kiosk_data"] = kiosk_data_option()
+    import suite_core
+
+    for a in suite_core.add_ons.ADD_ONS:
+        values.update(a.template_values())
     return values
 
 
@@ -191,7 +195,7 @@ def load_manifest(path=MANIFEST):
 
 # The id a shortcut has on this machine. Steam Remote Play merges in the shortcuts of another PC signed in to the same
 # account, and when one of them has the same id as a shortcut here, whichever Steam loads first takes the id. The other PC's
-# shortcut then answers Play, so the kiosk or a game tries to start on that PC. So Linux shortcuts get ids of their own,
+# shortcut then answers Play, so an app or a game tries to start on that PC. So Linux shortcuts get ids of their own,
 # made from the manifest's id so every Linux machine agrees on them, and Windows keeps the manifest's ids
 def local_id(appid):
     if WINDOWS:

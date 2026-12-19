@@ -11,12 +11,10 @@ Everything is meant to work from a controller. A phone covers the rare cases tha
 
 **Steam Input** handles controllers for Big Picture, Steam games and most shortcuts.
 
-The exception is anything that needs **keyboard emulation**. Steam Input fakes keyboard presses through XTest, which KWin restricts on Wayland, so they silently do nothing. The YouTube TV kiosk is navigated with arrow keys, Enter and Escape, so it uses **AntiMicroX** instead (Flatpak `io.github.antimicrox.antimicrox`). AntiMicroX creates a real virtual input device that Wayland treats as hardware. For those shortcuts:
+The exception is anything that needs **keyboard emulation**. Steam Input fakes keyboard presses through XTest, which KWin restricts on Wayland, so they silently do nothing. An app navigated with arrow keys, Enter and Escape needs **AntiMicroX** instead (Flatpak `io.github.antimicrox.antimicrox`). AntiMicroX creates a real virtual input device that Wayland treats as hardware. For those shortcuts:
 
 1. Set Steam Input to **Forced Off** in the shortcut's controller settings, so the raw controller passes through.
-2. The launch script starts AntiMicroX with its profile and stops it on exit (the kiosk repo has the profile).
-
-Every connected controller drives the kiosk, not just the first. AntiMicroX only gives its profile to the pads connected when it starts, so the launch script watches for new pads. A pad switched on after the kiosk opens works about 4 seconds later: on Windows the script sends the profile to AntiMicroX again, and on Linux it restarts AntiMicroX.
+2. Start AntiMicroX with a profile from the app's launch script, and stop it on exit.
 
 ## L3 + R3 closes the focused app
 
@@ -27,14 +25,14 @@ Every connected controller drives the kiosk, not just the first. AntiMicroX only
 * On Windows, the same job is done by `l3r3-quit.exe`. See [Windows](windows.md#l3--r3-quit-helper).
 * It listens to every gamepad without grabbing it, so games still get all input, and it picks up newly connected controllers within 5 seconds.
 * When the focused window is an app's second screen window, such as an emulator's bottom screen, it closes the app's bigger window on the other screen instead, since closing only the bottom screen window leaves melonDS and Cemu running. A dialog still closes on its own. On Linux this runs as a small KWin script, with KWin's Window Close shortcut as the fallback.
-* It fires the moment both sticks are down, with no hold delay, by design. In the YouTube kiosk this means L3 + R3 closes it instantly instead of showing the kiosk's own exit menu; see [Known issues](known-issues.md#l3--r3-closes-the-youtube-kiosk-instantly-without-its-exit-menu).
+* It fires the moment both sticks are down, with no hold delay, by design.
 
 ## Phone as a remote
 
 For the moments a controller can't cover (typing a search, a stray dialog, a mouse only app), the phone becomes a full remote. Two pieces work together:
 
 * **KDE Connect** (built into Plasma, app on the phone): remote mouse and keyboard. It sends whatever the phone's keyboard types to the laptop.
-* **HeliBoard** ([HeliBorg/HeliBoard](https://github.com/HeliBorg/HeliBoard)), an open source Android keyboard, used as the phone keyboard inside KDE Connect, with a **custom D-pad layout**. Phone keyboards normally have no Escape key, and Escape is "back" in the YouTube kiosk and most couch apps. The custom layout adds **Esc** and **Tab** keys next to HeliBoard's arrow keys, which completes remote control: arrows to move, Enter to select, Esc to go back, Tab to jump between fields.
+* **HeliBoard** ([HeliBorg/HeliBoard](https://github.com/HeliBorg/HeliBoard)), an open source Android keyboard, used as the phone keyboard inside KDE Connect, with a **custom D-pad layout**. Phone keyboards normally have no Escape key, and Escape is "back" in most couch apps. The custom layout adds **Esc** and **Tab** keys next to HeliBoard's arrow keys, which completes remote control: arrows to move, Enter to select, Esc to go back, Tab to jump between fields.
 
 The layout is in [`shared/heliboard/dpad.json`](../shared/heliboard/dpad.json). It's HeliBoard's stock D-pad layout with two keys added to the middle row: `esc` (key code `-10017`) and `tab` (`-10014`). To install it on the phone:
 

@@ -10,7 +10,6 @@ param(
     [switch]$All,
     [string]$RomShare = '',
     [string]$SgdbKey = '',
-    [string]$KioskZip = '',
     [switch]$NoUpdate,
     [switch]$FromTray,
     [switch]$Uninstall
@@ -48,9 +47,7 @@ $RuntimeCheck = 'import tomllib, ctypes, tkinter, PySide6.QtWidgets, PySide6.QtN
 $App = Join-Path $Share 'htpc_suite.py'
 $StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'HTPC Suite.lnk'
 $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HTPC Suite.lnk'
-$KioskRepo = 'jsphgei-dot/youtube-tv-kiosk'
-$KioskAsset = 'youtube-tv-kiosk-windows.zip'
-$SuitePy = 'update_guard.py', 'htpc_suite.py', 'bezels.py', 'power_saving.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
+$SuitePy = 'update_guard.py', 'add_ons.py', 'htpc_suite.py', 'bezels.py', 'power_saving.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
     'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py', 'save_sync.py', 'ps2_cards.py', 'rom_stream.py', 'mfusepy.py', 'settings_merge.py', 'rom_keep.py', 'restart.py',
     'steam_input_check.py', 'steam_update.py', 'settings_tv.py', 'phone_hotspot.py'
 $script:Failed = $false
@@ -367,90 +364,35 @@ function Copy-Fresh([string]$From, [string]$To) {
     Copy-Item -LiteralPath $From -Destination $To -Recurse -Force
 }
 
-# Downloads the latest kiosk release with the GitHub token Git keeps and returns its tag, never asking for a sign in
-function Get-KioskWithGit([string]$To) {
-    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return $null }
-    $saved = $env:GIT_TERMINAL_PROMPT, $env:GCM_INTERACTIVE
-    $env:GIT_TERMINAL_PROMPT = '0'
-    $env:GCM_INTERACTIVE = 'never'
-    try {
-        $cred = "protocol=https`nhost=github.com`n`n" | git credential fill 2>$null
-        $token = "$($cred | Where-Object { $_ -like 'password=*' } | Select-Object -First 1)" -replace '^password=', ''
-        if (-not $token) { return $null }
-        $headers = @{ Authorization = "Bearer $token"; 'User-Agent' = 'htpc-suite' }
-        $release = Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/latest" -Headers $headers -TimeoutSec 15
-        $script:KioskRelease = $release
-        $asset = $release.assets | Where-Object { $_.name -eq $KioskAsset } | Select-Object -First 1
-        if (-not $asset) { return $null }
-        $headers.Accept = 'application/octet-stream'
-        Invoke-WebRequest $asset.url -Headers $headers -OutFile $To -UseBasicParsing
-        return $release.tag_name
-    } catch {
-        Remove-Item -LiteralPath $To -Force -ErrorAction SilentlyContinue
-        return $null
-    } finally {
-        $env:GIT_TERMINAL_PROMPT, $env:GCM_INTERACTIVE = $saved
-    }
-}
-
-# Stages the kiosk from -KioskZip or the latest release and keeps the last copy when neither works
-function Save-Kiosk {
-    $zip = Join-Path $env:TEMP 'htpc-suite-kiosk.zip'
-    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
-    $script:KioskRelease = $null
-    if ($KioskZip) {
-        Copy-Item -LiteralPath $KioskZip -Destination $zip
-    } elseif (Get-Command gh -ErrorAction SilentlyContinue) {
-        $tag = Invoke-Probe gh 'api', "repos/$KioskRepo/releases/latest", '--jq', '.tag_name'
-        if ($tag) { Invoke-Probe gh 'release', 'download', "$tag".Trim(), '--repo', $KioskRepo, '--pattern', $KioskAsset, '--output', $zip | Out-Null }
-    }
-    if (-not (Test-Path -LiteralPath $zip)) { $tag = Get-KioskWithGit $zip }
-    if (-not (Test-Path -LiteralPath $zip)) {
-        try { Invoke-WebRequest "https://github.com/$KioskRepo/releases/latest/download/$KioskAsset" -OutFile $zip -UseBasicParsing } catch { }
-    }
-    # Without a tag the kiosk is never checked for updates again, so a download without gh asks the API for it
-    if (-not $KioskZip -and -not $tag -and (Test-Path -LiteralPath $zip)) {
-        try { $tag = (Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/latest" -TimeoutSec 15).tag_name } catch { }
-    }
-    if (-not (Test-Path -LiteralPath $zip)) {
-        Write-Warning 'Could not get the YouTube TV kiosk release (sign in to GitHub in Git or with gh auth login, or pass -KioskZip FILE)'
-        $script:Notes += "Couldn't download the YouTube TV kiosk, so the last copy was kept"
-        return
-    }
-    # GitHub records a SHA-256 for each release file when it's uploaded, which a download has to match
-    if (-not $KioskZip) {
-        $release = $script:KioskRelease
-        $where = if ($tag) { "tags/$("$tag".Trim())" } else { 'latest' }
-        if (-not $release -and (Get-Command gh -ErrorAction SilentlyContinue)) {
-            $json = Invoke-Probe gh 'api', "repos/$KioskRepo/releases/$where"
-            if ($json) { try { $release = $json | ConvertFrom-Json } catch { } }
-        }
-        if (-not $release) {
-            try { $release = Invoke-RestMethod "https://api.github.com/repos/$KioskRepo/releases/$where" -TimeoutSec 15 } catch { }
-        }
-        $wanted = ($release.assets | Where-Object name -eq $KioskAsset).digest
-        $found = 'sha256:' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-        if (-not $wanted -or "$wanted".Trim() -ne $found) {
-            Write-Warning "The YouTube TV kiosk download didn't match its release, so it wasn't used"
-            $script:Notes += "Couldn't verify the YouTube TV kiosk download, so the last copy was kept"
-            Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
-            return
+# Lets each add-on in the suite's add-ons folder bring in its files, and adds its Steam shortcuts and controller layouts to
+# the suite's. Its stage.ps1 can use the functions and variables here, such as Copy-Fresh, Invoke-Probe, $Share and $Files
+function Update-AddOns {
+    $addOns = Join-Path $Share 'add-ons'
+    # A part that became an add-on arrives as one on a PC that still has its files, and updates itself from then on
+    foreach ($dir in Get-ChildItem -LiteralPath (Join-Path $Repo 'shared\moved-add-ons') -Directory -ErrorAction SilentlyContinue) {
+        $dest = Join-Path $addOns $dir.Name
+        if ((Test-Path -LiteralPath (Join-Path $Files $dir.Name)) -and -not (Test-Path -LiteralPath $dest)) {
+            New-Item -ItemType Directory -Force -Path $addOns | Out-Null
+            Copy-Fresh $dir.FullName "$dest.new"
+            Move-Item -LiteralPath "$dest.new" -Destination $dest
         }
     }
-    $unpacked = Join-Path $env:TEMP 'htpc-suite-kiosk'
-    Remove-Item -LiteralPath $unpacked -Recurse -Force -ErrorAction SilentlyContinue
-    Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
-    $exe = Get-ChildItem -LiteralPath $unpacked -Recurse -Filter 'youtube-tv-kiosk.exe' | Select-Object -First 1
-    if ($exe) { Copy-Fresh $exe.DirectoryName (Join-Path $Files 'youtube-tv-kiosk\youtube-tv-kiosk') }
-    else {
-        Write-Warning 'The kiosk release has no youtube-tv-kiosk.exe'
-        $script:Notes += "Couldn't update the YouTube TV kiosk, since its release has no youtube-tv-kiosk.exe"
+    foreach ($dir in Get-ChildItem -LiteralPath $addOns -Directory -ErrorAction SilentlyContinue) {
+        $stage = Join-Path $dir.FullName 'stage.ps1'
+        if (-not (Test-Path -LiteralPath $stage)) { continue }
+        try { . $stage } catch {
+            Write-Warning "Couldn't update the add-on $($dir.Name): $($_.Exception.Message)"
+            $script:Notes += "Couldn't update the add-on $($dir.Name), so the last copy was kept"
+        }
+        $games = Join-Path $dir.FullName 'steam-games.toml'
+        if (Test-Path -LiteralPath $games) {
+            $list = Join-Path $Files 'config\steam-games.toml'
+            $utf8 = New-Object Text.UTF8Encoding $false
+            [IO.File]::AppendAllText($list, "`n" + [IO.File]::ReadAllText($games, $utf8), $utf8)
+        }
+        $layouts = Join-Path $dir.FullName 'steam-layouts'
+        if (Test-Path -LiteralPath $layouts) { Copy-Item -Path (Join-Path $layouts '*') -Destination (Join-Path $Files 'steam-layouts') -Recurse -Force }
     }
-    # The tray app checks this tag for kiosk updates, and a zip of unknown version is never checked
-    $record = Join-Path $Share 'kiosk-source.json'
-    if ($exe -and $tag) { [ordered]@{ release = "$tag".Trim() } | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding UTF8 }
-    elseif ($exe) { Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue }
-    Remove-Item -LiteralPath $zip, $unpacked -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # Notes the git checkout and commit this install came from so the tray app can check for a newer suite
@@ -514,7 +456,7 @@ function Install-Suite {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'enable-controller-wake.ps1') -Destination (Join-Path $Files 'controller-wake') -Force
     Copy-Fresh (Join-Path $Repo 'shared\steam-controller-layouts') (Join-Path $Files 'steam-layouts')
     Copy-Fresh (Join-Path $Repo 'shared\steam-art') (Join-Path $Files 'steam-art')
-    Save-Kiosk
+    Update-AddOns
 
     Say 'Installing the HTPC Suite tray app and commands'
     $commands = @{ 'htpc-suite' = 'htpc_suite.py'; 'htpc-rom-links' = 'rom_links.py'; 'htpc-steam-games' = 'steam_games.py'; 'htpc-save-sync' = 'save_sync.py' }
