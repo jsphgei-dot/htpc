@@ -2533,11 +2533,15 @@ class TestFeatureSet(unittest.TestCase):
         self.assertEqual(missing, [], "add a row for each new part to FEATURESET.md")
 
 
+REGISTER = HERE.parent.parent.parent / "htpc-notes" / "TESTING.md"
+
+
 class TestRegister(unittest.TestCase):
+    @unittest.skipUnless(REGISTER.exists(), "the test register is in the private htpc-notes repo beside this checkout")
     def test_every_part_has_a_test_register_entry(self):
         import suite_core
 
-        register = (HERE.parent.parent / "TESTING.md").read_text(encoding="utf-8")
+        register = REGISTER.read_text(encoding="utf-8")
         headings = "\n".join(line for line in register.splitlines() if line.startswith("### "))
         missing = [c.key for c in suite_core.COMPONENTS if f"`{c.key}`" not in headings]
         self.assertEqual(missing, [], "add an entry for each new part to TESTING.md")
@@ -2560,10 +2564,11 @@ class TestRegister(unittest.TestCase):
             out = subprocess.run(["bash", "-c", script, "test", given], capture_output=True, text=True, check=True).stdout
             self.assertEqual(out.strip(), wanted)
 
+    @unittest.skipUnless(REGISTER.exists(), "the test register is in the private htpc-notes repo beside this checkout")
     def test_every_part_has_a_coverage_matrix_row(self):
         import suite_core
 
-        register = (HERE.parent.parent / "TESTING.md").read_text(encoding="utf-8")
+        register = REGISTER.read_text(encoding="utf-8")
         rows = "\n".join(
             line.split("|")[1] for line in self.section(register, "Coverage matrix").splitlines() if line.startswith("| ") and line.count("|") > 2
         )
@@ -2571,8 +2576,9 @@ class TestRegister(unittest.TestCase):
         self.assertEqual(missing, [], "add a coverage matrix row for each new part to TESTING.md")
 
     # Failed runs need a bug, and every bug a run names must be listed under Bugs
+    @unittest.skipUnless(REGISTER.exists(), "the test register is in the private htpc-notes repo beside this checkout")
     def test_failed_runs_name_a_listed_bug(self):
-        register = (HERE.parent.parent / "TESTING.md").read_text(encoding="utf-8")
+        register = REGISTER.read_text(encoding="utf-8")
         listed = set(re.findall(r"^\| `(BUG-\d+)` \|", self.section(register, "Bugs"), re.M))
         runs = [line for line in register.splitlines() if re.match(r"^\| [^|]+ \| `[A-Z0-9]+-\d+` \|", line)]
         self.assertTrue(runs, "no run rows found, so the runs table layout changed")

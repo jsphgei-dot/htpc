@@ -124,7 +124,7 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 
 One folder per platform, plus what both share.
 
-* `linux/`: copies of every hand made config on the Bazzite machine, with an [index](linux/README.md) of where each installs. `linux/install.sh` installs the HTPC Suite tray app and can install or remove every part from the command line, all opt in (`--list`, `--enable`, `--disable`, `--all`, `--uninstall`). `linux/inventory.sh` regenerates [`linux/inventory-snapshot.md`](linux/inventory-snapshot.md) from the live system (names and versions only, nothing identifying). Run it after changing the setup and commit the result.
+* `linux/`: copies of every hand made config on the Bazzite machine, with an [index](linux/README.md) of where each installs. `linux/install.sh` installs the HTPC Suite tray app and can install or remove every part from the command line, all opt in (`--list`, `--enable`, `--disable`, `--all`, `--uninstall`). `linux/inventory.sh` writes a snapshot of the live system (names and versions only, nothing identifying) for checking the docs against what's installed.
 * `windows/`: `windows/install.ps1`, the same suite for Windows with the same options, plus the Windows L3 + R3 helper (source, build script, tests) and the controller wake script. See [Windows](docs/windows.md).
 * `shared/`: files that work on both, like the suite itself (`shared/suite/`: the tray app, the part definitions, the ROM link builder, the Steam shortcut manager and their editable rules), Steam Input layouts, an AntiMicroX profile, and the HeliBoard D-pad layout for the phone.
 * `docs/`: the stack, with Linux and Windows differences called out.

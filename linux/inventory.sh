@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Writes a snapshot of this laptop's couch stack to inventory-snapshot.md (next to this script), so the docs
-# can be checked against what's actually installed. Records names and versions
-# only: no IP or MAC addresses, serial numbers, Wi-Fi names or Steam account IDs.
+# Writes a snapshot of this laptop's couch stack into the private htpc-notes repo beside this checkout, so the docs can be checked
+# against what's installed. Records names and versions only, with no addresses, serial numbers, Wi-Fi names or Steam IDs
 set -u
 HERE=$(dirname "$(readlink -f "$0")")
-OUT="$HERE/inventory-snapshot.md"
-mkdir -p "$(dirname "$OUT")"
+OUT="$HERE/../../htpc-notes/inventory-snapshot.md"
+[ -d "$(dirname "$OUT")/.git" ] || { echo "inventory.sh: clone htpc-notes beside this checkout first" >&2; exit 1; }
 
 section() { printf '\n## %s\n\n```\n' "$1"; }
 end() { printf '```\n'; }

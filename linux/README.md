@@ -73,7 +73,7 @@ Every change in the window runs the same `htpc-suite --enable` or `--disable` co
 | [`../shared/steam-controller-layouts/`](../shared/steam-controller-layouts/)`<shortcut>/*.vdf` | `~/.local/share/Steam/steamapps/common/Steam Controller Configs/<account>/config/<shortcut>/` | Steam Input layouts for non Steam shortcuts, which Steam Cloud doesn't back up |
 | [`../shared/antimicrox/xbox.gamecontroller.amgp`](../shared/antimicrox/) | `~/Documents/` | An older AntiMicroX profile, not used by anything now. Kept for reference |
 | `emudeck/settings.sh` | `~/.config/EmuDeck/` | EmuDeck's choices (paths, emulators, options), for reference. Not installed. Fill the RetroAchievements fields back in after restoring |
-| `inventory.sh` | (run from the repo) | Regenerates [`inventory-snapshot.md`](inventory-snapshot.md) from the live system: names and versions only, nothing identifying |
+| `inventory.sh` | (run from the repo) | Writes a snapshot of the live system into the maintainer's private notes repo: names and versions only, nothing identifying |
 
 ## Kernel arguments
 

@@ -1,6 +1,6 @@
 # Apps
 
-Everything here is added to Steam as a non Steam game, so it shows up in Big Picture and launches with the controller. The live list is in [`linux/inventory-snapshot.md`](../linux/inventory-snapshot.md).
+Everything here is added to Steam as a non Steam game, so it shows up in Big Picture and launches with the controller.
 
 ## Video
 

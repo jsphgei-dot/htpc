@@ -4,6 +4,7 @@
 # tag that a release signer (not the CI key) signed on nightly, which says the release checklist's live tests passed.
 # A bug is a GitHub issue labeled bug opened since the candidate, or a BUG row in nightly's TESTING.md that the
 # candidate's TESTING.md doesn't have and whose Holds back column names the candidate's version (a row without one counts).
+# Without a TESTING.md in the repo only issues count.
 # When it's clear, this dates the changelog in a commit on top of the candidate, tags it vX.Y.Z signed with the CI
 # key, moves stable there and merges stable into nightly.
 #   tools/promote_candidate.py [--dry-run]
@@ -75,8 +76,8 @@ def holding_back(text, version):
 
 
 def new_testing_bugs(tag, version):
-    then = bug_ids(git("show", f"{tag}^{{commit}}:TESTING.md").stdout)
-    now = holding_back(git("show", "origin/nightly:TESTING.md").stdout, version)
+    then = bug_ids(git("show", f"{tag}^{{commit}}:TESTING.md", check=False).stdout)
+    now = holding_back(git("show", "origin/nightly:TESTING.md", check=False).stdout, version)
     return sorted(now - then, key=lambda b: int(b.split("-")[1]))
 
 
