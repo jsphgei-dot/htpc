@@ -40,6 +40,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 - L3 + R3 closes the game even after the Windows key opens Plasma's menu.
 - On Linux PCs with AMD graphics, Pokémon Omega Ruby no longer shows flickering black patches on its characters and Pokémon.
 - Deleting or renaming a game no longer turns off Steam game shortcuts.
+- Games that were waiting for Steam to close get their images when a suite update adds them. Before, they showed up in Steam without any.
 - The taskbar no longer covers the DS, 3DS or GamePad bottom screen.
 - Tapping the phone's bottom screen no longer makes the start menu and taskbar open there.
 - On Linux, the phone's WiFi network no longer takes over the PC's own WiFi connection at startup. Restart the PC once after the update.

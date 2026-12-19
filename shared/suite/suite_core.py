@@ -4159,7 +4159,7 @@ def repoint_steam():
                 start_repoint_later()
                 print("The Steam shortcuts update once this window closes")
                 return []
-            steam_games.apply(str(steam_games.MANIFEST), art=False)
+            steam_games.apply(str(steam_games.MANIFEST), art=bool(steam_games.pending()))
     except (RuntimeError, OSError, ValueError) as e:
         return [f"{c.name}: {e}"]
     return []

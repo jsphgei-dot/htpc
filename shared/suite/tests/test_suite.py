@@ -2824,6 +2824,7 @@ class WindowsComponents(unittest.TestCase):
             mock.patch.object(core, "existing_change", return_value=False),
             mock.patch.object(core, "is_enabled", return_value=True),
             mock.patch.object(steam_games, "stale", return_value=["Melee"]),
+            mock.patch.object(steam_games, "pending", return_value=[]),
             mock.patch.object(steam_games, "apply") as apply,
         ):
             self.assertEqual(core.update(), [])
@@ -2870,12 +2871,26 @@ class WindowsComponents(unittest.TestCase):
             mock.patch.object(core, "is_enabled", return_value=True),
             mock.patch.object(steam_games, "stale", return_value=[]),
             mock.patch.object(steam_games, "new_apps", return_value=["Update HTPC Suite"]),
+            mock.patch.object(steam_games, "pending", return_value=[]),
             mock.patch.object(steam_games, "apply") as apply,
             contextlib.redirect_stdout(out),
         ):
             self.assertEqual(core.repoint_steam(), [])
         apply.assert_called_once_with(str(steam_games.MANIFEST), art=False)
         self.assertIn("Adding Update HTPC Suite to Steam", out.getvalue())
+
+    # On 19 December 2026 an update wrote four games that waited for Steam to close, and they got no art
+    def test_an_update_gets_the_art_of_waiting_games(self):
+        core = self.load_as("win32")
+        with (
+            mock.patch.object(core, "is_enabled", return_value=True),
+            mock.patch.object(steam_games, "stale", return_value=["Melee"]),
+            mock.patch.object(steam_games, "pending", return_value=["Miitopia"]),
+            mock.patch.object(steam_games, "apply") as apply,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(core.repoint_steam(), [])
+        apply.assert_called_once_with(str(steam_games.MANIFEST), art=True)
 
     # On 20 November 2026 an update from the Update HTPC Suite shortcut refused to write shortcuts because the shortcut
     # itself counted as the open game (BUG-31)
