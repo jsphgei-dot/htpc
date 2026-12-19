@@ -1122,11 +1122,11 @@ def is_applied():
     record = read_json(RECORD).get("shortcuts", {})
     if not any(record.values()):
         return False
+    missing = set()
     for account in accounts():
-        mine = record.get(account.name)
-        if mine and not set(map(int, mine)) <= set(by_appid(read_shortcuts(account)[1])):
-            return False
-    return True
+        missing |= set(map(int, record.get(account.name) or {})) - set(by_appid(read_shortcuts(account)[1]))
+    # A game whose file is gone can't get its shortcut back, so its missing one doesn't count
+    return not (missing and missing & set(wanted(load_manifest())))
 
 
 def template_regex(template, values):

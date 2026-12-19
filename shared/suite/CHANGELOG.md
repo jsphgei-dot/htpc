@@ -33,6 +33,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 - Select + X on a controller swaps the DS screens in melonDS every time. Before, melonDS listened for a different key than the Steam layout sends.
 - L3 + R3 closes the game even after the Windows key opens Plasma's menu.
 - On Linux PCs with AMD graphics, Pokémon Omega Ruby no longer shows flickering black patches on its characters and Pokémon.
+- Deleting or renaming a game no longer turns off Steam game shortcuts.
 - The taskbar no longer covers the DS, 3DS or GamePad bottom screen.
 - Tapping the phone's bottom screen no longer makes the start menu and taskbar open there.
 - On Linux, the phone's WiFi network no longer takes over the PC's own WiFi connection at startup. Restart the PC once after the update.

@@ -2081,6 +2081,20 @@ class SteamGames(unittest.TestCase):
         self.assertEqual(vdf.unsigned(shortcuts["1"]["appid"]), mine_too)
         self.assertEqual(list(record["shortcuts"]["111"]), [str(new)])
 
+    def test_a_deleted_game_missing_from_steam_leaves_the_shortcuts_on(self):
+        account = Path("userdata/111")
+        record = {"shortcuts": {"111": {"7": {"how": "added"}, "8": {"how": "added"}}}}
+        for in_steam, with_files, on in (([7], [7], True), ([7], [7, 8], False), ([7, 8], [7], True)):
+            entries = {str(slot): {"appid": appid} for slot, appid in enumerate(in_steam)}
+            with (
+                mock.patch.object(steam_games, "read_json", return_value=record),
+                mock.patch.object(steam_games, "accounts", return_value=[account]),
+                mock.patch.object(steam_games, "read_shortcuts", return_value=(None, entries)),
+                mock.patch.object(steam_games, "load_manifest"),
+                mock.patch.object(steam_games, "wanted", return_value=dict.fromkeys(with_files, {})),
+            ):
+                self.assertEqual(steam_games.is_applied(), on)
+
     def test_a_steam_account_new_here_gets_the_shortcuts_groups_and_art_of_the_first(self):
         import json
 
