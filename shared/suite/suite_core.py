@@ -4254,7 +4254,7 @@ def update_skipped(repo, ref):
 
 
 def commits_behind(src):
-    git(src["repo"], "fetch", "--quiet")
+    git(src["repo"], "fetch", "--quiet", "--tags", "--force")
     if update_skipped(src["repo"], "@{u}"):
         return 0
     return int(git(src["repo"], "rev-list", "--count", "HEAD", "@{u}", f"^{src['commit']}").stdout.strip() or 0)
@@ -4294,7 +4294,7 @@ def suite_behind():
     want = channel_move(src["repo"])
     if not want:
         return commits_behind(src)
-    git(src["repo"], "fetch", "--quiet", "--tags")
+    git(src["repo"], "fetch", "--quiet", "--tags", "--force")
     target = f"refs/remotes/origin/{want}"
     if not git(src["repo"], "for-each-ref", "--format=%(objectname)", target).stdout.strip():
         return 0
@@ -4409,18 +4409,15 @@ def start_guarded(before, command):
         subprocess.Popen(guard, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-# Fast forwards main or moves its local commits to a pushed wip branch and resets main to its upstream
+# Fast forwards main or moves its local commits to a wip branch and resets main to its upstream
+# The branch is never pushed since the repo is public
 def fast_forward(repo):
     if git(repo, "rev-list", "--count", "@{u}..HEAD").stdout.strip() == "0":
         git(repo, "merge", "--ff-only", "--quiet", "@{u}")
         return
     branch = time.strftime("wip/auto-%Y%m%d-%H%M%S")
     git(repo, "branch", branch)
-    try:
-        git(repo, "push", "--quiet", "origin", branch)
-        print(f"Saved the local commits in {repo} to {branch} and pushed it")
-    except SuiteError as e:
-        print(f"Saved the local commits in {repo} to {branch}, but couldn't push it ({e})")
+    print(f"Saved the local commits in {repo} to its branch {branch}")
     git(repo, "reset", "--hard", "--quiet", "@{u}")
 
 

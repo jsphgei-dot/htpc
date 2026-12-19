@@ -2990,7 +2990,7 @@ class WindowsComponents(unittest.TestCase):
 
         with mock.patch.object(core, "SOURCE", tmp / "source.json"), mock.patch.object(core, "git", side_effect=git):
             self.assertEqual(core.suite_behind(), 3)
-        self.assertEqual(calls[-2:], [("fetch", "--quiet"), ("rev-list", "--count", "HEAD", "@{u}", "^abc")])
+        self.assertEqual(calls[-2:], [("fetch", "--quiet", "--tags", "--force"), ("rev-list", "--count", "HEAD", "@{u}", "^abc")])
 
     def test_suite_without_a_recorded_checkout_says_so(self):
         core = self.load_as("win32")
@@ -4798,7 +4798,7 @@ class Updates(unittest.TestCase):
         self.assertTrue(popen.call_args.args[0][1].endswith("update_guard.py"))
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
-    def test_local_commits_move_to_a_pushed_branch_before_main_follows_upstream(self):
+    def test_local_commits_move_to_a_branch_on_this_pc_before_main_follows_upstream(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
 
@@ -4825,7 +4825,7 @@ class Updates(unittest.TestCase):
         self.assertEqual(sh(tmp / "mine", "rev-parse", "HEAD"), sh(tmp / "mine", "rev-parse", "origin/main"))
         branch = sh(tmp / "mine", "branch", "--list", "wip/auto-*", "--format=%(refname:short)")
         self.assertEqual(sh(tmp / "mine", "rev-parse", branch), local)
-        self.assertEqual(sh(tmp / "origin.git", "rev-parse", branch), local)
+        self.assertEqual(sh(tmp / "origin.git", "branch", "--list", "wip/*"), "")
 
     def channel_repos(self):
         core = self.core
@@ -4854,6 +4854,22 @@ class Updates(unittest.TestCase):
         ):
             core.set_update_channel(channel)
             return core.suite_behind()
+
+    # On 19 December 2026 the repo's history was rewritten, so every PC's checkout shares no commit with it
+    def test_a_rewritten_history_is_followed_with_its_tags(self):
+        core = self.core
+        tmp, sh = self.channel_repos()
+        sh(tmp / "pc", "tag", "v0.1.0")
+        sh(tmp / "dev", "switch", "--quiet", "--orphan", "rewritten")
+        sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "release again")
+        sh(tmp / "dev", "tag", "v0.1.0")
+        sh(tmp / "dev", "push", "--quiet", "--force", "origin", "rewritten:nightly", "rewritten:stable", "v0.1.0")
+        for channel in ("nightly", "stable"):
+            self.behind_on(tmp, sh, channel)
+            self.assertEqual(sh(tmp / "pc", "rev-parse", "v0.1.0"), sh(tmp / "dev", "rev-parse", "rewritten"))
+        core.fast_forward(str(tmp / "pc"))
+        self.assertEqual(sh(tmp / "pc", "rev-parse", "HEAD"), sh(tmp / "dev", "rev-parse", "rewritten"))
+        self.assertEqual(self.behind_on(tmp, sh, "nightly"), 0)
 
     def test_stable_is_the_default_channel(self):
         core = self.core
