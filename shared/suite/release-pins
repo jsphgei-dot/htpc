@@ -1,4 +1,4 @@
 # The patched programs this suite version installs, as a name and its release tag. Each is installed only when the key
 # in linux/suite/htpc-suite-helper signed it. tools/refresh_pins.py moves them to the newest releases
-azahar 2127.1.1-htpc3
+azahar 2127.1.1-htpc4
 sunshine 2026.914.233613-htpc5
