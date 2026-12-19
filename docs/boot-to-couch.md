@@ -50,7 +50,7 @@ The **Set power state** part (System group) sets the PC's power state by what it
 | Menu | Used |
 |---|---|
 | While gaming | While a game HTPC Suite added to Steam runs, or Minecraft. Tick **Include Steam games** to count games from the Steam store and shortcuts you made yourself too. Without the tick they count as idle |
-| While watching | While the YouTube TV kiosk or Switchfin runs |
+| While watching | While Switchfin or another app marked media runs |
 | While idle | Whenever neither runs, such as in the Steam menus |
 | All the time | Tick it to hold its own menu's state whatever runs. The other three menus are then greyed out |
 

@@ -95,12 +95,6 @@ def remote_play_stays_off():
     need(not core.RemotePlayOff.outdated([core.BY_KEY["remote-play-off"]]), "an account has Remote Play turned back on")
 
 
-@check("INS-09", "youtube-tv-kiosk")
-def kiosk_has_brave_and_antimicrox():
-    missing = core.missing_needs(core.BY_KEY["youtube-tv-kiosk"])
-    need(not missing, f"missing {', '.join(missing)}")
-
-
 @check("PHN-01", "phone-screen")
 def sunshine_is_installed():
     need(core.SUNSHINE_APP.exists(), f"{core.SUNSHINE_APP} is missing")
@@ -183,16 +177,6 @@ if not core.WINDOWS:
     @check("SCR-01", "screen-on")
     def screen_stays_on():
         need(core.is_enabled(core.BY_KEY["screen-on"]), "KDE dims or turns off the screen when idle")
-
-    @check("KSK-05", "youtube-tv-kiosk")
-    def kiosk_logged_no_errors_today():
-        import steam_input_check
-
-        path = steam_input_check.KIOSK_ERRORS
-        if not path.exists() or time.time() - path.stat().st_mtime > 86400:
-            return "no errors today"
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        raise AssertionError(f"{len(lines)} kiosk errors logged, last: {lines[-1][:160]}")
 
     @check("DKP-01", "decky-panel")
     def decky_panel_installed():
@@ -295,3 +279,7 @@ else:
     def test_pad_driver_ready():
         need("RUNNING" in run(["sc", "query", "ViGEmBus"]).stdout, "the ViGEmBus service isn't running")
         import vgamepad  # noqa: F401
+
+
+for add_on in core.add_ons.ADD_ONS:
+    add_on.probes(check, need)

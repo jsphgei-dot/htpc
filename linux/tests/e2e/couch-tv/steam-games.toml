@@ -1,0 +1,5 @@
+[[app]]
+title = "Couch TV"
+kind = "media"
+appid = 2147483999
+linux = { exe = '"{home}/.local/bin/couch-tv.sh"' }

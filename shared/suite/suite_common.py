@@ -20,24 +20,6 @@ CONFIG = HOME / ".config/htpc-suite"
 # has, which updates never touch. Keeping both inside the suite's folder is what lets it come out without a trace
 PROGRAMS = SHARE / "programs"
 PROGRAM_DATA = SHARE / "program-data"
-# The Windows YouTube TV kiosk, its data in the suite's folder, and where older suites and the kiosk itself kept them
-KIOSK_DIR = PROGRAMS / "youtube-tv-kiosk"
-KIOSK_DATA = PROGRAM_DATA / "youtube-tv-kiosk"
-KIOSK_OLD_DIR = LOCALAPPDATA / "Programs/youtube-tv-kiosk"
-KIOSK_OLD_DATA = LOCALAPPDATA / "YouTubeTVKiosk"
-
-
-# The launch option that keeps the kiosk's data in the suite's folder. Only once the kiosk takes -DataRoot (kiosk v1.10
-# and later), since an older one stops at an option it doesn't know, and only once the data has moved there, since
-# the kiosk would otherwise start with an empty profile and lose the YouTube login
-def kiosk_data_option():
-    try:
-        takes_it = "$DataRoot" in (KIOSK_DIR / "youtube-tv-kiosk.ps1").read_text(encoding="utf-8-sig")
-    except OSError:
-        return ""
-    return f'-DataRoot "{KIOSK_DATA}" ' if takes_it and (KIOSK_DATA.exists() or not KIOSK_OLD_DATA.exists()) else ""
-
-
 # The tray app has no console, so without this every console program it starts opens a window of its own
 NO_WINDOW: dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 

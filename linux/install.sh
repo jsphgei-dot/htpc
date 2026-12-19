@@ -18,11 +18,9 @@ SYSTEM_UNITS=(usb-wake.service htpc-phone-hotspot.service)
 SWITCHABLE_UNITS=(usb-wake.service)
 UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer htpc-stream.service)
-SUITE_PY=(htpc_suite.py bezels.py power_saving.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py steam_update.py settings_tv.py phone_hotspot.py)
+SUITE_PY=(htpc_suite.py add_ons.py bezels.py power_saving.py suite_common.py suite_core.py suite_gui.py rom_links.py steam_games.py vdf.py text_vdf.py save_sync.py rom_stream.py mfusepy.py ps2_cards.py settings_merge.py rom_keep.py steam_input_check.py restart.py update_guard.py steam_update.py settings_tv.py phone_hotspot.py)
 declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [htpc-steam-games]=steam_games.py [htpc-save-sync]=save_sync.py [htpc-rom-stream]=rom_stream.py [htpc-suite-update]=steam_update.py [htpc-settings]=settings_tv.py)
 BACKUP=.htpc-suite.bak
-KIOSK_REPO=jsphgei-dot/youtube-tv-kiosk
-KIOSK_URL=https://github.com/$KIOSK_REPO/releases/latest/download/youtube-tv-kiosk-linux.zip
 # The distrobox an older suite made for the phone bottom screen over VNC, removed on uninstall
 VNC_BOX=vnc-box
 # Flathub Azahar with the suite patches, built and released from its own private repo
@@ -57,9 +55,6 @@ Usage: $0 [options]
                     parts in ~/.config/htpc-suite/provision.toml, with the
                     details there and in credentials.toml
                     distrobox and VNC password it needs
-  --kiosk DIR       take the YouTube TV kiosk from this checkout instead of
-                    ../youtube-tv-kiosk or the latest GitHub release
-  --kiosk-zip FILE  use a downloaded youtube-tv-kiosk-linux.zip release
   --switchfin       same as --enable switchfin
   --kargs           also add the kernel arguments from linux/README.md
   --confirmed       allow parts to change programs and files that were on
@@ -289,53 +284,6 @@ stage() {
     render "$src" > "$FILES/$key/$name"
 }
 
-release_dir=""
-release=""
-gh_ready() { command -v gh >/dev/null && gh auth status >/dev/null 2>&1; }
-
-# Finds the kiosk release from --kiosk-zip or gh for the private repo or a public download
-fetch_kiosk_release() {
-    [ -n "$release" ] && return 0
-    [ -n "$release_dir" ] && return 1
-    release_dir=$(mktemp -d)
-    local zip=$release_dir/kiosk.zip
-    if [ -n "$kiosk_zip" ]; then
-        cp "$kiosk_zip" "$zip"
-    elif gh_ready; then
-        say "Downloading the latest YouTube TV kiosk release with gh"
-        kiosk_tag=$(gh api "repos/$KIOSK_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
-        if [ -n "$kiosk_tag" ]; then
-            gh release download "$kiosk_tag" --repo "$KIOSK_REPO" --pattern "$(basename "$KIOSK_URL")" --output "$zip" >/dev/null 2>&1 || true
-        fi
-    else
-        say "Downloading the latest YouTube TV kiosk release"
-        curl -fsSL --proto '=https' "$KIOSK_URL" -o "$zip" 2>/dev/null || true
-    fi
-    if [ -z "$kiosk_zip" ] && [ -s "$zip" ] && ! release_file_ok "$KIOSK_REPO" "${kiosk_tag:-latest}" "$(basename "$KIOSK_URL")" "$zip"; then
-        warn "the YouTube TV kiosk download didn't match its release, so it wasn't used"
-        rm -f "$zip"
-    fi
-    if [ -s "$zip" ] && unzip -q "$zip" -d "$release_dir" && [ -d "$release_dir/youtube-tv-kiosk-linux" ]; then
-        release=$release_dir/youtube-tv-kiosk-linux
-        return 0
-    fi
-    warn "could not get the YouTube TV kiosk release (sign in with gh auth login or pass --kiosk-zip FILE)"
-    return 1
-}
-
-# GitHub records a SHA-256 for each release file when it's uploaded, which a download has to match
-release_file_ok() {
-    local path=latest want
-    [ "$2" = latest ] || path=tags/$2
-    if gh_ready; then
-        want=$(gh api "repos/$1/releases/$path" --jq ".assets[] | select(.name == \"$3\") | .digest" 2>/dev/null || true)
-    else
-        want=$(curl -fsSL --proto '=https' "https://api.github.com/repos/$1/releases/$path" 2>/dev/null |
-            python3 -c 'import json, sys; print(next((a.get("digest") or "" for a in json.load(sys.stdin)["assets"] if a["name"] == sys.argv[1]), ""))' "$3" 2>/dev/null || true)
-    fi
-    [ -n "$want" ] && [ "$want" = "sha256:$(sha256sum < "$4" | cut -c1-64)" ]
-}
-
 # From the tray this goes through the elevator, so it shares the one password prompt with every other system step
 helper() {
     if [ "$from_tray" = 1 ]; then
@@ -374,48 +322,26 @@ install_azahar_release() {
     rm -rf "$dir"
 }
 
-stage_kiosk() {
-    local src=${kiosk_dir:-$here/../../youtube-tv-kiosk}
-    local dest=$FILES/youtube-tv-kiosk
-    rm -rf "$dest.new"
-    mkdir -p "$dest.new"
-    local scripts js
-    local record=""
-    if [ -f "$src/linux/youtube-tv-kiosk.sh" ]; then
-        say "Using the YouTube TV kiosk from $(cd "$src" && pwd)"
-        scripts=$src/linux js=$src/shared/inject.js
-        record=$(source_record "$src")
-    elif [ -n "$kiosk_dir" ]; then
-        die "no YouTube TV kiosk checkout at $kiosk_dir"
-    elif fetch_kiosk_release; then
-        scripts=$release js=$release/inject.js
-        if [ -n "$kiosk_tag" ]; then record=$(printf '{"release": "%s"}' "$kiosk_tag"); fi
-    else
-        warn "keeping the YouTube TV kiosk files from the last install, if any"
-        rm -rf "$dest.new"
-        return
-    fi
-    cp "$scripts/youtube-tv-kiosk.sh" "$scripts/youtube-tv.gamecontroller.amgp" "$js" "$dest.new/"
-    render "$here/youtube-tv-kiosk.desktop" > "$dest.new/youtube-tv-kiosk.desktop"
-    # Copies the extension files that this kiosk version ships and skips any it lacks
-    local f
-    for f in sponsorblock-bridge.js sponsorblock-background.js client-hints.js client-hints-rules.json; do
-        if [ -f "$(dirname "$js")/$f" ]; then cp "$(dirname "$js")/$f" "$dest.new/"; fi
+# Lets each add-on in the suite's add-ons folder bring in its files, and adds its Steam shortcuts to the suite's list
+# Its stage.sh can use the functions here, such as render, say, warn and source_record
+stage_add_ons() {
+    local dir name
+    # A part that became an add-on arrives as one on a PC that still has its files, and updates itself from then on
+    for dir in "$shared"/moved-add-ons/*/; do
+        name=$(basename "$dir")
+        if [ -d "$FILES/$name" ] && [ ! -e "$SHARE/add-ons/$name" ]; then
+            mkdir -p "$SHARE/add-ons"
+            rm -rf "$SHARE/add-ons/.$name.new"
+            cp -r "$dir" "$SHARE/add-ons/.$name.new" && mv "$SHARE/add-ons/.$name.new" "$SHARE/add-ons/$name"
+        fi
     done
-    if [ -f "$scripts/youtube-tv-adlog" ]; then cp "$scripts/youtube-tv-adlog" "$dest.new/"; fi
-    if [ -f "$src/ublock-origin/manifest.json" ]; then
-        cp -r "$src/ublock-origin" "$dest.new/"
-    elif [ -f "$dest/ublock-origin/manifest.json" ]; then
-        mv "$dest/ublock-origin" "$dest.new/"
-    elif fetch_kiosk_release; then
-        cp -r "$release/ublock-origin" "$dest.new/"
-    else
-        warn "the kiosk will run without uBlock Origin"
-    fi
-    rm -rf "$dest"
-    mv "$dest.new" "$dest"
-    # The tray app checks this source for kiosk updates, and a zip of unknown version is never checked
-    if [ -n "$record" ]; then echo "$record" > "$SHARE/kiosk-source.json"; else rm -f "$SHARE/kiosk-source.json"; fi
+    for dir in "$SHARE"/add-ons/*/; do
+        [ -f "$dir/stage.sh" ] || continue
+        (. "$dir/stage.sh") || warn "couldn't update the add-on $(basename "$dir"), so its files from the last install stay"
+        if [ -f "$dir/steam-games.toml" ]; then
+            { echo; cat "$dir/steam-games.toml"; } >> "$FILES/config/steam-games.toml"
+        fi
+    done
 }
 
 # Prints the git checkout holding DIR and its commit as JSON, or nothing when DIR is not in one
@@ -437,14 +363,13 @@ stage_all() {
     stage motion "$here/systemd-user/htpc-motion.service"
     stage config "$shared/suite/rom-links.toml"
     stage config "$shared/suite/steam-games.toml"
-    # Only the Nintendo pad layout every game gets, since the other shipped layouts were made on Windows and the kiosk here gets its controls from AntiMicroX
+    # Only the Nintendo pad layout every game gets, since the other shipped layouts were made on Windows
     rm -rf "$FILES/steam-layouts"
     mkdir -p "$FILES/steam-layouts"
     cp -r "$shared/steam-controller-layouts/nintendo-pad" "$FILES/steam-layouts/"
     rm -rf "$FILES/steam-art"
     cp -r "$shared/steam-art" "$FILES/steam-art"
-    stage_kiosk
-    if [ -n "$release_dir" ]; then rm -rf "$release_dir"; fi
+    stage_add_ons
 }
 
 # Each user unit file the suite places, with its checksum
@@ -760,9 +685,6 @@ enable=""
 disable=""
 rom_share=""
 sgdb_key=""
-kiosk_dir=""
-kiosk_zip=""
-kiosk_tag=""
 from_tray=0
 first=0
 confirmed=()
@@ -779,8 +701,6 @@ while [ $# -gt 0 ]; do
         --disable) [ $# -ge 2 ] || die "--disable needs part names"; disable=$(add "$disable" "$2"); shift ;;
         --rom-share) [ $# -ge 2 ] || die "--rom-share needs //SERVER/SHARE"; rom_share=$2; shift ;;
         --sgdb-key) [ $# -ge 2 ] || die "--sgdb-key needs a key"; sgdb_key=$2; shift ;;
-        --kiosk) [ $# -ge 2 ] || die "--kiosk needs a folder"; kiosk_dir=$2; shift ;;
-        --kiosk-zip) [ $# -ge 2 ] || die "--kiosk-zip needs a file"; kiosk_zip=$(realpath "$2"); shift ;;
         --from-tray) from_tray=1 ;;
         --system-files) mode=system ;;
         -h|--help) usage; exit 0 ;;

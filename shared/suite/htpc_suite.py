@@ -54,15 +54,11 @@ def cli_check():
         )
     except core.SuiteError as e:
         print(f"Couldn't check for HTPC Suite updates: {e}")
-    try:
-        kiosk = core.kiosk_behind()
-        print(
-            f"The YouTube TV kiosk has an update ({kiosk}). To install it, run htpc-suite --update-suite"
-            if kiosk
-            else "The YouTube TV kiosk is up to date"
-        )
-    except core.SuiteError as e:
-        print(f"Couldn't check for YouTube TV kiosk updates: {e}")
+    newer, problems = core.add_ons_behind()
+    for name in newer.values():
+        print(f"{name} has an update. To install it, run htpc-suite --update-suite")
+    for problem in problems:
+        print(problem)
     return 0
 
 
@@ -78,7 +74,7 @@ def cli_update(keys, confirmed):
     return 1 if problems or unknown else 0
 
 
-# What the tray's one click update runs: the parts first, then the suite and kiosk, whose installer restarts the tray
+# What the tray's one click update runs: the parts first, then the suite, whose installer restarts the tray
 def cli_update_all(confirmed):
     problems = core.update(confirmed=confirmed)
     for p in problems:
@@ -179,9 +175,9 @@ def main():
     )
     parser.add_argument("--check", action="store_true", help="list parts with updates and check whether HTPC Suite itself has updates")
     parser.add_argument(
-        "--update-suite", action="store_true", help="pull the newest HTPC Suite and YouTube TV kiosk into their checkouts and install them"
+        "--update-suite", action="store_true", help="pull the newest HTPC Suite and its add-ons into their checkouts and install them"
     )
-    parser.add_argument("--update-all", action="store_true", help="update the parts, then HTPC Suite and the YouTube TV kiosk")
+    parser.add_argument("--update-all", action="store_true", help="update the parts, then HTPC Suite and its add-ons")
     parser.add_argument(
         "--channel", nargs="?", const="", choices=["", *core.CHANNELS], help="show the update channel, or set it to stable or nightly"
     )

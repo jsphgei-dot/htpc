@@ -8,8 +8,7 @@ repo=$(cd "$here/../../.." && pwd)
 image=htpc-suite-e2e
 name=htpc-suite-e2e
 
-release=$(mktemp -d)
-trap 'podman rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$release"' EXIT
+trap 'podman rm -f "$name" >/dev/null 2>&1 || true' EXIT
 # DISTRO=mint runs the same checks on Linux Mint 22 instead of plain Fedora
 distro=${DISTRO:-fedora}
 containerfile=$here/Containerfile
@@ -17,13 +16,6 @@ containerfile=$here/Containerfile
 image=$image-$distro
 podman build -q -t "$image" -f "$containerfile" "$here" >/dev/null
 podman rm -f "$name" >/dev/null 2>&1 || true
-kiosk=${KIOSK_REPO:-$repo/../youtube-tv-kiosk}
-[ -f "$kiosk/linux/youtube-tv-kiosk.sh" ] || { echo "needs the youtube-tv-kiosk checkout at $kiosk" >&2; exit 1; }
-if [ -n "${KIOSK_ZIP:-}" ]; then
-    cp "$KIOSK_ZIP" "$release/youtube-tv-kiosk-linux.zip"
-else
-    gh release download --repo jsphgei-dot/youtube-tv-kiosk --pattern youtube-tv-kiosk-linux.zip --dir "$release"
-fi
 # The suite's pinned Python and pip's downloads are kept on the host between runs, since fetching PySide6 again each
 # time was most of a run. The folder is open to everyone because the container's tester maps to another host user
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/htpc-suite-e2e
@@ -41,9 +33,6 @@ copy_in() {
     podman exec "$name" chmod -R a+rX "$2"
 }
 copy_in "$repo" /src
-copy_in "$kiosk" /youtube-tv-kiosk
-podman cp "$release/youtube-tv-kiosk-linux.zip" "$name:/kiosk-release.zip"
-podman exec "$name" chmod a+r /kiosk-release.zip
 
 as_tester() {
     local uid

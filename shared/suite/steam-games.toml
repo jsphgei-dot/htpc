@@ -59,14 +59,6 @@ category = "Sony PlayStation 2"
 linux = { exe = '"{home}/.local/bin/htpc-emu"', options = 'net.pcsx2.PCSX2 -batch -fullscreen -nogui "{rom}"', flatpak = "net.pcsx2.PCSX2" }
 windows = { exe = '"{exe:pcsx2-qt.exe}"', options = '-batch -fullscreen -nogui "{rom}"' }
 
-[[app]]
-title = "youtube-tv-kiosk"
-kind = "media"
-appid = 2499359185
-linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/", options = "--flatpak-installation htpc-suite" }
-windows = { exe = '"{localappdata}/htpc-suite/programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '{kiosk_data}-BravePath "{exe?:brave.exe}" -AntiMicroX "{exe?:antimicrox.exe}"' }
-sgdb = 5329929
-
 # Every HTPC Suite setting and its updates from Big Picture with the controller, with art the suite ships
 [[app]]
 title = "HTPC Settings"

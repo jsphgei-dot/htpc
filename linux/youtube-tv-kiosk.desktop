@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=YouTube TV kiosk
-Comment=YouTube's TV page in kiosk mode Brave
-Exec=@HOME@/.local/bin/youtube-tv-kiosk.sh --flatpak-installation htpc-suite
-Icon=video-television
-Categories=AudioVideo;Video;

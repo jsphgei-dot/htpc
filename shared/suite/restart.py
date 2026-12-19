@@ -18,10 +18,11 @@ CLOSE_WAIT = 30
 # Steam needs a moment after a game ends before it starts that game again
 STEAM_SETTLE = 2
 SHELLS = ("bash", "sh")
-# A script there is one of the suite's launchers, like the kiosk, so starting it again starts the whole program
+# A script there is one of the suite's launchers, so starting it again starts the whole program
 LAUNCHERS = HOME / ".local/bin"
 # Windows programs that start the one an update changed, so they are what gets started again
-WINDOWS_LAUNCHERS = ("youtube-tv-kiosk.exe",)
+# An add-on adds its launcher here with the browser whose window closes it
+WINDOWS_LAUNCHERS = {}
 # The names Windows programs run under, by part key or winget id, since the package ids don't say
 WINDOWS_EXES = {
     "switchfin": ("switchfin.exe",),
@@ -31,10 +32,9 @@ WINDOWS_EXES = {
     "azahar": ("azahar.exe",),
     "pcsx2": ("pcsx2-qt.exe", "pcsx2.exe"),
     "cemu": ("cemu.exe",),
-    "Brave.Brave": ("brave.exe",),
-    "AntiMicroX.antimicrox": ("antimicrox.exe",),
 }
-NAMES = {"com.brave.Browser": "Brave", "Brave.Brave": "Brave", "io.github.antimicrox.antimicrox": "AntiMicroX", "AntiMicroX.antimicrox": "AntiMicroX"}
+# Names for programs parts need, by package id
+NAMES = {}
 
 
 # What an update changes: a flatpak app or a launcher script on Linux, or program names on Windows
@@ -81,12 +81,6 @@ def package_target(key, name, package, folder=""):
 
 def need_target(package, folder=""):
     return package_target(package, NAMES.get(package, package), package, folder)
-
-
-def kiosk_target():
-    if WINDOWS:
-        return Target("YouTube TV kiosk", exes=("youtube-tv-kiosk.exe",))
-    return Target("YouTube TV kiosk", script=str(LAUNCHERS / "youtube-tv-kiosk.sh"))
 
 
 def linux_table():
@@ -242,7 +236,7 @@ def linux_origin(name, table, start, app):
 
 def find_linux(target, table, instances):
     portal = {pid for pid, p in table.items() if p.name == "flatpak-portal"}
-    # Sandboxes a program opens for its own helpers, like Brave's, belong to the program and close with it
+    # Sandboxes a program opens for its own helpers, like a browser's, belong to the program and close with it
     instances = [(pid, app, own) for pid, app, own in instances if pid in table and table[pid].ppid not in portal]
     # Only the suite's own copy restarts after its update, never a copy the owner runs
     starts = [(pid, app) for pid, app, own in instances if own and app == target.flatpak] if target.flatpak else []
@@ -279,15 +273,16 @@ def windows_origin(name, table, start, appid):
     return Running(name, root.pid, [root.pid], command=root.command, cwd=ntpath.dirname(root.path) or None)
 
 
-# The kiosk's launcher has no window, so asking it to close does nothing (BUG-32). Brave is what has the window, and the
-# launcher ends by itself once Brave closes
+# Such a launcher has no window, so asking it to close does nothing (BUG-32). Its browser has the window, and the
+# launcher ends by itself once the browser closes
 def windows_close_list(table, r):
     if table[r.root].name not in WINDOWS_LAUNCHERS:
         return r.close
+    browser = WINDOWS_LAUNCHERS[table[r.root].name]
     browsers = [
         p.pid
         for p in table.values()
-        if p.name == "brave.exe" and table.get(p.ppid, Proc(0, 0, "")).name != "brave.exe" and any(a.pid == r.root for a in ancestors(table, p.pid))
+        if p.name == browser and table.get(p.ppid, Proc(0, 0, "")).name != browser and any(a.pid == r.root for a in ancestors(table, p.pid))
     ]
     return browsers or r.close
 
@@ -321,7 +316,7 @@ def alive(pid):
     return save_sync.pid_alive(pid)
 
 
-# Sends the program's visible windows the close message. taskkill without /F left the full screen kiosk's Brave open on
+# Sends the program's visible windows the close message. taskkill without /F left a full screen browser open on
 # 20 November 2026 (BUG-32). True when it had a window to close
 def close_windows(pid):
     import ctypes

@@ -29,12 +29,6 @@ RESULTS = SHARE / "steam-input.log"
 EVENTS = SHARE / "steam-input-events.jsonl"
 SESSION = SHARE / "play-session.json"
 L3R3_LOG = LOCALAPPDATA / "l3r3-quit" / "l3r3-quit.log"
-# The YouTube TV kiosk keeps its own error log and the tray shows each new error as a banner
-KIOSK_ERRORS = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "youtube-tv-kiosk" / "errors.jsonl"
-KIOSK_STEPS = [
-    "In the HTPC Suite tray app, press Update now or switch the YouTube TV kiosk off and on again.",
-    "Then start YouTube TV again.",
-]
 LOG_BYTES = 2_000_000
 
 DESKTOP = 413080
@@ -552,16 +546,16 @@ def read_events(pos, path=None):
     return events, pos + end
 
 
-# New kiosk errors as tray events with the suite's steps for fixing the kiosk
-def kiosk_events(pos):
-    errors, pos = read_events(pos, KIOSK_ERRORS)
+# New errors in an add-on's own log as tray events with its steps for fixing them
+def add_on_events(add_on, pos):
+    errors, pos = read_events(pos, add_on.error_log)
     return [
         {
             "time": e.get("time"),
             "session": None,
-            "title": e.get("title", "YouTube TV couldn't start"),
+            "title": e.get("title", add_on.error_title),
             "detail": e.get("detail", ""),
-            "steps": KIOSK_STEPS,
+            "steps": list(add_on.error_steps),
         }
         for e in errors
     ], pos

@@ -6,7 +6,6 @@ Everything here is added to Steam as a non Steam game, so it shows up in Big Pic
 
 | App | What it is | How it's wired |
 |---|---|---|
-| **YouTube TV kiosk** | `youtube.com/tv` in kiosk mode Brave, forced max quality, SponsorBlock, ad skipping | `~/.local/bin/youtube-tv-kiosk.sh`, a symlink into its own repo, [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk). Steam Input set to "Forced Off"; AntiMicroX handles the controller (see [Input](input.md)) |
 | **Switchfin** | Jellyfin client built for controllers | Flatpak `fun.dragonfly.switchfin` |
 | jellyfin-mpv-shim | Cast from Jellyfin to mpv on this machine | `~/.local/bin/jellyfin-mpv-shim` (not a Steam shortcut) |
 

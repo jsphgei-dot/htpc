@@ -11,7 +11,7 @@ import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPropertyAnimation, QRect, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPropertyAnimation, QRect, Qt, QTimer, QUrl  # noqa: E402
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QKeyEvent, QPainter, QPalette, QPen  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QAbstractButton,
@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (  # noqa: E402
     QAbstractSlider,
     QAbstractSpinBox,
     QApplication,
-    QBoxLayout,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -461,9 +460,6 @@ class Shell(QWidget):
             parts.findChild(QPushButton, "restart-services"),
         ]
         self.add_page("Status", status)
-        for row in parts.rows.values():
-            if getattr(row, "controls", None) is not None:
-                row.controls.setDirection(QBoxLayout.Direction.TopToBottom)
         for group in core.GROUPS:
             self.add_page(group, [parts.rows[c.key] for c in core.AVAILABLE if c.group == group])
         self.add_page("Updates", [updates, find, self.labeled("Update channel", parts.channel), parts.findChild(QPushButton, "whats-new")])
@@ -657,7 +653,10 @@ class Shell(QWidget):
         while parent is not None and not isinstance(parent, QScrollArea):
             parent = parent.parentWidget()
         if parent is not None:
-            parent.ensureWidgetVisible(new, 0, 160)
+            # Keeps clear space around the control even when it already fits, since a longer hint makes the page shorter
+            top = new.mapTo(parent.widget(), QPoint()).y()
+            for edge in (top + new.height(), top):
+                parent.ensureVisible(0, edge, 0, 160)
             parent.horizontalScrollBar().setValue(0)
         hint = new.toolTip() or (new.parentWidget().toolTip() if new.parentWidget() else "")
         self.help.setText(" ".join(hint.split()))

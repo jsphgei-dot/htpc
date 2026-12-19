@@ -1,6 +1,6 @@
 # htpc
 
-The software stack that turns a portable laptop into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch YouTube, Jellyfin, Minecraft or emulated games without touching a keyboard or mouse.
+The software stack that turns a portable laptop into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch Jellyfin, Minecraft or emulated games without touching a keyboard or mouse.
 
 It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE) and Linux Mint 22 (Cinnamon), and there's a [Windows version](docs/windows.md) of the stack.
 
@@ -20,7 +20,7 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 * `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
 * A git clone of this repo, so the tray app can tell when the suite has an update (the single file installer can't)
 * Automatic sign in works with the Plasma sign in screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 close closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
-* Only for the parts that use them: EmuDeck (its launchers, which save sync, the couch fixes, the phone bottom screen and the Steam game shortcuts build on) and Decky Loader (Panel in Steam), both under Programs in the suite, and `gh` logged in (YouTube TV kiosk release, since that repo is private). Switching on the YouTube TV kiosk installs Brave and AntiMicroX
+* Only for the parts that use them: EmuDeck (its launchers, which save sync, the couch fixes, the phone bottom screen and the Steam game shortcuts build on) and Decky Loader (Panel in Steam), both under Programs in the suite
 
 **Windows**
 * Windows 10 or 11 with winget and Windows PowerShell 5.1
@@ -41,8 +41,7 @@ How the reference laptop is set up. Not all of it comes from HTPC Suite. See [wh
  ┌──────────▼───────────────────────────────────────────────┐
  │ Steam Big Picture  (autostarts at login)                 │
  │   Steam Input  ·  Decky Loader (EmuDecky)                │
- │   Shortcuts: YouTube TV kiosk · Switchfin ·              │
- │              Prism Launcher (Minecraft) ·                │
+ │   Shortcuts: Switchfin · Prism Launcher (Minecraft) ·    │
  │              every game, with pinned titles and art      │
  ├──────────────────────────────────────────────────────────┤
  │ Emulators (Flatpak): RetroArch · Dolphin · melonDS ·     │
@@ -50,8 +49,7 @@ How the reference laptop is set up. Not all of it comes from HTPC Suite. See [wh
  │ Games: shared ROM folder from another PC, linked into    │
  │   ~/Emulation/roms                                       │
  ├──────────────────────────────────────────────────────────┤
- │ Helpers: AntiMicroX (kiosk input) · l3r3-quit ·          │
- │          phone bottom screen · usb-wake                  │
+ │ Helpers: l3r3-quit · phone bottom screen · usb-wake      │
  ├──────────────────────────────────────────────────────────┤
  │ KDE Plasma 6 on Wayland  (autologin)                     │
  ├──────────────────────────────────────────────────────────┤
@@ -68,7 +66,7 @@ How the reference laptop is set up. Not all of it comes from HTPC Suite. See [wh
 | [Roadmap](ROADMAP.md) | What's being worked on now, next and later, what each feature adds or replaces, and what shipped recently |
 | [Boot to couch](docs/boot-to-couch.md) | OS, autologin, Big Picture on startup, wake from suspend, displays, audio, updates |
 | [Apps](docs/apps.md) | Everything launchable from Big Picture, and how each is wired in |
-| [Input](docs/input.md) | Controllers, Steam Input vs AntiMicroX, the L3 + R3 close helper, phone as remote and as the DS bottom screen |
+| [Input](docs/input.md) | Controllers, Steam Input, the L3 + R3 close helper, phone as remote and as the DS bottom screen |
 | [Shared ROM folder](docs/shared-roms.md) | Mounting the games share and linking it into the EmuDeck roms folders |
 | [Steam game shortcuts](docs/steam-games.md) | Every game in Steam with pinned titles and art, and how to fix a wrong one |
 | [Remote access](docs/remote-access.md) | Managing the machine without sitting at it |
@@ -82,7 +80,6 @@ How the reference laptop is set up. Not all of it comes from HTPC Suite. See [wh
 | Repo | What it is |
 |---|---|
 | [`htpc`](https://github.com/jsphgei-dot/htpc) (this repo) | HTPC Suite (the tray app, its installer and every part), plus the docs and configs of the reference laptop |
-| [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk) | The YouTube TV kiosk for Linux and Windows. HTPC Suite installs it as its YouTube TV kiosk part |
 
 **Upstream projects, and which ones HTPC Suite ships:**
 
@@ -98,8 +95,6 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | [RetroArch](https://github.com/libretro/RetroArch), [Dolphin](https://github.com/dolphin-emu/dolphin), [melonDS](https://github.com/melonDS-emu/melonDS), [PCSX2](https://github.com/PCSX2/pcsx2), [Cemu](https://github.com/cemu-project/Cemu) | One part each | Linux (Flatpak), Windows (winget, Dolphin's beta release) |
 | [Azahar](https://github.com/azahar-emu/azahar) | Azahar | Linux (Flatpak, then a patched build), Windows (winget) |
 | [Switchfin](https://github.com/dragonflylee/switchfin) | Switchfin | Linux, Windows |
-| [Brave](https://github.com/brave/brave-browser), [AntiMicroX](https://github.com/AntiMicroX/antimicrox) | YouTube TV kiosk | Linux, Windows |
-| [uBlock Origin](https://github.com/gorhill/uBlock), [SponsorBlock](https://github.com/ajayyy/SponsorBlock) | YouTube TV kiosk (inside the kiosk browser) | Linux, Windows |
 | [evdevhook2](https://github.com/v1993/evdevhook2) | Motion controls | Linux |
 | [Sunshine](https://github.com/LizardByte/Sunshine) (our patched fork, [sunshine-htpc](https://github.com/jsphgei-dot/sunshine-htpc)), krfb's virtual screen | Phone bottom screen | Linux |
 | [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Virtual test controller | Windows |
@@ -114,7 +109,6 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | [Moonlight](https://moonlight-stream.org) on the phone | Phone bottom screen |
 | [Tailscale](https://github.com/tailscale/tailscale) | Optional. Reaching the shared ROM folder by device name from any network |
 | [SteamGridDB](https://www.steamgriddb.com) | Art for Steam game shortcuts. Needs your own API key |
-| [GitHub CLI](https://cli.github.com) (`gh`) | Downloading the private kiosk release and the patched Azahar build |
 
 *On the reference laptop only, not shipped by the suite:*
 
@@ -128,23 +122,21 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 
 ## Repo layout
 
-Same structure as the kiosk repo: one folder per platform, plus what both share.
+One folder per platform, plus what both share.
 
 * `linux/`: copies of every hand made config on the Bazzite machine, with an [index](linux/README.md) of where each installs. `linux/install.sh` installs the HTPC Suite tray app and can install or remove every part from the command line, all opt in (`--list`, `--enable`, `--disable`, `--all`, `--uninstall`). `linux/inventory.sh` regenerates [`linux/inventory-snapshot.md`](linux/inventory-snapshot.md) from the live system (names and versions only, nothing identifying). Run it after changing the setup and commit the result.
 * `windows/`: `windows/install.ps1`, the same suite for Windows with the same options, plus the Windows L3 + R3 helper (source, build script, tests) and the controller wake script. See [Windows](docs/windows.md).
-* `shared/`: files that work on both, like the suite itself (`shared/suite/`: the tray app, the part definitions, the ROM link builder, the Steam shortcut manager and their editable rules), Steam Input layouts, AntiMicroX profiles, and the HeliBoard D-pad layout for the phone.
+* `shared/`: files that work on both, like the suite itself (`shared/suite/`: the tray app, the part definitions, the ROM link builder, the Steam shortcut manager and their editable rules), Steam Input layouts, an AntiMicroX profile, and the HeliBoard D-pad layout for the phone.
 * `docs/`: the stack, with Linux and Windows differences called out.
-* The YouTube TV kiosk has its own repo, [`youtube-tv-kiosk`](https://github.com/jsphgei-dot/youtube-tv-kiosk). `linux/install.sh` installs it as one of the suite's scripts.
 
 ## License
 
-The suite is free software under the [GNU General Public License version 3](LICENSE). `shared/suite/mfusepy.py` is a copy of [mfusepy](https://github.com/mxmlnkn/mfusepy) and keeps its own ISC license in the file header. Every program the suite installs, like Steam, the emulators, Brave and AntiMicroX, comes from its own publisher under its own license and is not part of this repo.
+The suite is free software under the [GNU General Public License version 3](LICENSE). `shared/suite/mfusepy.py` is a copy of [mfusepy](https://github.com/mxmlnkn/mfusepy) and keeps its own ISC license in the file header. Every program the suite installs, like Steam, and the emulators, comes from its own publisher under its own license and is not part of this repo.
 
 ## Legal notices
 
 * **No games, BIOS or firmware are included.** The suite only links and launches files you already have. Use only games, BIOS and firmware files you own and have the right to use where you live.
-* **Not affiliated.** This project is not made by, affiliated with or endorsed by Valve, Microsoft, Nintendo, Sony, Google, YouTube, Mojang or any emulator project. Their names and trademarks belong to their owners and appear here only to say what the suite works with.
-* **YouTube TV kiosk.** The kiosk is an unofficial way to watch `youtube.com/tv` that blocks ads and skips sponsor segments. You are responsible for following YouTube's Terms of Service where you use it.
+* **Not affiliated.** This project is not made by, affiliated with or endorsed by Valve, Microsoft, Nintendo, Sony, Google, Mojang or any emulator project. Their names and trademarks belong to their owners and appear here only to say what the suite works with.
 * **No warranty.** The suite changes system settings and runs some steps as root. It comes with no warranty, as the license explains. Read what a part does before you turn it on.
 
 ## AI assistance

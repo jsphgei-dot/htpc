@@ -550,14 +550,52 @@ def tip(text):
     return "\n".join(textwrap.fill(line, TIP_CHARS) for line in text.splitlines())
 
 
-def add_captions(layout, c, indent=0):
+def add_captions(layout, c):
     for text, style in ((c.description, ""), (c.full_note, "; font-style: italic")):
         if text:
             label = QLabel(text)
             label.setWordWrap(True)
             label.setStyleSheet("color: palette(placeholder-text)" + style)
-            label.setContentsMargins(indent, 0, 0, 0)
             layout.addWidget(label)
+
+
+class ClickLabel(QLabel):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+
+
+# A column of text that wraps in whatever width the controls pinned to the right border leave it
+def text_beside(row, c):
+    text = QVBoxLayout()
+    text.setSpacing(0)
+    name = ClickLabel(c.name)
+    name.setWordWrap(True)
+    # Keeps about 20 letters a line beside wide controls such as the power state lists
+    name.setMinimumWidth(name.fontMetrics().averageCharWidth() * 20)
+    text.addWidget(name)
+    add_captions(text, c)
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 4, 0, 4)
+    layout.addLayout(text, 1)
+    return layout, text, name
+
+
+# A scroll area that is never narrower than its content, so nothing in it slides past the right border
+class WideEnoughScroll(QScrollArea):
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        if self.widget():
+            edges = self.verticalScrollBar().sizeHint().width() + 2 * self.frameWidth()
+            hint.setWidth(self.widget().minimumSizeHint().width() + edges)
+        return hint
+
+    def eventFilter(self, obj, event):
+        if obj is self.widget() and event.type() == QEvent.Type.LayoutRequest:
+            self.updateGeometry()
+        return super().eventFilter(obj, event)
 
 
 # A spin box the scroll wheel only changes once it has been clicked so scrolling the window passes over it
@@ -591,16 +629,15 @@ class ScriptRow(QWidget):
         super().__init__()
         self.c = c
         self.on_toggle = on_toggle
-        self.box = QCheckBox(c.name)
+        self.box = QCheckBox()
+        self.box.setAccessibleName(c.name)
         self.box.setObjectName(c.key)
         self.box.clicked.connect(lambda checked: on_toggle(c, checked))
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 4, 0, 4)
-        layout.setSpacing(0)
+        layout, text, self.name = text_beside(self, c)
+        # The name turns the part on and off too, as a checkbox's own text would
+        self.name.clicked.connect(self.box.click)
         # Settings under the checkbox that show while the part is on
         self.extras = []
-        # Wrapped lines under those settings that show along with them
-        self.below = []
         if c.key == "phone-screen":
             pair = QPushButton("Pair a phone")
             pair.setObjectName(f"{c.key}-pair")
@@ -709,13 +746,7 @@ class ScriptRow(QWidget):
             self.scan = QPushButton("Manual scan")
             self.scan.setObjectName(f"{c.key}-scan")
             self.scan.setToolTip(tip("Lists the games without a Steam shortcut so you can choose which to add"))
-            line = QWidget()
-            row = QHBoxLayout(line)
-            row.setContentsMargins(26, 0, 0, 0)
-            row.addWidget(auto)
-            row.addStretch()
-            row.addWidget(self.scan)
-            self.below.append(line)
+            self.extras += [auto, self.scan]
         if c.key == "emulator-settings":
             import bezels
 
@@ -736,13 +767,7 @@ class ScriptRow(QWidget):
             self.bezels_done.finished.connect(self.bezels_changed)
             self.bezels_on.toggled.connect(self.change_bezels)
             self.bezel_region.activated.connect(self.change_bezels)
-            line = QWidget()
-            row = QHBoxLayout(line)
-            row.setContentsMargins(26, 0, 0, 0)
-            row.addWidget(self.bezels_on)
-            row.addWidget(self.bezel_region)
-            row.addStretch()
-            self.below.append(line)
+            self.extras += [self.bezels_on, self.bezel_region]
         if c.key == "power-saving":
             import power_saving
 
@@ -767,7 +792,7 @@ class ScriptRow(QWidget):
                 box.activated.connect(self.change_power_saving)
                 self.power_states[key] = box
             self.power_states["gaming"].setToolTip(tip("The games HTPC Suite added to Steam, and Minecraft."))
-            self.power_states["watching"].setToolTip(tip("The YouTube TV kiosk, Switchfin and any app marked Media in Choose apps."))
+            self.power_states["watching"].setToolTip(tip("Switchfin and any app marked Media in Choose apps."))
             self.power_states["idle"].setToolTip(tip("Everything else, such as the Steam menus."))
             self.power_steam = QCheckBox("Include Steam games")
             self.power_steam.setObjectName(f"{c.key}-steam-games")
@@ -775,32 +800,24 @@ class ScriptRow(QWidget):
             self.power_steam.setToolTip(tip("Counts games from the Steam store and shortcuts HTPC Suite didn't add as gaming too, instead of idle."))
             self.power_always.toggled.connect(self.change_power_saving)
             self.power_steam.toggled.connect(self.change_power_saving)
-            line = QWidget()
-            row = QHBoxLayout(line)
-            row.setContentsMargins(26, 0, 0, 0)
-            row.addWidget(self.power_always)
-            row.addWidget(self.power_states["always"])
-            row.addStretch()
-            self.below.append(line)
+            self.extras += [self.power_always, self.power_states["always"]]
             for key, label in power_saving.ACTIVITIES.items():
                 line = QWidget()
                 row = QHBoxLayout(line)
-                row.setContentsMargins(26, 0, 0, 0)
+                row.setContentsMargins(0, 0, 0, 0)
                 name = QLabel(label)
-                name.setMinimumWidth(110)
                 name.setBuddy(self.power_states[key])
                 row.addWidget(name)
                 row.addWidget(self.power_states[key])
+                self.extras.append(line)
                 if key == "gaming":
-                    row.addWidget(self.power_steam)
-                row.addStretch()
-                self.below.append(line)
+                    self.extras.append(self.power_steam)
             self.show_power_choices()
             self.power_apps = QPushButton("Choose apps")
             self.power_apps.setObjectName(f"{c.key}-apps")
             self.power_apps.setToolTip(tip("Mark any app or game in Steam as a game, media or neither, such as a media app you added yourself."))
             self.power_apps.clicked.connect(self.choose_power_apps)
-            row.insertWidget(row.count() - 1, self.power_apps)
+            self.extras.append(self.power_apps)
         if c.key in ("rom-stream", "rom-keep"):
             limit = WheelSafeSpinBox()
             limit.setObjectName(f"{c.key}-limit")
@@ -834,20 +851,14 @@ class ScriptRow(QWidget):
             self.cache_used = QLabel()
             self.cache_used.setObjectName(f"{c.key}-used")
             self.cache_used.setWordWrap(True)
-            self.cache_used.setContentsMargins(26, 0, 0, 0)
-            self.below.append(self.cache_used)
+            text.addWidget(self.cache_used)
             self.cache_timer = QTimer(self)
             self.cache_timer.timeout.connect(self.show_cache_used)
-        layout.addWidget(self.box)
-        self.controls = controls = QHBoxLayout()
-        controls.setContentsMargins(26, 0, 0, 0)
-        for w in self.extras:
-            controls.addWidget(w)
+        controls = QVBoxLayout()
+        for w in (self.box, *self.extras):
+            controls.addWidget(w, 0, Qt.AlignmentFlag.AlignRight)
         controls.addStretch()
         layout.addLayout(controls)
-        for w in self.below:
-            layout.addWidget(w)
-        add_captions(layout, c, indent=26)
         # Where the phone or the share connects, shown while the part is on and read again each time since it can change
         self.where = None
         if c.key in ("phone-screen", "rom-share"):
@@ -855,17 +866,18 @@ class ScriptRow(QWidget):
             self.where.setObjectName(f"{c.key}-where")
             self.where.setWordWrap(True)
             self.where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.where.setContentsMargins(26, 0, 0, 0)
-            layout.addWidget(self.where)
+            text.addWidget(self.where)
+        text.addStretch()
 
     def show_state(self, enabled, busy, behind=False):
         self.box.setChecked(enabled)
         self.box.setEnabled(not busy)
-        for w in self.extras + self.below:
+        for w in self.extras:
             w.setVisible(enabled and not busy)
         if self.sgdb:
             self.sgdb.setText(("Change" if core.SGDB_KEY.unless_exists.exists() else "Add") + " SteamGridDB key")
         if self.c.key in ("rom-stream", "rom-keep"):
+            self.cache_used.setVisible(enabled and not busy)
             if enabled and not busy:
                 self.show_cache_used()
                 self.cache_timer.start(CACHE_CHECK_MS)
@@ -1070,13 +1082,7 @@ class ProgramRow(QWidget):
         self.trash.setIcon(QIcon.fromTheme("user-trash", QApplication.style().standardIcon(QStyle.StandardPixmap.SP_TrashIcon)))
         self.trash.setToolTip(f"Uninstall {c.name}")
         self.trash.clicked.connect(lambda: on_toggle(c, False))
-        text = QVBoxLayout()
-        text.setSpacing(0)
-        text.addWidget(QLabel(c.name))
-        add_captions(text, c)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 4, 0, 4)
-        layout.addLayout(text, 1)
+        layout, _, _ = text_beside(self, c)
         layout.addWidget(self.button)
         layout.addWidget(self.trash)
 
@@ -1137,7 +1143,7 @@ class Window(QWidget):
         self.key_rejected_seen = False
         self.behind = set()
         self.suite_behind = 0
-        self.kiosk_behind = ""
+        self.add_ons_behind = {}
         self.notified = set()
         self.update_all = QPushButton()
         self.update_all.setObjectName("update-all")
@@ -1197,7 +1203,7 @@ class Window(QWidget):
                     inner.addWidget(self.rows[c.key])
             inner.addSpacing(8)
         inner.addStretch()
-        self.scroll = QScrollArea()
+        self.scroll = WideEnoughScroll()
         self.scroll.setWidgetResizable(True)
         self.scroll.setWidget(body)
         self.checklist = QLabel()
@@ -1214,16 +1220,15 @@ class Window(QWidget):
         layout.addWidget(self.remove_games)
         layout.addWidget(self.save_conflicts)
         layout.addWidget(self.status)
-        buttons = QHBoxLayout()
-        buttons.addWidget(restart)
-        buttons.addWidget(check)
-        buttons.addWidget(where)
-        buttons.addWidget(whats_new)
-        buttons.addWidget(QLabel("Update channel"))
-        buttons.addWidget(self.channel)
-        buttons.addStretch()
-        buttons.addWidget(quit_button)
-        layout.addLayout(buttons)
+        # Two rows, so the bar fits a window as narrow as the parts above it
+        for left, right in (((restart, check, where), ()), ((whats_new, QLabel("Update channel"), self.channel), (quit_button,))):
+            buttons = QHBoxLayout()
+            for w in left:
+                buttons.addWidget(w)
+            buttons.addStretch()
+            for w in right:
+                buttons.addWidget(w)
+            layout.addLayout(buttons)
 
         self.tray_actions = {}
         self.menu = QMenu()
@@ -1268,7 +1273,7 @@ class Window(QWidget):
         QTimer.singleShot(PENDING_CHECK_MS, self.sync_saves)
         # Issues from before the tray started were already logged, so only new ones are shown
         self.events_pos = steam_input_check.events_end()
-        self.kiosk_pos = steam_input_check.events_end(steam_input_check.KIOSK_ERRORS)
+        self.add_on_logs = [(a, steam_input_check.events_end(a.error_log)) for a in core.add_ons.ADD_ONS if a.error_log]
         self.banner = None
         self.update_banner_due = None
         self.game_timer = QTimer(self)
@@ -1373,8 +1378,10 @@ class Window(QWidget):
         if self.banner and self.banner.session and not steam_input_check.session_running(self.banner.session):
             self.banner.close()
         events, self.events_pos = steam_input_check.read_events(self.events_pos)
-        kiosk, self.kiosk_pos = steam_input_check.kiosk_events(self.kiosk_pos)
-        events += kiosk
+        for index, (add_on, pos) in enumerate(self.add_on_logs):
+            errors, pos = steam_input_check.add_on_events(add_on, pos)
+            self.add_on_logs[index] = (add_on, pos)
+            events += errors
         # An update banner never covers a game, so it waits until Steam is in front with nothing playing
         if self.update_banner_due and not self.banner and steam_input_check.steam_in_front() and not save_sync.playing():
             events.append(steam_input_check.update_event(self.update_banner_due))
@@ -1615,10 +1622,7 @@ class Window(QWidget):
                         result["suite"] = core.suite_behind()
                     except core.SuiteError as e:
                         result["suite_error"] = str(e)
-                    try:
-                        result["kiosk"] = core.kiosk_behind()
-                    except core.SuiteError as e:
-                        result["kiosk_error"] = str(e)
+                    result["add_ons"], result["add_on_problems"] = core.add_ons_behind()
             except Exception as e:  # anything that breaks a probe is shown rather than ending the thread silently
                 result["error"] = str(e)
             self.probe.finished.emit(result)
@@ -1683,8 +1687,8 @@ class Window(QWidget):
             if self.status.text() == "Checking what's on...":
                 self.show_status("")
             if result["check_suite"]:
-                self.suite_behind, self.kiosk_behind = result.get("suite", 0), result.get("kiosk", "")
-                self.show_check(names, result.get("suite_error"), result.get("kiosk_error"))
+                self.suite_behind, self.add_ons_behind = result.get("suite", 0), result["add_ons"]
+                self.show_check(names, result.get("suite_error"), result["add_on_problems"])
             self.show_updates()
         again, self.probe_again = self.probe_again, None
         if again is not None:
@@ -1699,10 +1703,10 @@ class Window(QWidget):
         self.checklist.setText(f"<b>Set up this PC</b> ({len(steps) - len(left)} of {len(steps)} done)<br>" + "<br>".join(lines))
 
     def suite_updates(self):
-        suite, kiosk = self.suite_behind, self.kiosk_behind
-        return ([f"HTPC Suite ({suite} new change{'s' if suite != 1 else ''})"] if suite else []) + ([f"YouTube TV kiosk ({kiosk})"] if kiosk else [])
+        suite = self.suite_behind
+        return ([f"HTPC Suite ({suite} new change{'s' if suite != 1 else ''})"] if suite else []) + list(self.add_ons_behind.values())
 
-    def show_check(self, names, suite_error, kiosk_error):
+    def show_check(self, names, suite_error, add_on_problems):
         suite = self.suite_updates()
         self.update_suite.setText(f"Update {' and '.join(suite)}")
         self.update_suite.setEnabled(not self.updating())
@@ -1711,14 +1715,14 @@ class Window(QWidget):
         text = f"Updates available: {', '.join(found)}" if found else "Everything is up to date"
         if suite_error:
             text += f". Couldn't check for HTPC Suite updates: {suite_error}"
-        if kiosk_error:
-            text += f". Couldn't check for YouTube TV kiosk updates: {kiosk_error}"
+        for problem in add_on_problems:
+            text += f". {problem}"
         self.show_status(text)
 
     # Swaps the tray icon while anything has an update and sends one notification for each new one
     def show_updates(self):
         found = self.suite_updates() + [core.BY_KEY[k].name for k in sorted(self.behind)]
-        keys = ({"suite"} if self.suite_behind else set()) | ({"kiosk"} if self.kiosk_behind else set()) | self.behind
+        keys = ({"suite"} if self.suite_behind else set()) | {f"add-on {key}" for key in self.add_ons_behind} | self.behind
         self.update_now.setText(f"Update now: {', '.join(found)}" if len(found) < 4 else f"Update now ({len(found)} updates)")
         self.update_now.setVisible(bool(found))
         self.update_now.setEnabled(not self.updating())
@@ -2028,7 +2032,7 @@ class PowerApps(QDialog):
         self.setWindowTitle("Choose what each app counts as")
         layout = QVBoxLayout(self)
         intro = QLabel(
-            "Set power state counts the YouTube TV kiosk and Switchfin as media, the games HTPC Suite added as games, and "
+            "Set power state counts Switchfin as media, the games HTPC Suite added as games, and "
             "everything else as Steam games. Change any app here, such as a media app you added to Steam yourself."
         )
         intro.setWordWrap(True)
@@ -2339,9 +2343,8 @@ class KeepGames(QDialog):
 
 # The folders and logs worth knowing about as group, name and path, for this platform
 def important_paths():
-    home, windows = core.HOME, core.WINDOWS
+    windows = core.WINDOWS
     suite_repo = core.read_json(core.SOURCE).get("repo")
-    kiosk_repo = core.read_json(core.KIOSK_SOURCE).get("repo")
     paths = [
         ("HTPC Suite", "Installed suite, its state and logs", core.SHARE),
         ("HTPC Suite", "Settings", core.CONFIG),
@@ -2358,7 +2361,6 @@ def important_paths():
         ]
     else:
         paths += [
-            ("Errors", "YouTube TV kiosk error log", steam_input_check.KIOSK_ERRORS),
             ("Errors", "Game cache log", rom_stream.LOG),
         ]
     paths += [
@@ -2369,16 +2371,8 @@ def important_paths():
     ]
     if not windows:
         paths.append(("Games and saves", "Game cache", rom_stream.CACHE))
-    paths += [
-        (
-            "YouTube TV kiosk",
-            "Kiosk files",
-            core.LOCALAPPDATA / "Programs" / "youtube-tv-kiosk" if windows else home / ".local" / "bin" / "youtube-tv-kiosk.sh",
-        ),
-        ("YouTube TV kiosk", "Kiosk git checkout", Path(kiosk_repo) if kiosk_repo else None),
-    ]
-    if not windows:
-        paths.append(("YouTube TV kiosk", "Controller profile", home / "youtube-tv.gamecontroller.amgp"))
+    for a in core.add_ons.ADD_ONS:
+        paths += a.paths()
     return [(group, name, path) for group, name, path in paths if path is not None]
 
 

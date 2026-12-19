@@ -2,15 +2,6 @@
 
 ## By design
 
-### L3 + R3 closes the YouTube kiosk instantly, without its exit menu
-
-L3 + R3 is the one combo on every controller layout (Xbox, Nintendo, PlayStation), so it's the universal "get me out" button, at two levels:
-
-1. **`l3r3-quit` is the primary defense.** It's always on and instant, and closes whatever is focused, so nothing (a stray popup, a frozen app) can strand you at the couch. On this laptop it closes the kiosk the moment both sticks go down.
-2. **The kiosk has its own L3 + R3 exit menu,** so a standalone install (Windows, or a machine without `l3r3-quit`) exits with the same combo. On this laptop the helper acts first, so that menu doesn't appear, which is intended.
-
-Don't change either side to separate them.
-
 ## Open
 
 ### `usb-wake.service` fails on every boot
@@ -37,11 +28,11 @@ Cemu 2.6 closes with code 0xC0000409 while loading a game when the Windows sessi
 
 ## Lessons
 
-### Another PC's shortcut took over the kiosk on the laptop (Linux)
+### Another PC's shortcut took over one on the laptop (Linux)
 
-On 8 November 2026 the kiosk on the laptop tried to start on redacted instead. Both PCs were signed in to the same Steam account, and Steam Remote Play (which finds the other PC even over Tailscale) merges the other PC's shortcuts into the library. The suite gave every shortcut the same id on Windows and Linux, so all 96 suite shortcuts collided at every login. Steam's `console_log.txt` shows `sanitize shortcut app id ... key already in use in m_mapAppIdToShortcut` for each one. Whichever set Steam loaded first kept the ids. For days the laptop's own shortcuts won. After an account switch redacted connected one second before the laptop's shortcuts loaded, so its `youtube-tv-kiosk.exe` took id 2499359185, and the kiosk's Play button started a remote launch (`remote_connections.txt`: `starting appid 2499359185 on ... (redacted)`). The local `shortcuts.vdf` never changed, which is why the files looked fine.
+On 8 November 2026 an app on the laptop tried to start on the other PC instead. Both PCs were signed in to the same Steam account, and Steam Remote Play (which finds the other PC even over Tailscale) merges the other PC's shortcuts into the library. The suite gave every shortcut the same id on Windows and Linux, so all 96 suite shortcuts collided at every login. Steam's `console_log.txt` shows `sanitize shortcut app id ... key already in use in m_mapAppIdToShortcut` for each one. Whichever set Steam loaded first kept the ids. For days the laptop's own shortcuts won. After an account switch the other PC connected one second before the laptop's shortcuts loaded, so its app took the id, and the Play button started a remote launch (`remote_connections.txt`: `starting appid ... on ... (build-pc)`). The local `shortcuts.vdf` never changed, which is why the files looked fine.
 
-Linux shortcuts now get ids of their own (`steam_games.local_id`), and the suite moves existing ones to them with their art, play time and Steam Input choice. After the move Steam logged in with no collisions while redacted was connected. **Steam Remote Play off** is on as well, but it doesn't stop the link: with `EnableStreaming` at `0` the laptop still connected to redacted, so the separate ids are what prevent this.
+Linux shortcuts now get ids of their own (`steam_games.local_id`), and the suite moves existing ones to them with their art, play time and Steam Input choice. After the move Steam logged in with no collisions while the other PC was connected. **Steam Remote Play off** is on as well, but it doesn't stop the link: with `EnableStreaming` at `0` the laptop still connected to the other PC, so the separate ids are what prevent this.
 
 ### Steam Input only reaches an emulator that starts within about 11 s (Windows)
 
@@ -71,7 +62,7 @@ In `%LOCALAPPDATA%\htpc-suite`:
 
 * `play.log`: every step of every launch, with the seconds since Steam started it: the save sync time, when the emulator started, when Steam attached to it, each controller layout Steam switched to and what had the focus then, window changes, L3 + R3 presses, the exit and the handoff.
 * `steam-input.log`: one line per launch (`OK` or `ISSUE ...`) with the timings, and a line for each issue with its next steps. A launch whose `play.py` was killed before finishing is reported at the next launch.
-* `steam-input-events.jsonl`: the issues the tray shows. The tray shows a notification and a banner over the game that never takes the focus. The banner says "Press any button to continue" and goes on any controller press, a click, after 30 s, or when the game closes. On Linux the YouTube TV kiosk's errors go to its own `~/.local/state/youtube-tv-kiosk/errors.jsonl`, and the tray shows them the same way. **Where things are** in the suite window lists every log with its path.
+* `steam-input-events.jsonl`: the issues the tray shows. The tray shows a notification and a banner over the game that never takes the focus. The banner says "Press any button to continue" and goes on any controller press, a click, after 30 s, or when the game closes. An add-on can keep its own error log, which the tray shows the same way. **Where things are** in the suite window lists every log with its path.
 
 To test a launch from a terminal, with Steam open: `python steam_input_check.py test "Pokemon White"` starts the shortcut, closes the emulator the way L3 + R3 does and prints the timeline and result. Add `--delay 20` to start the emulator 20 s late on purpose. `python steam_input_check.py report` lists the last results.
 
@@ -104,12 +95,6 @@ If the screen freezes, try switching to a text console (Ctrl+Alt+F3) or SSH in b
 ### KDE Connect remote input refused
 
 In Bazzite builds up to 44.20260921, `/usr/bin/kdeconnectd` carried the `cap_net_admin` file capability. That made the kernel hide its process details, so the desktop's remote control portal couldn't identify it and refused every request ("Unable to open /proc/PID/root"). No permission prompt ever appeared, because the request was refused before the prompt step. Fixed in 44.20260929. Check with `getcap /usr/bin/kdeconnectd`, which should print nothing.
-
-### YouTube TV kiosk
-
-* **Keep the spoofed device identity stable.** Switching the TV user agent back and forth on one Google account in a short time got TV playback throttled account wide.
-* **Never attach a debug port or devtools** to the kiosk browser. It can get the client refused by YouTube. The kiosk logs diagnostics to localStorage instead (key `ytkiosk-adlog`).
-* **Don't `flatpak kill` shared apps** while testing. Stopping an app by Flatpak ID once killed the live kiosk; stop only the process you started.
 
 ### Display resolution on the living room TV
 
