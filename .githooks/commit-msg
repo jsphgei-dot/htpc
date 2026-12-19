@@ -1,0 +1,4 @@
+#!/bin/sh
+# Holds every commit message to the commit style in CLAUDE.md (tools/commit_msg_check.py says which part)
+python=$(command -v python3 || command -v python) || { echo "commit-msg: no Python found to check the message" >&2; exit 1; }
+exec "$python" tools/commit_msg_check.py "$1"

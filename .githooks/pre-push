@@ -1,0 +1,4 @@
+#!/bin/sh
+# Keeps personal details out of every push (tools/private_check.py says which)
+python=$(command -v python3 || command -v python) || { echo "pre-push: no Python found to check for personal details" >&2; exit 1; }
+exec "$python" tools/private_check.py "$@"
