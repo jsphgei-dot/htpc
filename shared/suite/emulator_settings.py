@@ -462,15 +462,24 @@ CEMU_FACE = {1: 13, 2: 12, 3: 15, 4: 14, 5: 8, 6: 9, 7: 42, 8: 43, 9: 4, 10: 5}
 CEMU_REST = [0, 1, 2, 3, 6, 7, 39, 45, 44, 38, 41, 47, 46, 40]
 
 
+# Where Azahar and Cemu look for a motion server which on Windows is the suite Sunshine while a phone shows the bottom screen
+MOTION_PORT = 26760
+
+
 def cemu_profile(n):
     kind = "Wii U GamePad" if n == 0 else "Wii U Pro Controller"
     first = 11 if n == 0 else 12
     mapping = dict(CEMU_FACE)
     mapping.update({first + i: code for i, code in enumerate(CEMU_REST)})
+    motion = (
+        " <controller>\n  <api>DSUController</api>\n  <uuid>0</uuid>\n  <display_name>Controller 1</display_name>\n  <motion>true</motion>\n"
+        f"  <ip>127.0.0.1</ip>\n  <port>{MOTION_PORT}</port>\n  <mappings />\n </controller>\n"
+    )
+    extra = motion if n == 0 else ""
     entries = "".join(f"   <entry><mapping>{m}</mapping><button>{b}</button></entry>\n" for m, b in sorted(mapping.items()))
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n<emulated_controller>\n'
-        f" <type>{kind}</type>\n <controller>\n  <api>XInput</api>\n  <uuid>{n}</uuid>\n  <display_name>Controller {n + 1}</display_name>\n"
+        f" <type>{kind}</type>\n{extra} <controller>\n  <api>XInput</api>\n  <uuid>{n}</uuid>\n  <display_name>Controller {n + 1}</display_name>\n"
         f"  <mappings>\n{entries}  </mappings>\n </controller>\n</emulated_controller>\n"
     )
 
