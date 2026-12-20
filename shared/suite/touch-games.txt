@@ -1,5 +1,6 @@
 # DS and 3DS games that touch alone can play, where less than 5 percent of the game needs a controller (the owner's
 # rule). A game with on screen controls for moving counts, and one where only buttons move the character doesn't.
+# Games built around augmented reality count too, since they are played with the phone's camera and motion.
 # They show both screens on the phone (held upright) unless a game has its own choice in Choose screens for each game.
 # One title per line. A title matches a ROM file name with its extension, (region) and [tags] left out, ignoring case,
 # spaces and punctuation, so "Kirby Mass Attack" matches "Kirby Mass Attack (USA).nds".
@@ -76,3 +77,14 @@ Pokemon Picross
 Pokemon Art Academy
 Art Academy - Lessons for Everyone!
 Nintendo Badge Arcade
+
+# Augmented reality
+THE DENPA MEN They Came By Wave
+THE DENPA MEN 2 - Beyond the Waves
+THE DENPA MEN 3 - The Rise of Digitoll
+Face Raiders
+AR Games
+AR Games - Augmented Reality
+Spirit Camera - The Cursed Memoir
+Pokemon Dream Radar
+The Hidden
