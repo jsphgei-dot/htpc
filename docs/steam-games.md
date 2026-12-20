@@ -16,6 +16,8 @@ Switch it on from the tray app or with `linux/install.sh --enable steam-games` (
 
 Collections live in Steam's cloud storage file (`userdata/<account>/config/cloudstorage/cloud-storage-namespace-1.json`). Each one is written with the current time as its version, as Steam ROM Manager does, so Steam keeps the local copy and syncs it up.
 
+Steam Cloud can still bring down an older or empty copy of a collection from another PC on the same account, which left the Nintendo 3DS collection empty on two PCs. Each run of the ROM link timer checks every suite collection against the games the suite put in it. When games are missing and you didn't take them out, it puts them back with Steam closed, or with Steam open the tray app shows a notification, and the suite window and the Status page of HTPC Settings show a **Put the games back in their Steam collections** button. `htpc-steam-games drifted` lists the accounts affected. A collection you deleted in Steam is left deleted.
+
 Switching it off removes the shortcuts it added, takes its games back out of the collections (and removes the console collections it made once they are empty), restores the ones it changed, deletes the art it downloaded and puts back any art it replaced. Uninstall does the same.
 
 ## The manifest

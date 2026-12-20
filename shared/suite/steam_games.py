@@ -851,6 +851,32 @@ def place_collections(account, want, record):
     return True
 
 
+# Names of the suite's collections on an account that Steam holds without games the suite put there and nobody took out
+# A collection deleted in Steam is left alone
+def emptied_collections(account, record):
+    path = cloud_storage(account)
+    mine = record.get("collections", {}).get(account.name, {})
+    if not mine or not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        live = {item[0]: item[1] for item in data if item[0] in mine and not item[1].get("is_deleted") and item[1].get("value")}
+        out = []
+        for key, entry in live.items():
+            coll = json.loads(entry["value"])
+            if set(mine[key]) - set(coll.get("added") or []) - set(coll.get("removed") or []):
+                out.append(coll.get("name") or key)
+        return sorted(out)
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        return []
+
+
+# Steam accounts whose suite collections lost games, as when Steam Cloud hands down an empty copy from another PC
+def drifted():
+    record = read_json(RECORD)
+    return [a.name for a in accounts() if emptied_collections(a, record)]
+
+
 # Steam keeps each game's Steam Input choice in localconfig.vdf under its unsigned appid: "0" forced off, "2" enabled
 # False when a game has a Steam Input choice but Steam hasn't made the account's localconfig.vdf yet
 def place_steam_input(account, want, record):
@@ -1287,8 +1313,8 @@ def sync(manifest, art=True, scan=None):
         scan = not NO_AUTO_SCAN.exists()
     added = add_new_games(manifest) if scan else []
     waiting = pending() + [t for t in added if t not in pending()]
-    fresh, redo = new_accounts(), unfinished()
-    if not waiting and not fresh and not redo:
+    fresh, redo, lost = new_accounts(), unfinished(), drifted()
+    if not waiting and not fresh and not redo and not lost:
         print("no new games")
         return []
     if steam_running():
@@ -1297,7 +1323,11 @@ def sync(manifest, art=True, scan=None):
             print(f"{len(waiting)} new games wait for Steam to close or for the tray app's button")
         if fresh:
             print(f"Steam account {', '.join(fresh)} waits for Steam to close or for the tray app's button")
+        if lost:
+            print(f"Collections that lost games on Steam account {', '.join(lost)} wait for Steam to close or for the tray app's button")
         return waiting
+    if lost:
+        print(f"Putting the games back in their collections on Steam account {', '.join(lost)}")
     # Finishing an account only places what's on this machine, so SteamGridDB is asked only for new games or accounts
     apply(manifest, art=art and bool(waiting or fresh))
     return waiting
@@ -1407,6 +1437,7 @@ def main():
     sub.add_parser("remove", help="take back every shortcut and art file the suite placed")
     sub.add_parser("status", help="exit 0 when the shortcuts are in place")
     sub.add_parser("new-accounts", help="list Steam accounts that signed in here after the shortcuts went in")
+    sub.add_parser("drifted", help="list Steam accounts whose suite collections lost games")
     sub.add_parser("stale", help="list shortcuts whose programs moved, and exit 1 when there are any")
     y = sub.add_parser("sync", help="pin newly linked games and write their shortcuts when Steam is closed")
     y.add_argument("--no-art", action="store_true")
@@ -1429,6 +1460,9 @@ def main():
         return 0 if is_applied() else 1
     elif args.cmd == "new-accounts":
         for name in new_accounts():
+            print(name)
+    elif args.cmd == "drifted":
+        for name in drifted():
             print(name)
     elif args.cmd == "stale":
         moved = stale(args.manifest)

@@ -1953,6 +1953,63 @@ class SteamGames(unittest.TestCase):
         self.assertFalse(got["user-collections.uc-mine"]["deleted"])
         self.assertEqual(record["collections"]["123"], {})
 
+    def test_a_collection_steam_cloud_empties_is_found_and_filled_again(self):
+        import json
+
+        account = Path(tempfile.mkdtemp()) / "123"
+        store = account / "config/cloudstorage/cloud-storage-namespace-1.json"
+        touch(store, "[]")
+        want = {3001: {"collection": "Nintendo 3DS"}, 3002: {"collection": "Nintendo 3DS"}, 4001: {"collection": "GameCube"}}
+        record = {}
+        steam_games.place_collections(account, want, record)
+        self.assertEqual(steam_games.emptied_collections(account, record), [])
+        n3ds = "user-collections." + steam_games.collection_key("Nintendo 3DS")
+        gc = "user-collections." + steam_games.collection_key("GameCube")
+
+        def steam_writes(key, **value):
+            entries = json.loads(store.read_text())
+            for e in entries:
+                if e[0] == key:
+                    e[1] = {"key": key, "timestamp": 9, "value": json.dumps(dict(json.loads(e[1]["value"]), **value)), "version": "1609"}
+            store.write_text(json.dumps(entries))
+
+        steam_writes(n3ds, added=[], removed=[])
+        self.assertEqual(steam_games.emptied_collections(account, record), ["Nintendo 3DS"])
+        with (
+            mock.patch.object(steam_games, "read_json", return_value=record),
+            mock.patch.object(steam_games, "accounts", return_value=[account]),
+        ):
+            self.assertEqual(steam_games.drifted(), ["123"])
+        steam_games.place_collections(account, want, record)
+        added = {k: json.loads(e["value"])["added"] for k, e in json.loads(store.read_text())}
+        self.assertEqual(added[n3ds], [3001, 3002])
+        self.assertEqual(steam_games.emptied_collections(account, record), [])
+
+        # A game taken out in Steam and a collection deleted in Steam don't count as lost
+        steam_writes(n3ds, added=[3001], removed=[3002])
+        entries = json.loads(store.read_text())
+        for e in entries:
+            if e[0] == gc:
+                e[1]["is_deleted"] = True
+        store.write_text(json.dumps(entries))
+        self.assertEqual(steam_games.emptied_collections(account, record), [])
+
+    def test_sync_fills_emptied_collections_only_with_steam_closed(self):
+        with (
+            mock.patch.object(steam_games, "add_new_games", return_value=[]),
+            mock.patch.object(steam_games, "pending", return_value=[]),
+            mock.patch.object(steam_games, "new_accounts", return_value=[]),
+            mock.patch.object(steam_games, "unfinished", return_value=[]),
+            mock.patch.object(steam_games, "drifted", return_value=["123"]),
+            mock.patch.object(steam_games, "apply") as apply,
+        ):
+            with mock.patch.object(steam_games, "steam_running", return_value=True):
+                steam_games.sync("m", scan=False)
+            apply.assert_not_called()
+            with mock.patch.object(steam_games, "steam_running", return_value=False):
+                steam_games.sync("m", scan=False)
+            apply.assert_called_once_with("m", art=False)
+
     @unittest.skipIf(sys.platform == "win32", "Windows keeps the manifest's ids")
     def test_linux_ids_never_match_the_manifest_ids_windows_uses(self):
         ids = [2499359185, 2840515135, 3372764245, 7]

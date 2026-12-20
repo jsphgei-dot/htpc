@@ -1140,6 +1140,7 @@ class Window(QWidget):
         self.conflicts_seen = set()
         self.pending_seen = 0
         self.accounts_seen = set()
+        self.drifted_seen = set()
         self.key_rejected_seen = False
         self.behind = set()
         self.suite_behind = 0
@@ -1310,6 +1311,10 @@ class Window(QWidget):
             fresh = steam_games.new_accounts()
         except (OSError, ValueError):
             fresh = []
+        try:
+            lost = steam_games.drifted()
+        except (OSError, ValueError):
+            lost = []
         if games:
             self.add_games.setText(f"Add {len(games)} new game{'s' if len(games) != 1 else ''} to Steam")
             self.add_games.setEnabled(True)
@@ -1326,6 +1331,14 @@ class Window(QWidget):
                 "Add the games to the new Steam account" if len(fresh) == 1 else f"Add the games to {len(fresh)} new Steam accounts"
             )
             self.add_games.setEnabled(True)
+        elif lost:
+            self.add_games.setText("Put the games back in their Steam collections")
+            self.add_games.setEnabled(True)
+        if set(lost) - self.drifted_seen and self.tray.isVisible():
+            self.tray.showMessage(
+                APP_NAME, "Some Steam collections lost their games. Open HTPC Suite to put them back.", QSystemTrayIcon.MessageIcon.Warning
+            )
+        self.drifted_seen = set(lost)
         if set(fresh) - self.accounts_seen and self.tray.isVisible():
             users = save_sync.steam_users()
             names = ", ".join(users.get(a, {}).get("name") or a for a in fresh)
@@ -1334,7 +1347,7 @@ class Window(QWidget):
             )
         self.pending_seen = len(games)
         self.accounts_seen = set(fresh)
-        self.add_games.setVisible(bool(games or fresh))
+        self.add_games.setVisible(bool(games or fresh or lost))
         rejected = steam_games.key_rejected()
         if rejected and not self.key_rejected_seen and self.tray.isVisible():
             self.tray.showMessage(APP_NAME, steam_games.REJECTED_TEXT + ".", QSystemTrayIcon.MessageIcon.Warning)
@@ -1510,6 +1523,12 @@ class Window(QWidget):
 
         if steam_games.pending():
             self.pick_games()
+        elif not steam_games.new_accounts() and steam_games.drifted():
+            self.write_shortcuts(
+                "Putting the games back in their Steam collections...",
+                "Games put back in their Steam collections",
+                "Couldn't put the games back in their Steam collections",
+            )
         else:
             self.write_shortcuts(
                 "Adding the games to the new Steam account...",

@@ -36,6 +36,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * Installs and updates add outside packages only for the parts that use them. Windows no longer installs the virtual test controller's Python package unless **Virtual test controller** is on, and a new Linux install no longer adds cifs-utils, FUSE, xdotool and jq up front: each part installs its own tools when it's turned on.
 
 ### Fixed
+- A console collection in Steam that lost its games, as when Steam Cloud brings down an empty copy from another PC, gets them back. The suite fills it again the next time it runs with Steam closed, and while Steam is open the suite window and the Status page of HTPC Settings show **Put the games back in their Steam collections**. Games you took out yourself stay out.
 - After a game moves on the shared folder, Remove links clears the old link for good. Before, a link scan running at the same time could bring the removed game back, and the suite window kept asking.
 - Select + X on a controller swaps the DS screens in melonDS every time. Before, melonDS listened for a different key than the Steam layout sends.
 - L3 + R3 closes the game even after the Windows key opens Plasma's menu.
