@@ -117,26 +117,18 @@ set_mic() {  # $1 = on or off
     [ -f "$melon" ] && sed -i "/^\[Mic\]\$/,/^\[/ s/^Device = \"$old_melon\"\$/Device = \"$new_melon\"/" "$melon"
 }
 
-# Points Azahar's three cameras at the phone's, which htpc-phone-cameras.service makes where the PC has the driver for
-# them, and back at none. A camera the owner chose stays
-cameras=/sys/class/video4linux
+# Points Azahar's three cameras at the phone's, which the patched Azahar gets from Sunshine, and back at none. A camera
+# the owner chose stays. Phone front camera and Phone back camera are the names an older suite wrote
 set_cameras() {  # $1 = on or off
-    local camera name
+    local camera from="phone|blank" name=phone config default=false
     [ -f "$azahar" ] || return 0
-    if [ "$1" = on ]; then
-        timeout 5 systemctl start htpc-phone-cameras.service 2>/dev/null
-        grep -qsx "Phone front camera" "$cameras/video60/name" && grep -qsx "Phone back camera" "$cameras/video61/name" || return 0
-    fi
+    [ "$1" = on ] || { from=phone name=blank default=true; }
     for camera in inner outer_left outer_right; do
-        name="Phone back camera"
-        [ "$camera" = inner ] && name="Phone front camera"
-        if [ "$1" = on ]; then
-            grep -qx "camera_${camera}_name=blank" "$azahar" || continue
-            sed -i -E "s/^camera_${camera}_name=.*/camera_${camera}_name=qt/; s/^camera_${camera}_config=.*/camera_${camera}_config=$name/; s/^(camera_${camera}_(name|config)\\\\default)=.*/\\1=false/" "$azahar"
-        else
-            grep -qx "camera_${camera}_config=\"\?$name\"\?" "$azahar" || continue
-            sed -i -E "s/^camera_${camera}_name=.*/camera_${camera}_name=blank/; s/^camera_${camera}_config=.*/camera_${camera}_config=/; s/^(camera_${camera}_(name|config)\\\\default)=.*/\\1=true/" "$azahar"
-        fi
+        config=back
+        [ "$camera" = inner ] && config=front
+        [ "$1" = on ] || config=""
+        grep -qxE "camera_${camera}_name=($from)|camera_${camera}_config=\"?Phone (front|back) camera\"?" "$azahar" || continue
+        sed -i -E "s/^camera_${camera}_name=.*/camera_${camera}_name=$name/; s/^camera_${camera}_config=.*/camera_${camera}_config=$config/; s/^(camera_${camera}_(name|config)\\\\default)=.*/\\1=$default/" "$azahar"
     done
 }
 

@@ -14,7 +14,9 @@ POLKIT_RULE=/etc/polkit-1/rules.d/49-htpc-suite.rules
 BIN=$HOME/.local/bin
 USER_UNITS=$HOME/.config/systemd/user
 AUTOSTART=$HOME/.config/autostart
-SYSTEM_UNITS=(usb-wake.service htpc-phone-hotspot.service htpc-phone-cameras.service)
+SYSTEM_UNITS=(usb-wake.service htpc-phone-hotspot.service)
+# Units an older suite installed, removed on update and uninstall
+OLD_SYSTEM_UNITS=(htpc-phone-cameras.service)
 SWITCHABLE_UNITS=(usb-wake.service)
 UDEV_RULES=(99-controller-wakeup.rules 70-htpc-motion.rules)
 USER_UNIT_FILES=(l3r3-quit.service rom-links.service rom-links.timer htpc-stream.service)
@@ -450,8 +452,18 @@ install_system_files() {
     for f in "${DECKY_FILES[@]}"; do
         sudo install -D -m 0644 "$here/decky/htpc-suite/$f" "$SYS_SHARE/decky/htpc-suite/$f"
     done
+    remove_old_units
     sudo systemctl daemon-reload
     sudo systemctl try-restart "${SWITCHABLE_UNITS[@]}"
+}
+
+remove_old_units() {
+    local u
+    for u in "${OLD_SYSTEM_UNITS[@]}"; do
+        [ -e "/etc/systemd/system/$u" ] || continue
+        sudo systemctl stop "$u" || true
+        sudo rm -f "/etc/systemd/system/$u"
+    done
 }
 
 # Changes whenever a file install_system_files writes would change
@@ -684,6 +696,7 @@ uninstall_suite() {
     restore "$BIN/htpc-steam-app"
     for u in "${USER_UNIT_FILES[@]}"; do restore "$USER_UNITS/$u"; done
     for u in "${SYSTEM_UNITS[@]}"; do restore "/etc/systemd/system/$u" sudo; done
+    remove_old_units
     if [ -e "$SHARE/vnc-box-created" ] && command -v distrobox >/dev/null; then
         say "Removing the $VNC_BOX distrobox the suite created"
         distrobox rm --force "$VNC_BOX" >/dev/null 2>&1 || warn "could not remove the $VNC_BOX distrobox"

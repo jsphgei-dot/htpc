@@ -738,7 +738,7 @@ class ScriptRow(QWidget):
                 tip(
                     "While a game shows its bottom screen on the phone, this PC runs its own WiFi network for it once the "
                     "game is downloaded, so the stream doesn't go through the router. Moonlight HTPC joins it by itself "
-                    "when you select this PC. Pair the phone again after turning this on."
+                    "when you select this PC, and a paired phone needs no new QR code."
                     + ("" if core.WINDOWS else " Turning it on asks for your password once.")
                 )
             )

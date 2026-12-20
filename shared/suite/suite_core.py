@@ -455,8 +455,16 @@ COMPONENTS = [
         "Nintendo 3DS",
         "Programs",
         flatpak("org.azahar_emu.Azahar", "--filesystem=xdg-config/azahar-emu", "--filesystem=xdg-data/azahar-emu", *XWAYLAND),
-        # A user folder next to the exe holds all of its data. Azahar's own README suggests the MXE build
-        own_copy("azahar", "azahar-emu/azahar", r"azahar-windows-mxe-[\w.]+\.zip", ("", "user"), exe="azahar.exe", legacy_winget="AzaharEmu.Azahar"),
+        # A user folder next to the exe holds all of its data
+        own_copy(
+            "azahar",
+            "jsphgei-dot/azahar-htpc",
+            "azahar-htpc-windows-x64.zip",
+            ("", "user"),
+            exe="azahar.exe",
+            legacy_winget="AzaharEmu.Azahar",
+            source="pinned",
+        ),
     ),
     Component(
         "pcsx2",
@@ -1578,7 +1586,13 @@ def _retroarch_release(c, timeout):
     return tag, f"https://buildbot.libretro.com/stable/{version}/windows/x86_64/{c.spec.asset}" if version else None
 
 
-RELEASE_SOURCES = {"dolphin": _dolphin_release, "github": _github_release, "retroarch": _retroarch_release}
+# The patched build this suite version names, which Release.enable keeps only when the suite's key signed it
+def _pinned_release(c, timeout):
+    tag = release_pin(c.key)
+    return tag, f"https://github.com/{c.spec.target}/releases/download/{tag}/{c.spec.asset}" if tag else None
+
+
+RELEASE_SOURCES = {"dolphin": _dolphin_release, "github": _github_release, "pinned": _pinned_release, "retroarch": _retroarch_release}
 
 
 def _merge_missing(source, dest):
@@ -1844,6 +1858,8 @@ class Release(Kind):
             download(url, archive)
             if c.spec.checksum:
                 download(url + ".sha256", work / "sha256")
+            if c.spec.source == "pinned":
+                download(url + ".sig", work / "sig")
         except OSError as e:
             raise SuiteError(f"downloading {c.name} {version} failed ({e})")
         if c.spec.checksum:
@@ -1852,6 +1868,12 @@ class Release(Kind):
             if not wanted or wanted[0].lower() != _digest(archive):
                 shutil.rmtree(work, ignore_errors=True)
                 raise SuiteError(f"the {c.name} {version} download didn't match its published checksum, so nothing was changed")
+        if c.spec.source == "pinned":
+            genuine = signed_build(archive, work / "sig", f"{c.key}-htpc")
+            (work / "sig").unlink()
+            if not genuine:
+                shutil.rmtree(work, ignore_errors=True)
+                raise SuiteError(f"the {c.name} {version} download wasn't signed by the suite's key, so nothing was changed")
         _unpack(archive, work, c.name)
         archive.unlink(missing_ok=True)
         # Some projects put the program in one top folder of the archive, others put its files at the top
@@ -3103,6 +3125,17 @@ def ssh_keygen():
     return str(found) if found.exists() else shutil.which("ssh-keygen") or "ssh-keygen"
 
 
+# Whether the suite's key signed a download, under the name that kind of build is signed with
+def signed_build(path, sig, name):
+    signers = path.with_name("signers")
+    signers.write_text(build_signer() + "\n", encoding="utf-8")
+    with open(path, "rb") as f:
+        command = [ssh_keygen(), "-Y", "verify", "-f", str(signers), "-I", name, "-n", name, "-s", str(sig)]
+        verify = subprocess.run(command, stdin=f, capture_output=True)
+    signers.unlink()
+    return verify.returncode == 0
+
+
 # Unpacks a checked Sunshine download into work/squashfs-root, where the AppImage puts itself. Only after the signature
 # check, since unpacking an AppImage runs its own code. The Windows zip holds a Sunshine folder
 def _unpack_sunshine(app, work):
@@ -3131,17 +3164,10 @@ def install_sunshine():
     try:
         work.mkdir(parents=True)
         url = f"https://github.com/{SUNSHINE_REPO}/releases/download/{tag}/{SUNSHINE_ASSET}"
-        app, sig, signers = work / SUNSHINE_ASSET, work / f"{SUNSHINE_ASSET}.sig", work / "signers"
+        app, sig = work / SUNSHINE_ASSET, work / f"{SUNSHINE_ASSET}.sig"
         download(url, app, 0o755)
         download(f"{url}.sig", sig)
-        signers.write_text(build_signer() + "\n", encoding="utf-8")
-        with open(app, "rb") as f:
-            verify = subprocess.run(
-                [ssh_keygen(), "-Y", "verify", "-f", str(signers), "-I", "sunshine-htpc", "-n", "sunshine-htpc", "-s", str(sig)],
-                stdin=f,
-                capture_output=True,
-            )
-        if verify.returncode != 0:
+        if not signed_build(app, sig, "sunshine-htpc"):
             raise SuiteError("the Sunshine download wasn't signed by the suite's key, so it wasn't installed")
         if not _unpack_sunshine(app, work):
             raise SuiteError("couldn't unpack the Sunshine download, so try again")
@@ -3548,7 +3574,6 @@ class PhoneScreen(UserFiles):
         if phone_hotspot.ready():
             phone_hotspot.remove()
             elevate(["disable", "phone-hotspot"])
-        run(["systemctl", "stop", "htpc-phone-cameras.service"])
 
 
 # The phone bottom screen on Windows: only the suite's Sunshine, which play.py starts for each DS, 3DS or Wii U game

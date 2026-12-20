@@ -9,8 +9,11 @@ from pathlib import Path
 
 HELPER = Path(__file__).resolve().parents[1] / "linux/suite/htpc-suite-helper"
 PINS = HELPER.parents[2] / "shared/suite/release-pins"
-# Each patched program's repo and the file whose signature has to be there
-PATCHED = {"azahar": ("jsphgei-dot/azahar-htpc", "azahar-htpc.flatpak.sig"), "sunshine": ("jsphgei-dot/sunshine-htpc", "sunshine-htpc.AppImage.sig")}
+# Each patched program's repo and the files whose signatures have to be there
+PATCHED = {
+    "azahar": ("jsphgei-dot/azahar-htpc", ("azahar-htpc.flatpak.sig", "azahar-htpc-windows-x64.zip.sig")),
+    "sunshine": ("jsphgei-dot/sunshine-htpc", ("sunshine-htpc.AppImage.sig",)),
+}
 
 
 def api(path):
@@ -27,9 +30,9 @@ def digest(release, name):
 def main():
     decky = next(r for r in api("repos/SteamDeckHomebrew/decky-loader/releases") if not r["prerelease"] and not r["draft"])
     tags = {}
-    for name, (repo, sig) in PATCHED.items():
+    for name, (repo, sigs) in PATCHED.items():
         release = next(r for r in api(f"repos/{repo}/releases") if not r["draft"])
-        if not any(a["name"] == sig for a in release["assets"]):
+        if not set(sigs) <= {a["name"] for a in release["assets"]}:
             raise SystemExit(f"{name} {release['tag_name']} has no signature, so the suite wouldn't install it")
         tags[name] = release["tag_name"]
     pins = {

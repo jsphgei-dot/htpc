@@ -25,7 +25,7 @@ Platforms: **L** Linux, **W** Windows.
 | RetroArch | `retroarch` | L W | NES, SNES, N64, Game Boy, Game Boy Color, GBA | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy of the stable build from libretro's buildbot | `docs/apps.md`, `docs/windows.md` |
 | Dolphin | `dolphin` | L W | GameCube, Wii | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy of Dolphin's beta release | `docs/apps.md`, `docs/windows.md` |
 | melonDS | `melonds` | L W | DS | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy from melonDS's GitHub releases | `docs/apps.md`, `docs/windows.md` |
-| Azahar | `azahar` | L W | 3DS | Flatpak in the suite's own `htpc-suite` installation, then swapped for the patched build from the private `azahar-htpc` repo when `gh` is logged in; on Windows the suite's own portable copy of the upstream MXE build (unpatched) | `docs/apps.md`, `docs/windows.md` |
+| Azahar | `azahar` | L W | 3DS | Flatpak in the suite's own `htpc-suite` installation, then swapped for the signed patched build from `azahar-htpc`; on Windows the suite's own portable copy of the same patched build, signed too | `docs/apps.md`, `docs/windows.md` |
 | PCSX2 | `pcsx2` | L W | PS2 | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy from PCSX2's GitHub releases | `docs/apps.md`, `docs/windows.md` |
 | Cemu | `cemu` | L W | Wii U | Flatpak in the suite's own `htpc-suite` installation; on Windows the suite's own portable copy from Cemu's GitHub releases | `docs/apps.md`, `docs/windows.md` |
 | Virtual test controller | `vigembus` | W | Virtual Xbox 360 pad for automated Steam Input tests | winget ViGEmBus | `CLAUDE.md` |
@@ -45,7 +45,7 @@ Platforms: **L** Linux, **W** Windows.
 | Emulator window rules | `window-rules` | L | KWin rules: games full screen on the TV, DS, 3DS and GamePad bottom screens on the laptop panel | `docs/input.md` |
 | EmuDeck couch fixes | `emudeck-couch` | L | Keeps Steam controller layouts in emulators, runs the phone bottom screen | `docs/input.md` |
 | Motion controls | `motion` | L | Gyro from Switch, DualShock 4 or DualSense pads to Azahar and Cemu through evdevhook2 (DSU on `127.0.0.1:26760`) | `docs/input.md` |
-| Phone bottom screen | `phone-screen` | L W | DS, 3DS and GamePad bottom screen on a phone with Moonlight, touch included, streamed by the suite's own patched Sunshine (no setup in Sunshine; a game shows a QR code the phone scans to pair Moonlight HTPC, or **Pair a phone** takes a PIN; **Open Sunshine page** opens Sunshine signed in) over WiFi, Tailscale or USB tethering. **Show both screens on the phone** (by default, per game, or for the games on the touch list `touch-games.txt` on the game share) streams both DS and 3DS screens in portrait to Moonlight HTPC, the suite's Moonlight for Android (`jsphgei-dot/moonlight-htpc`). On Windows, `play.py` streams the second screen the bottom screen goes on while the game runs (no both screens or phone motion there yet). **Use a WiFi network for the phone** (on by default) runs the PC's own WiFi network while a downloaded game shows its bottom screen, so the stream skips the router: a second interface beside the home WiFi on Linux (`phone_hotspot.py`, the helper's `phone-hotspot` action), the Mobile hotspot on Windows. Moonlight HTPC joins it when the PC is selected. On Linux, DS and 3DS games can hear the phone's microphone, and 3DS games can use its cameras where the PC has the `v4l2loopback` driver | `docs/input.md` |
+| Phone bottom screen | `phone-screen` | L W | DS, 3DS and GamePad bottom screen on a phone with Moonlight, touch included, streamed by the suite's own patched Sunshine (no setup in Sunshine; a game shows a QR code the phone scans to pair Moonlight HTPC, or **Pair a phone** takes a PIN; **Open Sunshine page** opens Sunshine signed in) over WiFi, Tailscale or USB tethering. **Show both screens on the phone** (by default, per game, or for the games on the touch list `touch-games.txt` on the game share) streams both DS and 3DS screens in portrait to Moonlight HTPC, the suite's Moonlight for Android (`jsphgei-dot/moonlight-htpc`). On Windows, `play.py` streams the second screen the bottom screen goes on while the game runs (no both screens there yet), and Sunshine itself is the motion server Azahar and Cemu read the phone's motion from. **Use a WiFi network for the phone** (on by default) runs the PC's own WiFi network while a downloaded game shows its bottom screen, so the stream skips the router: a second interface beside the home WiFi on Linux (`phone_hotspot.py`, the helper's `phone-hotspot` action), the Mobile hotspot on Windows. Moonlight HTPC joins it when the PC is selected. 3DS games can use the phone's microphone and cameras, and on Linux DS games can hear its microphone | `docs/input.md` |
 
 ### System
 
@@ -97,7 +97,7 @@ Useful when judging what a new idea would cost.
 
 ## Not built yet
 
-Planned in `TODO.md`: MetaDeck game info, the phone as a motion controller, local game library folders, and setting up a PC as the share from the suite window. Ideas discussed but not planned:
+Planned in `TODO.md`: MetaDeck game info, local game library folders, and setting up a PC as the share from the suite window. Ideas discussed but not planned:
 
 * **Online play (2026-11-11):** an Azahar room server on the share PC, then Dolphin and RetroArch netplay, with one player name and address in the suite set in every emulator. Blocked on matching versions (`BUG-12`). Full plan and owner decisions in `docs/netplay.md`.
 
@@ -105,7 +105,6 @@ Planned in `TODO.md`: MetaDeck game info, the phone as a motion controller, loca
 
 * The window parts (`window-rules`, `phone-screen`, `screen-on`) need KDE Plasma on Linux. The phone screen on Windows needs a second screen.
 * Steam Input only gives a game its layout when the emulator starts within about 11 to 15 s of the launch, and only to the focused window.
-* Windows gets upstream Azahar, Linux gets the patched one, so the two can differ.
 * Updates only install when someone starts one (tray, Panel in Steam or the Steam update shortcut), so PCs drift apart on versions (`BUG-12`).
 * Save sync copies each emulator's save paths as they are, so two PCs with different save folder layouts (RetroArch core folders) don't see each other's saves (`BUG-16`).
 * Open bugs and what's unconfirmed are in the Bugs table of `TESTING.md`.

@@ -3476,6 +3476,25 @@ class RiskyProcedures(unittest.TestCase):
         self.assertEqual(bottom(listing.split("Output: 2")[0].replace("disable unsupported", "disabled")), "")
 
     @unittest.skipUnless(sys.platform != "win32", "the phone screen script is Linux only")
+    def test_sunshine_gets_the_phone_hotspot_only_while_it_is_on(self):
+        import phone_hotspot
+
+        script = (HERE.parents[1] / "linux/bin/ds-phone-screen").read_text(encoding="utf-8")
+        self.assertIn(f"hotspot_on={phone_hotspot.HELPER_ON}\n", script)
+        block = re.search(r'^ +if \[ -e "\$hotspot_on" \].*?^ +fi$', script, re.M | re.S)[0]
+        with tempfile.TemporaryDirectory() as d:
+
+            def lines():
+                run = f'hotspot_settings="{d}"\nhotspot_on="{d}/on"\n{block}'
+                return subprocess.run(["bash", "-c", run], capture_output=True, text=True).stdout.splitlines()
+
+            self.assertEqual(lines(), [])
+            Path(d, "on").touch()
+            self.assertEqual(lines(), [f"hotspot_file = {d}/hotspot.json", f"hotspot_address = {phone_hotspot.ADDRESS}"])
+            Path(d, "hotspot-off").touch()
+            self.assertEqual(lines(), [])
+
+    @unittest.skipUnless(sys.platform != "win32", "the phone screen script is Linux only")
     def test_a_tap_on_the_phone_leaves_the_main_screen_active(self):
         script = (HERE.parents[1] / "linux/bin/ds-phone-screen").read_text(encoding="utf-8")
         fn = re.search(r"^keep_main_active\(\) \{.*?^\}", script, re.M | re.S)[0]
@@ -3546,28 +3565,40 @@ class RiskyProcedures(unittest.TestCase):
             names = ("inner", "outer_left", "outer_right")
             return "[Camera]\n" + "".join(line.format(n, *c) for n, c in zip(names, cameras)) + "[Core]\nname=x\n"
 
-        none, front, back = ("", "blank", "true"), ("Phone front camera", "qt", "false"), ("Phone back camera", "qt", "false")
+        none, front, back = ("", "blank", "true"), ("front", "phone", "false"), ("back", "phone", "false")
+        older = ("Phone front camera", "qt", "false"), ("Phone back camera", "qt", "false")
         webcam = ("HD User Facing", "qt", "false")
         with tempfile.TemporaryDirectory() as d:
-            azahar, cameras = Path(d, "qt-config.ini"), Path(d, "video4linux")
+            azahar = Path(d, "qt-config.ini")
 
             def after(start, way):
                 azahar.write_text(start, encoding="utf-8")
-                run = f'systemctl() {{ :; }}; timeout() {{ :; }}\nazahar="$1" cameras="$2"\n{fn}\nset_cameras "$3"'
-                subprocess.run(["bash", "-c", run, "t", str(azahar), str(cameras), way], check=True)
+                subprocess.run(["bash", "-c", f'azahar="$1"\n{fn}\nset_cameras "$2"', "t", str(azahar), way], check=True)
                 return azahar.read_text(encoding="utf-8")
 
-            self.assertEqual(after(ini(none, none, none), "on"), ini(none, none, none), "no driver for them")
-            unit = (root / "linux/systemd-system/htpc-phone-cameras.service").read_text(encoding="utf-8")
-            for device, name in (("video60", front[0]), ("video61", back[0])):
-                self.assertIn(f'-n "{name}" /dev/{device}\n', unit)
-                Path(cameras, device).mkdir(parents=True)
-                Path(cameras, device, "name").write_text(name + "\n", encoding="utf-8")
-            self.assertEqual(after(ini(none, none, none), "on"), ini(front, back, back))
-            self.assertEqual(after(ini(front, back, back), "on"), ini(front, back, back))
-            self.assertEqual(after(ini(front, back, back), "off"), ini(none, none, none))
+            phone, off = ini(front, back, back), ini(none, none, none)
+            for start in (off, phone, ini(older[0], older[1], older[1])):
+                self.assertEqual(after(start, "on"), phone)
+                self.assertEqual(after(start, "off"), off)
             for way in ("on", "off"):
                 self.assertEqual(after(ini(webcam, webcam, webcam), way), ini(webcam, webcam, webcam))
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "needs ssh-keygen")
+    def test_a_pinned_program_installs_only_when_the_suites_key_signed_it(self):
+        import suite_core as core
+
+        with tempfile.TemporaryDirectory() as d:
+            key, build = Path(d, "key"), Path(d, "azahar.zip")
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+            build.write_bytes(b"build")
+            subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", "azahar-htpc", str(build)], check=True)
+            signer = "azahar-htpc,sunshine-htpc " + " ".join(Path(f"{key}.pub").read_text().split()[:2])
+            sig = Path(f"{build}.sig")
+            with mock.patch.object(core, "build_signer", lambda: signer):
+                self.assertTrue(core.signed_build(build, sig, "azahar-htpc"))
+                self.assertFalse(core.signed_build(build, sig, "sunshine-htpc"))
+                build.write_bytes(b"changed")
+                self.assertFalse(core.signed_build(build, sig, "azahar-htpc"))
 
     @unittest.skipUnless(sys.platform != "win32" and shutil.which("ssh-keygen"), "needs ssh-keygen")
     def test_the_helper_installs_only_an_azahar_bundle_its_key_signed(self):
@@ -4002,6 +4033,42 @@ class ReadLink(unittest.TestCase):
                 self.assertEqual(suite_common.read_link("link"), plain)
 
 
+class PhoneMedia(unittest.TestCase):
+    def test_windows_azahar_gets_the_phones_cameras_and_microphone_unless_the_owner_chose_others(self):
+        import emulator_settings as es
+
+        source = (HERE / "play.py").read_text(encoding="utf-8")
+        scope = {"es": es}
+        exec(re.search(r"^PHONE_CAMERAS = .*?^    return wanted\n", source, re.M | re.S)[0], scope)
+        with tempfile.TemporaryDirectory() as d:
+            ini = Path(d, "qt-config.ini")
+            self.assertEqual(len(scope["phone_media"](ini)), 8)
+            start = (
+                "[Audio]\ninput_type=@Variant(\\0\\0)\ninput_type\\default=true\n[Camera]\ncamera_inner_name=blank\ncamera_inner_name\\default=true\n"
+                '[Controls]\nprofiles\\1\\motion_device="engine:motion_emu,sensitivity:0.01"\nprofiles\\1\\motion_device\\default=false\n'
+            )
+            ini.write_text(start, encoding="utf-8")
+            record = {}
+            es.patch_file(ini, "qt", scope["phone_media"](ini), record)
+            text = ini.read_text(encoding="utf-8")
+            for line in (
+                "input_type=6",
+                "camera_inner_name=phone",
+                "camera_inner_config=front",
+                "camera_outer_left_config=back",
+                "profiles\\1\\motion_device=engine:cemuhookudp",
+            ):
+                self.assertIn(line + "\n", text)
+            es.restore_file(ini, record[str(ini)])
+            self.assertEqual(ini.read_text(encoding="utf-8"), start)
+            chosen = (
+                '[Audio]\ninput_type=3\ninput_type\\default=false\n[Controls]\nprofiles\\1\\motion_device="engine:cemuhookudp,pad:1"\n[Camera]\n'
+                + "".join(f"camera_{c}_name=qt\n" for c in scope["PHONE_CAMERAS"])
+            )
+            ini.write_text(chosen, encoding="utf-8")
+            self.assertEqual(scope["phone_media"](ini), {})
+
+
 @unittest.skipUnless(sys.platform == "win32", "play.py places Windows emulator windows")
 class GameWindows(unittest.TestCase):
     # With Phone bottom screen on, the suite's Sunshine streams the second screen while the game runs, the pairing code
@@ -4032,13 +4099,16 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(play.screens, "device_name", return_value="\\\\.\\DISPLAY2"),
                 mock.patch.object(play.screens, "tie_to_me"),
                 mock.patch.object(phone_hotspot, "run_for_game"),
+                mock.patch.object(phone_hotspot, "OFF", Path(tmp) / "hotspot-off"),
                 mock.patch.object(play.subprocess, "Popen", return_value=code) as popen,
             ):
                 play.phone_stream("melonDS.exe", (1920, 0, 768, 1024), stop, session)
                 conf = (config / "run.conf").read_text()
                 self.assertIn("output_name = \\\\.\\DISPLAY2", conf)
                 self.assertIn("screen_orientation = portrait", conf)
+                self.assertIn("controller = disabled\nphone_motion_port = 26760\n", conf)
                 self.assertIn("stream_audio = disabled", conf)
+                self.assertIn(f"hotspot_file = {phone_hotspot.SETTINGS}\nhotspot_address = 192.168.137.1\n", conf)
                 start.assert_called_once_with(config / "run.conf")
                 self.assertEqual(popen.call_args.args[0][-1], "--pair-code")
                 code.terminate.assert_called_once()

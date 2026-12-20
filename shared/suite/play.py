@@ -58,6 +58,32 @@ def emulators(exe):
     }.get(Path(exe).name.lower(), ([], [], None))
 
 
+# Azahar's three cameras in its settings, and the phone's camera each one shows. A camera the owner chose stays
+PHONE_CAMERAS = {"inner": "front", "outer_left": "back", "outer_right": "back"}
+AZAHAR_PHONE_MIC = "6"
+
+
+# The settings that point Azahar at the phone's cameras, microphone and motion, which it gets from the suite's Sunshine
+def phone_media(path):
+    text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
+
+    def current(section, key):
+        return (es.read_value(text, section, key, "qt") or "").strip('"')
+
+    wanted = {}
+    for camera, source in PHONE_CAMERAS.items():
+        if current("Camera", f"camera_{camera}_name") in ("", "blank"):
+            wanted.update({("Camera", f"camera_{camera}_name"): "phone", ("Camera", f"camera_{camera}_config"): source})
+    # Azahar can save the number in a form only Qt reads, but always says whether it is the default
+    if all(current("Audio", f"{key}\\default") != "false" for key in ("input_type", "input_device")):
+        wanted[("Audio", "input_type")] = AZAHAR_PHONE_MIC
+    motion = "profiles\\1\\motion_device"
+    # Azahar can save its mouse motion as if someone chose it so that counts as no choice
+    if (current("Controls", motion) or "engine:motion_emu").startswith("engine:motion_emu"):
+        wanted[("Controls", motion)] = "engine:cemuhookudp"
+    return wanted
+
+
 def split(exe, files):
     record = {}
     if files == "cemu":
@@ -69,7 +95,16 @@ def split(exe, files):
     else:
         for path, style, wanted in files:
             es.patch_file(path, style, wanted, record)
+            if Path(exe).name.lower() == "azahar.exe" and phone_on():
+                es.patch_file(path, style, phone_media(path), record)
     write_json(STATE, record)
+
+
+# Whether games show their bottom screen on the phone
+def phone_on():
+    import suite_core as core
+
+    return core.SUNSHINE_APP.exists() and (core.SUNSHINE_CONFIG / "sunshine.conf").exists() and not core.PHONE_OFF.exists()
 
 
 # Puts the single screen settings back, also after a run that was killed before it could
@@ -168,7 +203,7 @@ def take_focus(pids, skip, stop, session, wait=180, tries=5):
 def phone_stream(exe, rect, stop, session):
     import suite_core as core
 
-    if not core.SUNSHINE_APP.exists() or not (core.SUNSHINE_CONFIG / "sunshine.conf").exists() or core.PHONE_OFF.exists():
+    if not phone_on():
         return
     name = screens.device_name(rect)
     if not name:
@@ -185,8 +220,13 @@ def phone_stream(exe, rect, stop, session):
     # A screen taller than wide is sent as portrait, so Moonlight HTPC streams it upright
     if height > width:
         lines.append("screen_orientation = portrait")
-    # The phone's motion as a gamepad isn't on Windows yet (TODO.md), and a pad Sunshine makes could take a player
-    lines.append("controller = disabled")
+    # Sunshine hands the phone motion to Azahar and Cemu itself since a pad it makes could take a player
+    lines += ["controller = disabled", f"phone_motion_port = {es.MOTION_PORT}"]
+    import phone_hotspot
+
+    # Phones already paired learn the PC's own WiFi network from Sunshine, so joining it needs no new QR code
+    if phone_hotspot.wanted():
+        lines += [f"hotspot_file = {phone_hotspot.SETTINGS}", f"hotspot_address = {phone_hotspot.ADDRESS}"]
     conf = core.SUNSHINE_CONFIG / "run.conf"
     conf.write_text((core.SUNSHINE_CONFIG / "sunshine.conf").read_text(encoding="utf-8") + "".join(f"{line}\n" for line in lines), encoding="utf-8")
     sun = core.start_sunshine(conf)
@@ -196,8 +236,6 @@ def phone_stream(exe, rect, stop, session):
     code = subprocess.Popen([str(pythonw if pythonw.exists() else sys.executable), str(Path(__file__).with_name("htpc_suite.py")), "--pair-code"])
     code_job = screens.tie_to_me(code._handle)  # noqa: F841 the code lasts as long as the game, and no longer
     # The PC's own WiFi network for the phone (the Mobile hotspot), up once the game's download is done and down with the game
-    import phone_hotspot
-
     hotspot = threading.Thread(target=guarded, args=(phone_hotspot.run_for_game, session, stop, session.note), daemon=True)
     hotspot.start()
     stop.wait()
