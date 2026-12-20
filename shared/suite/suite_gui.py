@@ -745,7 +745,9 @@ class ScriptRow(QWidget):
             # The window connects this since the scan runs in the background and fills the add games button
             self.scan = QPushButton("Manual scan")
             self.scan.setObjectName(f"{c.key}-scan")
-            self.scan.setToolTip(tip("Lists the games without a Steam shortcut so you can choose which to add"))
+            self.scan.setToolTip(
+                tip("Lists the games without a Steam shortcut so you can choose which to add, and fills in shortcuts that have no art")
+            )
             self.extras += [auto, self.scan]
         if c.key == "emulator-settings":
             import bezels
@@ -1542,11 +1544,18 @@ class Window(QWidget):
 
         try:
             games = steam_games.missing()
+            bare = steam_games.artless()
         except (OSError, ValueError) as e:
             self.show_status(f"Couldn't look for games without Steam shortcuts: {e}")
             return
+        if not games and bare:
+            n = f"{len(bare)} game{'s' if len(bare) != 1 else ''}"
+            self.write_shortcuts(
+                f"Filling in the missing art of {n}...", "Missing game art filled in", "Couldn't fill in the missing game art", ["add"]
+            )
+            return
         if not games:
-            self.show_status("Every game already has a Steam shortcut")
+            self.show_status("Every game already has a Steam shortcut and art")
             return
         picker = AddGames(self, games)
         titles = picker.checked() if picker.exec() == QDialog.DialogCode.Accepted else []

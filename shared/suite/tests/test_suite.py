@@ -475,7 +475,27 @@ appid = 2
                 steam_games.add(str(self.manifest), ["Luigi's Mansion (GameCube)"])
         m = steam_games.load_manifest(self.manifest)
         new = next(g for g in m["game"] if g["title"] == "Luigi's Mansion (GameCube)")
-        self.assertEqual(apply.call_args.kwargs["only"], {steam_games.local_id(new["appid"])})
+        self.assertEqual(apply.call_args.kwargs["only"], {steam_games.local_id(new["appid"]), app})
+
+    def test_manual_scan_fills_in_shortcuts_that_have_no_art(self):
+        account = self.tmp / "userdata/5"
+        touch(account / "config/shortcuts.vdf", "")
+        app = steam_games.local_id(1)
+        with (
+            mock.patch.object(steam_games, "RECORD", self.tmp / "record.json"),
+            mock.patch.object(steam_games, "accounts", return_value=[account]),
+            mock.patch.object(steam_games, "read_shortcuts", return_value=(None, {"0": {"appid": app}})),
+        ):
+            steam_games.write_json(steam_games.RECORD, {"shortcuts": {"5": {str(app): {"how": "added"}}}})
+            self.assertEqual(steam_games.artless(str(self.manifest)), {app: "Luigi's Mansion"})
+            with mock.patch.object(steam_games, "apply") as apply:
+                steam_games.add(str(self.manifest), [])
+            self.assertEqual(apply.call_args.kwargs["only"], {app})
+            touch(account / f"config/grid/{app}_logo.png", "art")
+            self.assertEqual(steam_games.artless(str(self.manifest)), {})
+            with mock.patch.object(steam_games, "apply") as apply:
+                steam_games.add(str(self.manifest), [])
+            apply.assert_not_called()
 
 
 class Provision(unittest.TestCase):

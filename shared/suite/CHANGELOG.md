@@ -26,6 +26,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Changed
 
+* **Manual scan fills in missing art.** Games whose Steam shortcut has no images at all get their art from SteamGridDB along with the games you add, or on their own when there's nothing new to add.
 * In a dialog with a long list, RB jumps to the buttons under it and LB back to the top, so you don't press Down through every row. **Review missing games** has **Select all**, and the save conflict chooser puts **Keep all from this PC** and **Use all shared copies** at the top and asks before either one.
 * **Add games to Steam** starts with every game selected, so you clear only the ones you don't want instead of selecting each one. **Clear all** replaces **Select all**.
 * The shared ROM folder setup shows an example in each box and checks the details before it closes, so a mistake shows right there with what you typed kept. You can paste a whole path like `\\mynas\ROMs` into the first box. On Windows it offers to turn on Developer Mode first, before you fill anything in.

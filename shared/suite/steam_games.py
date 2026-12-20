@@ -1276,11 +1276,35 @@ def missing(manifest=MANIFEST):
     return sorted(out + [(t, True) for t, _ in new_games(manifest)], key=lambda g: g[0].lower())
 
 
-# Pins the picked new games in the manifest and writes the shortcuts and art of the picked games only
-def add(manifest, titles):
-    add_new_games(manifest, pick=set(titles))
+# Titles by appid of the suite's shortcuts in Steam that have no art file of any kind on some account
+def artless(manifest=MANIFEST):
     want = wanted(load_manifest(manifest))
-    apply(manifest, only={appid for appid, w in want.items() if w["fields"]["appname"] in titles})
+    done = read_json(RECORD).get("shortcuts", {})
+    out = {}
+    for account in accounts():
+        mine = done.get(account.name, {})
+        if not mine:
+            continue
+        placed = by_appid(read_shortcuts(account)[1])
+        grid = account / "config/grid"
+        stems = {f.name.rsplit(".", 1)[0] for f in grid.iterdir()} if grid.is_dir() else set()
+        for appid, w in want.items():
+            if appid in placed and str(appid) in mine and not w.get("art_files"):
+                if not any(f"{appid}{suffix}" in stems for suffix, _, _ in ART.values()):
+                    out[appid] = w["fields"]["appname"]
+    return out
+
+
+# Pins the picked new games in the manifest and writes the shortcuts and art of the picked games and of shortcuts with no art
+def add(manifest, titles):
+    if titles:
+        add_new_games(manifest, pick=set(titles))
+    want = wanted(load_manifest(manifest))
+    only = {appid for appid, w in want.items() if w["fields"]["appname"] in titles} | set(artless(manifest))
+    if not only:
+        print("no games to add and no missing art")
+        return
+    apply(manifest, only=only)
 
 
 def pending():
@@ -1443,8 +1467,8 @@ def main():
     y.add_argument("--no-art", action="store_true")
     sub.add_parser("capture", help="print manifest entries for shortcuts not in the manifest yet")
     sub.add_parser("missing", help="list games without a Steam shortcut, with new ones marked")
-    d = sub.add_parser("add", help="add only these games to Steam with their art")
-    d.add_argument("titles", nargs="+")
+    d = sub.add_parser("add", help="add only these games to Steam with their art, and fill in shortcuts that have no art")
+    d.add_argument("titles", nargs="*")
     f = sub.add_parser("fix", help="point a title at a different SteamGridDB game")
     f.add_argument("title")
     f.add_argument("game", type=int)
