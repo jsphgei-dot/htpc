@@ -8,8 +8,7 @@ Turn a PC into a couch gaming and media machine you run entirely from a controll
 [![Discord](https://img.shields.io/badge/Discord-HTPC%20Forum-5865F2?logo=discord&logoColor=white)](https://discord.gg/YXcTSfVxvC)
 
 <p>
-<img src="site/images/suite-games.png" alt="The HTPC Suite window, with parts that are ready to turn on tinted green" height="280">
-<img src="site/images/big-picture.jpg" alt="A game added by the suite in Steam Big Picture, with its own title and art" height="280">
+<img src="site/images/suite-games.png" alt="The HTPC Suite window, with parts that are ready to turn on tinted green" height="250"> <img src="site/images/big-picture.jpg" alt="A game added by the suite in Steam Big Picture, with its own title and art" height="250">
 </p>
 
 ## Features
