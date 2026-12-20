@@ -1,18 +1,39 @@
-# htpc
+# HTPC Suite
 
-The software stack that turns a portable laptop into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with the wired controller's Home button), land in Steam Big Picture, and launch Jellyfin, Minecraft or emulated games without touching a keyboard or mouse.
+Turn a PC into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with a wired controller's Home button), land in Steam Big Picture, and launch emulated games and media apps without touching a keyboard or mouse. It runs on Bazzite, plain Fedora (KDE) and Linux Mint 22 (Cinnamon), and on [Windows](docs/windows.md).
 
-It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE) and Linux Mint 22 (Cinnamon), and there's a [Windows version](docs/windows.md) of the stack.
+[![Tests](https://github.com/jsphgei-dot/htpc/actions/workflows/tests.yml/badge.svg?branch=nightly)](https://github.com/jsphgei-dot/htpc/actions/workflows/tests.yml)
+[![Stable release](https://img.shields.io/github/v/tag/jsphgei-dot/htpc?filter=v*&sort=semver&label=stable)](https://github.com/jsphgei-dot/htpc/tags)
+[![License: GPL v3](https://img.shields.io/github/license/jsphgei-dot/htpc)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-HTPC%20Forum-5865F2?logo=discord&logoColor=white)](https://discord.gg/YXcTSfVxvC)
 
-**What's coming:** the [roadmap](ROADMAP.md) shows what's being worked on now, what's next and what's planned for later, plus recently shipped features. It's kept up to date as development goes on.
+<p>
+<img src="site/images/suite-games.png" alt="The HTPC Suite window, with parts that are ready to turn on tinted green" width="49%">
+<img src="site/images/big-picture.jpg" alt="A game added by the suite in Steam Big Picture, with its own title and art" width="49%">
+</p>
 
-**Community:** join the [HTPC Forum Discord](https://discord.gg/YXcTSfVxvC) to ask questions and show your setup. Report bugs as [GitHub issues](https://github.com/jsphgei-dot/htpc/issues) so they don't get lost.
+## Features
 
-**Setup guide:** the [HTPC Suite setup guide](https://jsphgei-dot.github.io/htpc/) asks how your PCs are set up and walks you through sharing your games, installing the suite on each PC and pairing your phone, step by step.
+* **One window of opt in parts.** Each part is one switch, everything starts off, and turning a part off or uninstalling puts the PC back the way it was.
+* **Your games from one shared folder.** Every PC reads the games from another PC's share, links them into the folders the emulators expect, and can keep chosen games on the PC to play away from home.
+* **A Steam shortcut for every game,** with pinned titles and art and a collection for each console.
+* **Six emulators, set up for the couch:** RetroArch, Dolphin, melonDS, Azahar, PCSX2 and Cemu, installed and tuned so the controller works through Steam Input.
+* **Save sync** through the share, so a game carries on from any PC.
+* **L3 + R3 closes any app,** including popups that a controller can't otherwise dismiss.
+* **The phone as the DS and 3DS bottom screen or the Wii U GamePad,** with touch, motion, camera and microphone, over the PC's own WiFi network.
+* **Boot to the couch:** automatic sign in, Big Picture at start, wake from a controller, and a power state for gaming, watching and idle.
+* **Controller friendly settings and updates,** from HTPC Settings and a panel in Big Picture, on a Stable or Nightly channel.
 
-**Installing it:** download `htpc-suite-setup.run` (built with `linux/build-installer.sh`), make it executable and open it. It installs the HTPC Suite tray app and opens its window, where each part is one tick box; parts that need details (like the shared ROM folder's login) ask for them in a small form. Everything starts off, so nothing changes until you tick it. From a checkout, `linux/install.sh` does the same. On Windows, download [`windows/setup.ps1`](windows/setup.ps1) and run it from a normal PowerShell with `powershell -ExecutionPolicy Bypass -File setup.ps1`.
+[FEATURESET.md](FEATURESET.md) lists every part and tool.
 
-**Hardware, briefly:** an Acer Aspire 5 A515-44-R2SA laptop (Ryzen 7 4700U, Radeon Vega graphics with no AV1 hardware decode) connected over HDMI, with a wired PowerA Xbox Series X controller as the main controller. It's a laptop, not a dedicated HTPC. It moves between setups, so the display varies. See [Displays](docs/boot-to-couch.md#displays).
+## Getting started
+
+The [setup guide](https://jsphgei-dot.github.io/htpc/) asks how your PCs are set up and walks you through sharing your games, installing the suite on each PC and pairing your phone, step by step.
+
+* **Linux:** download [`htpc-suite-setup.run`](https://jsphgei-dot.github.io/htpc/htpc-suite-setup.run), make it executable and open it. It installs the HTPC Suite tray app and opens its window. From a checkout, `linux/install.sh` does the same.
+* **Windows:** download [`setup.ps1`](https://jsphgei-dot.github.io/htpc/setup.ps1) and run it from a normal PowerShell with `powershell -ExecutionPolicy Bypass -File setup.ps1`.
+
+Parts that need details, like the shared folder's login, ask for them in a small form. Nothing changes until you turn a part on.
 
 ## Requirements
 
@@ -33,55 +54,48 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 **Shared ROM folder and save sync**
 * A PC that shares its game folder over SMB with a login, reachable by name, Tailscale or address. Save sync also needs to write to it
 
-## The stack
-
-How the reference laptop is set up. Not all of it comes from HTPC Suite. See [which projects the suite ships](#repos).
-
-```
- Controller (Xbox / 8BitDo)  ·  phone: KDE Connect + HeliBoard
-            │
- ┌──────────▼───────────────────────────────────────────────┐
- │ Steam Big Picture  (autostarts at login)                 │
- │   Steam Input  ·  Decky Loader (EmuDecky)                │
- │   Shortcuts: Switchfin · Prism Launcher (Minecraft) ·    │
- │              every game, with pinned titles and art      │
- ├──────────────────────────────────────────────────────────┤
- │ Emulators (Flatpak): RetroArch · Dolphin · melonDS ·     │
- │   Azahar · PCSX2 · Cemu, launched through EmuDeck        │
- │ Games: shared ROM folder from another PC, linked into    │
- │   ~/Emulation/roms                                       │
- ├──────────────────────────────────────────────────────────┤
- │ Helpers: l3r3-quit · phone bottom screen · usb-wake      │
- ├──────────────────────────────────────────────────────────┤
- │ KDE Plasma 6 on Wayland  (autologin)                     │
- ├──────────────────────────────────────────────────────────┤
- │ Bazzite (Fedora Atomic image, no layered packages)       │
- └──────────────────────────────────────────────────────────┘
-   Remote management: Tailscale · SSH · KDE remote desktop
-```
-
 ## Docs
 
 | Doc | Covers |
 |---|---|
 | [Changelog](shared/suite/CHANGELOG.md) | What changed in the suite, newest first. Also in the app under **What's new** |
 | [Roadmap](ROADMAP.md) | What's being worked on now, next and later, what each feature adds or replaces, and what shipped recently |
-| [Boot to couch](docs/boot-to-couch.md) | OS, autologin, Big Picture on startup, wake from suspend, displays, audio, updates |
+| [Boot to couch](docs/boot-to-couch.md) | OS, autologin, Big Picture on startup, wake from suspend, power state |
 | [Apps](docs/apps.md) | Everything launchable from Big Picture, and how each is wired in |
-| [Input](docs/input.md) | Controllers, Steam Input, the L3 + R3 close helper, phone as remote and as the DS bottom screen |
+| [Input](docs/input.md) | The L3 + R3 close helper and the phone as the DS, 3DS and GamePad bottom screen |
 | [Shared ROM folder](docs/shared-roms.md) | Mounting the games share and linking it into the EmuDeck roms folders |
 | [Steam game shortcuts](docs/steam-games.md) | Every game in Steam with pinned titles and art, and how to fix a wrong one |
-| [Remote access](docs/remote-access.md) | Managing the machine without sitting at it |
-| [Known issues and lessons](docs/known-issues.md) | Gotchas found the hard way, and open problems |
+| [Known issues and lessons](docs/known-issues.md) | Open problems, and how the suite works around Steam and emulator quirks |
 | [Windows](docs/windows.md) | The same stack on Windows: the suite installer, the L3 + R3 helper, autologin, wake, apps |
 
-## Repos
+## Support
+
+* Ask questions and show your setup in the [HTPC Forum Discord](https://discord.gg/YXcTSfVxvC).
+* Report bugs as [GitHub issues](https://github.com/jsphgei-dot/htpc/issues), with the logs that **Where things are** in the suite window lists.
+
+## Contributing
+
+Pull requests are welcome. Before you commit:
+
+* Run `git config core.hooksPath .githooks` once in your clone. The hooks run the unit tests and the format check on every commit and check commit messages, and CI runs the same checks on Linux and Windows.
+* Run the unit tests with `python -m unittest discover -s shared/suite/tests` (PySide6 and evdev from `shared/requirements.txt`).
+* Format Python with `ruff format` (settings in `ruff.toml`).
+* Write commit messages as lowercase [Conventional Commits](https://www.conventionalcommits.org), like `fix: keep the share mounted after sleep`.
+
+## Verification
+
+* **Releases are signed.** Every Stable release is a signed git tag, and on the Stable channel the suite installs an update only when its tag is signed by a key in [`shared/suite/release-signers`](shared/suite/release-signers).
+* **Patched builds are signed.** The patched Azahar and Sunshine are installed only when their SSH signature matches the key in [`linux/suite/htpc-suite-helper`](linux/suite/htpc-suite-helper), and [`shared/suite/release-pins`](shared/suite/release-pins) names the exact release each suite version installs.
+* **Packages are pinned.** Every Python package comes from [`shared/requirements.txt`](shared/requirements.txt) with its hashes, and the suite's own Python download is checked against a known hash.
+* **Moonlight HTPC** releases are signed with one key, so Android installs an update only over the app it came from.
+
+## Projects it uses
 
 **This project:**
 
 | Repo | What it is |
 |---|---|
-| [`htpc`](https://github.com/jsphgei-dot/htpc) (this repo) | HTPC Suite (the tray app, its installer and every part), plus the docs and configs of the reference laptop |
+| [`htpc`](https://github.com/jsphgei-dot/htpc) (this repo) | HTPC Suite: the tray app, its installers, every part and the setup guide |
 
 **Our forks:** patched builds the suite installs in place of the upstream release. Each one follows its upstream project's releases, and the suite installs only builds signed with its own key.
 
@@ -93,7 +107,7 @@ How the reference laptop is set up. Not all of it comes from HTPC Suite. See [wh
 
 **Upstream projects, and which ones HTPC Suite ships:**
 
-HTPC Suite installs only what a part you switch on needs, and nothing until you switch it on. Everything else in [the stack](#the-stack) above is how the reference laptop is set up, not something the suite installs.
+HTPC Suite installs only what a part you switch on needs, and nothing until you switch it on.
 
 *Installed by the suite* when you switch on the part named:
 
@@ -116,28 +130,9 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | Project | What for |
 |---|---|
 | Flatpak with [Flathub](https://flathub.org) | Where the Linux emulators and apps come from |
-| [Moonlight](https://moonlight-stream.org) on the phone | Phone bottom screen |
+| [Moonlight HTPC](https://github.com/jsphgei-dot/moonlight-htpc) or [Moonlight](https://moonlight-stream.org) on the phone | Phone bottom screen |
 | [Tailscale](https://github.com/tailscale/tailscale) | Optional. Reaching the shared ROM folder by device name from any network |
 | [SteamGridDB](https://www.steamgriddb.com) | Art for Steam game shortcuts. Needs your own API key |
-
-*On the reference laptop only, not shipped by the suite:*
-
-| Project | What it does there |
-|---|---|
-| [Bazzite](https://github.com/ublue-os/bazzite) | The OS |
-| [EmuDecky](https://github.com/EmuDeck/EmuDecky) | EmuDeck's Decky plugin |
-| [Prism Launcher](https://github.com/PrismLauncher/PrismLauncher) | Minecraft |
-| [Jellyfin MPV Shim](https://github.com/jellyfin/jellyfin-mpv-shim) | Casting video from Jellyfin |
-| [KDE Connect](https://invent.kde.org/network/kdeconnect-kde) (KDE GitLab), [HeliBoard](https://github.com/HeliBorg/HeliBoard) | The phone as a remote and keyboard. The HeliBoard layout is in `shared/`, but nothing installs it |
-
-## Repo layout
-
-One folder per platform, plus what both share.
-
-* `linux/`: copies of every hand made config on the Bazzite machine, with an [index](linux/README.md) of where each installs. `linux/install.sh` installs the HTPC Suite tray app and can install or remove every part from the command line, all opt in (`--list`, `--enable`, `--disable`, `--all`, `--uninstall`). `linux/inventory.sh` writes a snapshot of the live system (names and versions only, nothing identifying) for checking the docs against what's installed.
-* `windows/`: `windows/install.ps1`, the same suite for Windows with the same options, plus the Windows L3 + R3 helper (source, build script, tests) and the controller wake script. See [Windows](docs/windows.md).
-* `shared/`: files that work on both, like the suite itself (`shared/suite/`: the tray app, the part definitions, the ROM link builder, the Steam shortcut manager and their editable rules), Steam Input layouts, an AntiMicroX profile, and the HeliBoard D-pad layout for the phone.
-* `docs/`: the stack, with Linux and Windows differences called out.
 
 ## License
 
@@ -146,7 +141,7 @@ The suite is free software under the [GNU General Public License version 3](LICE
 ## Legal notices
 
 * **No games, BIOS or firmware are included.** The suite only links and launches files you already have. Use only games, BIOS and firmware files you own and have the right to use where you live.
-* **Not affiliated.** This project is not made by, affiliated with or endorsed by Valve, Microsoft, Nintendo, Sony, Google, Mojang or any emulator project. Their names and trademarks belong to their owners and appear here only to say what the suite works with.
+* **Not affiliated.** This project is not made by, affiliated with or endorsed by Valve, Microsoft, Nintendo, Sony or any emulator project. Their names and trademarks belong to their owners and appear here only to say what the suite works with.
 * **No warranty.** The suite changes system settings and runs some steps as root. It comes with no warranty, as the license explains. Read what a part does before you turn it on.
 
 ## AI assistance

@@ -1,6 +1,6 @@
 # Steam game shortcuts
 
-Steam ROM Manager (SRM) guesses each game's title and art from its file name. On this laptop it picked the wrong art or title for about half the library, and every rescan risked new wrong guesses. **Steam game shortcuts** replaces that with a pinned list: every game's title, launch line and SteamGridDB art is written down once in a manifest, and reinstalling gives exactly the same shortcuts.
+Steam ROM Manager (SRM) guesses each game's title and art from its file name. It often picks the wrong art or title, and every rescan risks new wrong guesses. **Steam game shortcuts** replaces that with a pinned list: every game's title, launch line and SteamGridDB art is written down once in a manifest, and reinstalling gives exactly the same shortcuts.
 
 Switch it on from the tray app or with `linux/install.sh --enable steam-games` (`-Enable steam-games` on Windows).
 
@@ -9,20 +9,20 @@ Switch it on from the tray app or with `linux/install.sh --enable steam-games` (
 * Adds a shortcut for every manifest entry whose game is linked on this machine (or whose app is installed). Games that aren't there are skipped, so one manifest serves every machine.
 * Keeps each shortcut's **app ID** exactly as it was captured. Steam files art, playtime and controller layouts under that ID, so nothing already set up gets orphaned.
 * Leaves shortcuts it doesn't manage alone, and remembers the original fields of any existing shortcut it takes over.
-* Places art from SteamGridDB: the pinned image when there is one, otherwise the top ranked image for the pinned game. Art already in Steam for a shortcut is kept on first run, so on the laptop nothing changes until you fix an entry.
+* Places art from SteamGridDB: the pinned image when there is one, otherwise the top ranked image for the pinned game. Art already in Steam for a shortcut is kept on first run, so nothing changes until you fix an entry.
 * Puts every game in a library collection for its console (Nintendo 3DS, Nintendo DS, GameCube, Wii U, PlayStation 2 and so on), so new games land in the right place too. A collection you already have with that name (in any letter case) is used as it is. A game you take out of its collection in Steam stays out.
 * Puts every shortcut that isn't a console game in an **Apps** collection: Switchfin, HTPC Settings, and any app added to the manifest. An app keeps "HTPC Suite" as its label when it shares a name with one of your shortcuts.
 * Closes Steam while it writes (Steam rewrites `shortcuts.vdf` on exit) and starts it again in Big Picture if it was running.
 
 Collections live in Steam's cloud storage file (`userdata/<account>/config/cloudstorage/cloud-storage-namespace-1.json`). Each one is written with the current time as its version, as Steam ROM Manager does, so Steam keeps the local copy and syncs it up.
 
-Steam Cloud can still bring down an older or empty copy of a collection from another PC on the same account, which left the Nintendo 3DS collection empty on two PCs. Each run of the ROM link timer checks every suite collection against the games the suite put in it. When games are missing and you didn't take them out, it puts them back with Steam closed, or with Steam open the tray app shows a notification, and the suite window and the Status page of HTPC Settings show a **Put the games back in their Steam collections** button. `htpc-steam-games drifted` lists the accounts affected. A collection you deleted in Steam is left deleted.
+Steam Cloud can still bring down an older or empty copy of a collection from another PC on the same account. Each run of the ROM link timer checks every suite collection against the games the suite put in it. When games are missing and you didn't take them out, it puts them back with Steam closed, or with Steam open the tray app shows a notification, and the suite window and the Status page of HTPC Settings show a **Put the games back in their Steam collections** button. `htpc-steam-games drifted` lists the accounts affected. A collection you deleted in Steam is left deleted.
 
 Switching it off removes the shortcuts it added, takes its games back out of the collections (and removes the console collections it made once they are empty), restores the ones it changed, deletes the art it downloaded and puts back any art it replaced. Uninstall does the same.
 
 ## The manifest
 
-`~/.config/htpc-suite/steam-games.toml`, placed from [`shared/suite/steam-games.toml`](../shared/suite/steam-games.toml) on first install. It was captured from the laptop's SRM shortcuts: 142 games and 32 app shortcuts. Generated on the laptop, all 173 that apply there match its existing shortcuts byte for byte. On 2026-10-23 the app shortcuts were trimmed to the ones in use, such as Switchfin and Minecraft through Prism Launcher (added then, since SRM never had it). The 30 dropped were 28 emulator shortcuts that had never been started, the broken ES-DE shortcut and Kodi. Four more (WALL-E, Luigi's Mansion on GameCube, Spirit Tracks on Wii U and ATV on PS2) were added on 2026-10-23 by [New games](#new-games): their links existed but SRM had never made shortcuts for them.
+`~/.config/htpc-suite/steam-games.toml`, placed from [`shared/suite/steam-games.toml`](../shared/suite/steam-games.toml) on first install. It ships pinned titles and art for a large library of games and a few apps such as Switchfin.
 
 The suite writes to this file itself (art pins and [new games](#new-games)), so an updated manifest from the repo is merged into yours rather than skipped: entries and keys that changed in your copy keep your version, everything else takes the repo's, and entries only your copy has stay. The version last installed is kept in the suite's `config-base` folder to compare against.
 
@@ -49,7 +49,7 @@ art = { hero = 37661, icon = 5414, logo = 89320, long = 9545, tall = 355936 }
 | `[[game]]` | A game: its Steam `title`, `system`, `rom` file name inside the system folder, and `appid`. Windows uses the `appid` as it is. Linux makes its own id from it (`local_id` in `steam_games.py`), since Steam Remote Play merges in the shortcuts of another PC on the same account and a shared id lets that PC's shortcut take over this one. Shortcuts placed under the old shared ids move to the Linux ids, with their art, play time and Steam Input choice, at the next update. A shortcut you made yourself is never changed, so when it has the same name as one of the suite's, the suite's gets its collection after its name, as in "Wipeout 3 (Nintendo 3DS)", until yours is gone |
 | `title_id` | For a 3DS game installed into Azahar's storage instead of kept as a file on the share, its 16 digit title ID. The ROM link timer then links `rom` to the installed game on every machine that has it installed (the content with index 0 in its TMD), so it gets its shortcut there too. A newly linked one waits with the new games, so its shortcut goes in straight away with Steam closed, or from the tray app's **Add new games to Steam** button. Installed titles the manifest doesn't name aren't linked, which keeps homebrew tools out of Steam |
 | `[[app]]` | A program shortcut with its own `linux` and `windows` launch lines. `flatpak = "id"` skips it when that flatpak isn't installed |
-| `kind` | On an `[[app]]`, what [Set power state](boot-to-couch.md#set-power-state) counts it as: `media` (Switchfin) or `game` (Minecraft). An app without one never changes the power mode |
+| `kind` | On an `[[app]]`, what [Set power state](boot-to-couch.md#set-power-state) counts it as: `media` (Switchfin) or `game`. An app without one never changes the power mode |
 | `sgdb` | The SteamGridDB game ID |
 | `art` | Pinned SteamGridDB image IDs per type: `tall` (portrait), `long` (wide), `hero`, `logo`, `icon` |
 

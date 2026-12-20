@@ -1,10 +1,8 @@
 # Feature set
 
-What the HTPC suite can do today, in one place. Check this before answering "how could we do X" or "can the suite do Y", then read the linked doc for detail. `TESTING.md` says how well each part is tested; this file says what exists.
+What the HTPC suite can do today, in one place, with a link to the doc for each.
 
 **Keep it current.** Every new part, tool or capability adds a line here in the same commit, and a removed one comes out. A unit test (`TestFeatureSet` in `shared/suite/tests/test_suite.py`) fails when a part in `suite_core.COMPONENTS` has no row here.
-
-Last full review: 2026-11-11, at commit 4089d3b.
 
 ## What the suite is
 
@@ -84,27 +82,26 @@ Platforms: **L** Linux, **W** Windows.
 * **`htpc-emu` and `htpc-x11-relay` (Linux):** every emulator game from a Steam shortcut starts through `htpc-emu`, which waits for the shared folder, runs the couch fixes and save sync, and routes the emulator's X11 connection through `htpc-x11-relay` so Steam's 64 bit client gives the game its controller layout.
 * **`htpc-save-sync`, `htpc-rom-links`:** command line versions of save sync and the link rules (`status`, `sync`, `--dry-run`).
 * **Root helper:** the Linux suite asks for root through `pkexec` only for the parts that need it.
-* **Tests:** unit tests in `shared/suite/tests`, a Fedora container end to end test in `linux/tests/e2e/run.sh`, and the register in `TESTING.md`.
+* **Tests:** unit tests in `shared/suite/tests`, a Fedora container end to end test in `linux/tests/e2e/run.sh`.
 
 ## Infrastructure the suite already relies on
 
 Useful when judging what a new idea would cost.
 
-* **Tailscale** on every PC (`tailscaled`, from Homebrew on Linux). The share is reached by its Tailscale device name, so it works from any home without port forwarding. Today's share PC is `share-pc`, a Windows machine on the tailnet.
+* **Tailscale** on every PC (`tailscaled`, from Homebrew on Linux). The share is reached by its Tailscale device name, so it works from any home without port forwarding.
 * **SMB share** with a login, readable and writable by save sync. The suite installs nothing on the share PC itself.
-* **SSH, KDE remote desktop and KDE Connect** for remote management (`docs/remote-access.md`).
-* **Azahar ships `azahar-room`**, a standalone multiplayer room server, inside its Flatpak (checked 2026-11-11). The suite doesn't use it yet.
+* **Azahar ships `azahar-room`**, a standalone multiplayer room server, inside its Flatpak. The suite doesn't use it yet.
 
 ## Not built yet
 
-Planned in `TODO.md`: MetaDeck game info, local game library folders, and setting up a PC as the share from the suite window. Ideas discussed but not planned:
+The [roadmap](ROADMAP.md) lists what's planned, including:
 
-* **Online play (2026-11-11):** an Azahar room server on the share PC, then Dolphin and RetroArch netplay, with one player name and address in the suite set in every emulator. Blocked on matching versions (`BUG-12`). Full plan and owner decisions in `docs/netplay.md`.
+* **Online play:** an Azahar room server on the share PC, then Dolphin and RetroArch netplay, with one player name and address in the suite set in every emulator. It needs every PC on the same emulator versions first.
 
 ## Limits worth knowing
 
 * The window parts (`window-rules`, `phone-screen`, `screen-on`) need KDE Plasma on Linux. The phone screen on Windows needs a second screen.
 * Steam Input only gives a game its layout when the emulator starts within about 11 to 15 s of the launch, and only to the focused window.
-* Updates only install when someone starts one (tray, Panel in Steam or the Steam update shortcut), so PCs drift apart on versions (`BUG-12`).
-* Save sync copies each emulator's save paths as they are, so two PCs with different save folder layouts (RetroArch core folders) don't see each other's saves (`BUG-16`).
-* Open bugs and what's unconfirmed are in the Bugs table of `TESTING.md`.
+* Updates only install when someone starts one (tray, Panel in Steam or the Steam update shortcut), so PCs drift apart on versions.
+* Save sync copies each emulator's save paths as they are, so two PCs with different save folder layouts (RetroArch core folders) don't see each other's saves.
+* Open bugs are in the [GitHub issues](https://github.com/jsphgei-dot/htpc/issues).

@@ -1,13 +1,12 @@
 # Apps
 
-Everything here is added to Steam as a non Steam game, so it shows up in Big Picture and launches with the controller.
+What the suite adds to Steam as non Steam games, so it shows up in Big Picture and launches with the controller.
 
 ## Video
 
 | App | What it is | How it's wired |
 |---|---|---|
 | **Switchfin** | Jellyfin client built for controllers | Flatpak `fun.dragonfly.switchfin` |
-| jellyfin-mpv-shim | Cast from Jellyfin to mpv on this machine | `~/.local/bin/jellyfin-mpv-shim` (not a Steam shortcut) |
 
 ## Games
 
@@ -15,8 +14,7 @@ Everything here is added to Steam as a non Steam game, so it shows up in Big Pic
 |---|---|
 | **Steam library** | Native |
 | **Emulated games** | One Steam shortcut per game with pinned titles and art, from the suite's **Steam game shortcuts**. See [Steam game shortcuts](steam-games.md). The games come from another PC's shared folder. See [Shared ROM folder](shared-roms.md) |
-| **Prism Launcher** | Minecraft (Java edition), chosen for its dead simple mod loader setup. Flatpak `org.prismlauncher.PrismLauncher`. It can run from a Steam shortcut, so it launches from Big Picture like everything else. On Linux the shortcut needs a few compatibility fixes before Steam registers it properly |
-| **Decky Loader** + EmuDecky | Plugin loader inside Big Picture's Quick Access menu (`plugin_loader.service`). EmuDecky shows EmuDeck controls and hotkeys there |
+| **Decky Loader** | Plugin loader inside Big Picture's Quick Access menu (`plugin_loader.service`), where **Panel in Steam** puts the HTPC Suite panel |
 
 ## Emulators
 
@@ -33,6 +31,6 @@ The six emulators with games on the shared folder are installed by the suite as 
 
 **Why Flatpaks and not EmuDeck's AppImages.** The AppImages don't update on their own (Azahar kept nagging with update popups), and EmuDeck rewrites their configs with its defaults, which brought back screen flicker and the wrong stretch after it was fixed. Flatpaks update with `flatpak update` and Bazzite's automatic updates. EmuDeck's launchers start an AppImage whenever one is in `~/Applications`, so the suite's **Emulator settings** moves those AppImages aside (as `.htpc-suite.bak`) and puts them back when switched off.
 
-**Emulator settings** also places the tuned configs captured from the laptop (copies in [`linux/emulators/`](../linux/emulators/)): controller bindings, display and path settings, update checks off, and no recent file lists. They're placed once and never overwritten by an update, so changes made inside an emulator stick.
+**Emulator settings** also places tuned configs (in [`linux/emulators/`](../linux/emulators/)): controller bindings, display and path settings, update checks off, and no recent file lists. They're placed once and never overwritten by an update, so changes made inside an emulator stick.
 
 **EmuDeck couch fixes** hooks [`linux/emudeck/htpc-couch.sh`](../linux/emudeck/htpc-couch.sh) onto the end of EmuDeck's `settings.sh`, which every EmuDeck launcher loads. It runs emulator windows through XWayland so Steam keeps the game's controller layout instead of dropping to the desktop layout, presents Steam's virtual pad generically so one binding works for any controller, and starts the phone bottom screen for DS, 3DS and Wii U games.

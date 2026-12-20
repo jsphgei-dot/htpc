@@ -7,9 +7,9 @@ The same couch setup on Windows 10 or 11: boot into Big Picture, drive everythin
 | `l3r3-quit` (Python, systemd) | **`l3r3-quit.exe`** in [`windows/`](../windows/), run by a logon task |
 | Autologin + Steam autostart | Windows autologin + Steam's own startup settings (below) |
 | Wake: BIOS + `usb-wake` + udev rule + kernel args | BIOS + [`enable-controller-wake.ps1`](../windows/enable-controller-wake.ps1) |
-| Decky Loader (EmuDecky) | **Not available.** Decky is Linux only |
+| Decky Loader | **Not available.** Decky is Linux only |
 | HTPC Suite tray app and installer | [`windows/install.ps1`](../windows/install.ps1), below |
-| Tailscale, SSH, KDE Connect | All available for Windows. Hosting Remote Desktop needs Windows Pro |
+| Tailscale | Available for Windows |
 
 ## HTPC Suite on Windows
 
@@ -48,7 +48,7 @@ It installs Python 3.13 for your user with winget if there's no Python 3.11 or n
 | Controller wake rule | `enable-controller-wake.ps1`, and `-Disable` to switch it off, through a UAC prompt |
 | Steam Big Picture at sign in | Steam's own `Run` registry entry with `-bigpicture`. Switching off puts back what was there |
 | Xbox Game Bar off | Four per user registry values (`UseNexusForGameBarEnabled`, `ShowStartupPanel`, `AppCaptureEnabled`, `GameDVR_Enabled`) so the controller's Xbox button goes to Steam instead of opening Game Bar. With Game Bar uninstalled Windows still opens the `ms-gamingoverlay` and `ms-gamebar` links on the Xbox button, so this also points both at `systray.exe`, which quits at once, to stop the "find a program to run this link" prompt. Switching off puts back what each was and removes the keys it made |
-| Steam Remote Play off | Sets `streaming_v2 > EnableStreaming` to `0` in every Steam account's `localconfig.vdf`, with Steam closed for a moment since Steam writes that file as it exits. Every PC gets the same game shortcuts, so with Remote Play on Steam can offer **Stream from** another PC on the Play button and keep picking it over the game on this one. It doesn't stop Steam from linking the two PCs, though (the laptop still connected to the share PC with it off). Linux shortcuts have ids of their own, so a Linux PC's shortcuts can no longer take over this PC's, or the other way round, even with Remote Play on. An account that logs in later, or Remote Play switched back on in Steam, shows as an update, and updating turns it off again. This PC can't be streamed to a phone or Steam Link while it's on. Switching off puts back what each account had |
+| Steam Remote Play off | Sets `streaming_v2 > EnableStreaming` to `0` in every Steam account's `localconfig.vdf`, with Steam closed for a moment since Steam writes that file as it exits. Every PC gets the same game shortcuts, so with Remote Play on Steam can offer **Stream from** another PC on the Play button and keep picking it over the game on this one. It doesn't stop Steam from linking the two PCs, though. Linux shortcuts have ids of their own, so a Linux PC's shortcuts can no longer take over this PC's, or the other way round, even with Remote Play on. An account that logs in later, or Remote Play switched back on in Steam, shows as an update, and updating turns it off again. This PC can't be streamed to a phone or Steam Link while it's on. Switching off puts back what each account had |
 
 **Linux only, not offered on Windows:** autologin (it would mean storing the password in the registry, so use `netplwiz` below), USB wake (a Linux kernel setting), EmuDeck couch fixes and the emulator window rules (KWin; on Windows `play.py` places the windows instead).
 
@@ -76,7 +76,7 @@ Steam Input turns each controller into a numbered virtual Xbox pad, and **Emulat
 
 `l3r3-quit.exe` works the same as on Linux: the moment both sticks are pressed on any controller, it closes the focused window, the same as Alt+F4.
 
-* **Every layout:** Xbox style controllers (including PowerA, and the 8BitDo in X mode) are read through XInput. Nintendo and PlayStation layouts (including the 8BitDo in Switch mode) are read as HID devices, where L3 and R3 are buttons 11 and 12 by convention.
+* **Every layout:** Xbox style controllers (including third party ones in X mode) are read through XInput. Nintendo and PlayStation layouts (including third party ones in Switch mode) are read as HID devices, where L3 and R3 are buttons 11 and 12 by convention.
 * **Never in the way:** it only listens in the background, so games still get every input. It skips the desktop and taskbar, where Alt+F4 would open the Shut Down dialog instead.
 * **Runs elevated,** through a scheduled task at logon. Windows won't let a normal program close an elevated window, and the popups this exists for (installers, updaters, admin prompts) often are elevated. The one thing it can't close is the UAC prompt itself, which runs on a separate secure screen.
 * **One close per press:** a controller can appear twice (the controller plus Steam Input's virtual copy), so after each close it ignores further presses for half a second.
@@ -106,13 +106,13 @@ It builds the exe with the C# compiler that ships with Windows (no SDK needed), 
    ```
    It arms every wake capable device whose name looks like a controller, and lists everything allowed to wake the PC. Pass `-Match "<name pattern>"` to pick devices by name.
 
-As on Linux, it depends on the controller: wired Xbox style controllers usually can wake the PC, and the 8BitDo can't.
+As on Linux, it depends on the controller: wired Xbox style controllers usually can wake the PC, and most wireless ones can't.
 
 ## Apps
 
 | App | Windows |
 |---|---|
 | Switchfin | Windows zip from its GitHub releases |
-| EmuDeck, Prism Launcher, Steam | Official Windows installers |
+| EmuDeck, Steam | Official Windows installers |
 
 Steam Input layouts in [`shared/steam-controller-layouts/`](../shared/steam-controller-layouts/) work on Windows too. Steam keeps them in `Steam\steamapps\common\Steam Controller Configs\<account>\config\<shortcut>\`, where `<shortcut>` is the shortcut's title in lower case with only letters, digits, dashes and underscores. When Steam game shortcuts are on, the suite places the shipped layout for any of its shortcuts whose title matches a layout folder and that has no layout yet, so a layout you change in Steam is never replaced. Uninstall takes back only the layouts it placed.

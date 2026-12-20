@@ -50,7 +50,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 | Feature | Horizon | Platform | Adds | Replaces or changes |
 |---|---|---|---|---|
 | **Reliable sleep**<br>The lid always sleeps and wakes cleanly with the share in use. | Now | Linux | Tests for the NetworkManager script that unmounts the share before sleep<br>Handling for the streaming cache's FUSE mount at sleep | Checks the current fix on Bazzite as well as Fedora |
-| **Online play**<br>Play 3DS, GameCube, Wii and retro games online. | Later (exploring) | Linux, Windows | An Azahar room server on the share PC<br>Dolphin and RetroArch netplay<br>One player name and room address set in every emulator | Needs automatic updates and matching emulator versions on every PC first. Plan in [`docs/netplay.md`](docs/netplay.md) |
+| **Online play**<br>Play 3DS, GameCube, Wii and retro games online. | Later (exploring) | Linux, Windows | An Azahar room server on the share PC<br>Dolphin and RetroArch netplay<br>One player name and room address set in every emulator | Needs automatic updates and matching emulator versions on every PC first |
 | **Screen stays on**<br>The TV doesn't dim during controller only use. | Shipped 4 Nov | Linux | KDE power settings that keep the display from dimming or turning off while plugged in | Nothing |
 | **Remote Play off**<br>Games always run on this PC. | Shipped 3 Nov | Linux, Windows | Steam's streaming setting switched off for each Steam account | Nothing |
 

@@ -1,6 +1,6 @@
 # Linux configs
 
-Copies of everything hand made on the Linux (Bazzite) machine that no package or installer restores. Secrets are removed: the Steam ID in the controller layouts is zeroed, the RetroAchievements login in the EmuDeck settings is blanked, and the shared folder login is never stored in the repo.
+The Linux side of the suite: the installer and every config file a part installs. Secrets are kept out: the Steam ID in the controller layouts is zeroed, and no share login or account details are stored here.
 
 ## Installing
 
@@ -51,10 +51,6 @@ Every change in the window runs the same `htpc-suite --enable` or `--disable` co
 
 `tests/e2e/run.sh` tests all of this in a throwaway Fedora 44 systemd container (`DISTRO=mint` runs it on Linux Mint 22 with LightDM, `DISTRO=fedora-sddm` on Fedora with SDDM) with podman. The sources are copied into the container rather than mounted, so nothing on the host gets relabeled for SELinux. It installs; drives every part from the installer, including the shared folder (with a seeded fstab mount), ROM links against a fake share and Steam shortcuts against a fake Steam and SteamGridDB; drives the tray icon and window; restarts the container as a reboot and checks the choices held; reruns the installer as an update; then uninstalls and checks the machine is back how it started. `python -m unittest discover -s shared/suite/tests` runs the unit tests for the shared code.
 
-### Todo
-
-* **Prism Launcher** as a program, with its Minecraft instance as a Steam shortcut. The shortcut launches one instance by its ID, which differs per machine.
-
 | File | Installed at | What it does |
 |---|---|---|
 | `kwin/htpc-window-rules.kwinrules` | merged into `~/.config/kwinrulesrc` | Emulator window placement: games fullscreen on the TV, bottom screens on the laptop panel. The **Emulator window rules** part |
@@ -66,18 +62,15 @@ Every change in the window runs the same `htpc-suite --enable` or `--disable` co
 | `emudeck/htpc-couch.sh` | `~/.config/EmuDeck/`, sourced from `settings.sh` | XWayland and generic pad settings for every EmuDeck launcher, plus the phone bottom screen hook |
 | `bin/ds-bottom-screen`, `bin/ds-phone-screen` | `~/.local/bin/` | Phone as the DS, 3DS and GamePad bottom screen, streamed with Sunshine. See [Input](../docs/input.md#phone-as-the-ds-3ds-and-gamepad-bottom-screen) |
 | `systemd-user/ds-phone-screen.service` | `~/.config/systemd/user/` | Streams the bottom screen while a game runs |
-| `udev/99-controller-wakeup.rules` | `/etc/udev/rules.d/` | Lets the wired PowerA Xbox Series X controller wake the laptop. Its Bluetooth adapter rule (meant for the 8BitDo) does nothing, since the 8BitDo can't wake it. See [Wake from suspend](../docs/boot-to-couch.md#wake-from-suspend) |
-| `systemd-system/usb-wake.service` | `/etc/systemd/system/` | Fixed version of the USB wake unit |
+| `udev/99-controller-wakeup.rules` | `/etc/udev/rules.d/` | Lets one wired controller and one Bluetooth adapter wake the PC, by USB id. Add a line for another controller. See [Wake from suspend](../docs/boot-to-couch.md#wake-from-suspend) |
+| `systemd-system/usb-wake.service` | `/etc/systemd/system/` | Lets the USB controllers wake the PC. The **USB wake** part |
 | `etc/plasmalogin.conf` | `/etc/` | Autologin into Plasma |
 | `steam-autostart.desktop` | `~/.config/autostart/steam.desktop` | Starts Steam in Big Picture at login |
 | [`../shared/steam-controller-layouts/`](../shared/steam-controller-layouts/)`<shortcut>/*.vdf` | `~/.local/share/Steam/steamapps/common/Steam Controller Configs/<account>/config/<shortcut>/` | Steam Input layouts for non Steam shortcuts, which Steam Cloud doesn't back up |
-| [`../shared/antimicrox/xbox.gamecontroller.amgp`](../shared/antimicrox/) | `~/Documents/` | An older AntiMicroX profile, not used by anything now. Kept for reference |
-| `emudeck/settings.sh` | `~/.config/EmuDeck/` | EmuDeck's choices (paths, emulators, options), for reference. Not installed. Fill the RetroAchievements fields back in after restoring |
-| `inventory.sh` | (run from the repo) | Writes a snapshot of the live system into the maintainer's private notes repo: names and versions only, nothing identifying |
 
 ## Kernel arguments
 
-Two kernel arguments were added by hand and aren't set by any Bazzite recipe. Re-add them after a reinstall:
+`install.sh --kargs` adds these kernel arguments, which no Bazzite recipe sets:
 
 ```
 rpm-ostree kargs --append-if-missing=bluetooth.disable_ertm=1 --append-if-missing=pcie_pme=nomsi
