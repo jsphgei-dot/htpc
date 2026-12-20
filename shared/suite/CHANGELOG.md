@@ -8,6 +8,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
+* **See which parts turn on with nothing to fill in.** Parts that are off and ask no questions when turned on are tinted green, with a "Ready to turn on" line.
 * **Share your games in one step.** `share-setup.sh` on Linux and `share-setup.ps1` on Windows share a games folder for the other PCs: a share account that can only read the games and change the `Saves` and `HTPC Suite` folders, the console folders, a firewall rule for the home network and Tailscale, and Tailscale itself. They write `htpc-share.zip`, locked with a short password, and **Use a share file** in the Shared ROM folder form fills in everything from it. `--undo` (`-Undo` on Windows) takes it all back.
 * **Type the password with a controller.** When the suite needs to change system files on Linux, it asks for the password in a full screen keyboard laid out like Steam's, with A typing the selected key, X deleting, Y adding a space, L2 for Shift, L3 for Caps, R2 for Enter and B to cancel. Without it installed the system password prompt is used as before.
 * **Install without a GitHub account.** The Linux single file installer and the new Windows `setup.ps1` download the suite into its own folder and update it from there, with no GitHub sign in. A Windows PC without Git gets the suite's own MinGit.

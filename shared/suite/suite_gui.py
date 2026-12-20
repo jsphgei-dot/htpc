@@ -686,6 +686,7 @@ class ScriptRow(QWidget):
         self.box.setObjectName(c.key)
         self.box.clicked.connect(lambda checked: on_toggle(c, checked))
         layout, text, self.name = text_beside(self, c)
+        layout.setContentsMargins(6, 4, 0, 4)
         # The name turns the part on and off too, as a checkbox's own text would
         self.name.clicked.connect(self.box.click)
         # Settings under the checkbox that show while the part is on
@@ -921,11 +922,23 @@ class ScriptRow(QWidget):
             self.where.setWordWrap(True)
             self.where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             text.addWidget(self.where)
+        # Off parts that will ask nothing when turned on get a green tint and this line
+        self.ready = QLabel("\u2713 Ready to turn on, nothing to fill in")
+        self.ready.setObjectName(f"{c.key}-ready")
+        self.ready.setWordWrap(True)
+        self.ready.hide()
+        text.addWidget(self.ready)
+        self.setObjectName("part-row")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         text.addStretch()
 
     def show_state(self, enabled, busy, behind=False):
         self.box.setChecked(enabled)
         self.box.setEnabled(not busy)
+        ready = not enabled and not busy and not self.c.params
+        if ready != self.ready.isVisibleTo(self):
+            self.ready.setVisible(ready)
+            self.setStyleSheet("#part-row { background: rgba(16, 185, 129, 0.16); border-radius: 6px; }" if ready else "")
         for w in self.extras:
             w.setVisible(enabled and not busy)
         if self.sgdb:

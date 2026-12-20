@@ -4517,6 +4517,24 @@ class EmulatorSettings(unittest.TestCase):
         self.assertIn('video_smooth = "true"', text)
         self.assertEqual(mine.read_text(), before)
 
+    def test_parts_that_ask_nothing_show_ready(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_core as core
+        import suite_gui
+
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        ready = suite_gui.ScriptRow(core.BY_KEY["l3r3-quit"], lambda *a: None)
+        ready.show_state(False, False)
+        self.assertFalse(ready.ready.isHidden())
+        self.assertIn("part-row", ready.styleSheet())
+        ready.show_state(True, False)
+        self.assertTrue(ready.ready.isHidden())
+        self.assertEqual(ready.styleSheet(), "")
+        asks = suite_gui.ScriptRow(core.BY_KEY["rom-share"], lambda *a: None)
+        with mock.patch.object(type(asks.c), "params", new_callable=mock.PropertyMock, return_value=["server"]):
+            asks.show_state(False, False)
+        self.assertTrue(asks.ready.isHidden())
+
     def test_bezel_controls_save_the_choice(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         import suite_core as core
