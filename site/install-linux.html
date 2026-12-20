@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Install HTPC Suite on Linux | HTPC Suite setup guide</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html">HTPC Suite setup guide</a>
+<nav class="top-links" aria-label="Site"><a href="troubleshooting.html">Troubleshooting</a><a class="mid" href="share-checker.html">Share checker</a><a class="wide" href="https://github.com/jsphgei-dot/htpc">GitHub</a><a class="wide" href="https://discord.gg/YXcTSfVxvC">Discord</a></nav></header>
+<div class="layout">
+<nav id="sidebar" aria-label="Guide pages"></nav>
+<main id="main">
+<h1>Install HTPC Suite on Linux</h1>
+<p>This installs the HTPC Suite tray app on the PC you play on. Nothing changes on the PC until you turn on parts in its window.</p>
+<h2>What you need</h2>
+<ul>
+<li data-show="couchPc=bazzite|fedora|mint">The PC you play on, with Bazzite, Fedora KDE or Linux Mint 22 Cinnamon</li>
+<li>About 1 GB of free space, and an internet connection</li>
+<li>Your password for that PC</li>
+</ul>
+<h2>Instructions</h2>
+<ol>
+<li>Download the installer.
+<p><a class="button secondary" href="htpc-suite-setup.run" download>Download htpc-suite-setup.run</a></p></li>
+<li>Open a terminal and run it. It asks for your password once.
+<pre><code>chmod +x ~/Downloads/htpc-suite-setup.run &amp;&amp; ~/Downloads/htpc-suite-setup.run</code></pre></li>
+<li>When it finishes, the HTPC Suite window opens, and the suite stays in the system tray.
+<figure class="shot "><a href="images/suite-programs.png" title="Open full size"><img src="images/suite-programs.png" alt="The HTPC Suite window with its Programs list: Steam, Decky Loader, EmuDeck and the emulators, each with an Install or Update button" loading="lazy"></a><figcaption>HTPC Suite right after installing</figcaption></figure>
+</li>
+</ol>
+<div data-show="couchPc=fedora"><div class="notice info"><p><span class="notice-label">Fedora:</span> The installer adds what Bazzite already ships, like cifs-utils and xdotool. Get Steam from <strong>Programs</strong> in the suite window, which installs it from RPM Fusion.</p></div>
+</div><div data-show="couchPc=mint"><div class="notice info"><p><span class="notice-label">Linux Mint:</span> The installer adds the tools Mint lacks with apt. Get Steam from <strong>Programs</strong> in the suite window. Window rules and the phone screen need KDE Plasma, so those two parts don't work on Cinnamon.</p></div>
+</div><div class="notice info"><p><span class="notice-label">Note:</span> The suite keeps its own copy of itself and updates from it, so you never need a GitHub account.</p></div>
+<div id="continue"></div>
+</main>
+</div>
+</body>
+</html>

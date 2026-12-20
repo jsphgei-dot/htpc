@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Phone screen on Android | HTPC Suite setup guide</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html">HTPC Suite setup guide</a>
+<nav class="top-links" aria-label="Site"><a href="troubleshooting.html">Troubleshooting</a><a class="mid" href="share-checker.html">Share checker</a><a class="wide" href="https://github.com/jsphgei-dot/htpc">GitHub</a><a class="wide" href="https://discord.gg/YXcTSfVxvC">Discord</a></nav></header>
+<div class="layout">
+<nav id="sidebar" aria-label="Guide pages"></nav>
+<main id="main">
+<h1>Phone screen on Android</h1>
+<p>Your phone becomes the touch screen for DS and 3DS games, with tilt, camera and microphone for the games that use them.</p>
+<h2>What you need</h2>
+<ul>
+<li>An Android phone on the same WiFi as the PC, or near the PC so it can join the PC's own WiFi network</li>
+</ul>
+<h2>Instructions</h2>
+<h3>Section I: Turn on the phone screen</h3>
+<ol>
+<li>In HTPC Suite, under <strong>Games</strong>, turn on <strong>Phone bottom screen</strong>.</li>
+<li data-show="couchPc=bazzite|fedora|mint">Also turn on <strong>EmuDeck couch fixes</strong>, which starts the bottom screen with each game.</li>
+</ol>
+<h3>Section II: Pair the phone</h3>
+<ol>
+<li>Start a DS or 3DS game from Steam. A QR code shows at the top right of the TV.
+<figure class="shot "><a href="images/tv-qr-code.jpg" title="Open full size"><img src="images/tv-qr-code.jpg" alt="A DS game on the TV with the Phone bottom screen box at the top right. It holds the QR code and says to scan it with the phone camera" loading="lazy"></a><figcaption>The pairing code over a DS game. The code here is blurred, since it holds the PC's details</figcaption></figure>
+</li>
+<li>Scan it with the phone's camera. On a phone without the app, it opens the install page for Moonlight HTPC. Install it, then scan the code again.</li>
+<li>Moonlight HTPC adds the PC and pairs with it by itself. Choose <strong>Desktop</strong> to see the bottom screen.</li>
+<li>To show the code again during a game, hold A, B, X and Y on the controller for 4 seconds.</li>
+</ol>
+<h3>Section III: Optional extras</h3>
+<ol>
+<li>In Moonlight HTPC's settings, turn on <strong>Send the phone's microphone</strong> and <strong>Send the phone's cameras</strong> for games that use them.</li>
+</ol>
+<div class="notice info"><p><span class="notice-label">Note:</span> Paired phones skip the code next time: open Moonlight HTPC, select the PC and choose <strong>Desktop</strong>.</p></div>
+<div id="continue"></div>
+</main>
+</div>
+</body>
+</html>

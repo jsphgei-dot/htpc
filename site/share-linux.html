@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Share your games from Linux | HTPC Suite setup guide</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html">HTPC Suite setup guide</a>
+<nav class="top-links" aria-label="Site"><a href="troubleshooting.html">Troubleshooting</a><a class="mid" href="share-checker.html">Share checker</a><a class="wide" href="https://github.com/jsphgei-dot/htpc">GitHub</a><a class="wide" href="https://discord.gg/YXcTSfVxvC">Discord</a></nav></header>
+<div class="layout">
+<nav id="sidebar" aria-label="Guide pages"></nav>
+<main id="main">
+<h1>Share your games from Linux</h1>
+<p>This shares a games folder on a Linux PC so the PCs you play on can read it. It works on Bazzite, Fedora and Linux Mint, and the PC doesn't need HTPC Suite.</p>
+<h2>What you need</h2>
+<ul>
+<li>The Linux PC that holds or will hold your games</li>
+<li>A folder for the games, on a Linux formatted drive. A drive formatted for Windows (NTFS or exFAT) can't keep the permissions the share needs</li>
+<li>Your password for that PC</li>
+</ul>
+<h2>Instructions</h2>
+<h3>Section I: Run the share setup</h3>
+<ol>
+<li>Download the share setup script.
+<p><a class="button secondary" href="share-setup.sh" download>Download share-setup.sh</a></p></li>
+<li>Open a terminal (Konsole on Bazzite and Fedora, Terminal on Mint).</li>
+<li>Run the script, then type your password when it asks.
+<pre><code>bash ~/Downloads/share-setup.sh</code></pre></li>
+<li>When it asks for the folder that holds your games, type its path, like <code>/home/you/Games</code>, and press Enter.</li>
+<li>When it offers to install Tailscale and sign in, answer <strong>Y</strong> if any PC is in another home, or press <strong>N</strong> to skip it.</li>
+</ol>
+<figure class="shot "><a href="images/share-setup-linux.png" title="Open full size"><img src="images/share-setup-linux.png" alt="A terminal running share-setup.sh. It asks for the games folder and Tailscale, then shows the share path, where htpc-share.zip is and its password" loading="lazy"></a><figcaption>A finished share setup. Your folder, address and password will differ</figcaption></figure>
+<h3>Section II: Add your games</h3>
+<ol>
+<li>Open the games folder. The script made a folder for each console, like <code>3DS ROMs</code>, <code>NDS ROMs</code> and <code>Wii U ROMs</code>.</li>
+<li>Copy your games into the matching folders. You can add more any time.</li>
+</ol>
+<h2>What happens next</h2>
+<p>When it finishes, the script shows where it saved <code>htpc-share.zip</code> and the password that opens it. Write the password down. Each PC you play on reads the zip to connect to your games.</p>
+<div class="notice warning"><p><span class="notice-label">Keep the zip private:</span> It holds the password the other PCs use for your games. Carry it over on a USB stick or with Tailscale's file sending, and delete it once every PC is set up. If you lose it, run the script again to make a new one.</p></div>
+<div class="notice info"><p><span class="notice-label">Note:</span> The other PCs can only read your games. They can change just the <code>Saves</code> and <code>HTPC Suite</code> folders, where the suite keeps saves and its own files. To stop sharing, run <code>bash share-setup.sh --undo</code>.</p></div>
+<div id="continue"></div>
+</main>
+</div>
+</body>
+</html>

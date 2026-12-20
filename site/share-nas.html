@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Share your games from a NAS | HTPC Suite setup guide</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html">HTPC Suite setup guide</a>
+<nav class="top-links" aria-label="Site"><a href="troubleshooting.html">Troubleshooting</a><a class="mid" href="share-checker.html">Share checker</a><a class="wide" href="https://github.com/jsphgei-dot/htpc">GitHub</a><a class="wide" href="https://discord.gg/YXcTSfVxvC">Discord</a></nav></header>
+<div class="layout">
+<nav id="sidebar" aria-label="Guide pages"></nav>
+<main id="main">
+<h1>Share your games from a NAS</h1>
+<p>A NAS can hold your games too. Each NAS has its own settings app, so this page lists what to set up rather than where each setting is.</p>
+<h2>What you need</h2>
+<ul>
+<li>A NAS with SMB file sharing (every common NAS has it)</li>
+<li>An administrator account on the NAS</li>
+</ul>
+<h2>Instructions</h2>
+<h3>Section I: Make the share</h3>
+<ol>
+<li>Turn on SMB file sharing (it may be called Windows file sharing).</li>
+<li>Make a user named <code>htpc-share</code> with a long password. Write the password down.</li>
+<li>Make a shared folder named <code>ROMs</code>.</li>
+<li>Give <code>htpc-share</code> read only access to <code>ROMs</code>.</li>
+<li>Inside <code>ROMs</code>, make the folders <code>Saves</code> and <code>HTPC Suite</code>, and give <code>htpc-share</code> read and write access to those two only.</li>
+<li>Make a folder for each console you have: <code>3DS ROMs</code>, <code>NDS ROMs</code>, <code>GBA ROMs</code>, <code>NES ROMs</code>, <code>SNES ROMs</code>, <code>N64 ROMs/Keep</code>, <code>Wii ROMs</code> (GameCube and Wii), <code>PS2 ROMs</code> and <code>Wii U ROMs</code>.</li>
+</ol>
+<h3>Section II: Add your games</h3>
+<ol>
+<li>Copy your games into the matching console folders.</li>
+<li>Note the NAS's name or address, like <code>mynas</code> or <code>192.168.1.20</code>. Your PCs connect with it, the share name <code>ROMs</code>, and the <code>htpc-share</code> login.</li>
+</ol>
+<div class="notice warning"><p><span class="notice-label">Never open the share to the internet:</span> Don't forward port 445 on your router. For PCs in other homes, use Tailscale, which the guide covers if you said some PCs are elsewhere.</p></div>
+<div class="notice info"><p><span class="notice-label">Note:</span> A NAS has no share file, so you type the details in when you connect. The <a href="share-checker.html">share checker</a> shows exactly what to enter.</p></div>
+<div id="continue"></div>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Troubleshooting | HTPC Suite setup guide</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html">HTPC Suite setup guide</a>
+<nav class="top-links" aria-label="Site"><a href="troubleshooting.html">Troubleshooting</a><a class="mid" href="share-checker.html">Share checker</a><a class="wide" href="https://github.com/jsphgei-dot/htpc">GitHub</a><a class="wide" href="https://discord.gg/YXcTSfVxvC">Discord</a></nav></header>
+<div class="layout">
+<nav id="sidebar" aria-label="Guide pages"></nav>
+<main id="main">
+<h1>Troubleshooting</h1>
+<h2>The share setup</h2>
+<h3>Linux says the drive can't carry labels or permissions</h3>
+<p>The games folder is on a drive formatted for Windows (NTFS or exFAT). Move the games to a Linux formatted drive, or share them from a Windows PC or a NAS instead.</p>
+<h3>Windows says a share with that name already exists</h3>
+<p>The PC already shares a folder as <code>ROMs</code>. Run the script with another name, like <code>-Name Games</code>, and use that name on the other PCs.</p>
+<h3>I lost the zip or its password</h3>
+<p>Run the share setup script again. It keeps the share as it is and makes a new zip with a new password.</p>
+<h2>Connecting</h2>
+<h3>The suite says it can't reach the server</h3>
+<ul>
+<li>Check that the PC with the games is on and awake. A sleeping PC can't share games.</li>
+<li>For a PC in another home, check that both PCs show as connected in Tailscale.</li>
+<li>Use the <a href="share-checker.html">share checker</a> to test the share from the PC you play on.</li>
+</ul>
+<h3>The suite says the user name or password is wrong</h3>
+<p>On Windows shares, the user name includes the PC's name, like <code>GAMEPC\htpc-share</code>. The share file fills that in for you.</p>
+<h2>Still stuck</h2>
+<p>Ask in the <a href="https://discord.gg/YXcTSfVxvC">HTPC Forum Discord</a>, or open a <a href="https://github.com/jsphgei-dot/htpc/issues">GitHub issue</a> with what you tried and what the suite said.</p>
+<div id="continue"></div>
+</main>
+</div>
+</body>
+</html>

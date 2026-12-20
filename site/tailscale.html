@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Connect your homes with Tailscale | HTPC Suite setup guide</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html">HTPC Suite setup guide</a>
+<nav class="top-links" aria-label="Site"><a href="troubleshooting.html">Troubleshooting</a><a class="mid" href="share-checker.html">Share checker</a><a class="wide" href="https://github.com/jsphgei-dot/htpc">GitHub</a><a class="wide" href="https://discord.gg/YXcTSfVxvC">Discord</a></nav></header>
+<div class="layout">
+<nav id="sidebar" aria-label="Guide pages"></nav>
+<main id="main">
+<h1>Connect your homes with Tailscale</h1>
+<p>Tailscale connects your PCs in a private network, so a PC in another home can reach your games without opening anything to the internet. It's free for personal use.</p>
+<h2>What you need</h2>
+<ul>
+<li>One Tailscale account for all your PCs (you can sign in with Google, Microsoft, GitHub or Apple)</li>
+</ul>
+<h2>Instructions</h2>
+<h3>Section I: The PC with the games</h3>
+<ol>
+<li>If you answered <strong>Y</strong> to Tailscale in the share setup, this PC is done.</li>
+<li>If you skipped it, run the share setup script again and answer <strong>Y</strong>. It keeps the share as it is, installs Tailscale and makes a new zip with the Tailscale name in it.</li>
+</ol>
+<h3>Section II: Each PC you play on</h3>
+<ol>
+<li>Install Tailscale from <a href="https://tailscale.com/download">tailscale.com/download</a>.
+<p data-show="couchPc=bazzite">On Bazzite Tailscale is already installed. Open a terminal and run the next command instead.</p>
+<pre data-show="couchPc=bazzite"><code>sudo tailscale up</code></pre></li>
+<li>Sign in with the same account you used on the PC with the games.</li>
+<li>Check that both PCs show as connected on the <a href="https://login.tailscale.com/admin/machines">Tailscale machines page</a>.</li>
+</ol>
+<div class="notice info"><p><span class="notice-label">Note:</span> PCs in the same home still reach the games over the home network. Tailscale only matters when a PC is somewhere else.</p></div>
+<div id="continue"></div>
+</main>
+</div>
+</body>
+</html>

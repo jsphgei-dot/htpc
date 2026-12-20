@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Get started | HTPC Suite setup guide</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html">HTPC Suite setup guide</a>
+<nav class="top-links" aria-label="Site"><a href="troubleshooting.html">Troubleshooting</a><a class="mid" href="share-checker.html">Share checker</a><a class="wide" href="https://github.com/jsphgei-dot/htpc">GitHub</a><a class="wide" href="https://discord.gg/YXcTSfVxvC">Discord</a></nav></header>
+<div class="layout">
+<nav id="sidebar" aria-label="Guide pages"></nav>
+<main id="main">
+<h1>Get started</h1>
+<p>Answer these questions and the guide builds your route. You can come back and change your answers any time. They stay in this browser and nothing is sent anywhere.</p>
+<form id="route-picker">
+<fieldset>
+<legend>Where will your games live?</legend>
+<label class="choice"><input type="radio" name="games" value="this-pc" required><span>On the PC I'm setting up to play on<span class="choice-hint">The same PC holds the games and plays them. Other PCs can join it later.</span></span></label>
+<label class="choice"><input type="radio" name="games" value="other-pc"><span>On another PC in my home<span class="choice-hint">A desktop or server that stays on while people play.</span></span></label>
+<label class="choice"><input type="radio" name="games" value="nas"><span>On a NAS<span class="choice-hint">A network storage box like Synology, QNAP or TrueNAS.</span></span></label>
+</fieldset>
+<fieldset id="share-pc-question">
+<legend>What runs on the PC that holds the games?</legend>
+<p class="field-hint">Skip this when the games are on the PC you play on. The guide uses your answer to the next question.</p>
+<label class="choice"><input type="radio" name="sharePc" value="linux"><span>Linux</span></label>
+<label class="choice"><input type="radio" name="sharePc" value="windows"><span>Windows 10 or 11</span></label>
+</fieldset>
+<fieldset>
+<legend>What runs on the PC you play on?</legend>
+<label class="choice"><input type="radio" name="couchPc" value="bazzite" required><span>Bazzite<span class="choice-hint">The main target. Steam comes with it.</span></span></label>
+<label class="choice"><input type="radio" name="couchPc" value="fedora"><span>Fedora with KDE Plasma</span></label>
+<label class="choice"><input type="radio" name="couchPc" value="mint"><span>Linux Mint 22 with Cinnamon</span></label>
+<label class="choice"><input type="radio" name="couchPc" value="windows"><span>Windows 10 or 11</span></label>
+</fieldset>
+<fieldset>
+<legend>Are all your PCs in the same home?</legend>
+<label class="choice"><input type="radio" name="sameHome" value="yes" required><span>Yes, they're all on one home network</span></label>
+<label class="choice"><input type="radio" name="sameHome" value="no"><span>No, some are in another home, or a laptop travels<span class="choice-hint">Adds a step to connect them safely with Tailscale.</span></span></label>
+</fieldset>
+<fieldset>
+<legend>Do you want your phone as the DS and 3DS bottom screen?</legend>
+<label class="choice"><input type="radio" name="phone" value="android" required><span>Yes, on an Android phone</span></label>
+<label class="choice"><input type="radio" name="phone" value="iphone"><span>Yes, on an iPhone<span class="choice-hint">Not supported yet. The guide explains what works today.</span></span></label>
+<label class="choice"><input type="radio" name="phone" value="none"><span>No, not now</span></label>
+</fieldset>
+<button class="button" type="submit">Start my route</button>
+</form>
+<div id="continue"></div>
+</main>
+</div>
+</body>
+</html>

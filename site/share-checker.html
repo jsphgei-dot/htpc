@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Share checker | HTPC Suite setup guide</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html">HTPC Suite setup guide</a>
+<nav class="top-links" aria-label="Site"><a href="troubleshooting.html">Troubleshooting</a><a class="mid" href="share-checker.html">Share checker</a><a class="wide" href="https://github.com/jsphgei-dot/htpc">GitHub</a><a class="wide" href="https://discord.gg/YXcTSfVxvC">Discord</a></nav></header>
+<div class="layout">
+<nav id="sidebar" aria-label="Guide pages"></nav>
+<main id="main">
+<h1>Share checker</h1>
+<p>Check your share details and see exactly what to enter on each PC. Everything here runs in your browser. Your file and password never leave this page.</p>
+<div id="share-checker">
+<h2>Open your share file</h2>
+<label class="field" for="share-file">Share file</label>
+<input type="file" id="share-file" accept=".zip">
+<label class="field" for="share-file-password">Password<span class="field-hint">The password share-setup showed, like k7m2-p9x4</span></label>
+<input type="password" id="share-file-password" autocomplete="off">
+<p><button class="button secondary" type="button" id="open-share-file">Open the share file</button></p>
+<p class="error" id="share-file-message" role="alert" hidden></p>
+<h2>Or type the details</h2>
+<form id="share-details">
+<label class="field" for="server">Server name or IP address<span class="field-hint">For example, 192.168.1.20 or mynas</span></label>
+<input type="text" id="server" name="server" autocomplete="off">
+<label class="field" for="share">Share name<span class="field-hint">For example, ROMs</span></label>
+<input type="text" id="share" name="share" autocomplete="off">
+<label class="field" for="username">User name<span class="field-hint">For example, htpc-share, or PCNAME\htpc-share for a Windows PC</span></label>
+<input type="text" id="username" name="username" autocomplete="off">
+<p><button class="button" type="submit">Check the details</button></p>
+<p class="error" id="share-result-message" role="alert" hidden></p>
+</form>
+<div id="share-result" hidden>
+<h2>Your share</h2>
+<p>The full path is:</p>
+<p class="copy-this" data-label="the share path" data-fill="\\{server}\{share}"></p>
+<h3>In HTPC Suite</h3>
+<p>In the Shared ROM folder form, enter <strong data-fill="{server}"></strong> as the server, <strong data-fill="{share}"></strong> as the share name, <strong data-fill="{user}"></strong> as the user name, and the share password.</p>
+<h3>Test it from Windows</h3>
+<p>In PowerShell, this asks for the password and lists the share:</p>
+<pre><code data-fill="net use \\{server}\{share} /user:{user}; dir \\{server}\{share}"></code></pre>
+<h3>Test it from Linux</h3>
+<p>In a terminal, this asks for the password and lists the share:</p>
+<pre><code data-fill="smbclient //{server}/{share} -U {plainuser} -c ls"></code></pre>
+<div id="tailscale-hint" hidden><div class="notice info"><p><span class="notice-label">Tailscale:</span> This server looks like a PC name or a Tailscale address. A PC in another home reaches it only when both PCs are signed in to the same Tailscale account.</p></div>
+</div>
+</div>
+</div>
+<div id="continue"></div>
+</main>
+</div>
+</body>
+</html>

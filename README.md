@@ -8,6 +8,8 @@ It runs on **Bazzite Linux** today, the suite also installs on plain Fedora (KDE
 
 **Community:** join the [HTPC Forum Discord](https://discord.gg/YXcTSfVxvC) to ask questions and show your setup. Report bugs as [GitHub issues](https://github.com/jsphgei-dot/htpc/issues) so they don't get lost.
 
+**Setup guide:** the [HTPC Suite setup guide](https://jsphgei-dot.github.io/htpc/) asks how your PCs are set up and walks you through sharing your games, installing the suite on each PC and pairing your phone, step by step.
+
 **Installing it:** download `htpc-suite-setup.run` (built with `linux/build-installer.sh`), make it executable and open it. It installs the HTPC Suite tray app and opens its window, where each part is one tick box; parts that need details (like the shared ROM folder's login) ask for them in a small form. Everything starts off, so nothing changes until you tick it. From a checkout, `linux/install.sh` does the same. On Windows, download [`windows/setup.ps1`](windows/setup.ps1) and run it from a normal PowerShell with `powershell -ExecutionPolicy Bypass -File setup.ps1`.
 
 **Hardware, briefly:** an Acer Aspire 5 A515-44-R2SA laptop (Ryzen 7 4700U, Radeon Vega graphics with no AV1 hardware decode) connected over HDMI, with a wired PowerA Xbox Series X controller as the main controller. It's a laptop, not a dedicated HTPC. It moves between setups, so the display varies. See [Displays](docs/boot-to-couch.md#displays).

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Connect to your games | HTPC Suite setup guide</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><a class="brand" href="index.html">HTPC Suite setup guide</a>
+<nav class="top-links" aria-label="Site"><a href="troubleshooting.html">Troubleshooting</a><a class="mid" href="share-checker.html">Share checker</a><a class="wide" href="https://github.com/jsphgei-dot/htpc">GitHub</a><a class="wide" href="https://discord.gg/YXcTSfVxvC">Discord</a></nav></header>
+<div class="layout">
+<nav id="sidebar" aria-label="Guide pages"></nav>
+<main id="main">
+<h1>Connect to your games</h1>
+<p>Now the PC you play on connects to the games folder.</p>
+<h2>What you need</h2>
+<ul>
+<li data-show="games=this-pc|other-pc"><code>htpc-share.zip</code> and its password, from the share setup</li>
+<li data-show="games=nas">The NAS's name or address, the share name <code>ROMs</code>, and the <code>htpc-share</code> password</li>
+</ul>
+<h2>Instructions</h2>
+<h3>Section I: Turn on the shared folder</h3>
+<ol>
+<li>Open HTPC Suite from the system tray.</li>
+<li>Under <strong>Games</strong>, turn on <strong>Shared ROM folder</strong>. A form opens.</li>
+<li data-show="games=this-pc|other-pc">Select <strong>Use a share file</strong>, choose <code>htpc-share.zip</code> and enter its password. The form fills itself in.
+<figure class="shot "><a href="images/share-form.png" title="Open full size"><img src="images/share-form.png" alt="The Shared ROM folder form with Use a share file at the top and the server, share name, user name and password filled in" loading="lazy"></a><figcaption>The form after opening a share file</figcaption></figure>
+</li>
+<li data-show="games=nas">Type the NAS's name or address, <code>ROMs</code>, <code>htpc-share</code> and its password. The <a href="share-checker.html">share checker</a> shows what goes in each box.</li>
+<li>Select <strong>Turn on</strong>. The suite signs in once to check the details before it saves them.</li>
+</ol>
+<h3>Section II: Turn on the parts that use it</h3>
+<ol>
+<li>Turn on <strong>ROM library links</strong>, so the emulators find your games.</li>
+<li>Turn on <strong>Save sync</strong>, so saves follow you between PCs.</li>
+<li>Turn on <strong>Steam game shortcuts</strong>, so each game shows in Steam with its art.</li>
+</ol>
+<figure class="shot "><a href="images/suite-games.png" title="Open full size"><img src="images/suite-games.png" alt="The Games section of HTPC Suite. Parts that are ready to turn on are tinted green with a check mark line" loading="lazy"></a><figcaption>Green parts turn on with nothing to fill in</figcaption></figure>
+<div class="notice info"><p><span class="notice-label">Note:</span> <strong>Use a share file</strong> is new in HTPC Suite 0.7.0. If you don't see it, type the details from <code>HTPC share setup.txt</code> in the zip instead.</p></div>
+<div class="notice info"><p><span class="notice-label">Note:</span> Each part shows what it changes before it changes it, and turning a part off puts things back as they were.</p></div>
+<div id="continue"></div>
+</main>
+</div>
+</body>
+</html>
