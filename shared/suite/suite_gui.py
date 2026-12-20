@@ -84,12 +84,15 @@ XINPUT_X = 0x4000
 XINPUT_ABXY = 0xF000
 # Holding A B X and Y this long hides the pairing code or brings it back
 PAIR_HOLD_SECONDS = 4
+# How often the pairing code looks for controllers that connected during the game
+PAD_REFRESH_MS = 3000
 
 
 # Reads the controllers directly since the banner never has the focus, through evdev on Linux and XInput on Windows
 class PadPresses:
     def __init__(self):
         self.devices, self.buttons = [], {}
+        self.xinput = self.evdev = self.paths = None
         if core.WINDOWS:
             import ctypes
 
@@ -98,22 +101,36 @@ class PadPresses:
             except OSError:
                 return
             self.state = (ctypes.c_ubyte * 16)()
-            self.buttons = {n: b for n in range(4) if (b := self.read_slot(n)) is not None}
-            return
-        try:
-            import evdev
-        except ImportError:
-            return
-        self.evdev = evdev
-        for path in evdev.list_devices():
+        else:
             try:
-                dev = evdev.InputDevice(path)
+                import evdev
+            except ImportError:
+                return
+            self.evdev = evdev
+        self.refresh()
+
+    # Finds controllers connected since the last look
+    def refresh(self):
+        if self.xinput:
+            self.buttons.update({n: b for n in range(4) if n not in self.buttons and (b := self.read_slot(n)) is not None})
+        if not self.evdev or (paths := self.evdev.list_devices()) == self.paths:
+            return
+        self.close()
+        self.paths = paths
+        for path in paths:
+            try:
+                dev = self.evdev.InputDevice(path)
             except OSError:
                 continue
-            if evdev.ecodes.BTN_SOUTH in dev.capabilities().get(evdev.ecodes.EV_KEY, []):
+            if self.evdev.ecodes.BTN_SOUTH in dev.capabilities().get(self.evdev.ecodes.EV_KEY, []):
                 self.devices.append(dev)
             else:
                 dev.close()
+
+    # One that comes back can have the same path, so the next refresh opens them all again
+    def lost(self, dev):
+        self.devices.remove(dev)
+        self.paths = None
 
     def found(self):
         return bool(self.devices or self.buttons)
@@ -146,7 +163,7 @@ class PadPresses:
             except BlockingIOError:
                 pass
             except OSError:
-                self.devices.remove(dev)
+                self.lost(dev)
         return hit
 
     # True while one controller holds A B X and Y together
@@ -160,7 +177,7 @@ class PadPresses:
                 if abxy <= set(dev.active_keys()):
                     return True
             except OSError:
-                self.devices.remove(dev)
+                self.lost(dev)
         return False
 
     def close(self):
@@ -273,81 +290,112 @@ class HoldMeter(QWidget):
 
 # The pairing QR code shown on the TV when a DS or 3DS game starts streaming its bottom screen. Like the banner it
 # never takes the focus. Scanning it with the phone's camera opens Moonlight HTPC, which pairs with the code's PIN while
-# this window enters the same PIN in Sunshine. It closes once a phone connects, after PAIR_CODE_WAIT, or on a click
-# Holding A B X and Y for PAIR_HOLD_SECONDS hides it and holding them again brings it back
+# this window enters the same PIN in Sunshine. It hides once a phone connects, after PAIR_CODE_WAIT, or on a click
+# Holding A B X and Y for PAIR_HOLD_SECONDS also hides it, and brings it back at any time until the game closes, which
+# ends this process. A code that ended comes back with a new PIN
 class PairCode(QWidget):
     status = Signal(str)
 
     def __init__(self):
-        import io
-
-        import segno
-
         flags = Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
         super().__init__(None, flags | Qt.WindowType.X11BypassWindowManagerHint)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setStyleSheet("QWidget { background: #102030; color: white; } QLabel#title { color: #81d4fa; } QLabel#hint { color: #bdbdbd; }")
+        self.pin = None
+        layout = QVBoxLayout(self)
+        title = QLabel("Phone bottom screen")
+        title.setObjectName("title")
+        title.setFont(QFont(title.font().family(), 14, QFont.Weight.Bold))
+        layout.addWidget(title)
+        self.code = QLabel()
+        self.code.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.code)
+        text = QLabel(
+            "New phone: scan this with its camera to pair Moonlight HTPC,\nor to install it first.\nPaired already: open Moonlight HTPC and choose Desktop."
+        )
+        text.setFont(QFont(text.font().family(), 11))
+        layout.addWidget(text)
+        self.hold = QLabel(f"Hold A, B, X and Y for {PAIR_HOLD_SECONDS} seconds to hide this. Hold them again during the game to bring it back.")
+        self.hold.setObjectName("hint")
+        self.hold.setFont(QFont(self.hold.font().family(), 10))
+        layout.addWidget(self.hold)
+        self.hint = QLabel()
+        self.hint.setObjectName("hint")
+        self.hint.setWordWrap(True)
+        self.hint.setFont(QFont(self.hint.font().family(), 10))
+        layout.addWidget(self.hint)
+        self.status.connect(self.hint.setText)
+        self.pads = PadPresses()
+        self.meter = HoldMeter(self)
+        self.corner = HoldMeter()
+        self.hold_start = None
+        self.hold_done = False
+        self.log = core.SUNSHINE_CONFIG / "sunshine.log"
+        self.log_from = 0
+        self.watch = QTimer(self)
+        self.watch.timeout.connect(self.check_connected)
+        self.expire = QTimer(self)
+        self.expire.setSingleShot(True)
+        self.expire.timeout.connect(self.end_code)
+        self.new_code()
+        self.place()
+        for act, every in ((self.poll_hold, 50), (self.pads.refresh, PAD_REFRESH_MS)):
+            timer = QTimer(self)
+            timer.timeout.connect(act)
+            timer.start(every)
+
+    def new_code(self):
+        import io
+
+        import segno
+
         pin = core.new_pair_pin()
         link = core.phone_pair_link(pin)
         png = io.BytesIO()
         segno.make(link, error="m").save(png, kind="png", scale=6, border=2, dark="black", light="white")
         image = QPixmap()
         image.loadFromData(png.getvalue(), "PNG")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 14, 18, 14)
-        title = QLabel("Phone bottom screen")
-        title.setObjectName("title")
-        title.setFont(QFont(title.font().family(), 14, QFont.Weight.Bold))
-        layout.addWidget(title)
-        code = QLabel()
-        code.setPixmap(image)
-        code.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(code)
-        text = QLabel(
-            "New phone: scan this with its camera to pair Moonlight HTPC,\nor to install it first.\nPaired already: open Moonlight HTPC and choose Desktop."
-        )
-        text.setFont(QFont(text.font().family(), 11))
-        layout.addWidget(text)
-        self.pads = PadPresses()
-        if self.pads.found():
-            layout.setContentsMargins(18, 14, 18, 56)
-            hold = QLabel(f"Hold A, B, X and Y for {PAIR_HOLD_SECONDS} seconds to hide this. Hold them again to bring it back.")
-            hold.setObjectName("hint")
-            hold.setFont(QFont(hold.font().family(), 10))
-            layout.addWidget(hold)
-            self.meter = HoldMeter(self)
-            self.corner = HoldMeter()
-            self.hold_start = None
-            self.hold_done = False
-            poll = QTimer(self)
-            poll.timeout.connect(self.poll_hold)
-            poll.start(50)
-        self.hint = QLabel("Waiting for the phone")
-        self.hint.setObjectName("hint")
-        self.hint.setWordWrap(True)
-        self.hint.setFont(QFont(self.hint.font().family(), 10))
-        layout.addWidget(self.hint)
-        self.status.connect(self.hint.setText)
-        if core.other_sunshine():
-            self.hint.setText("Another Sunshine is running, like the Flatpak one, so the phone can't connect. Close it and start the game again")
-            pin = None
-        self.log = core.SUNSHINE_CONFIG / "sunshine.log"
+        self.code.setPixmap(image)
         try:
             self.log_from = self.log.stat().st_size
         except OSError:
             self.log_from = 0
-        watch = QTimer(self)
-        watch.timeout.connect(self.check_connected)
-        watch.start(1000)
-        QTimer.singleShot(core.PAIR_CODE_WAIT * 1000, self.close)
-        if pin:
-            threading.Thread(target=self.pair, args=(pin,), daemon=True).start()
+        self.watch.start(1000)
+        self.expire.start(core.PAIR_CODE_WAIT * 1000)
+        if core.other_sunshine():
+            self.hint.setText("Another Sunshine is running, like the Flatpak one, so the phone can't connect. Close it and start the game again")
+            return
+        self.hint.setText("Waiting for the phone")
+        self.pin = pin
+        threading.Thread(target=self.pair, args=(pin,), daemon=True).start()
+
+    def place(self):
+        pad = self.pads.found()
+        self.hold.setVisible(pad)
+        self.meter.setVisible(pad)
+        self.layout().setContentsMargins(18, 14, 18, 56 if pad else 14)
         self.adjustSize()
         screen = QApplication.primaryScreen().geometry()
         self.move(screen.x() + screen.width() - self.width() - 30, screen.y() + 30)
-        if self.pads.found():
-            self.meter.move(10, self.height() - self.meter.height() - 10)
+        self.meter.move(10, self.height() - self.meter.height() - 10)
+
+    def bring_back(self):
+        if not self.pin:
+            try:
+                self.new_code()
+            except core.SuiteError as e:
+                self.code.clear()
+                self.hint.setText(f"No code to show: {e}")
+                self.expire.start(core.PAIR_CODE_WAIT * 1000)
+        self.place()
+        self.show()
+
+    def end_code(self):
+        self.pin = None
+        self.watch.stop()
+        self.expire.stop()
+        self.hide()
 
     # The ring on the code shows the hold while it is up and the corner ring stands in for it while it is hidden
     def poll_hold(self):
@@ -361,26 +409,28 @@ class PairCode(QWidget):
             progress = min(1.0, (time.monotonic() - self.hold_start) / PAIR_HOLD_SECONDS)
         if progress >= 1:
             self.hold_done, progress = True, 0.0
-            self.setVisible(not self.isVisible())
+            if self.isVisible():
+                self.hide()
+            else:
+                self.bring_back()
         self.meter.set_progress(progress)
         self.corner.set_progress(progress)
         self.corner.move(self.mapToGlobal(self.meter.pos()))
         self.corner.setVisible(not self.isVisible() and progress > 0)
 
-    # A phone already paired never asks, so this just ends when the code closes
     # A pairing the phone started the usual way, with Moonlight's own PIN, fails with this one, so keep answering
-    # pairings until one takes or the code closes
+    # pairings until one takes or the code ends. Each wait is short so an ended code soon stops answering
     def pair(self, pin):
-        end = time.monotonic() + core.PAIR_CODE_WAIT
-        while (left := end - time.monotonic()) > 0:
+        while self.pin == pin:
             try:
-                core.pair_phone(pin, "Moonlight HTPC", ask_wait=left, start=False)
+                core.pair_phone(pin, "Moonlight HTPC", ask_wait=2, start=False)
                 self.status.emit("Paired. Choose Desktop in Moonlight HTPC")
                 return
             except core.SuiteError as e:
                 if "no phone asked" in str(e):
-                    return
-                self.status.emit(f"Couldn't pair ({e}). Scan the code again")
+                    continue
+                if self.pin == pin:
+                    self.status.emit(f"Couldn't pair ({e}). Scan the code again")
                 time.sleep(2)
 
     def check_connected(self):
@@ -388,17 +438,17 @@ class PairCode(QWidget):
             with open(self.log, "rb") as f:
                 f.seek(self.log_from)
                 if b"CLIENT CONNECTED" in f.read():
-                    self.close()
+                    self.end_code()
         except OSError:
             pass
 
     def mousePressEvent(self, _event):
-        self.close()
+        self.end_code()
 
     def closeEvent(self, event):
+        self.pin = None
         self.pads.close()
-        if hasattr(self, "corner"):
-            self.corner.close()
+        self.corner.close()
         super().closeEvent(event)
 
 
@@ -406,6 +456,7 @@ def pair_code_main():
     if not core.WINDOWS:
         os.environ["QT_QPA_PLATFORM"] = "xcb"
     app = QApplication([])
+    app.setQuitOnLastWindowClosed(False)
     try:
         window = PairCode()
     except core.SuiteError as e:

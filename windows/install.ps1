@@ -348,8 +348,13 @@ function New-Shortcut([string]$Path, [string]$Arguments) {
     }
 }
 
+# The tray app's processes without a running game's pairing code
+function Get-TrayApp {
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*htpc_suite.py*' -and $_.CommandLine -notlike '*--pair-code*' }
+}
+
 function Stop-TrayApp {
-    $procs = @(Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*htpc_suite.py*' })
+    $procs = @(Get-TrayApp)
     foreach ($p in $procs) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
     return $procs.Count -gt 0
 }
@@ -572,7 +577,7 @@ if ($Uninstall) {
         throw
     } finally {
         Set-Content -LiteralPath (Join-Path $Share 'suite-update.result') -Value $outcome -Encoding UTF8
-        $running = Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*htpc_suite.py*' }
+        $running = Get-TrayApp
         if (-not $running -and (Test-Path -LiteralPath $PyW)) {
             Start-TrayApp
         }

@@ -3743,11 +3743,16 @@ class WhereThingsAre(unittest.TestCase):
         core = suite_gui.core
         with (
             mock.patch.object(suite_gui, "PadPresses") as pads,
-            mock.patch.object(core, "new_pair_pin", return_value=None),
-            mock.patch.object(core, "phone_pair_link", return_value="https://example.invalid/pair/"),
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(core, "SUNSHINE_CONFIG", Path(tmp)),
+            mock.patch.object(core, "new_pair_pin", side_effect=["1111", "2222", "3333", "4444"]),
+            mock.patch.object(core, "phone_pair_link", return_value="https://example.invalid/pair/") as link,
             mock.patch.object(core, "other_sunshine", return_value=False),
+            mock.patch.object(suite_gui.threading, "Thread") as answering,
             mock.patch.object(suite_gui.time, "monotonic") as clock,
         ):
+            log = Path(tmp) / "sunshine.log"
+            log.write_text("CLIENT CONNECTED\n")
             pads.return_value.found.return_value = True
             code = suite_gui.PairCode()
             code.show()
@@ -3774,7 +3779,93 @@ class WhereThingsAre(unittest.TestCase):
             hold(124)
             self.assertTrue(code.isVisible())
             self.assertFalse(code.corner.isVisible())
+            self.assertEqual(code.pin, "1111")
+
+            def bring_back(at):
+                hold(at, down=False)
+                hold(at + 1)
+                hold(at + 5)
+                self.assertTrue(code.isVisible())
+
+            # A connection from before the code doesn't count, and a new one ends it, with a new PIN on its return
+            code.check_connected()
+            self.assertTrue(code.isVisible())
+            with log.open("a") as f:
+                f.write("CLIENT CONNECTED\n")
+            code.check_connected()
+            self.assertFalse(code.isVisible())
+            self.assertIsNone(code.pin)
+            bring_back(130)
+            self.assertEqual(code.pin, "2222")
+            code.check_connected()
+            self.assertTrue(code.isVisible())
+            # So do the time running out and a click
+            code.expire.timeout.emit()
+            self.assertFalse(code.isVisible())
+            bring_back(140)
+            self.assertEqual(code.pin, "3333")
+            code.mousePressEvent(None)
+            self.assertFalse(code.isVisible())
+            self.assertEqual([c.kwargs["args"] for c in answering.call_args_list], [("1111",), ("2222",), ("3333",)])
+            # With no network to name in a code it says so
+            link.side_effect = core.SuiteError("this PC has no network address")
+            bring_back(150)
+            self.assertIn("no network address", code.hint.text())
+            self.assertIsNone(code.pin)
             code.close()
+
+    def test_a_code_that_ended_stops_answering_pairings(self):
+        import types
+
+        import suite_gui
+
+        code = types.SimpleNamespace(pin="1111", status=mock.Mock())
+        asked = []
+
+        def pair_phone(pin, *_args, **_kwargs):
+            asked.append(pin)
+            if len(asked) == 2:
+                code.pin = "2222"
+            raise suite_gui.core.SuiteError("no phone asked to pair")
+
+        with mock.patch.object(suite_gui.core, "pair_phone", pair_phone):
+            suite_gui.PairCode.pair(code, "1111")
+        self.assertEqual(asked, ["1111", "1111"])
+        code.status.emit.assert_not_called()
+
+    def test_controllers_that_connect_or_come_back_during_the_game_are_found(self):
+        import types
+
+        import suite_gui
+
+        ecodes = types.SimpleNamespace(EV_KEY=1, BTN_SOUTH=304, BTN_EAST=305, BTN_NORTH=307, BTN_WEST=308)
+
+        def device(_path):
+            pad = mock.Mock()
+            pad.capabilities.return_value = {1: [304]}
+            pad.active_keys.return_value = [304, 305, 307, 308]
+            return pad
+
+        evdev = types.SimpleNamespace(ecodes=ecodes, list_devices=mock.Mock(return_value=[]), InputDevice=mock.Mock(side_effect=device))
+        with mock.patch.object(suite_gui.core, "WINDOWS", False), mock.patch.dict(sys.modules, {"evdev": evdev}):
+            pads = suite_gui.PadPresses()
+            self.assertFalse(pads.found())
+            evdev.list_devices.return_value = ["/dev/input/event9"]
+            pads.refresh()
+            self.assertTrue(pads.abxy_held())
+            pads.refresh()
+            evdev.InputDevice.assert_called_once()
+            # It went to sleep and came back at the same path
+            pads.devices[0].active_keys.side_effect = OSError("gone")
+            self.assertFalse(pads.abxy_held())
+            pads.refresh()
+            self.assertTrue(pads.abxy_held())
+        with mock.patch.object(suite_gui.core, "WINDOWS", True):
+            pads.evdev, pads.xinput, pads.buttons = None, mock.Mock(), {}
+            with mock.patch.object(pads, "read_slot", side_effect=lambda n: suite_gui.XINPUT_ABXY if n == 1 else None):
+                self.assertFalse(pads.abxy_held())
+                pads.refresh()
+                self.assertTrue(pads.abxy_held())
 
         with mock.patch.object(suite_gui.Changelog, "FILE", HERE / "no-such-changelog.md"):
             window = suite_gui.Changelog(None)

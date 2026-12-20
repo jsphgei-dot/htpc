@@ -31,7 +31,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Add games to Steam** starts with every game selected, so you clear only the ones you don't want instead of selecting each one. **Clear all** replaces **Select all**.
 * The shared ROM folder setup shows an example in each box and checks the details before it closes, so a mistake shows right there with what you typed kept. You can paste a whole path like `\\mynas\ROMs` into the first box. On Windows it offers to turn on Developer Mode first, before you fill anything in.
 * The shared ROM folder setup signs in to the folder before it saves anything, and says whether the server, the share name or the user name and password was the problem. The server box lists the PCs on your Tailscale network that are on.
-* Hold A, B, X and Y on a controller for 4 seconds to hide the pairing QR code, and hold them again to bring it back. A ring fills as you hold.
+* Hold A, B, X and Y on a controller for 4 seconds to hide the pairing QR code, and hold them again to bring it back, even after a phone connected or the code closed by itself. A ring fills as you hold.
 * A **Set up this PC** checklist at the top of the window shows which of the first setup steps are done, each linked to its part. It goes away once they all are.
 * When a part can't be turned on, the window shows the lines that led up to the error, not only the last one.
 * Installs and updates add outside packages only for the parts that use them. Windows no longer installs the virtual test controller's Python package unless **Virtual test controller** is on, and a new Linux install no longer adds cifs-utils, FUSE, xdotool and jq up front: each part installs its own tools when it's turned on.
