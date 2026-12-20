@@ -547,6 +547,7 @@ class ShareFile(unittest.TestCase):
         setup["write_zip"](path, password, {"htpc-share.json": json.dumps(details).encode(), "HTPC share setup.txt": b"steps"})
         return path
 
+    @unittest.skipUnless(sys.platform != "win32", "share-setup.sh is Linux only")
     def test_reads_the_details_with_the_password(self):
         import suite_core
 
