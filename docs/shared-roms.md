@@ -142,14 +142,23 @@ Only real saves sync, read from each emulator's own settings: melonDS `.sav` fil
 
 **PS2 memory cards.** A PCSX2 card file holds every game's saves in one file, so two machines' cards could only replace each other. Save sync turns each blank card PCSX2 uses into a folder memory card (PCSX2 supports both). A card that already holds saves stays untouched, and its saves don't sync, until `save_sync.py convert-cards` is run on that PC. Converting works like this: every save becomes its own folder, the card's first block becomes `_pcsx2_superblock` so PCSX2 still sees a formatted card, and the old card file stays next to it as `Mcd001.ps2.htpc-suite.bak`. Each file is read back before the swap, a card that looks unusual is left as it is (and logged), and it never runs while PCSX2 is open. PCSX2's own `_pcsx2_index` files don't sync, and the superblock only goes to a machine that has none and stays put when Steam accounts switch.
 
-## Sharing the folder from Windows
+## Sharing the folder
 
-On the PC that has the games (Windows 10 or 11):
+On the PC that has the games, run the share setup script. It works without HTPC Suite installed.
 
-1. **Make an account for the laptop.** Settings, Accounts, Other users, Add account, "I don't have this person's sign in information", "Add a user without a Microsoft account". Call it something like `couch` with a strong password. The laptop reads the share with it, so nobody's own login is stored on the laptop.
-2. **Share the folder read only.** Right click the folder, Properties, Sharing, Advanced Sharing. Tick **Share this folder**, name it `ROMs`, then under **Permissions** remove **Everyone** and give `couch` **Read** only. On the **Security** tab make sure `couch` (or Users) can read the folder too.
-3. **Network profile.** The PC's network must be set to **Private**, or Windows blocks file sharing.
-4. **Different homes:** install [Tailscale](https://tailscale.com/download) on both PCs, signed in to the same account. Never forward port 445 on a router; that exposes the share to the internet.
-5. **Sleep.** Windows doesn't know someone is playing from the share. A game that is already loaded keeps running, but a new one can't start while the PC sleeps, so either keep it awake while people play or wake it first.
+* **Linux** (Bazzite, Fedora, Mint): download [`linux/share-setup.sh`](../linux/share-setup.sh) and run `bash share-setup.sh`. It asks for your password.
+* **Windows** (10 or 11): download [`windows/share-setup.ps1`](../windows/share-setup.ps1) and run `powershell -ExecutionPolicy Bypass -File share-setup.ps1`. Windows asks for permission.
 
-Then on the laptop, tick **Shared ROM folder** in HTPC Suite and fill in the PC's name, `ROMs`, `couch` and its password.
+It asks for the folder that holds your games (or pass it as the first argument), then:
+
+1. Makes a `htpc-share` account with a generated password, hidden from the sign in screen on Windows.
+2. Creates the console folders (`3DS ROMs`, `NDS ROMs` and so on) plus `Saves` and `HTPC Suite`, and lets the account read the games and change only those two folders. Linux does this with ACLs and labels the folder for Samba under SELinux. Windows uses folder permissions with a deny on changes to the games.
+3. Shares the folder as `ROMs` (`--name` or `-Name` picks another name), reachable only from the home network and Tailscale, and opens the firewall for those alone. Linux installs Samba where it can.
+4. Offers to install Tailscale and sign in.
+5. Writes `htpc-share.zip` (home folder on Linux, Desktop on Windows), locked with a short password it shows. It holds `htpc-share.json` for the suite and `HTPC share setup.txt` with the steps and details for people.
+
+Carry the zip to each PC that plays, on a USB stick or with Tailscale's file sending. There, turn on **Shared ROM folder**, select **Use a share file**, choose the zip and enter its password. Delete the zip once every PC is set up. Running the script again keeps the share's password and writes a new zip, and `--undo` (`-Undo` on Windows) takes back every change it made, apart from the folders, the saves in them and Tailscale.
+
+The zip uses the classic zip password, so File Explorer and every unzip tool open it. That stops someone who finds the file, not a determined attacker, so keep it private.
+
+**Sleep.** A PC that shares games doesn't know someone is playing. A game that is already loaded keeps running, but a new one can't start while the PC sleeps, so keep it awake while people play or wake it first. Never forward port 445 on a router, since that puts the share on the internet.

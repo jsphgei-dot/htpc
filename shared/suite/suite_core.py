@@ -2479,6 +2479,20 @@ def share_problem(params):
     return None
 
 
+# The share details in the htpc-share.zip that share-setup writes, unlocked with the password it showed
+def read_share_file(path, password):
+    try:
+        with zipfile.ZipFile(path) as z:
+            details = json.loads(z.read("htpc-share.json", pwd=password.strip().encode()))
+        if not isinstance(details, dict):
+            raise ValueError
+    except RuntimeError:
+        raise SuiteError("That password doesn't open the share file. Check it and try again.")
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        raise SuiteError("That isn't a share file from share-setup. Choose the htpc-share.zip it made.")
+    return {p.name: str(details.get(p.name, "")) for p in SHARE_PARAMS}
+
+
 # The shared folder details split, checked and trimmed, as server, share, user and password
 def clean_share(params):
     problem = share_problem(params)

@@ -536,6 +536,40 @@ class Provision(unittest.TestCase):
                     suite_core.provision_plan(profile, credentials)
 
 
+class ShareFile(unittest.TestCase):
+    # Runs the zip writer from share-setup.sh so the suite reads what the script really writes
+    def write(self, folder, password, details):
+        script = (HERE.parents[1] / "linux/share-setup.sh").read_text(encoding="utf-8")
+        code = script.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0].rsplit("\nmain()", 1)[0]
+        setup = {}
+        exec(code, setup)
+        path = Path(folder) / "htpc-share.zip"
+        setup["write_zip"](path, password, {"htpc-share.json": json.dumps(details).encode(), "HTPC share setup.txt": b"steps"})
+        return path
+
+    def test_reads_the_details_with_the_password(self):
+        import suite_core
+
+        details = {"format": "htpc-share 1", "server": "sharepc", "share": "ROMs", "username": "htpc-share", "password": "Secret1"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.write(folder, "abcd-2345", details)
+            self.assertEqual(
+                suite_core.read_share_file(path, " abcd-2345 "),
+                {"server": "sharepc", "share": "ROMs", "username": "htpc-share", "password": "Secret1"},
+            )
+            with self.assertRaisesRegex(suite_core.SuiteError, "password"):
+                suite_core.read_share_file(path, "wxyz-6789")
+
+    def test_other_files_are_refused(self):
+        import suite_core
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "other.zip"
+            path.write_text("not a zip")
+            with self.assertRaisesRegex(suite_core.SuiteError, "share file"):
+                suite_core.read_share_file(path, "abcd-2345")
+
+
 class ShareHost(unittest.TestCase):
     def test_tailscale_name_wins_over_a_router_that_answers_every_name(self):
         import suite_core

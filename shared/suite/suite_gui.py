@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -2790,6 +2791,32 @@ def ask_params(parent, c):
     error.setStyleSheet("color: #c42b1c")
     error.hide()
     form.addRow(error)
+
+    # Fills the form from the htpc-share.zip that share-setup made on the PC with the games
+    def use_share_file():
+        path = QFileDialog.getOpenFileName(dialog, "Choose the share file", str(Path.home()), "Share files (*.zip)")[0]
+        if not path:
+            return
+        password, entered = QInputDialog.getText(
+            dialog, "Share file password", "Enter the password share-setup showed for this file.", QLineEdit.EchoMode.Password
+        )
+        if not entered:
+            return
+        try:
+            details = core.read_share_file(path, password)
+        except core.SuiteError as e:
+            error.setText(str(e))
+            error.show()
+            return
+        error.hide()
+        for name, value in details.items():
+            edits[name].setText(value)
+
+    if c.spec.params == core.SHARE_PARAMS:
+        share_file = QPushButton("Use a share file...")
+        share_file.setToolTip("Fill in the details from the htpc-share.zip that share-setup made on the PC with the games")
+        share_file.clicked.connect(use_share_file)
+        form.insertRow(1 if intro else 0, share_file)
 
     # Keeps the dialog open with what was typed while the details have a problem
     def check():
