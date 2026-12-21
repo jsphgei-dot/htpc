@@ -50,6 +50,23 @@ internal static class ComboDetectorTests
         var smallTv = new List<KeyValuePair<IntPtr, long>> { new KeyValuePair<IntPtr, long>(main, MainWindow.Rank(1280L * 720, true)) };
         Check(MainWindow.Pick(bottom, MainWindow.Rank(1920L * 1080, false), smallTv) == main, "the main screen window closes even when smaller");
 
+        bool l3, r3;
+        var full = new byte[64];
+        full[0] = 0x30;
+        full[4] = 0x0c;
+        Check(SwitchReport.Read(full, full.Length, out l3, out r3) && l3 && r3, "a Switch full report with both sticks pressed reads L3 and R3");
+        full[4] = 0x08;
+        Check(SwitchReport.Read(full, full.Length, out l3, out r3) && l3 && !r3, "a Switch full report with the left stick pressed reads only L3");
+        full[4] = 0x13;
+        Check(SwitchReport.Read(full, full.Length, out l3, out r3) && !l3 && !r3, "home, plus and minus are not stick presses");
+        full[0] = 0x21;
+        full[4] = 0x04;
+        Check(SwitchReport.Read(full, full.Length, out l3, out r3) && !l3 && r3, "a subcommand reply carries the buttons too");
+        var simple = new byte[12];
+        simple[0] = 0x3f;
+        Check(!SwitchReport.Read(simple, simple.Length, out l3, out r3), "the simple report is left to Windows to decode");
+        Check(!SwitchReport.Read(new byte[] { 0x30, 0, 0 }, 3, out l3, out r3), "a short report is not read");
+
         Console.WriteLine(failures == 0 ? "all tests passed" : failures + " test(s) failed");
         return failures == 0 ? 0 : 1;
     }

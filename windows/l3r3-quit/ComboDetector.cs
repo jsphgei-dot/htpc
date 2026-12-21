@@ -6,6 +6,24 @@ namespace L3R3Quit
     // Fires once when a controller goes to "L3 and R3 both held", and not again
     // until one of them is released. Same behavior as the Linux helper. Each
     // controller is tracked separately by a source key.
+    // Reads L3 and R3 from a Switch controller's full input report, which Steam and SDL switch it to and Windows
+    // can't decode. Byte 4 holds the shared buttons: R3 is bit 2 and L3 is bit 3.
+    public static class SwitchReport
+    {
+        public const uint Vendor = 0x057e;
+
+        public static bool Read(byte[] report, int length, out bool l3, out bool r3)
+        {
+            l3 = r3 = false;
+            if (report == null || length < 6 || report.Length < 6) return false;
+            byte id = report[0];
+            if (id != 0x21 && id != 0x30 && id != 0x31) return false;
+            l3 = (report[4] & 0x08) != 0;
+            r3 = (report[4] & 0x04) != 0;
+            return true;
+        }
+    }
+
     public sealed class ComboDetector
     {
         private readonly Dictionary<string, bool> bothHeld = new Dictionary<string, bool>();

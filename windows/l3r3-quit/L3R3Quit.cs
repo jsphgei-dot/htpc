@@ -130,8 +130,16 @@ namespace L3R3Quit
                 IntPtr reports = IntPtr.Add(hid, 8);
                 for (int i = 0; i < reportCount; i++)
                 {
-                    bool l3, r3;
-                    if (device.ReadButtons(IntPtr.Add(reports, i * reportSize), (uint)reportSize, HidL3, HidR3, out l3, out r3))
+                    bool l3 = false, r3 = false;
+                    IntPtr report = IntPtr.Add(reports, i * reportSize);
+                    bool read = false;
+                    if (device.Vendor == SwitchReport.Vendor && reportSize >= 6)
+                    {
+                        var bytes = new byte[reportSize];
+                        Marshal.Copy(report, bytes, 0, reportSize);
+                        read = SwitchReport.Read(bytes, reportSize, out l3, out r3);
+                    }
+                    if (read || device.ReadButtons(report, (uint)reportSize, HidL3, HidR3, out l3, out r3))
                     {
                         string source = "hid" + header.hDevice.ToInt64();
                         if (combo.Update(source, l3, r3)) Trigger(source + " " + device.Id);
@@ -188,6 +196,7 @@ namespace L3R3Quit
     {
         public string Id;
         public bool IsXInput;
+        public uint Vendor;
         private IntPtr preparsed;
         private readonly ushort[] usages = new ushort[128];
 
@@ -200,6 +209,7 @@ namespace L3R3Quit
             device.IsXInput = name.IndexOf("IG_", StringComparison.OrdinalIgnoreCase) >= 0;
             uint vid, pid;
             device.Id = Native.DeviceVidPid(hDevice, out vid, out pid) ? vid.ToString("x4") + ":" + pid.ToString("x4") : "unknown";
+            device.Vendor = vid;
             if (!device.IsXInput)
             {
                 device.preparsed = Native.PreparsedData(hDevice);
