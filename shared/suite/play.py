@@ -238,7 +238,7 @@ def phone_stream(exe, rect, stop, session):
     import phone_hotspot
 
     # Phones already paired learn the PC's own WiFi network from Sunshine, so joining it needs no new QR code
-    if phone_hotspot.wanted():
+    if phone_hotspot.wanted() and phone_hotspot.ready():
         lines += [f"hotspot_file = {phone_hotspot.SETTINGS}", f"hotspot_address = {phone_hotspot.ADDRESS}"]
     conf = core.SUNSHINE_CONFIG / "run.conf"
     conf.write_text((core.SUNSHINE_CONFIG / "sunshine.conf").read_text(encoding="utf-8") + "".join(f"{line}\n" for line in lines), encoding="utf-8")

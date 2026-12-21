@@ -70,6 +70,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * The save sync before a game stops on time even on a slow share, so the game starts sooner.
 * Uninstalling the suite no longer deletes your saves. Emulator saves on Windows and the save sync backups on both platforms are copied to an **HTPC Suite saves** folder in Documents first. If a part can't be put back, the uninstall now stops before removing anything, so running it again can still restore your settings.
 * On Linux, turning off **Emulator settings** waits until no emulator is open, and keeps a copy of the suite's emulator settings, your own changes included, in `settings-backups`. Uninstalling copies it to Documents too.
+* On Windows, the phone joined the PC's WiFi network but got no answer, since Windows Firewall blocked Sunshine there. Turning on **Use a WiFi network for the phone** now adds a firewall rule for that network only, which asks for administrator permission once, and turning it off removes the rule. On a PC that already had it on, select it again once.
 * The phone showed only black: the suite's Sunshine couldn't find the PC's video drivers and fell back to an encoder whose stream phones couldn't show. It now uses the PC's drivers.
 * Pairing the same phone again left a second entry that Sunshine refused to stream to, and a failed pairing could block the next one. The older entry is now dropped, and the QR code keeps answering until it closes.
 * The QR code could start a second Sunshine before the game's was up. It now waits for the game's.

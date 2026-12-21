@@ -56,8 +56,23 @@ def details():
     return saved
 
 
+# The firewall rule the Windows helper adds, without which the phone joins the network and gets no answer from Sunshine
+FIREWALL_RULE = "htpc-suite-phone-hotspot"
+FIREWALL_RULES = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules"
+
+
+def firewall_open():
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, FIREWALL_RULES) as key:
+            return "|Active=TRUE|" in winreg.QueryValueEx(key, FIREWALL_RULE)[0]
+    except OSError:
+        return False
+
+
 def ready():
-    return core.WINDOWS or HELPER_ON.exists()
+    return firewall_open() if core.WINDOWS else HELPER_ON.exists()
 
 
 # Whether the streaming cache is still copying a game. The hotspot shares the radio with the home connection, so it
@@ -120,7 +135,10 @@ def remove():
 
 # Waits for a running copy to finish, then starts the hotspot, until stop_event is set. Returns what went wrong, if anything
 def run_for_game(stop_event, note=print):
-    if not wanted() or not ready():
+    if not wanted():
+        return
+    if not ready():
+        note("ISSUE: the phone's WiFi network isn't set up on this PC, so turn on Use a WiFi network for the phone")
         return
     waited = False
     while downloading():

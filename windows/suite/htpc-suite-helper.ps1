@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('enable', 'disable')][string]$Action,
-    [Parameter(Mandatory)][ValidateSet('l3r3-quit', 'controller-wake', 'developer-mode')][string]$Component
+    [Parameter(Mandatory)][ValidateSet('l3r3-quit', 'controller-wake', 'developer-mode', 'phone-hotspot')][string]$Component
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,5 +21,14 @@ switch ($Component) {
         $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
         if (-not (Test-Path $key)) { New-Item $key | Out-Null }
         Set-ItemProperty $key AllowDevelopmentWithoutDevLicense ([int]($Action -eq 'enable')) -Type DWord
+    }
+    # Windows treats the Mobile hotspot as a public network, so the phone reaches Sunshine there only with this rule
+    'phone-hotspot' {
+        $rule = 'htpc-suite-phone-hotspot'
+        Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+        if ($Action -eq 'enable') {
+            New-NetFirewallRule -Name $rule -DisplayName 'HTPC Suite phone WiFi network' -Direction Inbound -Action Allow -Profile Any `
+                -Program (Join-Path $PSScriptRoot 'sunshine\app\sunshine.exe') -LocalAddress 192.168.137.1 -RemoteAddress 192.168.137.0/24 | Out-Null
+        }
     }
 }

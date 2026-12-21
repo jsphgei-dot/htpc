@@ -3578,6 +3578,14 @@ class PhoneScreenWindows(Kind):
     def enable(c, params):
         SunshineOnly.enable(c, params)
         PHONE_OFF.unlink(missing_ok=True)
+        import phone_hotspot
+
+        # A refused administrator prompt leaves the phone on the home WiFi, with the network's checkbox clear
+        if phone_hotspot.wanted() and not phone_hotspot.ready():
+            try:
+                set_phone_hotspot(True)
+            except SuiteError:
+                pass
 
     @staticmethod
     def disable(c):
@@ -3588,22 +3596,24 @@ class PhoneScreenWindows(Kind):
         # Puts the owner's own Mobile hotspot back if a game left the suite's on
         if phone_hotspot.BEFORE.exists():
             phone_hotspot.remove()
+        if phone_hotspot.ready():
+            elevate(["disable", "phone-hotspot"])
 
 
 # Use a WiFi network for the phone: on Linux turning it on sets the hotspot's switch and firewall zone through the
-# helper, and off removes them; on Windows the Mobile hotspot needs nothing set up beforehand
+# helper, and off removes them; on Windows the helper adds and removes a firewall rule for the Mobile hotspot
 def set_phone_hotspot(on):
     import phone_hotspot
 
     PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
     if on:
-        if not WINDOWS:
+        if not WINDOWS or not phone_hotspot.ready():
             elevate(["enable", "phone-hotspot"])
         phone_hotspot.OFF.unlink(missing_ok=True)
     else:
         phone_hotspot.OFF.touch()
         phone_hotspot.remove()
-        if not WINDOWS and phone_hotspot.ready():
+        if phone_hotspot.ready():
             elevate(["disable", "phone-hotspot"])
 
 

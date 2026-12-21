@@ -849,6 +849,40 @@ class PhoneScreen(unittest.TestCase):
             self.hotspot.run_for_game(stop, note=lambda line: None)
         start.assert_not_called()
 
+    # The phone gets no answer on the Mobile hotspot without the helper's firewall rule, so it is asked for once
+    def test_the_windows_hotspot_adds_its_firewall_rule_once_and_removes_it(self):
+        self.hotspot.ready.side_effect = lambda: bool(rule)
+        rule, asked, refuse = [], [], []
+
+        def elevate(args):
+            asked.append(args)
+            if refuse:
+                raise suite_core.SuiteError("refused")
+            rule[:] = [1] if args[0] == "enable" else []
+
+        c, part = suite_core.BY_KEY["phone-screen"], suite_core.PhoneScreenWindows
+        with (
+            mock.patch.object(suite_core, "WINDOWS", True),
+            mock.patch.object(suite_core, "elevate", side_effect=elevate),
+            mock.patch.object(suite_core.SunshineOnly, "enable"),
+            mock.patch.object(self.hotspot, "remove"),
+        ):
+            part.enable(c, {})
+            part.enable(c, {})
+            self.assertEqual(asked, [["enable", "phone-hotspot"]])
+            part.disable(c)
+            self.assertEqual(asked[1:], [["disable", "phone-hotspot"]])
+            # A refused prompt still turns the phone screen on
+            refuse.append(1)
+            part.enable(c, {})
+            self.assertFalse(suite_core.PHONE_OFF.exists())
+            self.assertFalse(self.hotspot.ready())
+        said = []
+        self.hotspot.run_for_game(threading.Event(), note=said.append)
+        self.assertIn("isn't set up on this PC", said[0])
+        helper = (HERE.parents[1] / "windows/suite/htpc-suite-helper.ps1").read_text(encoding="utf-8")
+        self.assertIn(f"$rule = '{self.hotspot.FIREWALL_RULE}'", helper)
+
     def test_the_windows_mobile_hotspot_runs_sunshines_script_and_keeps_the_owners_settings(self):
         script = self.tmp / "scripts/sunshine-hotspot.ps1"
         with mock.patch.object(self.hotspot, "WINDOWS_SCRIPT", script):
@@ -4114,6 +4148,7 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(play.screens, "tie_to_me"),
                 mock.patch.object(phone_hotspot, "run_for_game"),
                 mock.patch.object(phone_hotspot, "OFF", Path(tmp) / "hotspot-off"),
+                mock.patch.object(phone_hotspot, "ready", return_value=True) as ready,
                 mock.patch.object(play.subprocess, "Popen", return_value=code) as popen,
             ):
                 play.phone_stream("melonDS.exe", (1920, 0, 768, 1024), stop, session)
@@ -4126,6 +4161,11 @@ class GameWindows(unittest.TestCase):
                 self.assertEqual(popen.call_args.args[0][-1], "--pair-code")
                 code.terminate.assert_called_once()
                 stop_sun.assert_called_once_with(sun)
+                # Without the firewall rule the phone isn't told of a network that wouldn't answer it
+                ready.return_value = False
+                play.phone_stream("melonDS.exe", (1920, 0, 768, 1024), stop, session)
+                self.assertNotIn("hotspot", (config / "run.conf").read_text())
+                start.reset_mock()
                 # Turned off in the suite, nothing starts
                 (Path(tmp) / "off").touch()
                 start.reset_mock()
