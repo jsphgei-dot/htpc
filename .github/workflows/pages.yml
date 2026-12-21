@@ -3,7 +3,7 @@ name: setup guide
 on:
   push:
     branches: [nightly]
-    paths: [site/**, linux/share-setup.sh, linux/build-installer.sh, windows/setup.ps1, windows/share-setup.ps1, .github/workflows/pages.yml]
+    paths: [site/**, tools/repo-files.sh, linux/htpc-suite-packages.asc, linux/share-setup.sh, linux/build-installer.sh, windows/setup.ps1, windows/share-setup.ps1, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +31,8 @@ jobs:
           cp linux/share-setup.sh public/share-uninstall.sh
           cp windows/share-setup.ps1 public/share-uninstall.ps1
           linux/build-installer.sh --out public/htpc-suite-setup.run
+          tools/repo-files.sh nightly public/nightly
+          tools/repo-files.sh stable public/stable
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public

@@ -90,24 +90,15 @@ description="Installs the HTPC Suite tray app for the user who runs HTPC Suite s
 mkdir -p "$out"
 
 # Each package adds its channel's repository, so apt upgrade or dnf upgrade keeps the suite current
-channel=${HTPC_CHANNEL:-stable}
-case "$channel" in
-    nightly) apt_uri=https://github.com/jsphgei-dot/htpc-suite/releases/download/nightly-build/ ;;
-    *) apt_uri=https://github.com/jsphgei-dot/htpc-suite/releases/latest/download/ ;;
-esac
-dnf_uri=${HTPC_DNF_REPO:-https://raw.githubusercontent.com/jsphgei-dot/htpc-suite/packages/rpm}/$channel/
+repo=$work/repo
+"$here/../tools/repo-files.sh" "${HTPC_CHANNEL:-stable}" "$repo"
 
 # The deb
 deb=$work/deb
 cp -al "$root" "$deb"
 mkdir -p "$deb/DEBIAN" "$deb/etc/apt/sources.list.d" "$deb/usr/share/keyrings"
-gpg --dearmor < "$here/htpc-suite-packages.asc" > "$deb/usr/share/keyrings/htpc-suite.gpg"
-cat > "$deb/etc/apt/sources.list.d/htpc-suite.sources" <<EOF
-Types: deb
-URIs: $apt_uri
-Suites: ./
-Signed-By: /usr/share/keyrings/htpc-suite.gpg
-EOF
+cp "$repo/htpc-suite.gpg" "$deb/usr/share/keyrings/"
+cp "$repo/htpc-suite.sources" "$deb/etc/apt/sources.list.d/"
 echo /etc/apt/sources.list.d/htpc-suite.sources > "$deb/DEBIAN/conffiles"
 cat > "$deb/DEBIAN/control" <<EOF
 Package: htpc-suite
@@ -124,16 +115,8 @@ dpkg-deb --root-owner-group --build "$deb" "$out/htpc-suite.deb" >/dev/null
 
 # The rpm
 mkdir -p "$work/rpm" "$root/etc/yum.repos.d" "$root/etc/pki/rpm-gpg"
-cp "$here/htpc-suite-packages.asc" "$root/etc/pki/rpm-gpg/RPM-GPG-KEY-htpc-suite"
-cat > "$root/etc/yum.repos.d/htpc-suite.repo" <<EOF
-[htpc-suite]
-name=HTPC Suite
-baseurl=$dnf_uri
-enabled=1
-gpgcheck=1
-repo_gpgcheck=1
-gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-htpc-suite
-EOF
+cp "$repo/htpc-suite.asc" "$root/etc/pki/rpm-gpg/RPM-GPG-KEY-htpc-suite"
+cp "$repo/htpc-suite.repo" "$root/etc/yum.repos.d/"
 cat > "$work/htpc-suite.spec" <<EOF
 Name: htpc-suite
 Version: $release

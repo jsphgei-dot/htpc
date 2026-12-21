@@ -26,18 +26,19 @@
 </ul>
 <h2>Instructions</h2>
 <ol>
-<li>Download the package.
-<p><a class="button secondary" href="https://github.com/jsphgei-dot/htpc-suite/releases/latest/download/htpc-suite.deb" download>Download htpc-suite.deb</a></p></li>
-<li>Open a terminal and install it. It asks for your password.
-<pre><code>sudo apt install ~/Downloads/htpc-suite.deb</code></pre>
-<p>The package adds the HTPC Suite repository, so Update Manager keeps it up to date.</p></li>
+<li>Open a terminal and add the HTPC Suite repository. It asks for your password.
+<pre><code>sudo wget -qO /usr/share/keyrings/htpc-suite.gpg https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.gpg
+sudo wget -qO /etc/apt/sources.list.d/htpc-suite.sources https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.sources</code></pre></li>
+<li>Install HTPC Suite.
+<pre><code>sudo apt update &amp;&amp; sudo apt install htpc-suite</code></pre>
+<p>Update Manager keeps it up to date from then on.</p></li>
 <li>Open <strong>HTPC Suite setup</strong> from the app menu. It asks for your password once.</li>
 <li>When it finishes, the HTPC Suite window opens, and the suite stays in the system tray.
 <figure class="shot "><a href="images/suite-programs.png" title="Open full size"><img src="images/suite-programs.png" alt="The HTPC Suite window with its Programs list: Steam, EmuDeck and the emulators, each with an Install or Update button" loading="lazy"></a><figcaption>HTPC Suite right after installing</figcaption></figure>
 </li>
 </ol>
 <div class="notice info"><p><span class="notice-label">Linux Mint:</span> The setup adds the tools Mint lacks with apt. Get Steam from <strong>Programs</strong> in the suite window. Window rules and the phone screen need KDE Plasma, so those two parts don't work on Cinnamon.</p></div>
-<div class="notice info"><p><span class="notice-label">Note:</span> The suite keeps its own copy of itself and updates from it, so you never need a GitHub account. To remove it, select <strong>Uninstall HTPC Suite</strong> on the <strong>HTPC Suite setup</strong> menu entry, or run <code>htpc-suite-setup --uninstall</code>, before you remove the package.</p></div>
+<div class="notice info"><p><span class="notice-label">Note:</span> The suite keeps its own copy of itself and updates from it, so you never need a GitHub account. To remove it, select <strong>Uninstall HTPC Suite</strong> on the <strong>HTPC Suite setup</strong> menu entry, or run <code>htpc-suite-setup --uninstall</code>, then run <code>sudo apt remove htpc-suite</code>.</p></div>
 <div id="continue"></div>
 </main>
 </div>
