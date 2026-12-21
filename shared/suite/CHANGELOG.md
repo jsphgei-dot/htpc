@@ -8,6 +8,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
+* **Turning off the shared ROM folder setup asks first.** Turning off Shared ROM folder, ROM library links, Steam game shortcuts or Game streaming cache now says what stops working and waits for you to confirm, with **Keep it on** selected.
 * **Turn off the pairing QR code.** **Show the pairing QR code when a game starts**, under Phone bottom screen, stops the popup once your phones are paired. **Pair a phone** still works.
 * **Sunshine has its own row under Programs.** It installs and removes the suite's own Sunshine apart from Phone bottom screen, which turns it on when needed. Turning Phone bottom screen off leaves Sunshine installed, and on Windows it now turns the phone screen off without removing Sunshine.
 * **See which parts turn on with nothing to fill in.** Parts that are off and ask no questions when turned on are tinted green, with a "Ready to turn on" line.

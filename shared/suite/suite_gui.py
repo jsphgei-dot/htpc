@@ -1978,7 +1978,8 @@ class Window(QWidget):
             return
         change = core.existing_change(c, "enable" if enable else "disable")
         verb = "Uninstall" if not enable and c.program else "Turn on" if enable else "Turn off"
-        if (change or verb == "Uninstall") and not confirm(self, f"{verb} {c.name}?", change or "Your settings for it are kept.", verb):
+        keep = "Keep it on" if not enable and c.key in core.SHARE_SETUP_LOSS else None
+        if (change or verb == "Uninstall") and not confirm(self, f"{verb} {c.name}?", change or "Your settings for it are kept.", verb, keep):
             self.show_state(c, self.states.get(c.key, False))
             return
         first = enable and core.needed_first(c)
@@ -2794,11 +2795,13 @@ class SaveConflicts(QDialog):
 
 
 # Asks before a change with a button named for the action and Cancel as the default
-def confirm(parent, title, text, verb):
+def confirm(parent, title, text, verb, keep=None):
     box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME, title, parent=parent)
     box.setInformativeText(text)
-    go = box.addButton(verb, QMessageBox.ButtonRole.AcceptRole)
-    box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+    go = box.addButton(verb, QMessageBox.ButtonRole.DestructiveRole if keep else QMessageBox.ButtonRole.AcceptRole)
+    stay = box.addButton(keep, QMessageBox.ButtonRole.RejectRole) if keep else box.addButton(QMessageBox.StandardButton.Cancel)
+    box.setDefaultButton(stay)
+    box.setEscapeButton(stay)
     box.exec()
     return box.clickedButton() is go
 

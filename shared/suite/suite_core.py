@@ -818,7 +818,18 @@ def existed_before(c):
     return read_json(LEDGER).get("before", {}).get(c.key, True)
 
 
+# What turning off each part of the shared ROM folder setup takes apart
+SHARE_SETUP_LOSS = {
+    "rom-share": "This disconnects the shared ROM folder and forgets its server and password. ROM library links, Steam game shortcuts and the game streaming cache stop working until you set it up again.",
+    "rom-links": "New games on the shared folder stop showing up in the emulator folders, so they won't reach Steam either.",
+    "steam-games": "This removes the suite's game shortcuts from Steam, so your shared games no longer show up in your library.",
+    "rom-stream": "Games play straight from the shared folder again, so a dropped network stops a game, and copied games are no longer kept.",
+}
+
+
 def existing_change(c, action):
+    if action == "disable" and c.key in SHARE_SETUP_LOSS:
+        return SHARE_SETUP_LOSS[c.key]
     return KINDS[c.spec.kind].change(c, action)
 
 

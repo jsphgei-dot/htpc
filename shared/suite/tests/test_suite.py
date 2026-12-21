@@ -1426,6 +1426,9 @@ class FlatpakOverrides(unittest.TestCase):
             # The suite only ever removes its own Flatpak copy on Linux
             if sys.platform == "win32":
                 self.assertIn("installed before HTPC Suite", suite_core.existing_change(pcsx2, "disable"))
+            for key in ("rom-share", "rom-links", "steam-games", "rom-stream"):
+                self.assertTrue(suite_core.existing_change(suite_core.BY_KEY[key], "disable"))
+                self.assertIsNone(suite_core.existing_change(suite_core.BY_KEY[key], "enable"))
             suite_core.remember(pcsx2, False)
             self.assertIsNone(suite_core.existing_change(pcsx2, "disable"))
             with mock.patch.object(suite_core.Steam, "outdated", return_value={"steam"}):
