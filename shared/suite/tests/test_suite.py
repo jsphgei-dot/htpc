@@ -21,6 +21,8 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
+# Qt windows the tests make are drawn off screen, whichever test makes the first one
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import restart  # noqa: E402
 import rom_links  # noqa: E402
@@ -7279,6 +7281,8 @@ class SettingsTv(unittest.TestCase):
         grid.addItems(["One", "Two", "Three"])
         page.layout().addWidget(grid)
         shell.enter_page(1)
+        # A window another test left open may hold the focus
+        shell.activateWindow()
         self.tv.QApplication.processEvents()
         grid.setFocus()
         grid.setCurrentRow(0)
