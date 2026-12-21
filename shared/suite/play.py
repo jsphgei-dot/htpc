@@ -100,6 +100,16 @@ def split(exe, files):
     write_json(STATE, record)
 
 
+# With one screen the layout stays, and Azahar still gets the phone's cameras, microphone and motion
+def phone_only(exe, files):
+    if Path(exe).name.lower() != "azahar.exe" or not phone_on():
+        return
+    record = {}
+    for path, style, _ in files:
+        es.patch_file(path, style, phone_media(path), record)
+    write_json(STATE, record)
+
+
 # Whether games show their bottom screen on the phone
 def phone_on():
     import suite_core as core
@@ -407,6 +417,8 @@ def run(exe, args, session):
     session.note(f"screens {shown}" + (", bottom screen split onto the second" if two else ""))
     if two:
         split(exe, files)
+    elif phone_rect(match, shown):
+        phone_only(exe, files)
     args = [f for f in flags if f not in args] + args
     delay = sic.take_test_delay()
     if delay:
@@ -435,8 +447,7 @@ def run(exe, args, session):
         if phone:
             phone.join(15)
     finally:
-        if two:
-            unsplit()
+        unsplit()
         after_game(session, SAVE_SETS.get(Path(exe).name.lower()))
     return code
 

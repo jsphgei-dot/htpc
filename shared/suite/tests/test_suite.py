@@ -4147,6 +4147,7 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(play, "after_game"),
                 mock.patch.object(play, "unsplit"),
                 mock.patch.object(play, "split") as split,
+                mock.patch.object(play, "phone_only"),
                 mock.patch.object(play, "phone_stream", __name__="phone_stream") as stream,
                 mock.patch.object(play.screens, "screens", return_value=shown),
                 mock.patch.object(play.screens, "tie_to_me"),
@@ -4162,6 +4163,38 @@ class GameWindows(unittest.TestCase):
             self.assertEqual(streamed(exe, [main, second]), ([second], True))
         self.assertEqual(streamed("dolphin.exe", [main]), ([], False))
         self.assertEqual(streamed("azahar.exe", []), ([], False))
+
+    # With one screen Azahar gets the phone's cameras, microphone and motion for the game, keeps its layout, and is put back
+    def test_azahar_uses_the_phone_with_one_screen_and_is_put_back(self):
+        import play
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ini, start = Path(tmp) / "qt-config.ini", "[Layout]\nlayout_option=0\n"
+            ini.write_text(start, encoding="utf-8")
+            proc, during = mock.Mock(pid=7, _handle=0), []
+            proc.wait.side_effect = lambda: during.append(ini.read_text(encoding="utf-8")) or 0
+            with (
+                mock.patch.object(play, "STATE", Path(tmp) / "play-split.json"),
+                mock.patch.object(play.es, "azahar_ini", return_value=ini),
+                mock.patch.object(play, "missing_game", return_value=None),
+                mock.patch.object(play, "sync_saves"),
+                mock.patch.object(play, "after_game"),
+                mock.patch.object(play, "phone_on", return_value=True) as phone,
+                mock.patch.object(play, "phone_stream", __name__="phone_stream"),
+                mock.patch.object(play.screens, "screens", return_value=[(0, 0, 1280, 800)]),
+                mock.patch.object(play.screens, "tie_to_me"),
+                mock.patch.object(play.sic, "take_test_delay", return_value=0),
+                mock.patch.object(play.subprocess, "Popen", return_value=proc),
+                mock.patch.multiple(play, place=mock.Mock(), settle=mock.Mock(), take_focus=mock.Mock(), refocus=mock.Mock(), watch=mock.Mock()),
+            ):
+                play.run("azahar.exe", [], mock.Mock())
+                self.assertEqual(ini.read_text(encoding="utf-8"), start)
+                phone.return_value = False
+                play.run("azahar.exe", [], mock.Mock())
+            for line in ("layout_option=0", "camera_inner_name=phone", "input_type=6", "motion_device=engine:cemuhookudp"):
+                self.assertIn(line + "\n", during[0])
+            self.assertEqual(during[1], start)
+            self.assertEqual(ini.read_text(encoding="utf-8"), start)
 
     def test_fullscreen_snaps_to_the_main_screen_and_a_stray_window_moves_back_in(self):
         import play
