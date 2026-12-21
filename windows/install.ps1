@@ -52,7 +52,7 @@ $StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'HTPC Suite.ln
 $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HTPC Suite.lnk'
 $SuitePy = 'update_guard.py', 'add_ons.py', 'htpc_suite.py', 'bezels.py', 'power_saving.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
     'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py', 'save_sync.py', 'ps2_cards.py', 'rom_stream.py', 'mfusepy.py', 'settings_merge.py', 'rom_keep.py', 'restart.py',
-    'steam_input_check.py', 'steam_update.py', 'settings_tv.py', 'phone_hotspot.py'
+    'steam_input_check.py', 'steam_update.py', 'settings_tv.py', 'phone_hotspot.py', 'virtual_screen.py'
 $script:Failed = $false
 # Problems that don't stop the install but must reach the tray's result, which a warning in the log never did
 $script:Notes = @()
@@ -455,7 +455,8 @@ function Install-Suite {
     Say 'Staging the opt in parts'
     foreach ($f in @($SuitePy) + 'CHANGELOG.md', 'release-signers', 'release-pins', 'touch-games.txt') { Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination $Share -Force }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'suite\htpc-suite-helper.ps1') -Destination $Share -Force
-    New-Item -ItemType Directory -Force -Path (Join-Path $Files 'config'), (Join-Path $Files 'l3r3-quit'), (Join-Path $Files 'controller-wake') | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $Files 'config'), (Join-Path $Files 'l3r3-quit'), (Join-Path $Files 'controller-wake'), (Join-Path $Files 'virtual-screen') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-virtual-screen.ps1') -Destination (Join-Path $Files 'virtual-screen') -Force
     foreach ($f in 'rom-links.toml', 'steam-games.toml') {
         Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination (Join-Path $Files 'config') -Force
     }

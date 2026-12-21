@@ -96,13 +96,14 @@ Pull requests are welcome. Before you commit:
 |---|---|
 | [`htpc`](https://github.com/jsphgei-dot/htpc) (this repo) | HTPC Suite: the tray app, its installers, every part and the setup guide |
 
-**Our forks:** patched builds the suite installs in place of the upstream release. Each one follows its upstream project's releases, and the suite installs only builds signed with its own key.
+**Our forks:** patched builds the suite installs in place of the upstream release. Each one follows its upstream project's releases, and the suite installs only builds signed with its own key, or for the display driver the one build it names by its SHA-256.
 
 | Repo | Upstream | What it changes | Used by |
 |---|---|---|---|
 | [`azahar-htpc`](https://github.com/jsphgei-dot/azahar-htpc) | [Azahar](https://github.com/azahar-emu/azahar) | The bottom screen on a second display, fixes for crashes on close, asynchronous shaders without texture glitches, and made up WiFi networks for games that look for them | Azahar, on Linux |
 | [`sunshine-htpc`](https://github.com/jsphgei-dot/sunshine-htpc) | [Sunshine](https://github.com/LizardByte/Sunshine) | Streams one screen to the phone in portrait without the pointer, tells a paired phone how to join the PC's own WiFi network, and signed Linux AppImage and Windows builds | Phone bottom screen |
 | [`moonlight-htpc`](https://github.com/jsphgei-dot/moonlight-htpc) | [Moonlight for Android](https://github.com/moonlight-stream/moonlight-android) | Installs beside the official Moonlight as Moonlight HTPC: streams upright when the PC's screen is portrait, pairs by QR code, joins the PC's WiFi network from the PC list, sends the phone's motion and updates itself | The phone that shows the bottom screen |
+| [`virtual-display-htpc`](https://github.com/jsphgei-dot/virtual-display-htpc) | [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) | Adds no screen until a game asks for one, and takes it away when the game ends or crashes | Sunshine, on Windows PCs with one screen |
 
 **Upstream projects, and which ones HTPC Suite ships:**
 

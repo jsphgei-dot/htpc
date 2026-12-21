@@ -14,6 +14,7 @@ import emulator_settings as es  # noqa: E402
 import save_sync  # noqa: E402
 import screens  # noqa: E402
 import steam_input_check as sic  # noqa: E402
+import virtual_screen  # noqa: E402
 from suite_common import SHARE, read_json, write_json  # noqa: E402
 
 STATE = SHARE / "play-split.json"
@@ -82,6 +83,22 @@ def phone_media(path):
     if (current("Controls", motion) or "engine:motion_emu").startswith("engine:motion_emu"):
         wanted[("Controls", motion)] = "engine:cemuhookudp"
     return wanted
+
+
+# On the virtual screen, which only the phone shows, the bottom screen is a second copy, so the main screen keeps the
+# layout with both screens, as on Linux
+HYBRID = {
+    "melonds.exe": {("Instance0.Window0", "ScreenSizing"): "3", ("Instance0.Window0", "ScreenLayout"): "3"},
+    "azahar.exe": {("Layout", "secondary_display_layout"): "2"},
+}
+
+
+def hybrid(exe, files):
+    name = Path(exe).name.lower()
+    if name not in HYBRID or files == "cemu":
+        return files
+    # Azahar's own layout setting stays as the owner has it
+    return [(path, style, {**({} if name == "azahar.exe" else wanted), **HYBRID[name]}) for path, style, wanted in files]
 
 
 def split(exe, files):
@@ -392,6 +409,18 @@ def run(exe, args, session):
         )
         return 1
     unsplit()
+    flags, files, match = emulators(exe)
+    # Asked for before the save sync, so both take their time at once
+    alone = match is not None and len(screens.screens()) == 1 and phone_on()
+    virtual = virtual_screen.start(session.note) if alone else None
+    try:
+        return play(exe, args, session, flags, files, match, virtual)
+    finally:
+        if virtual:
+            virtual.close()
+
+
+def play(exe, args, session, flags, files, match, virtual):
     started, report = time.monotonic(), []
     sync_saves(lambda: report.append(save_sync.before_game(os.getpid(), SAVE_SETS.get(Path(exe).name.lower()))))
     session.sync_seconds = time.monotonic() - started if save_sync.ON.exists() else None
@@ -401,10 +430,12 @@ def run(exe, args, session):
         + (f"took {session.sync_seconds:.1f}s" if session.sync_seconds is not None else "is off")
         + (f", stopped at its {save_sync.GAME_DEADLINE}s limit so Steam still attaches, and the rest syncs after the game" if late else "")
     )
-    flags, files, match = emulators(exe)
+    beside = bool(virtual and virtual.wait())
     shown = screens.screens()
     two = match is not None and len(shown) > 1
-    session.note(f"screens {shown}" + (", bottom screen split onto the second" if two else ""))
+    session.note(f"screens {shown}" + (f", bottom screen split onto the {'virtual' if beside else 'second'} one" if two else ""))
+    if beside:
+        files = hybrid(exe, files)
     if two:
         split(exe, files)
     args = [f for f in flags if f not in args] + args

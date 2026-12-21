@@ -622,7 +622,8 @@ COMPONENTS = [
         note="Turns on Sunshine under Programs too. In Moonlight HTPC on the phone, add this PC "
         "by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. "
         + (
-            "It streams the second screen, where a DS or 3DS game's bottom screen goes. With one screen, the phone shows that screen."
+            "It streams the second screen, where a DS or 3DS game's bottom screen goes. A PC with one screen uses the virtual "
+            "screen under Sunshine, or shows that one screen on the phone without it."
             if WINDOWS
             else "Show both screens puts both screens of a DS or 3DS game on the phone, held upright, by default or for "
             "chosen games. KDE Plasma only. Without the laptop panel beside the TV, it uses a virtual screen from krfb."
@@ -3500,13 +3501,25 @@ class SunshineOnly(Kind):
     def state(c):
         return SUNSHINE_APP.exists()
 
+    # The virtual screen comes with it. Without its driver a PC with one screen shows that screen on the phone, so a
+    # refused password prompt keeps Sunshine
     @staticmethod
     def enable(c, params):
+        import virtual_screen
+
         install_sunshine()
         setup_sunshine()
+        if WINDOWS and virtual_screen.wanted():
+            try:
+                virtual_screen.turn(True)
+            except SuiteError as e:
+                print(f"Sunshine is installed, but not its virtual screen: {e}")
 
     @staticmethod
     def disable(c):
+        import virtual_screen
+
+        virtual_screen.remove()
         phone = BY_KEY.get("phone-screen")
         if phone and is_enabled(phone):
             KINDS[phone.spec.kind].disable(phone)
@@ -4523,6 +4536,13 @@ def reset():
                 remove_own_needs(c)
         except (SuiteError, OSError) as e:
             problems.append(f"{c.name}: {e}")
+    import virtual_screen
+
+    # Sunshine stays with a reset, but its display driver is part of Windows and goes
+    try:
+        virtual_screen.remove()
+    except SuiteError as e:
+        problems.append(f"Virtual screen: {e}")
     release_user_files()
     release_configs()
     return problems

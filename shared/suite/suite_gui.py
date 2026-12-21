@@ -1199,11 +1199,64 @@ class ProgramRow(QWidget):
         self.trash.setIcon(QIcon.fromTheme("user-trash", QApplication.style().standardIcon(QStyle.StandardPixmap.SP_TrashIcon)))
         self.trash.setToolTip(f"Uninstall {c.name}")
         self.trash.clicked.connect(lambda: on_toggle(c, False))
-        layout, _, _ = text_beside(self, c)
+        layout, text, _ = text_beside(self, c)
+        # Settings under the program that show while it's installed
+        self.extras = []
+        if c.key == "sunshine":
+            self.virtual = QCheckBox("Use a virtual screen when this PC has one screen")
+            self.virtual.setObjectName(f"{c.key}-virtual-screen")
+            self.virtual.setToolTip(
+                tip(
+                    "Gives the bottom screen of a DS, 3DS or Wii U game a screen of its own that only the phone shows, while the "
+                    "game runs. "
+                    + (
+                        "It installs a display driver, so Windows asks for administrator rights when you turn it on or off. "
+                        "Without it, the phone shows this PC's screen."
+                        if core.WINDOWS
+                        else "Clear it to keep the bottom screen in the game's own window."
+                    )
+                )
+            )
+            self.virtual.clicked.connect(self.virtual_screen)
+            self.virtual_done = Probe()
+            self.virtual_done.finished.connect(self.virtual_screen_done)
+            self.extras.append(self.virtual)
+            text.addWidget(self.virtual)
+            self.show_virtual_screen()
         layout.addWidget(self.button)
         layout.addWidget(self.trash)
 
+    def show_virtual_screen(self):
+        import virtual_screen
+
+        self.virtual.setChecked(virtual_screen.wanted() and virtual_screen.ready())
+
+    # In the background, since the driver download and the administrator prompt take a while
+    def virtual_screen(self, on):
+        import virtual_screen
+
+        self.virtual.setEnabled(False)
+
+        def work():
+            try:
+                virtual_screen.turn(on)
+                self.virtual_done.finished.emit("")
+            except (core.SuiteError, OSError) as e:
+                self.virtual_done.finished.emit(str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def virtual_screen_done(self, error):
+        self.virtual.setEnabled(True)
+        self.show_virtual_screen()
+        if error:
+            QMessageBox.warning(self, APP_NAME, f"Couldn't change the virtual screen: {error}")
+
     def show_state(self, installed, busy, behind=False):
+        for w in self.extras:
+            w.setVisible(installed and not busy)
+        if self.extras and self.virtual.isEnabled():
+            self.show_virtual_screen()
         if busy:
             self.button.setText("Installing..." if installed else "Uninstalling...")
         else:

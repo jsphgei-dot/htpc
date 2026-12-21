@@ -1,5 +1,6 @@
 # Unit tests for the shared suite code that run on Linux or Windows with python -m unittest
 import contextlib
+import hashlib
 import importlib
 import importlib.util
 import io
@@ -77,6 +78,27 @@ urllib.request.urlopen = _no_network
 # Marks register when the module loads, so the check works on either platform even when the marked tests skip
 PARITY = {}
 LINUX_ONLY = {}
+# Parts and options only one platform has, each with why. Parity fails for one that isn't here, and for one here that both
+# platforms have. "To port:" marks work still to do
+ONE_PLATFORM = {
+    "emudeck": "Windows uses the suite's own copies of the emulators, so it needs no EmuDeck",
+    "emudeck-couch": "play.py does this for every game on Windows",
+    "rom-stream": "To port: Windows has rom-keep, which copies chosen games but doesn't stream them",
+    "rom-keep": "The Windows stand in for rom-stream until that is ported",
+    "window-rules": "play.py places the emulator windows on Windows",
+    "motion": "To port: controller gyro. The phone's motion already works on both",
+    "screen-on": "To port: keeping the TV from dimming while only a controller is used",
+    "autologin": "To port: automatic sign in",
+    "usb-wake": "Windows has controller-wake for this",
+    "vigembus": "A Windows driver that only the automated controller tests use",
+    "game-bar-off": "Only Windows has Xbox Game Bar",
+    "developer-mode": "Only Windows needs it to make links",
+}
+ONE_PLATFORM_OPTIONS = {
+    "phone-screen-lower": "To port: the laptop panel as the bottom screen beside the TV",
+    "phone-screen-both": "To port: both screens on the phone in portrait",
+    "phone-screen-games": "To port: comes with both screens on the phone",
+}
 
 
 def parity(feature, platform):
@@ -7604,6 +7626,153 @@ class Parity(unittest.TestCase):
         stale = sorted(f for f in LINUX_ONLY if PARITY.get(f) != {"linux"})
         self.assertEqual(stale, [], "LINUX_ONLY names features that are unmarked or already have a Windows test")
         self.assertTrue(all(LINUX_ONLY.values()), "every LINUX_ONLY entry needs its reason")
+
+    # A part one platform lacks can't slip in without a reason, tagged tests or not
+    def test_every_part_is_on_both_platforms_or_says_why(self):
+        import suite_core as core
+
+        one_sided = {c.key for c in core.COMPONENTS if bool(c.linux) != bool(c.windows)}
+        self.assertEqual(sorted(one_sided - set(ONE_PLATFORM)), [], "parts on one platform only. Port them or add why to ONE_PLATFORM")
+        self.assertEqual(sorted(set(ONE_PLATFORM) - one_sided), [], "ONE_PLATFORM names parts that are gone or on both platforms now")
+        self.assertTrue(all(ONE_PLATFORM.values()), "every ONE_PLATFORM entry needs its reason")
+
+    # The same for the checkboxes, buttons and lists on a part both platforms have
+    def test_every_option_is_on_both_platforms_or_says_why(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_core as core
+        import suite_gui
+
+        app = suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        shared = [c for c in core.COMPONENTS if c.linux and c.windows]
+
+        def options(windows):
+            found = set()
+            with mock.patch.object(core, "WINDOWS", windows):
+                for c in shared:
+                    row = (suite_gui.ProgramRow if c.program else suite_gui.ScriptRow)(c, lambda *a: None)
+                    for extra in row.extras:
+                        found |= {w.objectName() for w in (extra, *extra.findChildren(suite_gui.QWidget)) if w.objectName().startswith(f"{c.key}-")}
+                    row.deleteLater()
+            # Qt crashes at exit when the rows outlive it
+            app.sendPostedEvents(None, suite_gui.QEvent.Type.DeferredDelete)
+            return found
+
+        with mock.patch("virtual_screen.installed", return_value=""), mock.patch("phone_hotspot.ready", return_value=False):
+            linux, windows = options(False), options(True)
+        self.assertIn("sunshine-virtual-screen", linux & windows)
+        one_sided = linux ^ windows
+        self.assertEqual(sorted(one_sided - set(ONE_PLATFORM_OPTIONS)), [], "options on one platform only. Add why to ONE_PLATFORM_OPTIONS")
+        self.assertEqual(
+            sorted(set(ONE_PLATFORM_OPTIONS) - one_sided), [], "ONE_PLATFORM_OPTIONS names options that are gone or on both platforms now"
+        )
+
+
+class VirtualScreen(unittest.TestCase):
+    def setUp(self):
+        import virtual_screen
+
+        self.vs = virtual_screen
+        self.core = virtual_screen.core
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.pins = self.tmp / "release-pins"
+        self.pins.write_text(f"sunshine 1-htpc1\nvirtual-screen 26.12.3-htpc1 {hashlib.sha256(b'driver').hexdigest()}\n")
+        for target, name, value in (
+            (self.core, "RELEASE_PINS", self.pins),
+            (self.core, "PHONE_SETTINGS", self.tmp / "settings"),
+            (self.vs, "OFF", self.tmp / "settings/no-virtual-screen"),
+            (self.vs, "DOWNLOAD", self.tmp / "downloads"),
+        ):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def windows(self, data=b"driver", helper=None):
+        state = {"release": ""}
+
+        def elevate(args):
+            state.setdefault("asked", []).append(args)
+            if helper:
+                raise helper
+            state["release"] = "26.12.3-htpc1" if args[0] == "enable" else ""
+
+        def download(url, dest):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+
+        for target, name, value in (
+            (self.core, "WINDOWS", True),
+            (self.core, "elevate", elevate),
+            (self.core, "download", download),
+            (self.vs, "installed", lambda: state["release"]),
+        ):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return state
+
+    def test_the_release_is_pinned_with_its_hash(self):
+        self.assertRegex((HERE / "release-pins").read_text(encoding="utf-8"), r"(?m)^virtual-screen \S+-htpc\d+ [0-9a-f]{64}$")
+
+    def test_it_is_on_until_someone_turns_it_off(self):
+        state = self.windows()
+        self.assertTrue(self.vs.wanted())
+        self.vs.turn(True)
+        self.vs.turn(True)
+        self.assertEqual(state["asked"], [["enable", "virtual-screen"]])
+        self.vs.turn(False)
+        self.assertFalse(self.vs.wanted())
+        self.assertEqual(state["asked"][-1], ["disable", "virtual-screen"])
+        self.assertFalse((self.tmp / "downloads").exists())
+
+    def test_a_download_that_is_not_the_pinned_one_never_reaches_the_helper(self):
+        state = self.windows(data=b"something else")
+        with self.assertRaises(self.core.SuiteError):
+            self.vs.turn(True)
+        self.assertNotIn("asked", state)
+
+    def test_a_refused_prompt_keeps_sunshine(self):
+        self.windows(helper=self.core.SuiteError("canceled"))
+        with (
+            mock.patch.object(self.core, "install_sunshine") as install,
+            mock.patch.object(self.core, "setup_sunshine"),
+            contextlib.redirect_stdout(io.StringIO()) as said,
+        ):
+            self.core.SunshineOnly.enable(None, {})
+        install.assert_called_once()
+        self.assertIn("Sunshine is installed", said.getvalue())
+
+    def test_turned_off_it_is_not_installed_with_sunshine(self):
+        state = self.windows()
+        touch(self.vs.OFF)
+        with mock.patch.object(self.core, "install_sunshine"), mock.patch.object(self.core, "setup_sunshine"):
+            self.core.SunshineOnly.enable(None, {})
+        self.assertNotIn("asked", state)
+
+    def test_linux_reads_the_same_switch(self):
+        script = (HERE.parent.parent / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        self.assertIn("no_virtual=$settings/no-virtual-screen", script)
+        self.assertRegex(script, r'virtual_on\(\) \{[^\n]*\n\s+\[ ! -f "\$no_virtual" \]')
+
+    # Without the driver the game starts at once and the pipe is never left open
+    def test_a_missing_driver_never_holds_up_a_game(self):
+        notes = []
+        with mock.patch.object(self.vs, "PIPE", str(self.tmp / "no-pipe")):
+            screen = self.vs.Screen(notes.append)
+            self.assertFalse(screen.wait())
+        self.assertIsNone(screen.pipe)
+        self.assertIn("no virtual screen", notes[0])
+
+    @unittest.skipUnless(sys.platform == "win32", "play.py is Windows only")
+    def test_the_main_screen_keeps_both_game_screens(self):
+        import play
+
+        _, files, _ = play.emulators(r"C:\e\melonDS.exe")
+        wanted = play.hybrid(r"C:\e\melonDS.exe", files)[0][2]
+        self.assertEqual((wanted["Instance0.Window0", "ScreenSizing"], wanted["Instance0.Window0", "ScreenLayout"]), ("3", "3"))
+        self.assertEqual((wanted["Instance0.Window1", "Enabled"], wanted["Instance0.Window1", "ScreenSizing"]), ("true", "5"))
+        _, files, _ = play.emulators(r"C:\e\azahar.exe")
+        self.assertEqual(play.hybrid(r"C:\e\azahar.exe", files)[0][2], {("Layout", "secondary_display_layout"): "2"})
 
 
 class PausedUpdates(unittest.TestCase):

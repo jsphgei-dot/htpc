@@ -24,6 +24,7 @@ set -uo pipefail
 settings=~/.config/htpc-suite/phone-screen
 off_flag=$settings/off
 full_panel=$settings/full-panel
+no_virtual=$settings/no-virtual-screen
 both_default=$settings/both-screens
 games=$settings/games
 # Touch games show both screens unless a game has its own choice. The list is on the game share so every PC and Steam
@@ -224,6 +225,7 @@ panel_mode() {
 
 # KWin's virtual monitor, made with krfb, whose own VNC server goes unused. The phone gets the screen from Sunshine
 virtual_on() {  # $1 = size, 1024x768 or 768x1024 for both screens
+    [ ! -f "$no_virtual" ] || { log "the virtual screen is turned off in the suite"; return 1; }
     command -v krfb-virtualmonitor >/dev/null || { echo "krfb-virtualmonitor is missing so there is no virtual bottom screen" >&2; return 1; }
     systemctl --user is-active -q ds-virtual-screen.service || systemd-run --user -q --collect --unit ds-virtual-screen \
         krfb-virtualmonitor --name "$virtual" --resolution "${1:-1024x768}" --port 5904 --password "$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9)"

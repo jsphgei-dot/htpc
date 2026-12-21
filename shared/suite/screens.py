@@ -26,6 +26,51 @@ class MONITORINFOEXW(ctypes.Structure):
     _fields_ = MONITORINFO._fields_ + [("szDevice", wintypes.WCHAR * 32)]
 
 
+class DISPLAY_DEVICEW(ctypes.Structure):
+    _fields_ = [
+        ("cb", wintypes.DWORD),
+        ("DeviceName", wintypes.WCHAR * 32),
+        ("DeviceString", wintypes.WCHAR * 128),
+        ("StateFlags", wintypes.DWORD),
+        ("DeviceID", wintypes.WCHAR * 128),
+        ("DeviceKey", wintypes.WCHAR * 128),
+    ]
+
+
+class DEVMODEW(ctypes.Structure):
+    _fields_ = [
+        ("dmDeviceName", wintypes.WCHAR * 32),
+        ("dmSpecVersion", wintypes.WORD),
+        ("dmDriverVersion", wintypes.WORD),
+        ("dmSize", wintypes.WORD),
+        ("dmDriverExtra", wintypes.WORD),
+        ("dmFields", wintypes.DWORD),
+        ("dmPositionX", wintypes.LONG),
+        ("dmPositionY", wintypes.LONG),
+        ("dmDisplayOrientation", wintypes.DWORD),
+        ("dmDisplayFixedOutput", wintypes.DWORD),
+        ("dmColor", wintypes.SHORT),
+        ("dmDuplex", wintypes.SHORT),
+        ("dmYResolution", wintypes.SHORT),
+        ("dmTTOption", wintypes.SHORT),
+        ("dmCollate", wintypes.SHORT),
+        ("dmFormName", wintypes.WCHAR * 32),
+        ("dmLogPixels", wintypes.WORD),
+        ("dmBitsPerPel", wintypes.DWORD),
+        ("dmPelsWidth", wintypes.DWORD),
+        ("dmPelsHeight", wintypes.DWORD),
+        ("dmDisplayFlags", wintypes.DWORD),
+        ("dmDisplayFrequency", wintypes.DWORD),
+        ("dmReserved", wintypes.DWORD * 8),
+    ]
+
+
+DISPLAY_ATTACHED, DISPLAY_PRIMARY = 0x1, 0x4
+DM_POSITION, DM_PELSWIDTH, DM_PELSHEIGHT = 0x20, 0x80000, 0x100000
+CDS_UPDATEREGISTRY, CDS_NORESET = 0x1, 0x10000000
+ENUM_CURRENT_SETTINGS = -1
+PER_MONITOR_AWARE = ctypes.c_void_p(-4)
+
 MonitorEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
 WindowEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.GetWindowLongW.restype = ctypes.c_long
@@ -49,6 +94,48 @@ def device_name(rect):
 
     user32.EnumDisplayMonitors(None, None, MonitorEnumProc(each), 0)
     return found[0] if found else None
+
+
+# Every display output as (Windows name, driver name, state flags)
+def outputs():
+    found, info = [], DISPLAY_DEVICEW(cb=ctypes.sizeof(DISPLAY_DEVICEW))
+    while user32.EnumDisplayDevicesW(None, len(found), ctypes.byref(info), 0):
+        found.append((info.DeviceName, info.DeviceString, info.StateFlags))
+    return found
+
+
+# A display's current (left, top, width, height) in real pixels, or None while it's off
+def output_rect(name):
+    mode = DEVMODEW(dmSize=ctypes.sizeof(DEVMODEW))
+    if not user32.EnumDisplaySettingsW(name, ENUM_CURRENT_SETTINGS, ctypes.byref(mode)) or not mode.dmPelsWidth:
+        return None
+    return mode.dmPositionX, mode.dmPositionY, mode.dmPelsWidth, mode.dmPelsHeight
+
+
+# Puts the screen of the named display driver right of the main one at its size, extending the desktop, and waits until
+# Windows shows it there. The main screen stays the main one. Raises OSError when it doesn't work by the deadline
+def place_beside(driver, size, deadline):
+    user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+    user32.SetThreadDpiAwarenessContext(PER_MONITOR_AWARE)
+    why = "Windows didn't show it"
+    while time.monotonic() < deadline:
+        found = outputs()
+        name = next((n for n, text, _ in found if text == driver), None)
+        main = next((n for n, _, flags in found if flags & DISPLAY_PRIMARY), None)
+        home = output_rect(main) if main else None
+        if name and home:
+            wanted = (home[0] + home[2], home[1], *size)
+            attached = any(n == name and flags & DISPLAY_ATTACHED for n, _, flags in found)
+            if attached and output_rect(name) == wanted:
+                return
+            mode = DEVMODEW(dmSize=ctypes.sizeof(DEVMODEW), dmFields=DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT)
+            mode.dmPositionX, mode.dmPositionY, mode.dmPelsWidth, mode.dmPelsHeight = wanted
+            result = user32.ChangeDisplaySettingsExW(name, ctypes.byref(mode), None, CDS_UPDATEREGISTRY | CDS_NORESET, None)
+            result = result or user32.ChangeDisplaySettingsExW(None, None, None, 0, None)
+            why = f"Windows didn't put it beside the main screen ({result})"
+        time.sleep(0.2)
+    raise OSError(why)
 
 
 # Each screen as (left, top, width, height), the main one first

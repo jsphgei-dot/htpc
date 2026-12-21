@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('enable', 'disable')][string]$Action,
-    [Parameter(Mandatory)][ValidateSet('l3r3-quit', 'controller-wake', 'developer-mode')][string]$Component
+    [Parameter(Mandatory)][ValidateSet('l3r3-quit', 'controller-wake', 'developer-mode', 'virtual-screen')][string]$Component
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,5 +21,9 @@ switch ($Component) {
         $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
         if (-not (Test-Path $key)) { New-Item $key | Out-Null }
         Set-ItemProperty $key AllowDevelopmentWithoutDevLicense ([int]($Action -eq 'enable')) -Type DWord
+    }
+    'virtual-screen' {
+        $script = Join-Path $files 'virtual-screen\install-virtual-screen.ps1'
+        if ($Action -eq 'enable') { & $script -Share $PSScriptRoot } else { & $script -Uninstall }
     }
 }
