@@ -851,6 +851,8 @@ class PhoneScreen(unittest.TestCase):
 
     # The phone gets no answer on the Mobile hotspot without the helper's firewall rule, so it is asked for once
     def test_the_windows_hotspot_adds_its_firewall_rule_once_and_removes_it(self):
+        import suite_core
+
         self.hotspot.ready.side_effect = lambda: bool(rule)
         rule, asked, refuse = [], [], []
 
