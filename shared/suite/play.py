@@ -462,18 +462,43 @@ def after_game(session, only):
 # emulator it hasn't attached to gets the Desktop layout, so the pad does nothing in melonDS. So the save sync before a
 # game has to be quick (see save_sync.before_game)
 GAME_LOOK = 8
+# How long a starting game slows the copies already running, so its first reads and its own copy go first
+LAUNCH_HOLD = 60
 
 
-# The game file, when it's in the Emulation folder and can't be reached within GAME_LOOK seconds, or None
-def missing_game(args):
-    game = next((a for a in reversed(args) if Path(a).is_relative_to(Path.home() / "Emulation")), None)
+# The game file in the Emulation folder, or None
+def game_file(args):
+    return next((a for a in reversed(args) if Path(a).is_relative_to(Path.home() / "Emulation")), None)
+
+
+# The game file when it isn't there, or None. A share too busy to answer within GAME_LOOK seconds starts the game
+# anyway, since Steam attaches only to a game that starts within about 11 s
+def missing_game(args, note=None):
+    game = game_file(args)
     if not game:
         return None
     found = []
     t = threading.Thread(target=lambda: found.append(os.path.exists(game)), daemon=True)
     t.start()
     t.join(GAME_LOOK)
-    return None if found and found[0] else game
+    if not found:
+        if note:
+            note(f"the share didn't answer for {game} within {GAME_LOOK}s, so the game starts without checking it's there")
+        return None
+    return None if found[0] else game
+
+
+# Slows the other copies from the share for LAUNCH_HOLD seconds, through share_priority's notes
+def hold_share(game, note):
+    import share_priority
+
+    job = share_priority.Job(share_priority.PLAYING, f"the start of {Path(game).stem}")
+    job.__enter__()
+    timer = threading.Timer(LAUNCH_HOLD, job.__exit__)
+    timer.daemon = True
+    timer.start()
+    note(f"other copies from the share slow down for {LAUNCH_HOLD}s while the game starts")
+    return job
 
 
 # The link behind a missing game when a scan of the connected share confirms the game is gone, or None
@@ -495,7 +520,9 @@ def gone_link(game):
 
 
 def run(exe, args, session):
-    game = missing_game(args)
+    if game_file(args):
+        hold_share(game_file(args), session.note)
+    game = missing_game(args, session.note)
     link = gone_link(game) if game else None
     if link:
         session.issue(

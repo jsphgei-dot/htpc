@@ -4900,9 +4900,31 @@ class GameWindows(unittest.TestCase):
             self.assertIsNone(play.missing_game(args))
         with mock.patch.object(play.os.path, "exists", return_value=False):
             self.assertEqual(play.missing_game(args), game)
+        notes = []
         with mock.patch.object(play, "GAME_LOOK", 0.3), mock.patch.object(play.os.path, "exists", lambda p: time.sleep(2)):
-            self.assertEqual(play.missing_game(args), game)
+            self.assertIsNone(play.missing_game(args, notes.append))
+        self.assertIn("starts without checking", notes[0])
         self.assertIsNone(play.missing_game([r"C:\roms\Kirby.sfc"]))
+
+    def test_a_starting_game_slows_the_copies_already_running(self):
+        import play
+
+        game = str(Path.home() / "Emulation" / "roms" / "n3ds" / "Pokemon X.cci")
+        notes = []
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(share_priority, "JOBS", Path(d)),
+            mock.patch.multiple(share_priority, RESCAN=0),
+            mock.patch.object(play, "LAUNCH_HOLD", 0.3),
+        ):
+            with share_priority.Job(share_priority.PLAYING, "the copy of Omega Ruby", jobs=d) as older:
+                time.sleep(0.01)
+                launch = play.hold_share(game, notes.append)
+                self.assertEqual(older.outranked(), "the start of Pokemon X")
+                launch.done.wait(2)
+                time.sleep(0.1)
+                self.assertIsNone(older.outranked())
+        self.assertIn("slow down", notes[0])
 
     def test_windows_are_watched_until_they_stay_put(self):
         import threading
@@ -6222,8 +6244,10 @@ class SaveSync(unittest.TestCase):
         touch(root / "Kart.sav", "lap 1")
         unread = {e.name: e for e in self.ss.listing(root)}
         (root / "Kart.sav").unlink()
-        with self.assertRaises(FileNotFoundError):
-            unread["Kart.sav"].stat()
+        # Windows fills every entry's size and time from the listing itself, so only elsewhere does an unread one go to disk
+        if sys.platform != "win32":
+            with self.assertRaises(FileNotFoundError):
+                unread["Kart.sav"].stat()
 
     def test_the_newest_saves_are_checked_first(self):
         self.save("laptop", "Kart.sav", "old")
@@ -6754,7 +6778,6 @@ class Ps2Cards(unittest.TestCase):
         self.assertEqual(self.pc.slot_cards(ini, self.tmp), [self.tmp / "Mcd002.ps2"])
 
 
-@unittest.skipIf(sys.platform == "win32", "the streaming cache is a FUSE mount, which is Linux only")
 class SharePriority(unittest.TestCase):
     def setUp(self):
         self.jobs = Path(tempfile.mkdtemp()) / "jobs"
@@ -6866,6 +6889,7 @@ class SharePriority(unittest.TestCase):
         self.assertEqual(list(share_priority.JOBS.glob("*.json")), [])
 
 
+@unittest.skipIf(sys.platform == "win32", "the streaming cache is a FUSE mount, which is Linux only")
 class RomStream(unittest.TestCase):
     def setUp(self):
         import rom_stream

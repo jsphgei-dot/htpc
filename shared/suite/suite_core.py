@@ -902,9 +902,13 @@ def parts_log():
     return Path(os.environ.get("HTPC_SUITE_PARTS_LOG") or SHARE / "parts.log")
 
 
+# Windows appends by seeking to the end and then writing, so lines written at once by two threads can overwrite each other
+PARTS_LOG_LOCK = threading.Lock()
+
+
 def log_part(line):
     try:
-        with open(parts_log(), "a", encoding="utf-8") as f:
+        with PARTS_LOG_LOCK, open(parts_log(), "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}\n")
     except OSError:
         pass
