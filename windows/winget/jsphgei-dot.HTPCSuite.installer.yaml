@@ -1,0 +1,12 @@
+PackageIdentifier: jsphgei-dot.HTPCSuite
+PackageVersion: {VERSION}
+InstallerType: inno
+Scope: user
+UpgradeBehavior: install
+ProductCode: '{6F1C2A4E-8B3D-4E7A-9C51-2D7E0B4A93F6}_is1'
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/jsphgei-dot/htpc-suite/releases/download/v{VERSION}/htpc-suite-setup.exe
+    InstallerSha256: {SHA256}
+ManifestType: installer
+ManifestVersion: 1.6.0

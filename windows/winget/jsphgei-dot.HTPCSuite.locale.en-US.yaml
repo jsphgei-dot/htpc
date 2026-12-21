@@ -1,0 +1,20 @@
+PackageIdentifier: jsphgei-dot.HTPCSuite
+PackageVersion: {VERSION}
+PackageLocale: en-US
+Publisher: HTPC Suite
+PublisherUrl: https://github.com/jsphgei-dot/htpc-suite
+PublisherSupportUrl: https://jsphgei-dot.github.io/htpc-suite/troubleshooting.html
+PackageName: HTPC Suite
+PackageUrl: https://jsphgei-dot.github.io/htpc-suite/
+License: GPL-3.0-only
+LicenseUrl: https://github.com/jsphgei-dot/htpc-suite/blob/stable/LICENSE
+ShortDescription: Sets up a PC as a couch gaming PC with Steam, emulators and a shared game folder
+Description: A tray app that turns a PC into a couch gaming and media machine run from a controller, with each part turned on or off in its window.
+Tags:
+  - htpc
+  - steam
+  - emulation
+  - controller
+ReleaseNotesUrl: https://github.com/jsphgei-dot/htpc-suite/blob/stable/shared/suite/CHANGELOG.md
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

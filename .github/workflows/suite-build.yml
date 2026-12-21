@@ -20,6 +20,10 @@ on:
     secrets:
       HTPC_CI_RELEASE_KEY:
         required: true
+      HTPC_PACKAGES_KEY:
+        required: true
+      WINGET_TOKEN:
+        required: false
 
 permissions:
   contents: write
@@ -67,9 +71,9 @@ jobs:
       - name: Build the suite, its packages and its installer
         if: steps.what.outputs.skip != 'true'
         run: |
-          sudo apt-get install -y rpm >/dev/null
+          sudo apt-get install -y rpm apt-utils createrepo-c >/dev/null
           tools/build-suite.sh --out dist
-          linux/build-packages.sh --out dist
+          HTPC_CHANNEL=$CHANNEL linux/build-packages.sh --out dist
           linux/build-installer.sh --out dist/htpc-suite-setup.run
 
       - name: Sign the build with the CI release key
@@ -83,6 +87,25 @@ jobs:
           printf '%s\n' "$KEY" > "$key"
           ssh-keygen -q -Y sign -f "$key" -n htpc-suite dist/htpc-suite.tar.gz
           ssh-keygen -q -Y verify -f shared/suite/release-signers -I htpc-ci-release -n htpc-suite -s dist/htpc-suite.tar.gz.sig < dist/htpc-suite.tar.gz
+
+      - name: Sign the packages and write their apt and dnf repositories
+        if: steps.what.outputs.skip != 'true'
+        env:
+          KEY: ${{ secrets.HTPC_PACKAGES_KEY }}
+          TAG: ${{ steps.what.outputs.tag }}
+        run: |
+          [ -n "$KEY" ] || { echo "the HTPC_PACKAGES_KEY secret is missing"; exit 1; }
+          export GNUPGHOME=$(mktemp -d)
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$KEY" | gpg --batch --quiet --import
+          tools/apt-index.sh dist
+          tools/rpm-repo.sh dist dnf-repo "https://github.com/jsphgei-dot/htpc-suite/releases/download/$TAG/"
+
+      - if: steps.what.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dnf-repo
+          path: dnf-repo
 
       - if: steps.what.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
@@ -123,7 +146,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: "{linux,windows}"
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: dnf-repo
+          path: dnf-repo
       - name: Publish the build
         env:
           TAG: ${{ needs.linux.outputs.tag }}
@@ -139,5 +167,34 @@ jobs:
           fi
           cd dist
           gh release upload "$TAG" --clobber htpc-suite.tar.gz htpc-suite.tar.gz.sig htpc-suite.rpm htpc-suite.deb htpc-suite-setup.run htpc-suite-setup.exe
-          # Uploads BUILD.json after the build files it names
+          # Uploads each index after the files it names
+          gh release upload "$TAG" --clobber Packages Packages.gz Release Release.gpg InRelease
+          (cd .. && tools/publish-dnf-repo.sh "$CHANNEL" dnf-repo)
           gh release upload "$TAG" --clobber BUILD.json
+
+  winget:
+    needs: [linux, publish]
+    if: needs.linux.outputs.skip != 'true' && (inputs.channel || 'nightly') == 'stable'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHANNEL }}
+      - name: Offer the release to winget
+        shell: pwsh
+        env:
+          TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ needs.linux.outputs.tag }}
+        run: |
+          if (-not $env:TOKEN) { Write-Host 'No WINGET_TOKEN secret, so the release is not offered to winget'; exit 0 }
+          $version = $env:TAG.TrimStart('v')
+          $url = "https://github.com/jsphgei-dot/htpc-suite/releases/download/$env:TAG/htpc-suite-setup.exe"
+          Invoke-WebRequest $url -OutFile setup.exe
+          $sha = (Get-FileHash setup.exe -Algorithm SHA256).Hash
+          $out = "winget\$version"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          foreach ($file in Get-ChildItem windows\winget\*.yaml) {
+            (Get-Content $file -Raw).Replace('{VERSION}', $version).Replace('{SHA256}', $sha) | Set-Content (Join-Path $out $file.Name) -NoNewline
+          }
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          .\wingetcreate.exe submit --token $env:TOKEN $out
