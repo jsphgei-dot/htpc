@@ -1,6 +1,8 @@
 # Shares a games folder on this PC with the other HTPC Suite PCs and writes htpc-share.zip with what they need
 # Run as powershell -ExecutionPolicy Bypass -File share-setup.ps1 [folder] [-Name ROMs] or with -Undo
 param([string]$Folder, [string]$Name, [switch]$Undo)
+# Saved as share-uninstall.ps1 it only undoes the share
+if ((Split-Path -Leaf $PSCommandPath) -like 'share-uninstall*') { $Undo = $true }
 $ErrorActionPreference = 'Stop'
 $Account = 'htpc-share'
 $StateDir = Join-Path $env:ProgramData 'htpc-share'
@@ -277,6 +279,10 @@ To stop sharing, run share-setup again with -Undo.
 try {
     $old = Read-State
     if ($Undo) {
+        if (-not $old) {
+            Write-Host 'This PC has no game share from share-setup, so there is nothing to undo.'
+            return
+        }
         Undo-Share $old
         Write-Host 'The share is off and its settings are back as they were. The folders it made and Tailscale stay.'
         return

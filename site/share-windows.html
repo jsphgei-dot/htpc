@@ -45,6 +45,14 @@
 <p>When it finishes, the script shows where it saved (your Desktop) <code>htpc-share.zip</code> and the password that opens it. Write the password down. Each PC you play on reads the zip to connect to your games.</p>
 <div class="notice warning"><p><span class="notice-label">Keep the zip private:</span> It holds the password the other PCs use for your games. Carry it over on a USB stick or with Tailscale's file sending, and delete it once every PC is set up. If you lose it, run the script again to make a new one.</p></div>
 <div class="notice info"><p><span class="notice-label">Note:</span> The script makes a <code>htpc-share</code> account that's hidden from the sign in screen. The other PCs use it to read your games and can change just the <code>Saves</code> and <code>HTPC Suite</code> folders. To stop sharing, run the script again with <code>-Undo</code>.</p></div>
+<h2 id="uninstall">Stop sharing your games</h2>
+<p>To turn the share off, remove the <code>htpc-share</code> account and put back every setting it changed, run the share uninstaller on this PC. Your games and the folders it made stay, and so does Tailscale.</p>
+<ol>
+<li><p><a class="button secondary" href="share-uninstall.ps1" download>Download share-uninstall.ps1</a></p></li>
+<li>Open PowerShell and run:
+<pre><code>powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\share-uninstall.ps1"</code></pre></li>
+<li>Select <strong>Yes</strong> when Windows asks for permission.</li>
+</ol>
 <div id="continue"></div>
 </main>
 </div>

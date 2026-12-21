@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shares a games folder on this PC with the other HTPC Suite PCs and writes htpc-share.zip with what they need
 # Usage: bash share-setup.sh [folder] [--name ROMs] or bash share-setup.sh --undo
+# Saved as share-uninstall.sh it only undoes the share
 set -euo pipefail
 if ! command -v python3 >/dev/null; then
   echo "share-setup needs python3, which Bazzite, Fedora and Mint include" >&2
@@ -10,6 +11,9 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "share-setup changes system settings, so it asks for your password"
   exec sudo bash "$0" "$@"
 fi
+case "$(basename "$0")" in
+  share-uninstall*) set -- --undo "$@" ;;
+esac
 exec python3 -I -c "$(cat <<'PY'
 import argparse
 import json
@@ -406,6 +410,9 @@ def main():
     old = load()
     try:
         if args.undo:
+            if not old:
+                print("This PC has no game share from share-setup, so there is nothing to undo.")
+                return
             undo(old)
             print("The share is off and its settings are back as they were. The folders it made and Tailscale stay.")
             return

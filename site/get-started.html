@@ -20,6 +20,11 @@
 <p>Answer these questions and the guide builds your route. You can come back and change your answers any time. They stay in this browser and nothing is sent anywhere.</p>
 <form id="route-picker">
 <fieldset>
+<legend>Are your games already shared?</legend>
+<label class="choice"><input type="radio" name="shareReady" value="no" required><span>No, I'm starting from the beginning</span></label>
+<label class="choice"><input type="radio" name="shareReady" value="yes"><span>Yes, I only need to set up HTPC clients<span class="choice-hint">Skips sharing your games and goes straight to installing HTPC Suite on the PC you play on.</span></span></label>
+</fieldset>
+<fieldset>
 <legend>Where will your games live?</legend>
 <label class="choice"><input type="radio" name="games" value="this-pc" required><span>On the PC I'm setting up to play on<span class="choice-hint">The same PC holds the games and plays them. Other PCs can join it later.</span></span></label>
 <label class="choice"><input type="radio" name="games" value="other-pc"><span>On another PC in my home<span class="choice-hint">A desktop or server that stays on while people play.</span></span></label>
@@ -30,6 +35,11 @@
 <p class="field-hint">Skip this when the games are on the PC you play on. The guide uses your answer to the next question.</p>
 <label class="choice"><input type="radio" name="sharePc" value="linux"><span>Linux</span></label>
 <label class="choice"><input type="radio" name="sharePc" value="windows"><span>Windows 10 or 11</span></label>
+</fieldset>
+<fieldset id="connect-question">
+<legend>How will you connect to the share?</legend>
+<label class="choice"><input type="radio" name="connect" value="file"><span>With the share file<span class="choice-hint">The <code>htpc-share.zip</code> the share setup made, and its password.</span></span></label>
+<label class="choice"><input type="radio" name="connect" value="typed"><span>By typing the share's details in HTPC Suite<span class="choice-hint">The server's name or address, the share name, the user name and the password.</span></span></label>
 </fieldset>
 <fieldset>
 <legend>What runs on the PC you play on?</legend>

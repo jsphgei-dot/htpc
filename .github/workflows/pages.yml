@@ -28,6 +28,8 @@ jobs:
           mkdir -p public
           cp -r site/. public/
           cp linux/share-setup.sh windows/share-setup.ps1 windows/setup.ps1 public/
+          cp linux/share-setup.sh public/share-uninstall.sh
+          cp windows/share-setup.ps1 public/share-uninstall.ps1
           linux/build-installer.sh --out public/htpc-suite-setup.run
       - uses: actions/upload-pages-artifact@v3
         with:

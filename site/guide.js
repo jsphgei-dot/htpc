@@ -9,10 +9,10 @@ var guidePages = [
   { href: 'share-linux.html', title: 'Share your games from Linux', section: 'Share your games' },
   { href: 'share-windows.html', title: 'Share your games from Windows', section: 'Share your games' },
   { href: 'share-nas.html', title: 'Share your games from a NAS', section: 'Share your games' },
-  { href: 'tailscale.html', title: 'Connect your homes with Tailscale', section: 'Set up each PC' },
-  { href: 'install-linux.html', title: 'Install HTPC Suite on Linux', section: 'Set up each PC' },
-  { href: 'install-windows.html', title: 'Install HTPC Suite on Windows', section: 'Set up each PC' },
-  { href: 'connect-share.html', title: 'Connect to your games', section: 'Set up each PC' },
+  { href: 'tailscale.html', title: 'Connect your homes with Tailscale', section: 'Set up HTPC clients' },
+  { href: 'install-linux.html', title: 'Install HTPC Suite on Linux', section: 'Set up HTPC clients' },
+  { href: 'install-windows.html', title: 'Install HTPC Suite on Windows', section: 'Set up HTPC clients' },
+  { href: 'connect-share.html', title: 'Connect to your games', section: 'Set up HTPC clients' },
   { href: 'phone-android.html', title: 'Phone screen on Android', section: 'Phone screen' },
   { href: 'phone-iphone.html', title: 'Phone screen on iPhone', section: 'Phone screen' },
   { href: 'first-game.html', title: 'Play your first game', section: 'Finish' },
@@ -40,11 +40,16 @@ function findPage(href) {
 }
 
 function loadRoute() {
+  var route = null;
   try {
-    return JSON.parse(window.localStorage.getItem(routeKey));
+    route = JSON.parse(window.localStorage.getItem(routeKey));
   } catch (readError) {
     return null;
   }
+  if (route && !route.connect) {
+    route.connect = route.games === 'nas' ? 'typed' : 'file';
+  }
+  return route;
 }
 
 function saveRoute(route) {
@@ -58,12 +63,14 @@ function saveRoute(route) {
 // The pages a route goes through, in order
 function routeSteps(route) {
   var steps = [];
-  if (route.games === 'nas') {
-    steps.push('share-nas.html');
-  } else if (route.sharePc === 'windows') {
-    steps.push('share-windows.html');
-  } else {
-    steps.push('share-linux.html');
+  if (route.shareReady !== 'yes') {
+    if (route.games === 'nas') {
+      steps.push('share-nas.html');
+    } else if (route.sharePc === 'windows') {
+      steps.push('share-windows.html');
+    } else {
+      steps.push('share-linux.html');
+    }
   }
   if (route.sameHome === 'no') {
     steps.push('tailscale.html');
@@ -214,15 +221,22 @@ function addCopyButton(block) {
   container.appendChild(button);
 }
 
+function showQuestion(questionId, shown) {
+  var question = document.getElementById(questionId);
+  question.hidden = !shown;
+  var questionInputs = question.querySelectorAll('input');
+  for (var inputIndex = 0; inputIndex < questionInputs.length; inputIndex++) {
+    questionInputs[inputIndex].required = shown;
+  }
+}
+
 function showSharePcQuestion(form) {
   var gamesChoice = form.querySelector('input[name="games"]:checked');
-  var sharePcQuestion = document.getElementById('share-pc-question');
+  var readyChoice = form.querySelector('input[name="shareReady"]:checked');
   var onNas = gamesChoice && gamesChoice.value === 'nas';
-  sharePcQuestion.hidden = onNas;
-  var sharePcInputs = sharePcQuestion.querySelectorAll('input');
-  for (var inputIndex = 0; inputIndex < sharePcInputs.length; inputIndex++) {
-    sharePcInputs[inputIndex].required = !onNas;
-  }
+  var shareReady = readyChoice && readyChoice.value === 'yes';
+  showQuestion('share-pc-question', !onNas && !shareReady);
+  showQuestion('connect-question', shareReady);
 }
 
 function setUpPicker(route) {
@@ -246,13 +260,16 @@ function setUpPicker(route) {
   form.addEventListener('submit', function startRoute(submitEvent) {
     submitEvent.preventDefault();
     var newRoute = {};
-    var fields = ['games', 'sharePc', 'couchPc', 'sameHome', 'phone'];
+    var fields = ['shareReady', 'games', 'sharePc', 'connect', 'couchPc', 'sameHome', 'phone'];
     for (var fieldIndex = 0; fieldIndex < fields.length; fieldIndex++) {
       var checked = form.querySelector('input[name="' + fields[fieldIndex] + '"]:checked');
       newRoute[fields[fieldIndex]] = checked ? checked.value : '';
     }
     if (newRoute.games === 'this-pc') {
       newRoute.sharePc = newRoute.couchPc === 'windows' ? 'windows' : 'linux';
+    }
+    if (newRoute.shareReady !== 'yes') {
+      newRoute.connect = newRoute.games === 'nas' ? 'typed' : 'file';
     }
     saveRoute(newRoute);
     window.location.href = routeSteps(newRoute)[0];

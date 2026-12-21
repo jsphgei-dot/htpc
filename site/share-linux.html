@@ -45,6 +45,14 @@
 <p>When it finishes, the script shows where it saved <code>htpc-share.zip</code> and the password that opens it. Write the password down. Each PC you play on reads the zip to connect to your games.</p>
 <div class="notice warning"><p><span class="notice-label">Keep the zip private:</span> It holds the password the other PCs use for your games. Carry it over on a USB stick or with Tailscale's file sending, and delete it once every PC is set up. If you lose it, run the script again to make a new one.</p></div>
 <div class="notice info"><p><span class="notice-label">Note:</span> The other PCs can only read your games. They can change just the <code>Saves</code> and <code>HTPC Suite</code> folders, where the suite keeps saves and its own files. To stop sharing, run <code>bash share-setup.sh --undo</code>.</p></div>
+<h2 id="uninstall">Stop sharing your games</h2>
+<p>To turn the share off and put back every setting it changed, run the share uninstaller on this PC. Your games and the folders it made stay, and so does Tailscale.</p>
+<ol>
+<li><p><a class="button secondary" href="share-uninstall.sh" download>Download share-uninstall.sh</a></p></li>
+<li>Open a terminal and run:
+<pre><code>bash ~/Downloads/share-uninstall.sh</code></pre></li>
+<li>Enter your password when asked.</li>
+</ol>
 <div id="continue"></div>
 </main>
 </div>
