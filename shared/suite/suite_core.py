@@ -3,6 +3,7 @@ import configparser
 import functools
 import getpass
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -855,20 +856,51 @@ def remember(c, before):
         write_json(LEDGER, ledger)
 
 
+# Where every part turned on or off is logged. The unit tests name another file
+def parts_log():
+    return Path(os.environ.get("HTPC_SUITE_PARTS_LOG") or SHARE / "parts.log")
+
+
+def log_part(line):
+    try:
+        with open(parts_log(), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}\n")
+    except OSError:
+        pass
+
+
+# Logs a part's change as it starts and how it ended, with who asked for it and never a password
+@contextlib.contextmanager
+def logged_change(c, enable, params=None):
+    what = f"{c.key} {'on' if enable else 'off'}"
+    log_part(f"{what}: started from {os.environ.get('HTPC_SUITE_ASKED_BY') or 'a command'}")
+    try:
+        yield
+    except BaseException as e:
+        said = str(e)
+        for p in c.params:
+            if p.secret and (params or {}).get(p.name):
+                said = said.replace(params[p.name], "(hidden)")
+        log_part(f"{what}: failed, {type(e).__name__}: {' '.join(said.split())}")
+        raise
+    log_part(f"{what}: done")
+
+
 def set_state(c, enable, params=None, before=None):
     before = is_enabled(c) if before is None else before
     if before == enable and not (enable and params):
         return
     remember(c, before)
     kind = KINDS[c.spec.kind]
-    if enable:
-        install_needs(c)
-        kind.enable(c, params or {})
-    else:
-        kind.disable(c)
-        remove_own_needs(c)
-    if is_enabled(c) != enable:
-        raise SuiteError("the change didn't take effect, so try again")
+    with logged_change(c, enable, params):
+        if enable:
+            install_needs(c)
+            kind.enable(c, params or {})
+        else:
+            kind.disable(c)
+            remove_own_needs(c)
+        if is_enabled(c) != enable:
+            raise SuiteError("the change didn't take effect, so try again")
 
 
 def missing_needs(c, installed=None):
@@ -2610,14 +2642,16 @@ class RomShareLink(Kind):
     def enable(c, params):
         server, share, user, password = clean_share(params)
         params = split_share(params)
-        if os.path.lexists(ROM_SHARE_LINK):
-            if not ROM_SHARE_LINK.is_symlink():
-                raise SuiteError(f"{ROM_SHARE_LINK} already exists and isn't a link, so move it somewhere else and try again")
-            ROM_SHARE_LINK.unlink()
+        if os.path.lexists(ROM_SHARE_LINK) and not ROM_SHARE_LINK.is_symlink():
+            raise SuiteError(f"{ROM_SHARE_LINK} already exists and isn't a link, so move it somewhere else and try again")
         ROM_SHARE_LINK.parent.mkdir(parents=True, exist_ok=True)
+        # A link that works now stays until the new details pass
+        new = ROM_SHARE_LINK.with_name(ROM_SHARE_LINK.name + ".new")
+        if new.is_symlink():
+            new.unlink()
         # The link comes first since it fails without Developer Mode and a saved login would then be left behind
         try:
-            os.symlink(f"\\\\{server}\\{share}", ROM_SHARE_LINK, target_is_directory=True)
+            os.symlink(f"\\\\{server}\\{share}", new, target_is_directory=True)
         except OSError as e:
             if getattr(e, "winerror", None) == 1314:
                 raise SuiteError(
@@ -2628,10 +2662,25 @@ class RomShareLink(Kind):
         try:
             check_share_sign_in(server, share, user, password)
             check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share user name and password")
-        except SuiteError:
-            ROM_SHARE_LINK.unlink()
+            RomShareLink.replace(new)
+        except (SuiteError, OSError):
+            if new.is_symlink():
+                new.unlink()
             raise
         save_share_details(params)
+
+    # Windows can't rename over a folder link, so the old one goes first and comes back if the rename fails
+    @staticmethod
+    def replace(new):
+        old = share_target() if ROM_SHARE_LINK.is_symlink() else None
+        if old:
+            ROM_SHARE_LINK.unlink()
+        try:
+            os.rename(new, ROM_SHARE_LINK)
+        except OSError:
+            if old:
+                os.symlink(old, ROM_SHARE_LINK, target_is_directory=True)
+            raise
 
     @staticmethod
     def disable(c):
@@ -4516,11 +4565,12 @@ def reset():
         if not c or KINDS[c.spec.kind].released or states[key] == before:
             continue
         try:
-            if before:
-                KINDS[c.spec.kind].enable(c, {})
-            else:
-                KINDS[c.spec.kind].disable(c)
-                remove_own_needs(c)
+            with logged_change(c, before):
+                if before:
+                    KINDS[c.spec.kind].enable(c, {})
+                else:
+                    KINDS[c.spec.kind].disable(c)
+                    remove_own_needs(c)
         except (SuiteError, OSError) as e:
             problems.append(f"{c.name}: {e}")
     release_user_files()

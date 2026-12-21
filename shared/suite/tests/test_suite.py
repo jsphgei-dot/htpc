@@ -27,6 +27,8 @@ import vdf  # noqa: E402
 
 # Tests never look for, close or start the programs really running on this PC
 restart.find = lambda targets: []
+# Parts a test turns on or off aren't logged as changes to this PC
+os.environ["HTPC_SUITE_PARTS_LOG"] = os.devnull
 
 
 # A made up part from an add-on, with files, programs it needs and a launcher an update restarts
@@ -3004,7 +3006,10 @@ class WindowsComponents(unittest.TestCase):
 
     def test_switching_the_share_off_forgets_its_login(self):
         core = self.load_as("win32")
+        details = Path(tempfile.mkdtemp()) / "rom-share.json"
+        details.write_text("{}")
         with (
+            mock.patch.object(core, "SHARE_DETAILS", details),
             mock.patch.object(core, "ROM_SHARE_LINK", mock.Mock(is_symlink=lambda: True)),
             mock.patch.object(core.os, "readlink", return_value="\\\\?\\UNC\\fileserver\\ROMs"),
             mock.patch.object(core, "run") as run,
@@ -3012,6 +3017,44 @@ class WindowsComponents(unittest.TestCase):
             self.assertTrue(core.RomShareLink.state(core.BY_KEY["rom-share"]))
             core.RomShareLink.disable(core.BY_KEY["rom-share"])
             run.assert_called_once_with(["cmdkey", "/delete:fileserver"])
+        self.assertFalse(details.exists())
+
+    # New details that fail the sign in check leave a share that works alone, and ones that pass replace it
+    @unittest.skipUnless(sys.platform == "win32", "network folder links are Windows only")
+    def test_share_details_that_fail_keep_the_link_that_works(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        link, log = tmp / "roms-share", tmp / "parts.log"
+        try:
+            os.symlink("\\\\fileserver\\ROMs", link, target_is_directory=True)
+        except OSError:
+            self.skipTest("making links needs Developer Mode")
+        part = core.BY_KEY["rom-share"]
+        params = {"server": "newserver", "share": "Games", "username": "couch", "password": "s3cret"}
+        with (
+            mock.patch.dict(os.environ, {"HTPC_SUITE_PARTS_LOG": str(log), "HTPC_SUITE_ASKED_BY": "HTPC Settings"}),
+            mock.patch.object(core, "ROM_SHARE_LINK", link),
+            mock.patch.object(core, "SHARE_DETAILS", tmp / "rom-share.json"),
+            mock.patch.object(core, "LEDGER", tmp / "ledger.json"),
+            mock.patch.object(core, "install_needs"),
+            mock.patch.object(core, "check"),
+            mock.patch.object(core, "check_share_sign_in", side_effect=core.SuiteError("refused s3cret")) as sign_in,
+        ):
+            with self.assertRaises(core.SuiteError):
+                core.set_state(part, True, params, True)
+            self.assertEqual(core.share_target(), "\\\\fileserver\\ROMs")
+            sign_in.side_effect = None
+            with mock.patch.object(core.os, "rename", side_effect=OSError("in use")), self.assertRaises(OSError):
+                core.set_state(part, True, params, True)
+            self.assertEqual(core.share_target(), "\\\\fileserver\\ROMs")
+            core.set_state(part, True, params, True)
+            self.assertEqual(core.share_target(), "\\\\newserver\\Games")
+            self.assertFalse((tmp / "roms-share.new").is_symlink())
+        said = log.read_text(encoding="utf-8")
+        self.assertIn("rom-share on: started from HTPC Settings", said)
+        self.assertIn("rom-share on: failed, SuiteError: refused (hidden)", said)
+        self.assertIn("rom-share on: done", said)
+        self.assertNotIn("s3cret", said)
 
     def test_suite_counts_commits_it_is_behind(self):
         core = self.load_as("win32")

@@ -2524,6 +2524,7 @@ def important_paths():
         ("HTPC Suite", "Settings", core.CONFIG),
         ("HTPC Suite", "Suite git checkout", Path(suite_repo) if suite_repo else None),
         ("HTPC Suite", "Suite update log", core.UPDATE_LOG),
+        ("HTPC Suite", "Parts turned on and off", core.parts_log()),
         ("Errors", "Popup history", steam_input_check.EVENTS),
         ("Errors", "Save sync log", save_sync.LOG),
     ]
@@ -2949,6 +2950,7 @@ def run(hidden):
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    os.environ["HTPC_SUITE_ASKED_BY"] = "the suite window"
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName("htpc-suite")
