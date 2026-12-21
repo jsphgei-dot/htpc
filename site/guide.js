@@ -193,10 +193,32 @@ function copyText(button, text) {
       button.textContent = 'Copy';
     }, 2000);
   }
-  function reportFailed() {
-    button.textContent = 'Select and copy it';
+  function copyWithSelection() {
+    var holder = document.createElement('textarea');
+    holder.value = text;
+    holder.setAttribute('readonly', '');
+    holder.className = 'visually-hidden';
+    document.body.appendChild(holder);
+    holder.select();
+    var copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch (copyError) {
+      copied = false;
+    }
+    document.body.removeChild(holder);
+    button.focus();
+    if (copied) {
+      reportCopied();
+    } else {
+      button.textContent = 'Select and copy it';
+    }
   }
-  navigator.clipboard.writeText(text).then(reportCopied, reportFailed);
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(reportCopied, copyWithSelection);
+  } else {
+    copyWithSelection();
+  }
 }
 
 function addCopyButtons() {

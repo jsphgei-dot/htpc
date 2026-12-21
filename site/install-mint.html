@@ -27,8 +27,10 @@
 <h2>Instructions</h2>
 <ol>
 <li>Open a terminal and add the HTPC Suite repository. It asks for your password.
-<pre><code>sudo wget -qO /usr/share/keyrings/htpc-suite.gpg https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.gpg
-sudo wget -qO /etc/apt/sources.list.d/htpc-suite.sources https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.sources</code></pre></li>
+<pre><code>sudo wget -qO /usr/share/keyrings/htpc-suite.gpg \
+  https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.gpg
+sudo wget -qO /etc/apt/sources.list.d/htpc-suite.sources \
+  https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.sources</code></pre></li>
 <li>Install HTPC Suite.
 <pre><code>sudo apt update &amp;&amp; sudo apt install htpc-suite</code></pre>
 <p>Update Manager keeps it up to date from then on.</p></li>

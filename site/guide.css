@@ -118,6 +118,12 @@ a {
   min-height: calc(100vh - var(--nav-height));
 }
 
+/* Balances the sidebar so the page column centers on the window when there is room */
+.layout::after {
+  content: '';
+  flex: 0 100 var(--sidebar-width);
+}
+
 #sidebar {
   flex: 0 0 var(--sidebar-width);
   position: sticky;
@@ -125,6 +131,7 @@ a {
   align-self: flex-start;
   height: calc(100vh - var(--nav-height));
   overflow-y: auto;
+  scrollbar-width: thin;
   padding: 1.5rem 1.5rem 2rem 2rem;
   background: var(--bg-alt);
   font-size: 14px;
@@ -226,7 +233,6 @@ pre {
   border: 1px solid var(--divider);
   padding: 16px 20px;
   border-radius: 8px;
-  overflow-x: auto;
   line-height: 1.7;
   margin: 16px 0;
 }
@@ -234,14 +240,15 @@ pre {
 pre code {
   padding: 0;
   background: none;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  display: block;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .has-copy {
   position: relative;
-  padding-right: 5.5rem;
+  padding-right: 3.75rem;
 }
 
 .copy-button {
@@ -462,6 +469,10 @@ input[type='file'] {
   .layout {
     flex-direction: column;
     min-height: 0;
+  }
+
+  .layout::after {
+    display: none;
   }
 
   #sidebar {

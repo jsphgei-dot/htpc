@@ -27,8 +27,10 @@
 <h2>Instructions</h2>
 <ol>
 <li>Open a terminal and add the HTPC Suite repository. It asks for your password.
-<pre><code>sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-htpc-suite https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.asc
-sudo curl -fsSLo /etc/yum.repos.d/htpc-suite.repo https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.repo</code></pre></li>
+<pre><code>sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-htpc-suite \
+  https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.asc
+sudo curl -fsSLo /etc/yum.repos.d/htpc-suite.repo \
+  https://jsphgei-dot.github.io/htpc-suite/nightly/htpc-suite.repo</code></pre></li>
 <li>Install HTPC Suite.
 <pre><code>sudo dnf install htpc-suite</code></pre>
 <p>Discover and <code>sudo dnf upgrade</code> keep it up to date from then on.</p></li>
