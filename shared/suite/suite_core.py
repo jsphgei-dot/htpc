@@ -3,6 +3,7 @@ import configparser
 import functools
 import getpass
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -623,7 +624,8 @@ COMPONENTS = [
         "by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. "
         + (
             "It streams the second screen, where a DS or 3DS game's bottom screen goes. A PC with one screen uses the virtual "
-            "screen under Sunshine, or shows that one screen on the phone without it."
+            "screen under Sunshine, or shows that one screen on the phone without it. Show both screens puts both screens of a "
+            "DS or 3DS game on the phone, held upright, by default or for chosen games. It needs the virtual screen."
             if WINDOWS
             else "Show both screens puts both screens of a DS or 3DS game on the phone, held upright, by default or for "
             "chosen games. KDE Plasma only. Without the laptop panel beside the TV, it uses a virtual screen from krfb."
@@ -856,20 +858,51 @@ def remember(c, before):
         write_json(LEDGER, ledger)
 
 
+# Where every part turned on or off is logged. The unit tests name another file
+def parts_log():
+    return Path(os.environ.get("HTPC_SUITE_PARTS_LOG") or SHARE / "parts.log")
+
+
+def log_part(line):
+    try:
+        with open(parts_log(), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}\n")
+    except OSError:
+        pass
+
+
+# Logs a part's change as it starts and how it ended, with who asked for it and never a password
+@contextlib.contextmanager
+def logged_change(c, enable, params=None):
+    what = f"{c.key} {'on' if enable else 'off'}"
+    log_part(f"{what}: started from {os.environ.get('HTPC_SUITE_ASKED_BY') or 'a command'}")
+    try:
+        yield
+    except BaseException as e:
+        said = str(e)
+        for p in c.params:
+            if p.secret and (params or {}).get(p.name):
+                said = said.replace(params[p.name], "(hidden)")
+        log_part(f"{what}: failed, {type(e).__name__}: {' '.join(said.split())}")
+        raise
+    log_part(f"{what}: done")
+
+
 def set_state(c, enable, params=None, before=None):
     before = is_enabled(c) if before is None else before
     if before == enable and not (enable and params):
         return
     remember(c, before)
     kind = KINDS[c.spec.kind]
-    if enable:
-        install_needs(c)
-        kind.enable(c, params or {})
-    else:
-        kind.disable(c)
-        remove_own_needs(c)
-    if is_enabled(c) != enable:
-        raise SuiteError("the change didn't take effect, so try again")
+    with logged_change(c, enable, params):
+        if enable:
+            install_needs(c)
+            kind.enable(c, params or {})
+        else:
+            kind.disable(c)
+            remove_own_needs(c)
+        if is_enabled(c) != enable:
+            raise SuiteError("the change didn't take effect, so try again")
 
 
 def missing_needs(c, installed=None):
@@ -1650,10 +1683,14 @@ def _seed_melonds(data):
         _seed_copy(portable if portable.is_dir() else folder, data, None if portable.is_dir() else MELONDS_DATA)
 
 
+# What games need. The owner's settings stay with their own copy, so the suite's starts from Azahar's defaults
+AZAHAR_DATA = ("cheats", "load", "nand", "play_time", "sdmc", "states", "sysdata")
+
+
 def _seed_azahar(data):
     import emulator_settings as es
 
-    _seed_copy(es.azahar_ini(shared=True).parent.parent, data)
+    _seed_copy(es.azahar_ini(shared=True).parent.parent, data, AZAHAR_DATA)
 
 
 def _seed_pcsx2(data):
@@ -2611,14 +2648,16 @@ class RomShareLink(Kind):
     def enable(c, params):
         server, share, user, password = clean_share(params)
         params = split_share(params)
-        if os.path.lexists(ROM_SHARE_LINK):
-            if not ROM_SHARE_LINK.is_symlink():
-                raise SuiteError(f"{ROM_SHARE_LINK} already exists and isn't a link, so move it somewhere else and try again")
-            ROM_SHARE_LINK.unlink()
+        if os.path.lexists(ROM_SHARE_LINK) and not ROM_SHARE_LINK.is_symlink():
+            raise SuiteError(f"{ROM_SHARE_LINK} already exists and isn't a link, so move it somewhere else and try again")
         ROM_SHARE_LINK.parent.mkdir(parents=True, exist_ok=True)
+        # A link that works now stays until the new details pass
+        new = ROM_SHARE_LINK.with_name(ROM_SHARE_LINK.name + ".new")
+        if new.is_symlink():
+            new.unlink()
         # The link comes first since it fails without Developer Mode and a saved login would then be left behind
         try:
-            os.symlink(f"\\\\{server}\\{share}", ROM_SHARE_LINK, target_is_directory=True)
+            os.symlink(f"\\\\{server}\\{share}", new, target_is_directory=True)
         except OSError as e:
             if getattr(e, "winerror", None) == 1314:
                 raise SuiteError(
@@ -2629,10 +2668,25 @@ class RomShareLink(Kind):
         try:
             check_share_sign_in(server, share, user, password)
             check(["cmdkey", f"/add:{server}", f"/user:{user}", f"/pass:{password}"], "saving the share user name and password")
-        except SuiteError:
-            ROM_SHARE_LINK.unlink()
+            RomShareLink.replace(new)
+        except (SuiteError, OSError):
+            if new.is_symlink():
+                new.unlink()
             raise
         save_share_details(params)
+
+    # Windows can't rename over a folder link, so the old one goes first and comes back if the rename fails
+    @staticmethod
+    def replace(new):
+        old = share_target() if ROM_SHARE_LINK.is_symlink() else None
+        if old:
+            ROM_SHARE_LINK.unlink()
+        try:
+            os.rename(new, ROM_SHARE_LINK)
+        except OSError:
+            if old:
+                os.symlink(old, ROM_SHARE_LINK, target_is_directory=True)
+            raise
 
     @staticmethod
     def disable(c):
@@ -3053,6 +3107,15 @@ def phone_game_choices():
     return choices
 
 
+# Whether the phone shows both screens of a DS or 3DS game: its own choice, then the touch list, then the default. The same
+# as wants_both in ds-bottom-screen
+def wants_both(name):
+    choice = phone_game_choices().get(name)
+    if choice:
+        return choice == "both"
+    return touch_key(name) in touch_games() or BOTH_SCREENS.exists()
+
+
 # Sets a game's own choice, or None to follow the default. Written in the order ds-bottom-screen reads, last line wins
 def set_phone_game(name, choice):
     if not name or "/" in name or "\n" in name or (choice is not None and choice not in PHONE_CHOICES):
@@ -3063,7 +3126,7 @@ def set_phone_game(name, choice):
         choices[name] = choice
     PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
     tmp = PHONE_GAMES.with_suffix(".new")
-    tmp.write_text("".join(f"{c} {n}\n" for n, c in choices.items()))
+    tmp.write_text("".join(f"{c} {n}\n" for n, c in choices.items()), encoding="utf-8")
     tmp.replace(PHONE_GAMES)
 
 
@@ -3542,6 +3605,14 @@ class PhoneScreenWindows(Kind):
     def enable(c, params):
         SunshineOnly.enable(c, params)
         PHONE_OFF.unlink(missing_ok=True)
+        import phone_hotspot
+
+        # A refused administrator prompt leaves the phone on the home WiFi, with the network's checkbox clear
+        if phone_hotspot.wanted() and not phone_hotspot.ready():
+            try:
+                set_phone_hotspot(True)
+            except SuiteError:
+                pass
 
     @staticmethod
     def disable(c):
@@ -3552,22 +3623,24 @@ class PhoneScreenWindows(Kind):
         # Puts the owner's own Mobile hotspot back if a game left the suite's on
         if phone_hotspot.BEFORE.exists():
             phone_hotspot.remove()
+        if phone_hotspot.ready():
+            elevate(["disable", "phone-hotspot"])
 
 
 # Use a WiFi network for the phone: on Linux turning it on sets the hotspot's switch and firewall zone through the
-# helper, and off removes them; on Windows the Mobile hotspot needs nothing set up beforehand
+# helper, and off removes them; on Windows the helper adds and removes a firewall rule for the Mobile hotspot
 def set_phone_hotspot(on):
     import phone_hotspot
 
     PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
     if on:
-        if not WINDOWS:
+        if not WINDOWS or not phone_hotspot.ready():
             elevate(["enable", "phone-hotspot"])
         phone_hotspot.OFF.unlink(missing_ok=True)
     else:
         phone_hotspot.OFF.touch()
         phone_hotspot.remove()
-        if not WINDOWS and phone_hotspot.ready():
+        if phone_hotspot.ready():
             elevate(["disable", "phone-hotspot"])
 
 
@@ -4529,11 +4602,12 @@ def reset():
         if not c or KINDS[c.spec.kind].released or states[key] == before:
             continue
         try:
-            if before:
-                KINDS[c.spec.kind].enable(c, {})
-            else:
-                KINDS[c.spec.kind].disable(c)
-                remove_own_needs(c)
+            with logged_change(c, before):
+                if before:
+                    KINDS[c.spec.kind].enable(c, {})
+                else:
+                    KINDS[c.spec.kind].disable(c)
+                    remove_own_needs(c)
         except (SuiteError, OSError) as e:
             problems.append(f"{c.name}: {e}")
     import virtual_screen

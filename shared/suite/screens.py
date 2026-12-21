@@ -5,6 +5,7 @@ from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+dwmapi = ctypes.WinDLL("dwmapi")
 
 MONITORINFOF_PRIMARY = 1
 GWL_STYLE = -16
@@ -66,10 +67,66 @@ class DEVMODEW(ctypes.Structure):
 
 
 DISPLAY_ATTACHED, DISPLAY_PRIMARY = 0x1, 0x4
-DM_POSITION, DM_PELSWIDTH, DM_PELSHEIGHT = 0x20, 0x80000, 0x100000
-CDS_UPDATEREGISTRY, CDS_NORESET = 0x1, 0x10000000
 ENUM_CURRENT_SETTINGS = -1
 PER_MONITOR_AWARE = ctypes.c_void_p(-4)
+
+
+class LUID(ctypes.Structure):
+    _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+
+class PATH_SOURCE(ctypes.Structure):
+    _fields_ = [("adapterId", LUID), ("id", wintypes.UINT), ("modeInfoIdx", wintypes.UINT), ("statusFlags", wintypes.UINT)]
+
+
+class PATH_TARGET(ctypes.Structure):
+    _fields_ = [
+        ("adapterId", LUID),
+        ("id", wintypes.UINT),
+        ("modeInfoIdx", wintypes.UINT),
+        ("outputTechnology", wintypes.UINT),
+        ("rotation", wintypes.UINT),
+        ("scaling", wintypes.UINT),
+        ("refreshNumerator", wintypes.UINT),
+        ("refreshDenominator", wintypes.UINT),
+        ("scanLineOrdering", wintypes.UINT),
+        ("targetAvailable", wintypes.BOOL),
+        ("statusFlags", wintypes.UINT),
+    ]
+
+
+class PATH_INFO(ctypes.Structure):
+    _fields_ = [("source", PATH_SOURCE), ("target", PATH_TARGET), ("flags", wintypes.UINT)]
+
+
+class SOURCE_MODE(ctypes.Structure):
+    _fields_ = [("width", wintypes.UINT), ("height", wintypes.UINT), ("pixelFormat", wintypes.UINT), ("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+
+class MODE_UNION(ctypes.Union):
+    _fields_ = [("sourceMode", SOURCE_MODE), ("targetMode", ctypes.c_uint64 * 6)]
+
+
+class MODE_INFO(ctypes.Structure):
+    _anonymous_ = ("mode",)
+    _fields_ = [("infoType", wintypes.UINT), ("id", wintypes.UINT), ("adapterId", LUID), ("mode", MODE_UNION)]
+
+
+class SOURCE_NAME(ctypes.Structure):
+    _fields_ = [
+        ("type", wintypes.UINT),
+        ("size", wintypes.UINT),
+        ("adapterId", LUID),
+        ("id", wintypes.UINT),
+        ("viewGdiDeviceName", wintypes.WCHAR * 32),
+    ]
+
+
+QDC_ALL_PATHS, QDC_ONLY_ACTIVE_PATHS = 0x1, 0x2
+SDC_USE_SUPPLIED_DISPLAY_CONFIG, SDC_APPLY = 0x20, 0x80
+MODE_TYPE_SOURCE, GET_SOURCE_NAME, PIXELS_32BPP = 1, 1, 4
+PATH_ACTIVE, NO_MODE = 0x1, 0xFFFFFFFF
+ERROR_NOT_FOUND = 1168
 
 MonitorEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
 WindowEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -96,6 +153,11 @@ def device_name(rect):
     return found[0] if found else None
 
 
+# Where the screen with a Windows name is, measured as screens() does, or None when it isn't there
+def named_rect(name):
+    return next((rect for rect in screens() if device_name(rect) == name), None)
+
+
 # Every display output as (Windows name, driver name, state flags)
 def outputs():
     found, info = [], DISPLAY_DEVICEW(cb=ctypes.sizeof(DISPLAY_DEVICEW))
@@ -112,8 +174,42 @@ def output_rect(name):
     return mode.dmPositionX, mode.dmPositionY, mode.dmPelsWidth, mode.dmPelsHeight
 
 
-# Puts the screen of the named display driver right of the main one at its size, extending the desktop, and waits until
-# Windows shows it there. The main screen stays the main one. Raises OSError when it doesn't work by the deadline
+# The display paths and modes Windows has, as two lists
+def display_config(flags):
+    paths, modes = wintypes.UINT(), wintypes.UINT()
+    result = user32.GetDisplayConfigBufferSizes(flags, ctypes.byref(paths), ctypes.byref(modes))
+    path, mode = (PATH_INFO * paths.value)(), (MODE_INFO * modes.value)()
+    result = result or user32.QueryDisplayConfig(flags, ctypes.byref(paths), path, ctypes.byref(modes), mode, None)
+    if result:
+        raise OSError(f"Windows didn't list its screens ({result})")
+    return list(path[: paths.value]), list(mode[: modes.value])
+
+
+def path_name(path):
+    name = SOURCE_NAME(type=GET_SOURCE_NAME, size=ctypes.sizeof(SOURCE_NAME), adapterId=path.source.adapterId, id=path.source.id)
+    return None if user32.DisplayConfigGetDeviceInfo(ctypes.byref(name)) else name.viewGdiDeviceName
+
+
+# Adds a screen to the desktop at (left, top, width, height) and keeps every other one as it is. Windows doesn't save the
+# change. Returns 0 or the Windows error
+def attach(name, rect):
+    new = next((p for p in display_config(QDC_ALL_PATHS)[0] if p.target.targetAvailable and path_name(p) == name), None)
+    if not new:
+        return ERROR_NOT_FOUND
+    paths, modes = display_config(QDC_ONLY_ACTIVE_PATHS)
+    paths = [p for p in paths if path_name(p) != name]
+    left, top, width, height = rect
+    mode = MODE_INFO(infoType=MODE_TYPE_SOURCE, id=new.source.id, adapterId=new.source.adapterId)
+    mode.sourceMode = SOURCE_MODE(width, height, PIXELS_32BPP, left, top)
+    new.source.modeInfoIdx, new.target.modeInfoIdx, new.flags = len(modes), NO_MODE, PATH_ACTIVE
+    paths, modes = [*paths, new], [*modes, mode]
+    return user32.SetDisplayConfig(
+        len(paths), (PATH_INFO * len(paths))(*paths), len(modes), (MODE_INFO * len(modes))(*modes), SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG
+    )
+
+
+# Puts the screen of the named display driver right of every other one, extending the desktop, and returns its Windows name
+# once it's there. The main screen stays the main one. Raises OSError when it doesn't work by the deadline
 def place_beside(driver, size, deadline):
     user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
     user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
@@ -123,17 +219,14 @@ def place_beside(driver, size, deadline):
         found = outputs()
         name = next((n for n, text, _ in found if text == driver), None)
         main = next((n for n, _, flags in found if flags & DISPLAY_PRIMARY), None)
-        home = output_rect(main) if main else None
-        if name and home:
-            wanted = (home[0] + home[2], home[1], *size)
+        others = [output_rect(n) for n, _, flags in found if flags & DISPLAY_ATTACHED and n != name]
+        last = max((r for r in others if r), key=lambda r: r[0] + r[2], default=None)
+        if name and main and last:
+            wanted = (last[0] + last[2], last[1], *size)
             attached = any(n == name and flags & DISPLAY_ATTACHED for n, _, flags in found)
             if attached and output_rect(name) == wanted:
-                return
-            mode = DEVMODEW(dmSize=ctypes.sizeof(DEVMODEW), dmFields=DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT)
-            mode.dmPositionX, mode.dmPositionY, mode.dmPelsWidth, mode.dmPelsHeight = wanted
-            result = user32.ChangeDisplaySettingsExW(name, ctypes.byref(mode), None, CDS_UPDATEREGISTRY | CDS_NORESET, None)
-            result = result or user32.ChangeDisplaySettingsExW(None, None, None, 0, None)
-            why = f"Windows didn't put it beside the main screen ({result})"
+                return name
+            why = f"Windows didn't put it beside the main screen ({attach(name, wanted)})"
         time.sleep(0.2)
     raise OSError(why)
 
@@ -185,6 +278,17 @@ def wait_window(pids, match, timeout=60):
     return None
 
 
+DWMWA_WINDOW_CORNER_PREFERENCE, DWMWA_BORDER_COLOR = 33, 34
+DWMWCP_DONOTROUND, DWMWA_COLOR_NONE = 1, 0xFFFFFFFE
+
+
+# Square corners and no outline. Windows 11 draws a see through outline inside a window's edge, which shows the desktop
+# behind it. Older Windows has neither and refuses the call
+def plain(hwnd):
+    for attribute, value in ((DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND), (DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE)):
+        dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), attribute, ctypes.byref(wintypes.DWORD(value)), 4)
+
+
 # Makes a window cover one screen without a frame, the way borderless fullscreen does
 # A window that's already borderless keeps its style untouched, so an emulator's own fullscreen is only moved into place
 def cover(hwnd, rect):
@@ -195,6 +299,11 @@ def cover(hwnd, rect):
         flags |= SWP_FRAMECHANGED
     left, top, width, height = rect
     user32.SetWindowPos(hwnd, None, left, top, width, height, flags)
+
+
+# A window's display scale, 1 at 100%
+def scale(hwnd):
+    return user32.GetDpiForWindow(wintypes.HWND(hwnd)) / 96
 
 
 # The active window and the process it belongs to

@@ -383,6 +383,8 @@ MELONDS_SAVES = HOME / "Emulation/saves/melonds/saves"
 def melonds_files(exe):
     wanted = {("Instance0", "JoystickID"): "0"}
     wanted.update({("Instance0.Joystick", k): str(v) for k, v in MELONDS_PAD.items()})
+    # Hybrid, a large screen with both screens small beside it
+    wanted.update({("Instance0.Window0", "ScreenSizing"): "3", ("Instance0.Window0", "ScreenLayout"): "3"})
     toml = melonds_toml(exe)
     text = toml.read_text(encoding="utf-8-sig") if toml.exists() else ""
     if read_value(text, "Instance0", "SaveFilePath", "toml") in (None, "", '""'):
@@ -442,6 +444,11 @@ def azahar_files():
             ("UI", "check_for_update_on_start"): "false",
             ("UI", "hideInactiveMouse"): "true",
             ("UI", "firstStart"): "false",
+            # Vulkan, and shaders compiled in the background so a new effect doesn't stop the game, as on Linux
+            ("Renderer", "graphics_api"): "2",
+            ("Renderer", "async_shader_compilation"): "true",
+            # Hybrid, a large top screen with both screens small beside it
+            ("Layout", "layout_option"): "5",
         }
     )
     return [(azahar_ini(), "qt", wanted)]

@@ -873,6 +873,7 @@ def main():
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(suite_gui.APP_ID + ".Settings")
+    os.environ["HTPC_SUITE_ASKED_BY"] = TITLE
     app = QApplication(sys.argv)
     app.setApplicationName(TITLE)
     app.setDesktopFileName("htpc-suite")

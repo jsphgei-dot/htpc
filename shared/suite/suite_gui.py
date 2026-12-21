@@ -742,7 +742,7 @@ class ScriptRow(QWidget):
             self.extras.append(code)
             self.paired = Probe()
             self.paired.finished.connect(self.phone_paired)
-        # The laptop screen and both screen settings are Linux only for now (TODO.md, phone screen on Windows)
+        # The laptop screen setting is Linux only for now (TODO.md, phone screen on Windows)
         if c.key == "phone-screen" and not core.WINDOWS:
             lower = QCheckBox("Lower laptop screen to 1024x768")
             lower.setObjectName(f"{c.key}-lower")
@@ -756,6 +756,7 @@ class ScriptRow(QWidget):
             )
             lower.toggled.connect(self.lower_panel)
             self.extras.append(lower)
+        if c.key == "phone-screen":
             both = QCheckBox("Show both screens on the phone")
             both.setObjectName(f"{c.key}-both")
             both.setChecked(core.BOTH_SCREENS.exists())
@@ -763,7 +764,7 @@ class ScriptRow(QWidget):
                 tip(
                     "DS and 3DS games show both screens on the phone in portrait, for games played by touch. Hold the phone "
                     "upright in Moonlight HTPC. Clear it to show the bottom screen alone in landscape. Wii U games always "
-                    "show the GamePad screen."
+                    "show the GamePad screen." + (" It needs the virtual screen under Sunshine." if core.WINDOWS else "")
                 )
             )
             both.toggled.connect(self.both_screens)
@@ -784,7 +785,7 @@ class ScriptRow(QWidget):
                     "While a game shows its bottom screen on the phone, this PC runs its own WiFi network for it once the "
                     "game is downloaded, so the stream doesn't go through the router. Moonlight HTPC joins it by itself "
                     "when you select this PC, and a paired phone needs no new QR code."
-                    + ("" if core.WINDOWS else " Turning it on asks for your password once.")
+                    + (" Turning it on asks for administrator permission once." if core.WINDOWS else " Turning it on asks for your password once.")
                 )
             )
             self.hotspot.clicked.connect(self.phone_hotspot)
@@ -2577,6 +2578,7 @@ def important_paths():
         ("HTPC Suite", "Settings", core.CONFIG),
         ("HTPC Suite", "Suite git checkout", Path(suite_repo) if suite_repo else None),
         ("HTPC Suite", "Suite update log", core.UPDATE_LOG),
+        ("HTPC Suite", "Parts turned on and off", core.parts_log()),
         ("Errors", "Popup history", steam_input_check.EVENTS),
         ("Errors", "Save sync log", save_sync.LOG),
     ]
@@ -3002,6 +3004,7 @@ def run(hidden):
         import ctypes
 
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    os.environ["HTPC_SUITE_ASKED_BY"] = "the suite window"
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName("htpc-suite")

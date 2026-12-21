@@ -1,5 +1,6 @@
 # Unit tests for the shared suite code that run on Linux or Windows with python -m unittest
 import contextlib
+import ctypes
 import hashlib
 import importlib
 import importlib.util
@@ -28,6 +29,8 @@ import vdf  # noqa: E402
 
 # Tests never look for, close or start the programs really running on this PC
 restart.find = lambda targets: []
+# Parts a test turns on or off aren't logged as changes to this PC
+os.environ["HTPC_SUITE_PARTS_LOG"] = os.devnull
 
 
 # A made up part from an add-on, with files, programs it needs and a launcher an update restarts
@@ -96,8 +99,6 @@ ONE_PLATFORM = {
 }
 ONE_PLATFORM_OPTIONS = {
     "phone-screen-lower": "To port: the laptop panel as the bottom screen beside the TV",
-    "phone-screen-both": "To port: both screens on the phone in portrait",
-    "phone-screen-games": "To port: comes with both screens on the phone",
 }
 
 
@@ -868,6 +869,42 @@ class PhoneScreen(unittest.TestCase):
             self.hotspot.OFF.touch()
             self.hotspot.run_for_game(stop, note=lambda line: None)
         start.assert_not_called()
+
+    # The phone gets no answer on the Mobile hotspot without the helper's firewall rule, so it is asked for once
+    def test_the_windows_hotspot_adds_its_firewall_rule_once_and_removes_it(self):
+        import suite_core
+
+        self.hotspot.ready.side_effect = lambda: bool(rule)
+        rule, asked, refuse = [], [], []
+
+        def elevate(args):
+            asked.append(args)
+            if refuse:
+                raise suite_core.SuiteError("refused")
+            rule[:] = [1] if args[0] == "enable" else []
+
+        c, part = suite_core.BY_KEY["phone-screen"], suite_core.PhoneScreenWindows
+        with (
+            mock.patch.object(suite_core, "WINDOWS", True),
+            mock.patch.object(suite_core, "elevate", side_effect=elevate),
+            mock.patch.object(suite_core.SunshineOnly, "enable"),
+            mock.patch.object(self.hotspot, "remove"),
+        ):
+            part.enable(c, {})
+            part.enable(c, {})
+            self.assertEqual(asked, [["enable", "phone-hotspot"]])
+            part.disable(c)
+            self.assertEqual(asked[1:], [["disable", "phone-hotspot"]])
+            # A refused prompt still turns the phone screen on
+            refuse.append(1)
+            part.enable(c, {})
+            self.assertFalse(suite_core.PHONE_OFF.exists())
+            self.assertFalse(self.hotspot.ready())
+        said = []
+        self.hotspot.run_for_game(threading.Event(), note=said.append)
+        self.assertIn("isn't set up on this PC", said[0])
+        helper = (HERE.parents[1] / "windows/suite/htpc-suite-helper.ps1").read_text(encoding="utf-8")
+        self.assertIn(f"$rule = '{self.hotspot.FIREWALL_RULE}'", helper)
 
     def test_the_windows_mobile_hotspot_runs_sunshines_script_and_keeps_the_owners_settings(self):
         script = self.tmp / "scripts/sunshine-hotspot.ps1"
@@ -3026,7 +3063,10 @@ class WindowsComponents(unittest.TestCase):
 
     def test_switching_the_share_off_forgets_its_login(self):
         core = self.load_as("win32")
+        details = Path(tempfile.mkdtemp()) / "rom-share.json"
+        details.write_text("{}")
         with (
+            mock.patch.object(core, "SHARE_DETAILS", details),
             mock.patch.object(core, "ROM_SHARE_LINK", mock.Mock(is_symlink=lambda: True)),
             mock.patch.object(core.os, "readlink", return_value="\\\\?\\UNC\\fileserver\\ROMs"),
             mock.patch.object(core, "run") as run,
@@ -3034,6 +3074,44 @@ class WindowsComponents(unittest.TestCase):
             self.assertTrue(core.RomShareLink.state(core.BY_KEY["rom-share"]))
             core.RomShareLink.disable(core.BY_KEY["rom-share"])
             run.assert_called_once_with(["cmdkey", "/delete:fileserver"])
+        self.assertFalse(details.exists())
+
+    # New details that fail the sign in check leave a share that works alone, and ones that pass replace it
+    @unittest.skipUnless(sys.platform == "win32", "network folder links are Windows only")
+    def test_share_details_that_fail_keep_the_link_that_works(self):
+        core = self.load_as("win32")
+        tmp = Path(tempfile.mkdtemp())
+        link, log = tmp / "roms-share", tmp / "parts.log"
+        try:
+            os.symlink("\\\\fileserver\\ROMs", link, target_is_directory=True)
+        except OSError:
+            self.skipTest("making links needs Developer Mode")
+        part = core.BY_KEY["rom-share"]
+        params = {"server": "newserver", "share": "Games", "username": "couch", "password": "s3cret"}
+        with (
+            mock.patch.dict(os.environ, {"HTPC_SUITE_PARTS_LOG": str(log), "HTPC_SUITE_ASKED_BY": "HTPC Settings"}),
+            mock.patch.object(core, "ROM_SHARE_LINK", link),
+            mock.patch.object(core, "SHARE_DETAILS", tmp / "rom-share.json"),
+            mock.patch.object(core, "LEDGER", tmp / "ledger.json"),
+            mock.patch.object(core, "install_needs"),
+            mock.patch.object(core, "check"),
+            mock.patch.object(core, "check_share_sign_in", side_effect=core.SuiteError("refused s3cret")) as sign_in,
+        ):
+            with self.assertRaises(core.SuiteError):
+                core.set_state(part, True, params, True)
+            self.assertEqual(core.share_target(), "\\\\fileserver\\ROMs")
+            sign_in.side_effect = None
+            with mock.patch.object(core.os, "rename", side_effect=OSError("in use")), self.assertRaises(OSError):
+                core.set_state(part, True, params, True)
+            self.assertEqual(core.share_target(), "\\\\fileserver\\ROMs")
+            core.set_state(part, True, params, True)
+            self.assertEqual(core.share_target(), "\\\\newserver\\Games")
+            self.assertFalse((tmp / "roms-share.new").is_symlink())
+        said = log.read_text(encoding="utf-8")
+        self.assertIn("rom-share on: started from HTPC Settings", said)
+        self.assertIn("rom-share on: failed, SuiteError: refused (hidden)", said)
+        self.assertIn("rom-share on: done", said)
+        self.assertNotIn("s3cret", said)
 
     def test_suite_counts_commits_it_is_behind(self):
         core = self.load_as("win32")
@@ -4093,6 +4171,7 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(play.screens, "tie_to_me"),
                 mock.patch.object(phone_hotspot, "run_for_game"),
                 mock.patch.object(phone_hotspot, "OFF", Path(tmp) / "hotspot-off"),
+                mock.patch.object(phone_hotspot, "ready", return_value=True) as ready,
                 mock.patch.object(play.subprocess, "Popen", return_value=code) as popen,
             ):
                 play.phone_stream("melonDS.exe", (1920, 0, 768, 1024), stop, session)
@@ -4105,6 +4184,11 @@ class GameWindows(unittest.TestCase):
                 self.assertEqual(popen.call_args.args[0][-1], "--pair-code")
                 code.terminate.assert_called_once()
                 stop_sun.assert_called_once_with(sun)
+                # Without the firewall rule the phone isn't told of a network that wouldn't answer it
+                ready.return_value = False
+                play.phone_stream("melonDS.exe", (1920, 0, 768, 1024), stop, session)
+                self.assertNotIn("hotspot", (config / "run.conf").read_text())
+                start.reset_mock()
                 # Turned off in the suite, nothing starts
                 (Path(tmp) / "off").touch()
                 start.reset_mock()
@@ -4126,8 +4210,10 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(play, "after_game"),
                 mock.patch.object(play, "unsplit"),
                 mock.patch.object(play, "split") as split,
+                mock.patch.object(play, "phone_only"),
                 mock.patch.object(play, "phone_stream", __name__="phone_stream") as stream,
                 mock.patch.object(play.screens, "screens", return_value=shown),
+                mock.patch.object(play.virtual_screen, "start", return_value=None),
                 mock.patch.object(play.screens, "tie_to_me"),
                 mock.patch.object(play.sic, "take_test_delay", return_value=0),
                 mock.patch.object(play.subprocess, "Popen", return_value=proc),
@@ -4141,6 +4227,38 @@ class GameWindows(unittest.TestCase):
             self.assertEqual(streamed(exe, [main, second]), ([second], True))
         self.assertEqual(streamed("dolphin.exe", [main]), ([], False))
         self.assertEqual(streamed("azahar.exe", []), ([], False))
+
+    # With one screen Azahar gets the phone's cameras, microphone and motion for the game, keeps its layout, and is put back
+    def test_azahar_uses_the_phone_with_one_screen_and_is_put_back(self):
+        import play
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ini, start = Path(tmp) / "qt-config.ini", "[Layout]\nlayout_option=0\n"
+            ini.write_text(start, encoding="utf-8")
+            proc, during = mock.Mock(pid=7, _handle=0), []
+            proc.wait.side_effect = lambda: during.append(ini.read_text(encoding="utf-8")) or 0
+            with (
+                mock.patch.object(play, "STATE", Path(tmp) / "play-split.json"),
+                mock.patch.object(play.es, "azahar_ini", return_value=ini),
+                mock.patch.object(play, "missing_game", return_value=None),
+                mock.patch.object(play, "sync_saves"),
+                mock.patch.object(play, "after_game"),
+                mock.patch.object(play, "phone_on", return_value=True) as phone,
+                mock.patch.object(play, "phone_stream", __name__="phone_stream"),
+                mock.patch.object(play.screens, "screens", return_value=[(0, 0, 1280, 800)]),
+                mock.patch.object(play.screens, "tie_to_me"),
+                mock.patch.object(play.sic, "take_test_delay", return_value=0),
+                mock.patch.object(play.subprocess, "Popen", return_value=proc),
+                mock.patch.multiple(play, place=mock.Mock(), settle=mock.Mock(), take_focus=mock.Mock(), refocus=mock.Mock(), watch=mock.Mock()),
+            ):
+                play.run("azahar.exe", [], mock.Mock())
+                self.assertEqual(ini.read_text(encoding="utf-8"), start)
+                phone.return_value = False
+                play.run("azahar.exe", [], mock.Mock())
+            for line in ("layout_option=0", "camera_inner_name=phone", "input_type=6", "motion_device=engine:cemuhookudp"):
+                self.assertIn(line + "\n", during[0])
+            self.assertEqual(during[1], start)
+            self.assertEqual(ini.read_text(encoding="utf-8"), start)
 
     def test_fullscreen_snaps_to_the_main_screen_and_a_stray_window_moves_back_in(self):
         import play
@@ -7773,6 +7891,148 @@ class VirtualScreen(unittest.TestCase):
         self.assertEqual((wanted["Instance0.Window1", "Enabled"], wanted["Instance0.Window1", "ScreenSizing"]), ("true", "5"))
         _, files, _ = play.emulators(r"C:\e\azahar.exe")
         self.assertEqual(play.hybrid(r"C:\e\azahar.exe", files)[0][2], {("Layout", "secondary_display_layout"): "2"})
+        # Both screens on the phone change only the second window
+        self.assertEqual(play.hybrid(r"C:\e\azahar.exe", files, True)[0][2], {("Layout", "secondary_display_layout"): "5"})
+        _, files, _ = play.emulators(r"C:\e\melonDS.exe")
+        self.assertEqual(play.hybrid(r"C:\e\melonDS.exe", files, True)[0][2], {**wanted, ("Instance0.Window1", "ScreenSizing"): "0"})
+
+    @unittest.skipUnless(sys.platform == "win32", "play.py is Windows only")
+    def test_both_screens_ask_for_an_upright_screen(self):
+        import play
+
+        settings = self.tmp / "settings"
+        with (
+            mock.patch.object(self.core, "PHONE_GAMES", settings / "games"),
+            mock.patch.object(self.core, "BOTH_SCREENS", settings / "both-screens"),
+            mock.patch.object(self.core, "touch_games", return_value={"kirbymassattack"}),
+        ):
+
+            def size(exe, game, alone=True):
+                return play.virtual_size(exe, [rf"C:\r\{game}", "-f"], alone)
+
+            self.core.set_phone_game("Pokémon Y.3ds", "bottom")
+            self.core.set_phone_game("Miitopia.3ds", "both")
+            self.assertEqual(size("azahar.exe", "Miitopia.3ds"), self.vs.TALL)
+            self.assertEqual(size("azahar.exe", "Miitopia.3ds", alone=False), self.vs.TALL)
+            self.assertEqual(size("melonDS.exe", "Kirby Mass Attack (USA).nds"), self.vs.TALL)
+            self.assertEqual(size("melonDS.exe", "Other.nds"), self.vs.SIZE)
+            self.assertIsNone(size("melonDS.exe", "Other.nds", alone=False))
+            (settings / "both-screens").touch()
+            self.assertEqual(size("melonDS.exe", "Other.nds"), self.vs.TALL)
+            self.assertEqual(size("azahar.exe", "Pokémon Y.3ds"), self.vs.SIZE)
+            self.assertEqual(size("Cemu.exe", "Game.wua"), self.vs.SIZE)
+            self.assertIsNone(size("Cemu.exe", "Game.wua", alone=False))
+
+    @unittest.skipUnless(sys.platform == "win32", "play.py is Windows only")
+    def test_both_screens_go_on_the_virtual_screen_beside_a_second_one(self):
+        import play
+
+        main, second, tall = (0, 0, 1920, 1080), (1920, 0, 1280, 800), (3200, 0, 768, 1024)
+        proc, session = mock.Mock(pid=7, _handle=0), mock.Mock()
+        proc.wait.return_value = 0
+        virtual = mock.Mock(size=self.vs.TALL)
+        virtual.name = "DISPLAY9"
+        with (
+            mock.patch.object(play, "missing_game", return_value=None),
+            mock.patch.object(play, "sync_saves"),
+            mock.patch.object(play, "after_game"),
+            mock.patch.object(play, "unsplit"),
+            mock.patch.object(play, "phone_on", return_value=True),
+            mock.patch.object(play, "split") as split,
+            mock.patch.object(play, "phone_stream", __name__="phone_stream") as stream,
+            mock.patch.object(play.virtual_screen, "start", return_value=virtual),
+            mock.patch.object(play.screens, "screens", return_value=[main, second, tall]),
+            mock.patch.object(play.screens, "device_name", side_effect=lambda r: "DISPLAY9" if r == tall else "other"),
+            mock.patch.object(play.screens, "tie_to_me"),
+            mock.patch.object(play.sic, "take_test_delay", return_value=0),
+            mock.patch.object(play.subprocess, "Popen", return_value=proc),
+            mock.patch.multiple(play, place=mock.Mock(), settle=mock.Mock(), take_focus=mock.Mock(), refocus=mock.Mock(), watch=mock.Mock()),
+        ):
+            play.run("azahar.exe", ["Miitopia.3ds"], session)
+        self.assertEqual(stream.call_args.args[1], tall)
+        self.assertEqual(split.call_args.args[1][0][2], {("Layout", "secondary_display_layout"): "5"})
+        virtual.close.assert_called_once()
+
+    # Windows 11's outline let the desktop show around the phone's picture
+    @unittest.skipUnless(sys.platform == "win32", "play.py is Windows only")
+    def test_the_phones_window_has_no_outline(self):
+        import play
+
+        stop = threading.Event()
+        stop.set()
+        with mock.patch.object(play.screens, "wait_window", return_value=5), mock.patch.object(play.screens, "dwmapi") as dwm:
+            play.place({1}, None, (0, 0, 1, 1), stop)
+        self.assertEqual([(c.args[1], c.args[2]._obj.value) for c in dwm.DwmSetWindowAttribute.call_args_list], [(33, 1), (34, 0xFFFFFFFE)])
+
+    # melonDS's menu bar covered the top of the phone's picture
+    @unittest.skipUnless(sys.platform == "win32", "play.py is Windows only")
+    def test_the_menu_bar_goes_above_the_phones_picture(self):
+        import play
+
+        for scale, wanted in ((1, (1920, -25, 768, 1049)), (1.5, (1920, -38, 768, 1062))):
+            at, stop = [(1920, 0, 768, 1024)], threading.Event()
+            with (
+                mock.patch.object(play.screens, "wait_window", return_value=5),
+                mock.patch.object(play.screens, "plain"),
+                mock.patch.object(play.screens, "scale", return_value=scale),
+                mock.patch.object(play.screens, "window_rect", side_effect=lambda h: at[-1]),
+                mock.patch.object(play.screens, "cover", side_effect=lambda h, r: at.append(r)),
+                mock.patch.object(play.time, "sleep"),
+            ):
+                play.place({1}, None, (1920, 0, 768, 1024), stop, 25)
+            self.assertEqual(at[1:], [wanted])
+
+    # A new screen goes right of every other one, so it never lands on a second real screen
+    @unittest.skipUnless(sys.platform == "win32", "screens.py is Windows only")
+    def test_the_virtual_screen_goes_right_of_every_other_screen(self):
+        import screens
+
+        rects = {"A": (0, 0, 1920, 1080), "B": (1920, 100, 1280, 800), "V": None}
+
+        def attach(name, rect):
+            rects[name] = rect
+            return 0
+
+        def outputs():
+            return [("A", "gpu", 0x5), ("B", "gpu", 0x1), ("V", self.vs.DEVICE, 0x1 if rects["V"] else 0)]
+
+        with (
+            mock.patch.object(screens, "outputs", outputs),
+            mock.patch.object(screens, "output_rect", rects.get),
+            mock.patch.object(screens, "attach", attach),
+            mock.patch.object(screens.time, "sleep"),
+        ):
+            self.assertEqual(screens.place_beside(self.vs.DEVICE, self.vs.TALL, time.monotonic() + 5), "V")
+        self.assertEqual(rects["V"], (3200, 100, 768, 1024))
+
+    # Windows gets every screen it already had unchanged, and the new one at its place
+    @unittest.skipUnless(sys.platform == "win32", "screens.py is Windows only")
+    def test_attaching_the_virtual_screen_keeps_the_others(self):
+        import screens
+
+        self.assertEqual((ctypes.sizeof(screens.PATH_INFO), ctypes.sizeof(screens.MODE_INFO)), (72, 64))
+
+        def path(source, available=1):
+            p = screens.PATH_INFO(flags=1)
+            p.source.id, p.target.targetAvailable = source, available
+            return p
+
+        kept = screens.MODE_INFO(infoType=1, id=1)
+        kept.sourceMode = screens.SOURCE_MODE(1920, 1080, 4, 0, 0)
+        found = {screens.QDC_ALL_PATHS: ([path(1), path(9, 0), path(9)], []), screens.QDC_ONLY_ACTIVE_PATHS: ([path(1)], [kept])}
+        with (
+            mock.patch.object(screens, "display_config", side_effect=lambda flags: tuple(map(list, found[flags]))),
+            mock.patch.object(screens, "path_name", side_effect=lambda p: {1: "A", 9: "V"}[p.source.id]),
+            mock.patch.object(screens, "user32") as user32,
+        ):
+            user32.SetDisplayConfig.return_value = 0
+            self.assertEqual(screens.attach("V", (1920, 0, 768, 1024)), 0)
+            count, paths, total, modes, flags = user32.SetDisplayConfig.call_args.args
+            self.assertEqual(screens.attach("gone", (0, 0, 1, 1)), screens.ERROR_NOT_FOUND)
+        self.assertEqual((count, total, flags), (2, 2, 0xA0))
+        self.assertEqual([p.source.id for p in paths], [1, 9])
+        self.assertEqual([(m.sourceMode.x, m.sourceMode.width, m.sourceMode.height) for m in modes], [(0, 1920, 1080), (1920, 768, 1024)])
+        self.assertEqual((paths[1].source.modeInfoIdx, paths[1].target.modeInfoIdx), (1, 0xFFFFFFFF))
 
 
 class PausedUpdates(unittest.TestCase):
@@ -8465,6 +8725,31 @@ class SeparablePrograms(unittest.TestCase):
         data.mkdir()
         self.core._seed_copy(shared, data, self.core.MELONDS_DATA)
         self.assertEqual(sorted(p.name for p in data.iterdir()), ["melonDS.toml", "rtc.bin"])
+
+    # Options the owner turned on in their Azahar, such as its console window, once showed up in the suite's
+    def test_azahar_brings_the_owners_saves_but_not_their_settings(self):
+        import emulator_settings as es
+
+        shared, data = self.tmp / "owner-azahar", self.tmp / "seeded-azahar"
+        for name in ("config/qt-config.ini", "config/custom/0004.ini", "sdmc/save", "nand/data", "sysdata/keys.txt", "cheats/0004.txt"):
+            touch(shared / name)
+        data.mkdir()
+        with mock.patch.object(es, "azahar_ini", return_value=shared / "config/qt-config.ini"):
+            self.core._seed_azahar(data)
+        self.assertEqual(sorted(p.name for p in data.iterdir()), ["cheats", "nand", "sdmc", "sysdata"])
+        # The renderer options come from the suite, the same ones on both systems
+        wanted, linux = es.azahar_files()[0][2], (HERE.parents[1] / "linux/emulators/qt-config.ini").read_text(encoding="utf-8")
+        for section, key in (("Renderer", "graphics_api"), ("Renderer", "async_shader_compilation"), ("Layout", "layout_option")):
+            self.assertEqual(wanted[section, key], es.read_value(linux, section, key, "qt"))
+        wanted, linux = (
+            es.melonds_files(self.tmp / "melonDS.exe")[0][2],
+            (HERE.parents[1] / "linux/emulators/melonDS.toml").read_text(encoding="utf-8"),
+        )
+        for key in ("ScreenSizing", "ScreenLayout"):
+            self.assertEqual(wanted["Instance0.Window0", key], es.read_value(linux, "Instance0.Window0", key, "toml"))
+        wanted = es.azahar_files()[0][2]
+        # Windows stays at Azahar's own resolution
+        self.assertNotIn(("Renderer", "resolution_factor"), wanted)
 
     def test_removing_a_program_never_deletes_through_its_data_link(self):
         self.enable(1)

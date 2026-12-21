@@ -91,14 +91,31 @@ HYBRID = {
     "melonds.exe": {("Instance0.Window0", "ScreenSizing"): "3", ("Instance0.Window0", "ScreenLayout"): "3"},
     "azahar.exe": {("Layout", "secondary_display_layout"): "2"},
 }
+# With both screens on the phone, the second window stacks the top screen over the bottom one
+STACKED = {
+    "melonds.exe": {("Instance0.Window1", "ScreenSizing"): "0"},
+    "azahar.exe": {("Layout", "secondary_display_layout"): "5"},
+}
 
 
-def hybrid(exe, files):
+def hybrid(exe, files, both=False):
     name = Path(exe).name.lower()
     if name not in HYBRID or files == "cemu":
         return files
     # Azahar's own layout setting stays as the owner has it
-    return [(path, style, {**({} if name == "azahar.exe" else wanted), **HYBRID[name]}) for path, style, wanted in files]
+    extra = {**HYBRID[name], **(STACKED[name] if both else {})}
+    return [(path, style, {**({} if name == "azahar.exe" else wanted), **extra}) for path, style, wanted in files]
+
+
+# The virtual screen a game needs: upright for both screens on the phone, whatever screens the PC has, wide for the bottom
+# screen on a PC with one screen, or None. A Wii U game always shows its GamePad screen alone
+def virtual_size(exe, args, alone):
+    import suite_core as core
+
+    game = next((Path(a).name for a in reversed(args) if not a.startswith("-")), "")
+    if Path(exe).name.lower() in STACKED and core.wants_both(game):
+        return virtual_screen.TALL
+    return virtual_screen.SIZE if alone else None
 
 
 def split(exe, files):
@@ -114,6 +131,16 @@ def split(exe, files):
             es.patch_file(path, style, wanted, record)
             if Path(exe).name.lower() == "azahar.exe" and phone_on():
                 es.patch_file(path, style, phone_media(path), record)
+    write_json(STATE, record)
+
+
+# With one screen the layout stays, and Azahar still gets the phone's cameras, microphone and motion
+def phone_only(exe, files):
+    if Path(exe).name.lower() != "azahar.exe" or not phone_on():
+        return
+    record = {}
+    for path, style, _ in files:
+        es.patch_file(path, style, phone_media(path), record)
     write_json(STATE, record)
 
 
@@ -140,12 +167,20 @@ def unsplit():
 
 
 # Keeps the bottom screen window covering the second screen while the emulator settles, since games resize it as they load
-def place(pids, match, rect, stop):
+# On the virtual screen, melonDS's menu bar goes above the top edge: it hides the bar only in its own full screen (BUG-79)
+MENU_BAR = {"melonds.exe": 25}
+
+
+def place(pids, match, rect, stop, bar=0):
     hwnd = screens.wait_window(pids, match, timeout=120)
     steady = 0
+    if hwnd:
+        screens.plain(hwnd)
     while hwnd and not stop.is_set() and steady < 20:
-        if screens.window_rect(hwnd) != rect:
-            screens.cover(hwnd, rect)
+        above = round(bar * screens.scale(hwnd)) if bar else 0
+        wanted = (rect[0], rect[1] - above, rect[2], rect[3] + above)
+        if screens.window_rect(hwnd) != wanted:
+            screens.cover(hwnd, wanted)
             steady = 0
         else:
             steady += 1
@@ -245,7 +280,7 @@ def phone_stream(exe, rect, stop, session):
     import phone_hotspot
 
     # Phones already paired learn the PC's own WiFi network from Sunshine, so joining it needs no new QR code
-    if phone_hotspot.wanted():
+    if phone_hotspot.wanted() and phone_hotspot.ready():
         lines += [f"hotspot_file = {phone_hotspot.SETTINGS}", f"hotspot_address = {phone_hotspot.ADDRESS}"]
     conf = core.SUNSHINE_CONFIG / "run.conf"
     conf.write_text((core.SUNSHINE_CONFIG / "sunshine.conf").read_text(encoding="utf-8") + "".join(f"{line}\n" for line in lines), encoding="utf-8")
@@ -411,8 +446,8 @@ def run(exe, args, session):
     unsplit()
     flags, files, match = emulators(exe)
     # Asked for before the save sync, so both take their time at once
-    alone = match is not None and len(screens.screens()) == 1 and phone_on()
-    virtual = virtual_screen.start(session.note) if alone else None
+    count = len(screens.screens()) if match is not None else 0
+    virtual = virtual_screen.start(session.note, lambda: virtual_size(exe, args, count == 1)) if count and phone_on() else None
     try:
         return play(exe, args, session, flags, files, match, virtual)
     finally:
@@ -430,14 +465,23 @@ def play(exe, args, session, flags, files, match, virtual):
         + (f"took {session.sync_seconds:.1f}s" if session.sync_seconds is not None else "is off")
         + (f", stopped at its {save_sync.GAME_DEADLINE}s limit so Steam still attaches, and the rest syncs after the game" if late else "")
     )
-    beside = bool(virtual and virtual.wait())
+    # The phone's screen is the virtual one even beside a second real one
+    beside = screens.named_rect(virtual.name) if virtual and virtual.wait() else None
     shown = screens.screens()
-    two = match is not None and len(shown) > 1
-    session.note(f"screens {shown}" + (f", bottom screen split onto the {'virtual' if beside else 'second'} one" if two else ""))
     if beside:
-        files = hybrid(exe, files)
+        shown = [shown[0], beside]
+    both = bool(beside and virtual.size == virtual_screen.TALL)
+    two = match is not None and len(shown) > 1
+    session.note(
+        f"screens {shown}"
+        + (f", {'both screens' if both else 'bottom screen'} split onto the {'virtual' if beside else 'second'} one" if two else "")
+    )
+    if beside:
+        files = hybrid(exe, files, both)
     if two:
         split(exe, files)
+    elif phone_rect(match, shown):
+        phone_only(exe, files)
     args = [f for f in flags if f not in args] + args
     delay = sic.take_test_delay()
     if delay:
@@ -450,7 +494,8 @@ def play(exe, args, session, flags, files, match, virtual):
         stop = threading.Event()
         phone = None
         if two:
-            threading.Thread(target=place, args=({proc.pid}, match, shown[1], stop), daemon=True).start()
+            bar = MENU_BAR.get(Path(exe).name.lower(), 0) if beside else 0
+            threading.Thread(target=place, args=({proc.pid}, match, shown[1], stop, bar), daemon=True).start()
         rect = phone_rect(match, shown)
         if rect:
             phone = threading.Thread(target=guarded, args=(phone_stream, session, exe, rect, stop, session), daemon=True)
@@ -466,8 +511,7 @@ def play(exe, args, session, flags, files, match, virtual):
         if phone:
             phone.join(15)
     finally:
-        if two:
-            unsplit()
+        unsplit()
         after_game(session, SAVE_SETS.get(Path(exe).name.lower()))
     return code
 

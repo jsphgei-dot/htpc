@@ -1,6 +1,9 @@
 # DS and 3DS games that touch alone can play, where less than 5 percent of the game needs a controller (the owner's
 # rule). A game with on screen controls for moving counts, and one where only buttons move the character doesn't.
 # Games built around augmented reality count too, since they are played with the phone's camera and motion.
+# Games that need the console tilted count as well, since the phone is then in the player's hands. A game where motion is
+# only an option, such as steering or aiming, doesn't.
+# Games with touch minigames that use both screens count too, even when buttons play the rest of the game.
 # They show both screens on the phone (held upright) unless a game has its own choice in Choose screens for each game.
 # One title per line. A title matches a ROM file name with its extension, (region) and [tags] left out, ignoring case,
 # spaces and punctuation, so "Kirby Mass Attack" matches "Kirby Mass Attack (USA).nds".
@@ -88,3 +91,9 @@ AR Games - Augmented Reality
 Spirit Camera - The Cursed Memoir
 Pokemon Dream Radar
 The Hidden
+
+# Motion controls
+Kirby - Triple Deluxe
+
+# Touch minigames that use both screens
+New Super Mario Bros.

@@ -10,6 +10,8 @@ import suite_core as core
 # The switch under Sunshine, which ds-bottom-screen reads too
 OFF = core.PHONE_SETTINGS / "no-virtual-screen"
 SIZE = (1024, 768)
+# Held upright, for both screens of a DS or 3DS game
+TALL = (768, 1024)
 REPO = "jsphgei-dot/virtual-display-htpc"
 ASSET = "virtual-display-htpc-x64.zip"
 # Where the elevated helper finds the download, and what it leaves in the registry once the driver is in
@@ -84,10 +86,11 @@ def turn(on):
         OFF.touch()
 
 
-# The screen one game holds. It starts on its own thread so the save sync before a game runs at the same time
+# The screen one game holds, on its own thread so the save sync before a game runs at the same time. choose gives the size
+# there, since it may read the game share, or None when the game needs no virtual screen
 class Screen:
-    def __init__(self, note, size=SIZE):
-        self.note, self.size = note, size
+    def __init__(self, note, choose=lambda: SIZE):
+        self.note, self.choose, self.size, self.name = note, choose, None, None
         self.pipe, self.shown, self.closed = None, False, False
         self.lock = threading.Lock()
         self.started = time.monotonic()
@@ -98,12 +101,15 @@ class Screen:
         try:
             import screens
 
+            self.size = self.choose()
+            if not self.size:
+                return
             pipe = open(PIPE, "r+b", buffering=0)  # noqa: SIM115 held for the whole game
             self.pipe = pipe
             pipe.write("SHOW {} {} 60".format(*self.size).encode("utf-16-le"))
             if pipe.read(64).decode("utf-16-le", "replace") != "SHOWN":
                 raise OSError("the driver couldn't make it")
-            screens.place_beside(DEVICE, self.size, self.started + WAIT)
+            self.name = screens.place_beside(DEVICE, self.size, self.started + WAIT)
             self.shown = True
         except Exception as e:  # noqa: BLE001 the game starts without it
             self.note(f"no virtual screen: {e}")
@@ -130,6 +136,6 @@ class Screen:
             pipe.close()
 
 
-# The virtual screen for a dual screen game on a PC with one screen, or None when it isn't wanted or installed
-def start(note):
-    return Screen(note) if core.WINDOWS and wanted() and ready() else None
+# The virtual screen for a dual screen game, or None when it isn't wanted or installed
+def start(note, choose=lambda: SIZE):
+    return Screen(note, choose) if core.WINDOWS and wanted() and ready() else None
