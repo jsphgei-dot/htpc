@@ -762,8 +762,8 @@ def remove_layouts(account, record):
                 configset.write_text(text.replace(configset_entry(folder), ""), encoding="utf-8")
 
 
-# Steam keeps library collections in its cloud storage file, which it reads at start and syncs up, so these are written with Steam closed
-# A version newer than Steam's own counters (the time, as Steam ROM Manager uses) makes Steam keep the local copy
+# Steam keeps library collections in its cloud storage file, which it reads at start, so these are written with Steam
+# closed. It uploads only the keys its modified list names, and rebuilds the file from the server when it can't read it
 def cloud_storage(account):
     folder = account / "config/cloudstorage"
     active = 1
@@ -779,6 +779,14 @@ def cloud_storage(account):
 
 def collection_key(name):
     return "htpc-" + base64.urlsafe_b64encode(name.encode()).decode().rstrip("=")
+
+
+def collection_name(key):
+    code = key.rsplit(".htpc-", 1)[-1] if ".htpc-" in key else ""
+    try:
+        return base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)).decode() if code else key
+    except ValueError:
+        return key
 
 
 # Puts each wanted game in its console's collection and takes the suite's games out of collections they no longer belong in
@@ -807,7 +815,7 @@ def place_collections(account, want, record):
             targets[key] = (live[key]["name"], set())
         elif key not in targets:
             del mine[key]
-    changed = False
+    written = []
     for key, (name, ids) in targets.items():
         coll = live.get(key, {"id": key.split(".", 1)[1], "name": name, "added": [], "removed": []})
         before = set(mine.get(key, []))
@@ -821,7 +829,7 @@ def place_collections(account, want, record):
             mine.pop(key, None)
         if key in live and added == coll.get("added") and removed == coll.get("removed"):
             continue
-        changed = True
+        written.append(key)
         coll.update(added=added, removed=removed)
         stamp = int(time.time())
         entry = [
@@ -843,16 +851,25 @@ def place_collections(account, want, record):
             where[key] = len(data)
             data.append(entry)
         print(f"  {name} collection now has {len(added)} games")
-    if not changed:
+    if not written:
         return True
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, path)
+    dirty = path.with_name(path.stem + ".modified.json")
+    try:
+        keys = json.loads(dirty.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        keys = []
+    keys = list(dict.fromkeys([*(keys if isinstance(keys, list) else []), *written]))
+    tmp = dirty.with_suffix(".tmp")
+    tmp.write_text(json.dumps(keys, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, dirty)
     return True
 
 
-# Names of the suite's collections on an account that Steam holds without games the suite put there and nobody took out
-# A collection deleted in Steam is left alone
+# Names of the suite's collections on an account that Steam holds without games the suite put there and nobody took out,
+# or no longer holds at all, as after Steam rebuilt the file from the server. A collection deleted in Steam is left alone
 def emptied_collections(account, record):
     path = cloud_storage(account)
     mine = record.get("collections", {}).get(account.name, {})
@@ -860,11 +877,17 @@ def emptied_collections(account, record):
         return []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        live = {item[0]: item[1] for item in data if item[0] in mine and not item[1].get("is_deleted") and item[1].get("value")}
+        held = {item[0]: item[1] for item in data if item[0] in mine}
         out = []
-        for key, entry in live.items():
+        for key, ids in mine.items():
+            entry = held.get(key)
+            if entry is None:
+                out.append(collection_name(key))
+                continue
+            if entry.get("is_deleted") or not entry.get("value"):
+                continue
             coll = json.loads(entry["value"])
-            if set(mine[key]) - set(coll.get("added") or []) - set(coll.get("removed") or []):
+            if set(ids) - set(coll.get("added") or []) - set(coll.get("removed") or []):
                 out.append(coll.get("name") or key)
         return sorted(out)
     except (OSError, ValueError, TypeError, KeyError, IndexError):

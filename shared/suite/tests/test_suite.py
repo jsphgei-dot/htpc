@@ -1966,6 +1966,15 @@ class SteamGames(unittest.TestCase):
         store.write_text(json.dumps(entries))
         self.assertEqual(steam_games.emptied_collections(account, record), [])
 
+        # Steam rebuilds the file from the server, which never had them, so they count as lost and Steam uploads the refill
+        store.write_text(json.dumps([e for e in json.loads(store.read_text()) if e[0] != n3ds]))
+        self.assertEqual(steam_games.emptied_collections(account, record), ["Nintendo 3DS"])
+        dirty = store.with_name("cloud-storage-namespace-1.modified.json")
+        dirty.write_text('["user-collections.favorite"]')
+        steam_games.place_collections(account, want, record)
+        self.assertEqual(json.loads(dirty.read_text())[:2], ["user-collections.favorite", n3ds])
+        self.assertEqual(steam_games.emptied_collections(account, record), [])
+
     def test_sync_fills_emptied_collections_only_with_steam_closed(self):
         with (
             mock.patch.object(steam_games, "add_new_games", return_value=[]),

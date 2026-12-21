@@ -97,6 +97,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 
+* **Steam collections now reach Steam Cloud.** Steam uploads only the changes it has marked, and the suite now marks its collections, so a PC that rebuilds them from the cloud no longer loses them. A collection Steam lost entirely now counts as lost too, so the suite puts it back.
 * A game closed with Steam's **Exit game** now syncs its saves as soon as the emulator closes, instead of waiting for the next background sync.
 * The phone bottom screen showed only black on PCs with AMD graphics: the suite's Sunshine couldn't find the PC's video drivers and fell back to an encoder whose stream phones couldn't show. It now uses the PC's drivers.
 * Power saving now works in the PC's first minute after it starts. Before, the suite waited a minute before it knew how to switch.
