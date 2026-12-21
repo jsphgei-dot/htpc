@@ -1346,6 +1346,10 @@ class Window(QWidget):
             )
         )
         self.channel.activated.connect(self.change_channel)
+        self.released = {}
+        self.channels_checked = Probe()
+        self.channels_checked.finished.connect(self.show_released)
+        threading.Thread(target=self.check_channels, daemon=True).start()
         self.pause = QCheckBox("Pause update checks")
         self.pause.setObjectName("pause-updates")
         self.pause.setChecked(core.updates_paused())
@@ -1858,8 +1862,27 @@ class Window(QWidget):
         heal = "systemctl start --no-ask-password htpc-share-heal.service || code=$?; " if os.path.exists(core.HELPER) else ""
         proc.start("bash", ["-c", f'code=0; systemctl --user try-restart "$@" || code=$?; {heal}exit $code', "restart", *SERVICES])
 
+    def check_channels(self):
+        self.channels_checked.finished.emit({name: core.channel_released(name) for name in core.CHANNELS})
+
+    # A channel with no release stays in the list dimmed, so selecting it can say why it can't be used
+    def show_released(self, released):
+        self.released = released
+        dim = self.palette().color(self.palette().ColorGroup.Disabled, self.palette().ColorRole.Text)
+        for index, name in enumerate(core.CHANNELS):
+            if released[name] is False:
+                self.channel.setItemData(index, dim, Qt.ItemDataRole.ForegroundRole)
+                self.channel.setItemData(index, "No release available", Qt.ItemDataRole.ToolTipRole)
+
     def change_channel(self, index):
-        core.set_update_channel(list(core.CHANNELS)[index])
+        name = list(core.CHANNELS)[index]
+        if self.released.get(name) is False:
+            self.channel.setCurrentIndex(list(core.CHANNELS).index(core.update_channel()))
+            QMessageBox.warning(
+                self, APP_NAME, f"No {name.capitalize()} release is available yet, so this PC stays on {core.update_channel().capitalize()}."
+            )
+            return
+        core.set_update_channel(name)
         self.check_updates()
 
     def timed_check(self):

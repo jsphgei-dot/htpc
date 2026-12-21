@@ -19,6 +19,7 @@ import sys
 import tarfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -4732,11 +4733,15 @@ SOURCE = SHARE / "source.json"
 GIT_QUIET = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 
 
-def source():
+def read_source():
     try:
-        src = json.loads(SOURCE.read_text(encoding="utf-8-sig"))
+        return json.loads(SOURCE.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
-        src = {}
+        return {}
+
+
+def source():
+    src = read_source()
     if not src.get("repo") or not src.get("commit"):
         raise SuiteError("the installer didn't record a git checkout, so run it again from a git clone of the htpc repo")
     return src
@@ -4784,11 +4789,12 @@ CHANNEL_FILE = SHARE / "update-channel"
 UPDATES_PAUSED = SHARE / "updates-paused"
 
 
+# With no choice saved a build follows the channel it was built for, since a Nightly install can't update from Stable
 def update_channel():
     try:
         name = CHANNEL_FILE.read_text(encoding="utf-8").strip()
     except OSError:
-        return "stable"
+        name = read_source().get("build", {}).get("channel", "stable")
     return name if name in CHANNELS else "stable"
 
 
@@ -4824,8 +4830,19 @@ BUILD_PATHS = {"stable": "latest/download", "nightly": "download/nightly-build"}
 SUITE_ARCHIVE = "htpc-suite.tar.gz"
 
 
-def build_url(name):
-    return f"{SUITE_BUILDS}/{BUILD_PATHS[update_channel()]}/{name}"
+def build_url(name, channel=None):
+    return f"{SUITE_BUILDS}/{BUILD_PATHS[channel or update_channel()]}/{name}"
+
+
+# False when the channel has no build published yet, and None when that couldn't be checked
+def channel_released(channel):
+    try:
+        fetch_json(build_url("BUILD.json", channel), timeout=10)
+        return True
+    except urllib.error.HTTPError as e:
+        return False if e.code == 404 else None
+    except (OSError, ValueError):
+        return None
 
 
 # The suite's own copy follows builds, and so does an older git copy there, which the next update turns into a build
@@ -4837,6 +4854,10 @@ def from_builds(src):
 def build_behind(src):
     try:
         info = fetch_json(build_url("BUILD.json"))
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise SuiteError(f"couldn't check for a suite update ({e}), so check the network and try again")
+        raise SuiteError(f"no {update_channel().capitalize()} release is available yet, so choose another update channel in Settings")
     except (OSError, ValueError) as e:
         raise SuiteError(f"couldn't check for a suite update ({e}), so check the network and try again")
     if info.get("commit") in (src["commit"], read_json(UPDATE_SKIP).get(src["repo"])):

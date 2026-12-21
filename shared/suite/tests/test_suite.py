@@ -5945,6 +5945,27 @@ class Updates(unittest.TestCase):
             with self.assertRaises(core.SuiteError):
                 core.set_update_channel("beta")
 
+    def test_a_build_follows_its_own_channel_until_one_is_chosen(self):
+        core = self.core
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = tmp / "source.json"
+        source.write_text("\ufeff" + json.dumps({"repo": "x", "commit": "c", "build": {"channel": "nightly"}}), encoding="utf-8")
+        with mock.patch.object(core, "CHANNEL_FILE", tmp / "update-channel"), mock.patch.object(core, "SOURCE", source):
+            self.assertEqual(core.update_channel(), "nightly")
+            core.set_update_channel("stable")
+            self.assertEqual(core.update_channel(), "stable")
+
+    def test_a_channel_with_no_build_is_not_released(self):
+        core = self.core
+        missing = core.urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+        down = core.urllib.error.HTTPError("u", 503, "Unavailable", {}, None)
+        with mock.patch.object(core, "fetch_json", side_effect=missing):
+            self.assertIs(core.channel_released("stable"), False)
+        with mock.patch.object(core, "fetch_json", side_effect=down):
+            self.assertIsNone(core.channel_released("stable"))
+        with mock.patch.object(core, "fetch_json", return_value={"commit": "c"}):
+            self.assertIs(core.channel_released("nightly"), True)
+
     def test_stable_ignores_nightly_until_a_release_includes_it(self):
         tmp, sh = self.channel_repos()
         sh(tmp / "dev", "commit", "--quiet", "--allow-empty", "-m", "nightly only")

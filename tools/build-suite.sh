@@ -19,8 +19,8 @@ trap 'rm -rf "$work"' EXIT
 git -C "$repo" ls-files -z linux shared windows | grep -zv -e '/tests/' -e '\.map$' | tar -C "$repo" --null -T - -cf - | tar -C "$work" -xf -
 version=$(git -C "$repo" describe --tags --match 'v[0-9]*' --always)
 echo "$version" > "$work/VERSION"
-python3 -c 'import json, sys; print(json.dumps({"commit": sys.argv[1], "count": int(sys.argv[2]), "version": sys.argv[3]}))' \
-    "$(git -C "$repo" rev-parse HEAD)" "$(git -C "$repo" rev-list --count HEAD)" "$version" > "$work/BUILD.json"
+python3 -c 'import json, sys; print(json.dumps({"commit": sys.argv[1], "count": int(sys.argv[2]), "version": sys.argv[3], "channel": sys.argv[4]}))' \
+    "$(git -C "$repo" rev-parse HEAD)" "$(git -C "$repo" rev-list --count HEAD)" "$version" "${HTPC_CHANNEL:-stable}" > "$work/BUILD.json"
 mkdir -p "$out"
 tar -C "$work" -czf "$out/htpc-suite.tar.gz" .
 cp "$work/BUILD.json" "$out/BUILD.json"
