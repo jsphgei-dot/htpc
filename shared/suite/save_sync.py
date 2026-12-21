@@ -216,7 +216,7 @@ def scan(root, include, exclude, timed=False, stats=None):
         if timed:
             check_deadline()
         folders, level = level, []
-        for entries in each(listing, folders):
+        for entries in each(lambda f: listing(f, stats is not None), folders):
             for entry in entries:
                 if entry.is_symlink():
                     continue
@@ -235,11 +235,16 @@ def scan(root, include, exclude, timed=False, stats=None):
     return found
 
 
-# A folder that can't be read counts as empty, as os.walk takes it
-def listing(folder):
+# A folder that can't be read counts as empty, as os.walk takes it. Each entry's type, and with stat its size and
+# time, are read here on the listing's own thread, since one at a time took 43 s for 245 saves on a far share (BUG-148)
+def listing(folder, stat=False):
     try:
-        with os.scandir(folder) as entries:
-            return list(entries)
+        with os.scandir(folder) as found:
+            entries = list(found)
+        for entry in entries:
+            if not entry.is_symlink() and not entry.is_dir() and stat:
+                entry.stat()
+        return entries
     except OSError:
         return []
 
@@ -517,7 +522,9 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label, sha
     remote, rstats = shared or shared_saves(acct, name)
     base, conflicts = state["base"], state["conflicts"]
     lcache, rcache = state["stat"]["local"], state["stat"]["remote"]
-    names = sorted(set(local) | set(remote))
+    # The newest saves first, so a save another PC just made is checked before a sync that runs out of time stops
+    newest = {rel: max(st.st_mtime for st in (lstats.get(rel), rstats.get(rel)) if st) for rel in set(lstats) | set(rstats)}
+    names = sorted(set(local) | set(remote), key=lambda rel: (-newest.get(rel, 0), rel))
     shown = time.monotonic()
     for n, rel in enumerate(names, 1):
         check_deadline()

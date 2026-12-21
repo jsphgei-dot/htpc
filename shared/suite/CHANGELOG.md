@@ -14,6 +14,10 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 * **Decky Loader is removed.** An update now uninstalls Decky Loader with its plugins and settings, and turns off the Steam remote debugging it needed. HTPC Settings, opened from Steam, does what the suite's panel did.
 
+### Fixed
+
+* **A game's save comes down before it starts.** The check before a game now reads the shared folder about 7 times faster and checks the newest saves first, so a save made on another PC moments ago reaches this one in time. Before, a far shared folder could use up the check's time before it got to the game's save.
+
 ## Version 0.7.0
 
 Released 2026-12-21, from commit 6574512.

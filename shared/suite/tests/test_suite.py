@@ -6137,6 +6137,9 @@ class SaveSync(unittest.TestCase):
     def test_each_result_is_logged_while_the_sync_runs_and_a_summary_at_the_end(self):
         self.save("a", "Kart.sav", "one")
         self.save("a", "Zelda.sav", "two")
+        # Saves of the same age go in name order
+        for name in ("Kart.sav", "Zelda.sav"):
+            os.utime(self.tmp / "a/saves" / name, (1e9, 1e9))
         seen = []
         real_copy = self.ss.copy
 
@@ -6206,6 +6209,30 @@ class SaveSync(unittest.TestCase):
         self.assertEqual(found["a/b/c/deep.sav"], root / "a/b/c/deep.sav")
         self.assertEqual({rel: st.st_size for rel, st in stats.items()}, {rel: len(rel) for rel in found})
         self.assertEqual(sorted(self.ss.scan(self.tmp / "missing", ["**"], [])), [])
+
+    def test_a_listing_reads_each_saves_size_and_time_on_its_own_thread(self):
+        root = self.tmp / "listed"
+        touch(root / "Kart.sav", "lap 1")
+        (root / "folder").mkdir()
+        entries = {e.name: e for e in self.ss.listing(root, stat=True)}
+        # Gone from disk, so only a size and time read during the listing can still be there
+        (root / "Kart.sav").unlink()
+        self.assertEqual(entries["Kart.sav"].stat().st_size, 5)
+        self.assertTrue(entries["folder"].is_dir())
+        touch(root / "Kart.sav", "lap 1")
+        unread = {e.name: e for e in self.ss.listing(root)}
+        (root / "Kart.sav").unlink()
+        with self.assertRaises(FileNotFoundError):
+            unread["Kart.sav"].stat()
+
+    def test_the_newest_saves_are_checked_first(self):
+        self.save("laptop", "Kart.sav", "old")
+        self.save("laptop", "Zelda.sav", "new")
+        self.save("laptop", "Mario.sav", "middle")
+        for name, age in (("Kart.sav", 3000), ("Mario.sav", 2000), ("Zelda.sav", 1000)):
+            when = time.time() - age
+            os.utime(self.tmp / "laptop/saves" / name, (when, when))
+        self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["melonds/Zelda.sav", "melonds/Mario.sav", "melonds/Kart.sav"])
 
     def test_a_slow_walk_of_the_share_stops_at_the_deadline(self):
         self.save("laptop", "Kart.sav", "lap 1")
