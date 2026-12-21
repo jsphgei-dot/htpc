@@ -7510,6 +7510,31 @@ class SettingsTv(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.app = settings_tv.QApplication.instance() or settings_tv.QApplication([])
 
+    # Each line between rows flashed up as its own small window while the pages were built
+    def test_building_a_page_shows_no_window_of_its_own(self):
+        from PySide6.QtCore import QEvent, QObject
+        from PySide6.QtWidgets import QPushButton, QStackedWidget, QVBoxLayout, QWidget
+
+        shown = []
+
+        class Spy(QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow():
+                    shown.append(obj.objectName())
+                return False
+
+        spy = Spy()
+        self.app.installEventFilter(spy)
+        self.addCleanup(self.app.removeEventFilter, spy)
+        shell = QWidget()
+        self.addCleanup(shell.deleteLater)
+        shell.rules, shell.tabs, shell.pages, shell.side = {}, [], QStackedWidget(shell), QVBoxLayout(shell)
+        shell.snap_ring = shell.enter_page = lambda *a: None
+        rows = [QPushButton("One"), QPushButton("Two")]
+        self.tv.Shell.add_page(shell, "Page", rows)
+        self.assertEqual(shown, [])
+        self.assertTrue(all(not rule.isWindow() for rule in shell.rules.values()))
+
     class Pads:
         def __init__(self):
             self.buttons, self.hits = {}, []

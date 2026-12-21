@@ -573,7 +573,8 @@ class Shell(QWidget):
             if isinstance(widget, QWidget) and not isinstance(widget, QLabel):
                 widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
             rows.addWidget(widget)
-            rule = QFrame()
+            # Made inside the page, since a line with no parent showed as its own window for a moment on Windows
+            rule = QFrame(page)
             rule.setObjectName("rule")
             rule.setFixedHeight(1)
             rule.setVisible(not widget.isHidden())
