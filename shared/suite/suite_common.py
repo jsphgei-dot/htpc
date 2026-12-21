@@ -5,7 +5,9 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -60,9 +62,15 @@ def durable_replace(tmp, path):
         except OSError as e:
             if e.errno not in (errno.EINVAL, errno.ENOTSUP):
                 raise
-    os.replace(tmp, path)
     if os.name == "nt":
-        return
+        # Windows refuses the replace while another program has the file open for a moment, as the suite does reading it
+        for _ in range(20):
+            try:
+                return os.replace(tmp, path)
+            except PermissionError:
+                time.sleep(0.025)
+        return os.replace(tmp, path)
+    os.replace(tmp, path)
     folder = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
     try:
         os.fsync(folder)
@@ -71,6 +79,16 @@ def durable_replace(tmp, path):
             raise
     finally:
         os.close(folder)
+
+
+# Runs work on each item, up to `most` at once, and gives the results in order. Each request to a network share or
+# web service waits a round trip, so they overlap instead of queueing
+def each(work, items, most=16):
+    items = list(items)
+    if len(items) < 2 or most < 2:
+        return [work(i) for i in items]
+    with ThreadPoolExecutor(min(most, len(items))) as pool:
+        return list(pool.map(work, items))
 
 
 def write_json(path, data):

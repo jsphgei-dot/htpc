@@ -452,14 +452,16 @@ COMPONENTS = [
         "Nintendo DS",
         "Programs",
         flatpak("net.kuribo64.melonDS", *XWAYLAND),
-        # The official build is portable, and a portable folder next to the exe holds all of its data
+        # The patched build (melonds-htpc), which takes the phone's microphone. It's portable, and a portable folder next
+        # to the exe holds all of its data
         own_copy(
             "melonds",
-            "melonDS-emu/melonDS",
-            r"melonDS-[\w.]+-windows-x86_64\.zip",
+            "jsphgei-dot/melonds-htpc",
+            "melonds-htpc-windows-x64.zip",
             ("", "portable"),
             exe="melonDS.exe",
             legacy_winget="melonDS.melonDS",
+            source="pinned",
         ),
     ),
     Component(
@@ -501,8 +503,17 @@ COMPONENTS = [
         "Wii U",
         "Programs",
         flatpak("info.cemu.Cemu", "--filesystem=xdg-config/Cemu", "--filesystem=xdg-data/Cemu", "--filesystem=xdg-cache/Cemu", *XWAYLAND),
-        # A portable folder next to the exe holds all of its data
-        own_copy("cemu", "cemu-project/Cemu", r"cemu-[\w.]+-windows-x64\.zip", ("", "portable"), exe="Cemu.exe", legacy_winget="Cemu.Cemu"),
+        # The patched build (cemu-htpc), which takes the phone's microphone for the GamePad. A portable folder next to the
+        # exe holds all of its data
+        own_copy(
+            "cemu",
+            "jsphgei-dot/cemu-htpc",
+            "cemu-htpc-windows-x64.zip",
+            ("", "portable"),
+            exe="Cemu.exe",
+            legacy_winget="Cemu.Cemu",
+            source="pinned",
+        ),
     ),
     Component(
         "vigembus",
@@ -549,20 +560,16 @@ COMPONENTS = [
         "you play, so it then runs from disk and a dropped network doesn't stop it. Recent games stay copied up to the cache limit.",
         "Games",
         Spec("rom-stream", "htpc-stream.service"),
-        note="Linux only. Games link through ~/Emulation/roms-stream, and a game is copied only when you actually play it, "
-        "never when an emulator lists your games. Close any running games before you turn it off.",
+        Spec("rom-stream-windows", "HTPC game streaming"),
+        note=(
+            "Installs WinFsp, a free file system driver, which asks for administrator permission. "
+            "Games you kept with Keep games on this PC move into the cache. "
+            if WINDOWS
+            else ""
+        )
+        + "Games link through ~/Emulation/roms-stream, and a game is copied only when you actually play it, "
+        "never when an emulator lists your games. Close any running games before you turn it on or off.",
         tools=(("fusermount3", "fuse3"),),
-    ),
-    Component(
-        "rom-keep",
-        "Keep games on this PC",
-        "Copies the games you play or select from the shared folder to this PC, so they play without the network. "
-        "The least recently played copies make room when the limit is reached.",
-        "Games",
-        None,
-        Spec("rom-keep"),
-        note="Windows only. A game is copied when you start it or select it, which needs the network for a while, and is "
-        "copied again if it changes on the shared folder. Copies go in ~/Emulation/roms-kept.",
     ),
     Component(
         "save-sync",
@@ -2933,37 +2940,112 @@ class RomStream(UserUnit):
         UserUnit.disable(c)
 
 
-# Windows has no FUSE for the streaming cache, so picked games are copied to this PC and their ROM links point at the copies
-# Switching off moves the links back to the share before the copies go, so a game never points at nothing
-class RomKeep(Kind):
+WINFSP_KEY = r"SOFTWARE\WOW6432Node\WinFsp"
+# Notes that the suite installed WinFsp, so turning the cache off removes it, and leaves one that was there before
+WINFSP_OURS = SHARE / "winfsp-installed-by-suite"
+
+
+def winfsp_pin():
+    for line in _read_text(RELEASE_PINS).splitlines():
+        words = line.split()
+        if len(words) == 4 and words[0] == "winfsp":
+            return words[1], words[2], words[3].lower()
+    return "", "", ""
+
+
+def winfsp_installed():
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, WINFSP_KEY) as k:
+            folder = winreg.QueryValueEx(k, "InstallDir")[0]
+    except OSError:
+        return False
+    return (Path(folder) / "bin" / "winfsp-x64.dll").exists()
+
+
+# The elevated helper checks the MSI's checksum and signature again before it installs it
+def install_winfsp():
+    version, name, digest = winfsp_pin()
+    if not version:
+        raise SuiteError("this suite version names no WinFsp release, so reinstall the suite")
+    msi = SHARE / "downloads" / "winfsp.msi"
+    try:
+        download(f"https://github.com/winfsp/winfsp/releases/download/v{version}/{name}", msi)
+        if _digest(msi) != digest:
+            raise SuiteError("the WinFsp download didn't match its checksum, so try again")
+        elevate(["enable", "winfsp"])
+    except OSError as e:
+        raise SuiteError(f"couldn't download WinFsp ({e}), so check your network and try again")
+    finally:
+        msi.unlink(missing_ok=True)
+    if not winfsp_installed():
+        raise SuiteError("WinFsp didn't install, so try again")
+    WINFSP_OURS.touch()
+
+
+# The cache server starts at each sign in from the Run key, and now, by Windows, so nothing the suite ends takes it along.
+# It mounts the share's mirror through WinFsp at ~/Emulation/roms-stream
+class RomStreamWindows(Kind):
+    @staticmethod
+    def command():
+        pythonw = Path(sys.executable).with_name("pythonw.exe")
+        return f'"{pythonw if pythonw.exists() else sys.executable}" "{SHARE / "rom_stream.py"}"'
+
     @staticmethod
     def state(c):
-        import rom_keep
+        import rom_links
 
-        return rom_keep.ON.exists()
+        return bool(RunKey.read(c.spec.target)) and rom_links.STREAM_ON.exists()
 
-    @staticmethod
-    def enable(c, params):
+    @classmethod
+    def enable(cls, c, params):
+        import winreg
+
         import rom_keep
+        import rom_links
+        import rom_stream
 
         if not is_enabled(BY_KEY["rom-share"]):
-            raise SuiteError("turn on the shared ROM folder first, since the games are copied from it")
-        rom_keep.ON.parent.mkdir(parents=True, exist_ok=True)
-        rom_keep.ON.touch()
-        rom_keep.write_status()
+            raise SuiteError("turn on the shared ROM folder first, since games stream from it")
+        if not winfsp_installed():
+            install_winfsp()
+        rom_stream.stop()
+        if rom_keep.ON.exists() or rom_keep.KEPT.exists():
+            rom_stream.CACHE.mkdir(parents=True, exist_ok=True)
+            rom_keep.move_into(rom_stream.CACHE)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, c.spec.target, 0, winreg.REG_SZ, cls.command())
+        subprocess.Popen(cls.command(), cwd=SHARE, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
+        for _ in range(60):
+            if rom_stream.mounted():
+                break
+            time.sleep(0.25)
+        else:
+            cls.disable(c)
+            raise SuiteError(f"the cache didn't start, so check {rom_stream.LOG} for details")
+        rom_links.STREAM_ON.parent.mkdir(parents=True, exist_ok=True)
+        rom_links.STREAM_ON.touch()
+        RomStream.relink()
 
     @staticmethod
     def disable(c):
-        import rom_keep
-        import rom_links
+        import winreg
 
-        rom_keep.ON.unlink(missing_ok=True)
-        conf = rom_links.load(rom_links.DEFAULT_CONFIG)
-        if not rom_links.share_ready(conf["share"]):
-            print("The shared folder isn't reachable, so the kept games stay linked here until the next ROM link run moves them back")
-            return
-        if rom_links.apply(conf):
-            rom_keep.drop()
+        import rom_links
+        import rom_stream
+
+        rom_links.STREAM_ON.unlink(missing_ok=True)
+        RomStream.relink()
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.DeleteValue(k, c.spec.target)
+        except OSError:
+            pass
+        rom_stream.stop()
+        if WINFSP_OURS.exists():
+            elevate(["disable", "winfsp"])
+            WINFSP_OURS.unlink(missing_ok=True)
 
 
 STEAM_FLATPAK = "com.valvesoftware.Steam"
@@ -3457,7 +3539,9 @@ def release_pin(name):
 # The key that signs the patched builds, read from the root helper, which keeps the only copy. Azahar and Sunshine each
 # sign under their own namespace, so a signature for one can't pass for the other. Windows has no root helper, so its
 # copy is here, and a unit test keeps it the same as the helper's
-WINDOWS_BUILD_SIGNER = "azahar-htpc,sunshine-htpc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILjHSNtZ8rGTQ+I+mkuDENRZZ52f9ruVXK7/UpTIEo0F"
+WINDOWS_BUILD_SIGNER = (
+    "azahar-htpc,cemu-htpc,melonds-htpc,sunshine-htpc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILjHSNtZ8rGTQ+I+mkuDENRZZ52f9ruVXK7/UpTIEo0F"
+)
 
 
 def build_signer():
@@ -4348,7 +4432,7 @@ KINDS = {
     "save-sync": SaveSync,
     "power-saving": PowerSaving,
     "rom-stream": RomStream,
-    "rom-keep": RomKeep,
+    "rom-stream-windows": RomStreamWindows,
     "steam": Steam,
     "emudeck": EmuDeck,
     "developer-mode": DeveloperMode,

@@ -106,14 +106,14 @@ Wii U updates and DLC (`[Update]`, `[DLC]` folders) are installed from inside Ce
 
 New games get Steam shortcuts on their own when **Steam game shortcuts** is on, see [Steam game shortcuts](steam-games.md#new-games).
 
-## Game streaming cache (Linux)
+## Game streaming cache
 
 **Game streaming cache** in HTPC Suite (Games) makes a game start straight from the share as before, then copies the whole game to `~/.cache/htpc-stream` in the background while it plays. Once the copy is complete the game reads only from disk, so a lost network can't stop it.
 
 * Finished copies are kept, so a game played again starts from disk. All copies together stay under the **Cache limit** beside the checkbox (5 GB by default). When a new game needs the room, the least recently played copies are deleted first. A game bigger than the whole limit plays from the network.
 * Kept copies survive a restart and play with the share gone, since a finished game is found, listed and read from its copy alone. One whose game changed on the share since it was copied, or whose files are short, is deleted when the service starts.
 * **Choose games to keep** beside the checkbox lists every streamed game with a Steam shortcut, most played on this PC first, with its size and whether it is kept. Checked games download in the background and are never deleted to make room. They count toward the cache limit, and recently played games share the rest, so the window won't save a choice bigger than the limit. A game you are playing or one that is already kept is not downloaded again, and a checked game keeps copying after you quit it.
-* On Windows, which has no FUSE, **Keep games on this PC** copies a game whole the first time you start it (it plays from the share until the copy is done) and the picked games when you save the picker. The same limit and order apply. See [Windows](windows.md).
+* On Windows it works the same way through [WinFsp](https://winfsp.dev), a free file system driver (GPLv3 with an exception for free software like the suite). Turning the cache on downloads the WinFsp version `release-pins` names, checks its SHA-256 and signature, and installs it after one administrator prompt. Turning the cache off removes WinFsp only if the suite installed it. The copies go in `%LOCALAPPDATA%\htpc-stream`. See [Windows](windows.md).
 * **Clear cache** beside the checkbox (or in the HTPC Suite panel in Big Picture, which also lists the kept games and their sizes) deletes every kept copy, including the games you chose to keep. A game that is open keeps its copy. An unfinished copy of a game you did not choose is deleted two minutes after its game closes.
 
 * With it on, the ROM links point at `~/Emulation/roms-stream`, a read only mirror of the share served by the `htpc-stream` user service. Switching it off points them back at the share first.
@@ -121,7 +121,7 @@ New games get Steam shortcuts on their own when **Steam game shortcuts** is on, 
 * Before the copy is complete, a read that misses it goes to the share. If the share is gone, that read waits for it to come back (up to 10 minutes) instead of failing, so the game pauses rather than crashes.
 * A game is not copied if that would leave less than 10 GB free. The log is `~/.local/share/htpc-suite/rom-stream.log`.
 
-The mirror uses FUSE through [mfusepy](https://github.com/mxmlnkn/mfusepy) (ISC license), bundled unchanged as `shared/suite/mfusepy.py`.
+The mirror uses FUSE (WinFsp's FUSE layer on Windows) through [mfusepy](https://github.com/mxmlnkn/mfusepy) (ISC license), bundled unchanged as `shared/suite/mfusepy.py`.
 
 ## Save sync
 

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('enable', 'disable')][string]$Action,
-    [Parameter(Mandatory)][ValidateSet('l3r3-quit', 'controller-wake', 'developer-mode', 'phone-hotspot', 'virtual-screen', 'autologin')][string]$Component,
+    [Parameter(Mandatory)][ValidateSet('l3r3-quit', 'controller-wake', 'developer-mode', 'phone-hotspot', 'virtual-screen', 'autologin', 'winfsp')][string]$Component,
     # Automatic sign in only: the account and password, encrypted so only the account that asked can read them
     [string]$Secret
 )
@@ -108,6 +108,25 @@ public static class HtpcLsaSecret {
     'virtual-screen' {
         $script = Join-Path $files 'virtual-screen\install-virtual-screen.ps1'
         if ($Action -eq 'enable') { & $script -Share $PSScriptRoot } else { & $script -Uninstall }
+    }
+    # WinFsp for the game streaming cache, from the MSI the suite downloaded, checked again here against its pin and signer
+    'winfsp' {
+        if ($Action -eq 'enable') {
+            $msi = Join-Path $PSScriptRoot 'downloads\winfsp.msi'
+            $pin = Get-Content (Join-Path $PSScriptRoot 'release-pins') | Where-Object { $_ -match '^winfsp\s' } | Select-Object -First 1
+            $digest = ($pin -split '\s+')[3]
+            if (-not $digest -or (Get-FileHash $msi -Algorithm SHA256).Hash -ne $digest) { throw 'the WinFsp installer does not match its pin' }
+            $signature = Get-AuthenticodeSignature $msi
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=NAVIMATICS LLC,') { throw 'the WinFsp installer is not signed by its maker' }
+            $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart' -Wait -PassThru
+            if ($p.ExitCode -notin 0, 3010) { throw "the WinFsp installer failed with code $($p.ExitCode)" }
+        } else {
+            $uninstall = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+            Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'WinFsp *' -and $_.PSChildName -like '{*}' } | ForEach-Object {
+                $p = Start-Process msiexec.exe -ArgumentList '/x', $_.PSChildName, '/qn', '/norestart' -Wait -PassThru
+                if ($p.ExitCode -notin 0, 3010) { throw "removing WinFsp failed with code $($p.ExitCode)" }
+            }
+        }
     }
     # Windows treats the Mobile hotspot as a public network, so the phone reaches Sunshine there only with this rule
     'phone-hotspot' {

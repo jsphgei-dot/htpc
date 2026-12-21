@@ -11,7 +11,7 @@ import time
 import tomllib
 from pathlib import Path, PurePosixPath
 
-from suite_common import CONFIG, SHARE, expand, read_json, read_link, toml_string, write_json
+from suite_common import CONFIG, SHARE, each, expand, read_json, read_link, toml_string, write_json
 
 DEFAULT_CONFIG = CONFIG / "rom-links.toml"
 # With the game streaming cache on, links go through its mirror of the share instead of straight to the share
@@ -35,13 +35,14 @@ def load(path):
         conf = tomllib.load(f)
     conf["share"] = expand(conf.get("share", "~/Emulation/roms-share"))
     conf["roms"] = expand(conf.get("roms", "~/Emulation/roms"))
-    conf["via"] = expand(STREAM) if sys.platform != "win32" and STREAM_ON.exists() else conf["share"]
-    # On Windows the games kept on this PC link to their local copies instead
+    conf["via"] = expand(STREAM) if STREAM_ON.exists() else conf["share"]
+    # On Windows, games Keep games on this PC copied link to those copies until the streaming cache takes them over
     conf["kept_dir"], conf["kept"] = "", set()
     if sys.platform == "win32":
         import rom_keep
 
-        conf["kept_dir"], conf["kept"] = str(rom_keep.KEPT), rom_keep.ready()
+        conf["kept_dir"] = str(rom_keep.KEPT)
+        conf["kept"] = set() if STREAM_ON.exists() else rom_keep.ready()
     conf["removals"] = str(REMOVALS) if Path(path) == Path(DEFAULT_CONFIG) else ""
     conf.setdefault("rule", [])
     conf.setdefault("skip", [])
@@ -150,6 +151,13 @@ def stop_scan(error):
     raise error
 
 
+def disc_check(path, want):
+    try:
+        return disc_fits(path, want), False
+    except OSError:
+        return True, True
+
+
 # Yields the share relative path of every game a rule finds, whether that game is a folder,
 # and whether its disc header could not be read this time, so the rule cannot tell if the game is its own
 def candidates(share, rule):
@@ -166,23 +174,20 @@ def candidates(share, rule):
         rel_root = "" if rel_root == "." else rel_root + "/"
         dirs.sort()
         if marker:
-            for d in list(dirs):
-                if has_file(os.path.join(root, d, marker)):
+            for d, found in zip(list(dirs), each(lambda d, root=root: has_file(os.path.join(root, d, marker)), list(dirs))):
+                if found:
                     dirs.remove(d)
                     if matches(d, rule.get("match", ["*"])) and not matches(rel_root + d, exclude):
                         yield f"{rule['folder']}/{rel_root}{d}", True, False
         else:
-            for f in sorted(files):
-                rel = rel_root + f
-                if matches(f, rule.get("match", ["*"])) and not matches(rel, exclude):
-                    unsure = False
-                    if rule.get("disc"):
-                        try:
-                            if not disc_fits(os.path.join(root, f), rule["disc"]):
-                                continue
-                        except OSError:
-                            unsure = True
-                    yield f"{rule['folder']}/{rel}", False, unsure
+            games = [f for f in sorted(files) if matches(f, rule.get("match", ["*"])) and not matches(rel_root + f, exclude)]
+            if rule.get("disc"):
+                checks = each(lambda f, root=root: disc_check(os.path.join(root, f), rule["disc"]), games)
+            else:
+                checks = [(True, False)] * len(games)
+            for f, (fits, unsure) in zip(games, checks):
+                if fits:
+                    yield f"{rule['folder']}/{rel_root}{f}", False, unsure
         if rule.get("recursive"):
             dirs[:] = [d for d in dirs if not matches(rel_root + d, exclude)]
         else:
@@ -191,10 +196,13 @@ def candidates(share, rule):
 
 # Maps every link path to the share path it should point at
 # A game whose disc header could not be read keeps only the links it already has, given as `have`
-def plan(conf, have=None):
+# Links to games that are folders also go in `folders` when it's given
+def plan(conf, have=None, folders=None):
     links, skipped = {}, set(conf["skip"])
-    for rule in conf["rule"]:
-        for rel, is_dir, unsure in candidates(conf["share"], rule):
+    # The rules scan their folders at once and are taken in order, so the first rule still wins a shared name
+    found = each(lambda rule: list(candidates(conf["share"], rule)), conf["rule"])
+    for rule, games in zip(conf["rule"], found):
+        for rel, is_dir, unsure in games:
             if rel in skipped:
                 continue
             inner = rel[len(rule["folder"]) + 1 :]
@@ -209,12 +217,14 @@ def plan(conf, have=None):
                 print(f"  {rel} skipped since another game already uses the name {name}", file=sys.stderr)
                 continue
             links[link] = target
+            if is_dir and folders is not None:
+                folders.add(link)
     return links
 
 
 # Maps every symlink under the roms folder that points into the share or its streaming mirror to its target
 def existing(conf):
-    mirror = [conf["kept_dir"]] if conf.get("kept_dir") else [] if sys.platform == "win32" else [expand(STREAM)]
+    mirror = [expand(STREAM)] + ([conf["kept_dir"]] if conf.get("kept_dir") else [])
     found, prefixes = {}, tuple({p + os.sep for p in [conf["share"], conf.get("via", conf["share"]), *mirror]})
     stack = [conf["roms"]]
     while stack:
@@ -233,8 +243,8 @@ def existing(conf):
 
 
 # The links a complete scan wants, which raises OSError when any part of the share couldn't be read
-def full_plan(conf, have):
-    want = plan(conf, have)
+def full_plan(conf, have, folders=None):
+    want = plan(conf, have, folders)
     if not any(os.scandir(conf["share"])):
         raise OSError("the shared folder looks empty")
     return want
@@ -242,9 +252,9 @@ def full_plan(conf, have):
 
 # Adds and repoints links. A link whose game is gone is only noted, since only a person can confirm it should go
 def apply(conf, dry_run=False):
-    have = existing(conf)
+    have, folders = existing(conf), set()
     try:
-        want = full_plan(conf, have)
+        want = full_plan(conf, have, folders)
     except OSError as e:
         print(f"Couldn't read the whole shared folder, so no links changed: {e}")
         return False
@@ -262,7 +272,7 @@ def apply(conf, dry_run=False):
             if link in have:
                 os.remove(link)
             os.makedirs(os.path.dirname(link), exist_ok=True)
-            os.symlink(target, link, target_is_directory=os.path.isdir(target))
+            os.symlink(target, link, target_is_directory=link in folders)
     if conf.get("removals") and not dry_run:
         write_json(conf["removals"], {"links": gone})
     print(f"{len(want)} games linked with {made} new and {len(gone)} waiting for you to confirm removing them")
@@ -517,16 +527,8 @@ def main():
     if args.capture:
         capture(conf)
     else:
-        keep = sys.platform == "win32" and not args.dry_run and not args.roms
-        if keep:
-            import rom_keep
-
-            rom_keep.fetch()
-            conf["kept"] = rom_keep.ready()
         if not apply(conf, args.dry_run):
             return 0
-        if keep:
-            rom_keep.drop()  # pyright: ignore[reportPossiblyUnboundVariable]
         if not args.dry_run and not args.roms:
             if sys.platform != "win32":
                 copy_ps2_bios(conf["share"])

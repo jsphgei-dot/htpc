@@ -22,7 +22,7 @@ ANY_COMMAND=/etc/htpc-suite/any-command
 # a new Azahar build needs no change here. Which release to install is in shared/suite/release-pins.
 # The one copy of the key that signs the patched Azahar and Sunshine builds, each under its own namespace. The suite
 # reads it from here too, since only a root owned file can't be changed under it
-BUILD_SIGNER='azahar-htpc,sunshine-htpc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILjHSNtZ8rGTQ+I+mkuDENRZZ52f9ruVXK7/UpTIEo0F'
+BUILD_SIGNER='azahar-htpc,cemu-htpc,melonds-htpc,sunshine-htpc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILjHSNtZ8rGTQ+I+mkuDENRZZ52f9ruVXK7/UpTIEo0F'
 
 owned() { grep -qxF "$1" "$OWNED" 2>/dev/null; }
 own() { owned "$1" || echo "$1" >> "$OWNED"; }

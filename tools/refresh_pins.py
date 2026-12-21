@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Moves shared/suite/release-pins to the newest signed patched Azahar and Sunshine releases (alphas and release
-# candidates too, since both are checked by their signature). Run it when you want newer installs, then review and
+# Moves shared/suite/release-pins to the newest signed patched Azahar, melonDS and Sunshine releases (alphas and release
+# candidates too, since each is checked by its signature). Run it when you want newer installs, then review and
 # commit the change
 import json
 import subprocess
@@ -10,6 +10,8 @@ PINS = Path(__file__).resolve().parents[1] / "shared/suite/release-pins"
 # Each patched program's repo and the files whose signatures have to be there
 PATCHED = {
     "azahar": ("jsphgei-dot/azahar-htpc", ("azahar-htpc.flatpak.sig", "azahar-htpc-windows-x64.zip.sig")),
+    "cemu": ("jsphgei-dot/cemu-htpc", ("cemu-htpc-windows-x64.zip.sig",)),
+    "melonds": ("jsphgei-dot/melonds-htpc", ("melonds-htpc-windows-x64.zip.sig",)),
     "sunshine": ("jsphgei-dot/sunshine-htpc", ("sunshine-htpc.AppImage.sig",)),
 }
 

@@ -2,6 +2,7 @@
 # Writes Steam shortcuts and their art from a pinned manifest so titles and art never depend on fuzzy matching
 import argparse
 import base64
+import contextlib
 import functools
 import glob
 import hashlib
@@ -11,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import urllib.error
@@ -32,6 +34,7 @@ from suite_common import (
     WINDOWS,
     download,
     durable_replace,
+    each,
     expand,
     installed_flatpaks,
     read_json,
@@ -472,15 +475,21 @@ def key_rejected():
 def sgdb_get(path, key, params=None):
     url = f"{SGDB}/{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {key}", "User-Agent": "htpc-suite"})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            data = json.load(r)
-    except urllib.error.HTTPError as e:
-        if e.code != 401:
-            raise
-        REJECTED.parent.mkdir(parents=True, exist_ok=True)
-        REJECTED.write_text(fingerprint(key), encoding="utf-8")
-        raise KeyRejected(REJECTED_TEXT) from None
+    for wait in (2, 5, 10, None):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                data = json.load(r)
+            break
+        except urllib.error.HTTPError as e:
+            # SteamGridDB asks clients that send too much at once to slow down
+            if e.code == 429 and wait:
+                time.sleep(float(e.headers.get("Retry-After") or wait))
+                continue
+            if e.code != 401:
+                raise
+            REJECTED.parent.mkdir(parents=True, exist_ok=True)
+            REJECTED.write_text(fingerprint(key), encoding="utf-8")
+            raise KeyRejected(REJECTED_TEXT) from None
     REJECTED.unlink(missing_ok=True)
     return data
 
@@ -568,7 +577,20 @@ def place_files(account, grid, appid, w, record):
 
 
 # Places each pinned art file and skips ones already in place from an earlier run
-def place_art(account, grid, appid, w, record, key):
+# Art placing holds `lock` but lets go of it while it waits on SteamGridDB, so other games' art downloads meanwhile
+@contextlib.contextmanager
+def outside(lock):
+    if lock is None:
+        yield
+        return
+    lock.release()
+    try:
+        yield
+    finally:
+        lock.acquire()
+
+
+def place_art(account, grid, appid, w, record, key, lock=None):
     placed = record.setdefault("art", {}).setdefault(account.name, {}).setdefault(str(appid), {})
     for kind, (suffix, _, _) in ART.items():
         if shipped_art(w, kind):
@@ -586,7 +608,8 @@ def place_art(account, grid, appid, w, record, key):
         elif not w["sgdb"] or not key:
             continue
         else:
-            art_id, url = art_url(kind, w["sgdb"], pin["pin"], key)
+            with outside(lock):
+                art_id, url = art_url(kind, w["sgdb"], pin["pin"], key)
             if not url:
                 continue
         ext = src.suffix if src else os.path.splitext(urllib.parse.urlparse(url).path)[1] or ".png"
@@ -595,7 +618,11 @@ def place_art(account, grid, appid, w, record, key):
             pin = {k: got.get(k) for k in pin}
             fill = lambda to, src=src: shutil.copy2(src, to)
         else:
-            fill = lambda to, url=url: download(url, to, timeout=60)
+
+            def fill(to, url=url):
+                with outside(lock):
+                    download(url, to, timeout=60)
+
         replaced = swap_art(account, grid, stem, present, dest, fill, placed.get(kind, {}))
         placed[kind] = dict(pin, id=art_id, file=dest.name, replaced=replaced)
         print(f"  {kind} art for {w['fields']['appname']}" + (f", copied from Steam account {src.parents[2].name}" if src else ""))
@@ -1066,17 +1093,26 @@ def apply(manifest, art=True, only=None):
                         print(f"  art for {w['fields']['appname']} failed: {e}")
             # An account new here takes the other accounts' art even when SteamGridDB isn't asked
             if art or account.name not in record.get("art", {}):
-                for n, (appid, w) in enumerate(todo.items(), 1):
-                    print(f"Art {n} of {len(todo)}: {w['fields']['appname']}")
-                    try:
+                lock = threading.Lock()
+
+                # Four games at a time, which SteamGridDB allows
+                def one(item, account=account, grid=grid, lock=lock, todo=todo):
+                    nonlocal key
+                    n, (appid, w) = item
+                    with lock:
+                        print(f"Art {n} of {len(todo)}: {w['fields']['appname']}")
                         try:
-                            place_art(account, grid, appid, w, record, key)
-                        except KeyRejected as e:
-                            print(e)
-                            key = ""
-                            place_art(account, grid, appid, w, record, key)
-                    except OSError as e:
-                        print(f"  art for {w['fields']['appname']} failed: {e}")
+                            try:
+                                place_art(account, grid, appid, w, record, key, lock)
+                            except KeyRejected as e:
+                                if key:
+                                    print(e)
+                                key = ""
+                                place_art(account, grid, appid, w, record, key, lock)
+                        except OSError as e:
+                            print(f"  art for {w['fields']['appname']} failed: {e}")
+
+                each(one, enumerate(todo.items(), 1), most=4)
             for entry in shortcuts.values():
                 icons = grid.get(f"{vdf.unsigned(entry['appid'])}_icon")
                 if icons and not entry.get("icon"):
@@ -1440,10 +1476,19 @@ def fix(manifest, title, game):
 def resolve(manifest, key, want):
     picks = {}
     missing = {appid: w for appid, w in want.items() if not w["sgdb"] and not w.get("art_files")}
+
+    def look(item):
+        try:
+            return sgdb_search(clean_title(item[1]["fields"]["appname"]), key), None
+        except KeyRejected as e:
+            return None, e
+
     try:
-        for n, (appid, w) in enumerate(missing.items(), 1):
+        found = each(look, missing.items(), most=4)
+        for n, ((appid, w), (hits, rejected)) in enumerate(zip(missing.items(), found), 1):
             print(f"Looking up {n} of {len(missing)} on SteamGridDB: {w['fields']['appname']}")
-            hits = sgdb_search(clean_title(w["fields"]["appname"]), key)
+            if rejected:
+                raise rejected
             if hits:
                 picks[appid] = hits[0]["id"]
                 print(f"  matched {w['fields']['appname']} to {hits[0]['name']} ({hits[0]['id']})")

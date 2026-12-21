@@ -3,6 +3,7 @@
 # in the background while it plays, then serves it from disk and keeps it until newer games need the room
 # A game is only copied once it is really played, since emulators open every game briefly to fill their game lists
 # A read the copy does not have yet waits for a lost network to come back instead of failing, so a drop pauses the game
+# Linux mounts it through FUSE and Windows through WinFsp's FUSE layer, both with mfusepy
 import contextlib
 import errno
 import os
@@ -17,14 +18,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from suite_common import CONFIG, HOME, SHARE, read_json, read_link, write_json  # noqa: E402
 
+WINDOWS = sys.platform == "win32"
 SOURCE = HOME / "Emulation/roms-share"
 MOUNT = HOME / "Emulation/roms-stream"
-CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "htpc-stream"
+if WINDOWS:
+    CACHE = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData/Local") / "htpc-stream"
+else:
+    CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "htpc-stream"
 ON = SHARE / "rom-stream-on"
 # HTPC Suite asks for every kept copy to be deleted by making this file
 CLEAR = SHARE / "rom-stream-clear"
 RESTART = SHARE / "rom-stream-restart"
 LOG = SHARE / "rom-stream.log"
+# The Windows server's PID, so turning the cache off ends it and nothing else
+PID = SHARE / "rom-stream.pid"
 # How far each game in play has copied, for the HTPC Suite panel in Steam
 STATUS = SHARE / "rom-stream-status.json"
 CHUNK = 1 << 20
@@ -57,6 +64,29 @@ MAX_ASKS = 4
 RETRY_SECONDS = 300
 # An update replaces these files under the running service, which then restarts on them once no game is open or copying
 CODE = (Path(__file__).resolve(), Path(__file__).resolve().parent / "suite_common.py")
+# Windows opens files as text unless told otherwise, which ends a read at the first 0x1A byte
+BINARY = getattr(os, "O_BINARY", 0)
+
+if hasattr(os, "pread"):
+    pread, pwrite = os.pread, os.pwrite
+else:
+    # Windows has no positional reads, so each descriptor's seek and read go together under its own lock
+    _fd_locks = {}
+    _fd_locks_lock = threading.Lock()
+
+    def _fd_lock(fd):
+        with _fd_locks_lock:
+            return _fd_locks.setdefault(fd, threading.Lock())
+
+    def pread(fd, size, offset):
+        with _fd_lock(fd):
+            os.lseek(fd, offset, os.SEEK_SET)
+            return os.read(fd, size)
+
+    def pwrite(fd, data, offset):
+        with _fd_lock(fd):
+            os.lseek(fd, offset, os.SEEK_SET)
+            return os.write(fd, data)
 
 
 def code_stamp():
@@ -115,14 +145,14 @@ def steam_games_played():
 
 
 # The share game a launch line plays, found through the ROM link that leads into the stream mount
-# On Windows, with no stream mount, the link leads into the share itself or the folder of games kept on this PC
+# On Windows the link can lead into the share itself while the cache is off, or the folder Keep games on this PC used
 def stream_game(args):
     # The mount by its own path and through any link above it, like /home on Fedora Atomic
     mounts = (MOUNT, Path(os.path.realpath(MOUNT.parent)) / MOUNT.name)
-    if sys.platform == "win32":
+    if WINDOWS:
         import rom_keep
 
-        mounts = (SOURCE, rom_keep.KEPT)
+        mounts = (MOUNT, SOURCE, rom_keep.KEPT)
     for arg in args:
         path = Path(arg)
         if not path.is_absolute():
@@ -182,7 +212,7 @@ class Copy:
         self.have = bytearray(self.chunks)
         self.left = self.chunks
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
+        self.fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC | BINARY, 0o600)
         os.ftruncate(self.fd, size)
         self.hint = 0
 
@@ -194,7 +224,7 @@ class Copy:
         c.chunks = (size + CHUNK - 1) // CHUNK
         c.have = bytearray(b"\1" * c.chunks)
         c.left = c.hint = 0
-        c.fd = os.open(path, os.O_RDONLY)
+        c.fd = os.open(path, os.O_RDONLY | BINARY)
         return c
 
     def has(self, offset, size):
@@ -371,6 +401,8 @@ class Stream:
         return [".", ".."] + sorted(set(names) | kept)
 
     def statfs(self, path):
+        if not hasattr(os, "statvfs"):
+            return self.disk_space()
         try:
             st = os.statvfs(self.source)
         except OSError:
@@ -380,6 +412,16 @@ class Stream:
             for k in ("f_bsize", "f_frsize", "f_blocks", "f_bfree", "f_bavail", "f_files", "f_ffree", "f_favail", "f_flag", "f_namemax")
         }
 
+    # Windows has no statvfs, so the share's size and free space come from its free space query
+    def disk_space(self):
+        block = 4096
+        try:
+            usage = shutil.disk_usage(self.source)
+        except OSError:
+            usage = shutil.disk_usage(self.cache)
+        blocks = {"f_blocks": usage.total // block, "f_bfree": usage.free // block, "f_bavail": usage.free // block}
+        return {"f_bsize": block, "f_frsize": block, **blocks, "f_files": 0, "f_ffree": 0, "f_favail": 0, "f_flag": 1, "f_namemax": 255}
+
     # Files ------------------------------------------------------------------------------------------------------------
 
     def open(self, path, flags):
@@ -388,7 +430,7 @@ class Stream:
         rel = path.lstrip("/")
         fd = None
         if not self.copied(rel):
-            fd = os.open(self.src(path), os.O_RDONLY)
+            fd = os.open(self.src(path), os.O_RDONLY | BINARY)
         with self.lock:
             game = self.games.get(game_of(rel))
             if game is None:
@@ -412,7 +454,7 @@ class Stream:
             self.start(game)
         c = game.copies.get(rel)
         if c and c.has(offset, size):
-            return os.pread(c.fd, size, offset)
+            return pread(c.fd, size, offset)
         if c:
             c.hint = offset // CHUNK
         with game.reading():
@@ -426,8 +468,8 @@ class Stream:
             fd = self.handles[fh][1]
             try:
                 if fd is None:
-                    fd = self.handles[fh][1] = os.open(self.source / rel, os.O_RDONLY)
-                return os.pread(fd, size, offset)
+                    fd = self.handles[fh][1] = os.open(self.source / rel, os.O_RDONLY | BINARY)
+                return pread(fd, size, offset)
             except OSError as e:
                 if not warned:
                     log(f"waiting for the share to read {rel}: {e}")
@@ -439,7 +481,7 @@ class Stream:
                         pass
                     self.handles[fh][1] = None
                 if c and c.has(offset, size):
-                    return os.pread(c.fd, size, offset)
+                    return pread(c.fd, size, offset)
                 if time.time() > end:
                     raise OSError(errno.EIO, "the share did not come back")
                 time.sleep(1)
@@ -511,8 +553,8 @@ class Stream:
             game.idle.wait(YIELD_SECONDS)
             try:
                 if src is None:
-                    src = os.open(self.source / c.rel, os.O_RDONLY)
-                data = os.pread(src, CHUNK, i * CHUNK)
+                    src = os.open(self.source / c.rel, os.O_RDONLY | BINARY)
+                data = pread(src, CHUNK, i * CHUNK)
             except OSError as e:
                 log(f"copy of {c.rel} waiting for the share: {e}")
                 if src is not None:
@@ -524,7 +566,7 @@ class Stream:
                 game.cancel.wait(5)
                 continue
             try:
-                os.pwrite(c.fd, data, i * CHUNK)
+                pwrite(c.fd, data, i * CHUNK)
             except OSError:
                 # Tidy may close the copy while this writes
                 if game.cancel.is_set():
@@ -734,7 +776,8 @@ def tidy_loop(stream):
             return
 
 
-# Ends the mount once the code changed or a restart was asked for and nothing would notice, and systemd starts it again
+# Ends the mount once the code changed or a restart was asked for and nothing would notice, and systemd (or on Windows,
+# the server's own loop in serve) starts it again
 def updated(stream, stamp):
     changed = code_stamp() != stamp
     if not (changed or RESTART.exists()) or not stream.quiet():
@@ -745,7 +788,66 @@ def updated(stream, stamp):
     return True
 
 
+# The Windows server: one per account (a mutex), started at sign in from the Run key. It runs the mount in a child process
+# and starts it again whenever it ends, as systemd does on Linux
+def serve():
+    import ctypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    serve.mutex = kernel.CreateMutexW(None, False, "Local\\htpc-rom-stream")
+    if ctypes.get_last_error() == 183:
+        return 0
+    PID.write_text(str(os.getpid()), encoding="ascii")
+    while True:
+        child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "mount"], creationflags=subprocess.CREATE_NO_WINDOW)
+        child.wait()
+        time.sleep(2)
+
+
+# Ends the Windows server and its mount, found by the PID it wrote and checked by its command line, so nothing else is touched
+def stop():
+    try:
+        pid = int(PID.read_text())
+    except (OSError, ValueError):
+        return
+    ask = f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"
+    flags = subprocess.CREATE_NO_WINDOW
+    line = subprocess.run(["powershell", "-NoProfile", "-Command", ask], check=False, capture_output=True, text=True, creationflags=flags).stdout
+    if "rom_stream.py" in line:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], check=False, capture_output=True, creationflags=flags)
+    PID.unlink(missing_ok=True)
+
+
+# Whether the mount answers, which on Windows is a folder WinFsp puts there only while it's mounted
+def mounted():
+    if not WINDOWS:
+        return os.path.ismount(MOUNT)
+    try:
+        return bool(os.lstat(MOUNT).st_file_attributes & 0x400)
+    except OSError:
+        return False
+
+
+# WinFsp makes the mount folder itself, so an empty one left behind is taken away first
+def mount_windows():
+    if MOUNT.is_dir() and not mounted():
+        try:
+            MOUNT.rmdir()
+        except OSError as e:
+            log(f"can't mount at {MOUNT}, since it holds files: {e}")
+            return 1
+    MOUNT.parent.mkdir(parents=True, exist_ok=True)
+    stream = Stream()
+    threading.Thread(target=tidy_loop, args=(stream,), daemon=True).start()
+    log(f"serving {SOURCE} at {MOUNT}")
+    mount(stream)
+    return 0
+
+
 def main():
+    if WINDOWS:
+        return serve() if sys.argv[1:2] != ["mount"] else mount_windows()
     # A crash can leave a dead mount behind
     for tool in ("fusermount3", "fusermount"):
         if shutil.which(tool):

@@ -2,6 +2,7 @@
 # or the Wii U GamePad view while the game stays on the main one, and streams it to a phone when Phone bottom screen is
 # on. Usage: play.py "<emulator exe>" [its arguments]
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -88,6 +89,46 @@ def phone_media(path):
     return wanted
 
 
+# melonDS takes the phone's microphone only in the suite's patched build (melonds-htpc), as the Phone device under External
+# input. Another input type the owner chose stays
+def melonds_phone_mic(path):
+    import suite_core as core
+
+    if "-htpc" not in core.Release.installed(core.BY_KEY["melonds"]):
+        return {}
+    text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
+    if (es.read_value(text, "Mic", "InputType", "toml") or "1") != "1":
+        return {}
+    return {("Mic", "InputType"): "1", ("Mic", "Device"): '"Phone"'}
+
+
+# Cemu takes the phone's microphone for the GamePad only in the suite's patched build (cemu-htpc), as the Phone device.
+# A microphone the owner chose stays. Gives the settings text and what to put back
+def cemu_phone_mic(text):
+    import suite_core as core
+
+    old = es.xml_get(text, "InputDevice")
+    if old or "-htpc" not in core.Release.installed(core.BY_KEY["cemu"]):
+        return text, {}
+    text = re.sub(r"\n?[ \t]*<InputDevice\s*/>", "", text, count=1)
+    line = f"<InputDevice>{CEMU_PHONE_MIC}</InputDevice>"
+    if old is not None:
+        text = es.xml_set(text, "InputDevice", CEMU_PHONE_MIC)
+    elif "<Audio>" in text:
+        text = text.replace("<Audio>", f"<Audio>\n        {line}", 1)
+    else:
+        text = text.replace("</content>", f"    <Audio>\n        {line}\n    </Audio>\n</content>", 1)
+    return text, {"InputDevice": old}
+
+
+CEMU_PHONE_MIC = "phone"
+CEMU_NEW = '<?xml version="1.0" encoding="UTF-8"?>\n<content>\n</content>\n'
+
+
+# What a game streaming to the phone takes from it, by emulator
+PHONE_MEDIA = {"azahar.exe": phone_media, "melonds.exe": melonds_phone_mic}
+
+
 # On the virtual screen, which only the phone shows, the bottom screen is a second copy, so the main screen keeps the
 # layout with both screens, as on Linux
 HYBRID = {
@@ -125,25 +166,43 @@ def split(exe, files):
     record = {}
     if files == "cemu":
         path = es.cemu_dir(exe) / "settings.xml"
-        text = path.read_text(encoding="utf-8-sig") if path.exists() else '<?xml version="1.0" encoding="UTF-8"?>\n<content>\n</content>\n'
-        record[str(path)] = {"style": "xml", "keys": {"open_pad": es.xml_get(text, "open_pad")}, "created": not path.exists()}
+        text = path.read_text(encoding="utf-8-sig") if path.exists() else CEMU_NEW
+        keys = {"open_pad": es.xml_get(text, "open_pad")}
+        text = es.xml_set(text, "open_pad", "true")
+        if phone_on():
+            text, mic = cemu_phone_mic(text)
+            keys.update(mic)
+        record[str(path)] = {"style": "xml", "keys": keys, "created": not path.exists()}
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(es.xml_set(text, "open_pad", "true"), encoding="utf-8")
+        path.write_text(text, encoding="utf-8")
     else:
         for path, style, wanted in files:
             es.patch_file(path, style, wanted, record)
-            if Path(exe).name.lower() == "azahar.exe" and phone_on():
-                es.patch_file(path, style, phone_media(path), record)
+            media = PHONE_MEDIA.get(Path(exe).name.lower())
+            if media and phone_on():
+                es.patch_file(path, style, media(path), record)
     write_json(STATE, record)
 
 
-# With one screen the layout stays, and Azahar still gets the phone's cameras, microphone and motion
+# With one screen the layout stays, and Azahar, melonDS and Cemu still get what they take from the phone
 def phone_only(exe, files):
-    if Path(exe).name.lower() != "azahar.exe" or not phone_on():
+    if files == "cemu":
+        if not phone_on():
+            return
+        path = es.cemu_dir(exe) / "settings.xml"
+        text, mic = cemu_phone_mic(path.read_text(encoding="utf-8-sig") if path.exists() else CEMU_NEW)
+        if mic:
+            created = not path.exists()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            write_json(STATE, {str(path): {"style": "xml", "keys": mic, "created": created}})
+        return
+    media = PHONE_MEDIA.get(Path(exe).name.lower())
+    if not media or not phone_on():
         return
     record = {}
     for path, style, _ in files:
-        es.patch_file(path, style, phone_media(path), record)
+        es.patch_file(path, style, media(path), record)
     write_json(STATE, record)
 
 
@@ -428,22 +487,6 @@ def gone_link(game):
     return found[0] if found else None
 
 
-# A game played from the share starts copying to this PC with Keep games on this PC on. Task Scheduler runs the copy, so
-# it keeps going when Steam ends the game's processes
-def keep_played(args, session):
-    try:
-        import rom_keep
-
-        rel = rom_keep.played(args)
-        if rel and rel not in rom_keep.ready():
-            subprocess.run(
-                ["schtasks", "/Run", "/TN", "HTPC ROM links"], check=False, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW
-            )
-            session.note(f"{rel} plays from the shared folder and is being copied to this PC")
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
-        session.note(f"couldn't start copying the game to this PC: {e}")
-
-
 def run(exe, args, session):
     game = missing_game(args)
     link = gone_link(game) if game else None
@@ -468,7 +511,6 @@ def run(exe, args, session):
             ],
         )
         return 1
-    keep_played(args, session)
     unsplit()
     laptop_panel.put_back()
     flags, files, match = emulators(exe)

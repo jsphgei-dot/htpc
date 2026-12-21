@@ -107,8 +107,6 @@ LINUX_ONLY = {}
 ONE_PLATFORM = {
     "emudeck": "Windows uses the suite's own copies of the emulators, so it needs no EmuDeck",
     "emudeck-couch": "play.py does this for every game on Windows",
-    "rom-stream": "To port: Windows has rom-keep, which copies played and chosen games whole but doesn't stream them",
-    "rom-keep": "The Windows stand in for rom-stream until that is ported",
     "window-rules": "play.py places the emulator windows on Windows",
     "usb-wake": "Windows has controller-wake for this",
     "vigembus": "A Windows driver that only the automated controller tests use",
@@ -2400,6 +2398,22 @@ class SteamGames(unittest.TestCase):
             key[0] = "new"
             self.assertFalse(steam_games.key_rejected())
 
+    def test_steamgriddb_asking_to_slow_down_is_waited_out(self):
+        busy = urllib.error.HTTPError("https://x", 429, "", {"Retry-After": "0"}, None)
+        answer = mock.MagicMock()
+        answer.__enter__.return_value = io.BytesIO(b'{"data": [1]}')
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(steam_games, "REJECTED", Path(d, "rejected")),
+            mock.patch.object(steam_games.urllib.request, "urlopen", side_effect=[busy, busy, answer]) as get,
+            mock.patch.object(steam_games.time, "sleep") as sleep,
+        ):
+            self.assertEqual(steam_games.sgdb_get("search/autocomplete/x", "k"), {"data": [1]})
+        self.assertEqual((get.call_count, sleep.call_count), (3, 2))
+        with mock.patch.object(steam_games.urllib.request, "urlopen", side_effect=busy), mock.patch.object(steam_games.time, "sleep"):
+            with self.assertRaises(urllib.error.HTTPError):
+                steam_games.sgdb_get("search/autocomplete/x", "k")
+
     def test_manifest_pins_resolve(self):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
         appids = [e["appid"] for e in m["game"] + m["app"]]
@@ -3593,7 +3607,7 @@ class RiskyProcedures(unittest.TestCase):
     def test_the_helper_pins_what_it_installs_as_root(self):
         helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
         # Azahar is pinned by its signing key, and the release to install is a plain suite file
-        self.assertRegex(helper, r"(?m)^BUILD_SIGNER='azahar-htpc,sunshine-htpc ssh-ed25519 [A-Za-z0-9+/]{68}'$")
+        self.assertRegex(helper, r"(?m)^BUILD_SIGNER='azahar-htpc,cemu-htpc,melonds-htpc,sunshine-htpc ssh-ed25519 [A-Za-z0-9+/]{68}'$")
         pins = (HERE.parents[1] / "shared/suite/release-pins").read_text(encoding="utf-8")
         self.assertRegex(pins, r"(?m)^azahar \d+\.\d+(\.\d+)?(-[a-z]+\d+)?-htpc\d+$")
         self.assertRegex(pins, r"(?m)^sunshine \d+\.\d+\.\d+-htpc\d+$")
@@ -3678,26 +3692,34 @@ class RiskyProcedures(unittest.TestCase):
     @unittest.skipUnless(sys.platform != "win32", "the bottom screen script is Linux only")
     def test_games_hear_the_phone_unless_the_owner_chose_a_microphone(self):
         script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
-        fn = re.search(r"^set_mic\(\) \{.*?^\}", script, re.M | re.S)[0]
+        fns = "\n".join(re.search(rf"^{f}.*?^\}}", script, re.M | re.S)[0] for f in (r"set_mic\(\) \{", r"cemu_mic=.*?set_cemu_mic\(\) \{"))
         ini = "[Audio]\ninput_device=%s\ninput_device\\default=%s\nmic_input_device=Old\n"
         toml = '[Mic]\nWavPath = ""\nDevice = "%s"\nInputType = 1\n\n[Audio]\nDevice = ""\n'
+        xml = "<content>\n    <Audio>\n        %s<TVVolume>50</TVVolume>\n    </Audio>\n</content>\n"
         with tempfile.TemporaryDirectory() as d:
-            azahar, melon = Path(d, "qt-config.ini"), Path(d, "melonDS.toml")
+            azahar, melon, cemu = Path(d, "qt-config.ini"), Path(d, "melonDS.toml"), Path(d, "settings.xml")
 
             def after(way):
-                subprocess.run(["bash", "-c", f'azahar="$1" melon="$2"\n{fn}\nset_mic "$3"', "t", str(azahar), str(melon), way])
-                return azahar.read_text(encoding="utf-8"), melon.read_text(encoding="utf-8")
+                run = f'azahar="$1" melon="$2" cemu="$3"\n{fns}\nset_mic "$4"'
+                subprocess.run(["bash", "-c", run, "t", str(azahar), str(melon), str(cemu), way], check=True)
+                return tuple(f.read_text(encoding="utf-8") for f in (azahar, melon, cemu))
 
-            defaults = (ini % ("Auto", "true"), toml % "")
-            azahar.write_text(defaults[0], encoding="utf-8")
-            melon.write_text(defaults[1], encoding="utf-8")
-            phone = (ini % ("Phone microphone", "false"), toml % "Phone microphone")
-            self.assertEqual(after("on"), phone)
-            self.assertEqual(after("on"), phone)
-            self.assertEqual(after("off"), defaults)
-            chosen = (ini % ("Blue Yeti", "false"), toml % "Blue Yeti")
-            azahar.write_text(chosen[0], encoding="utf-8")
-            melon.write_text(chosen[1], encoding="utf-8")
+            phone = (
+                ini % ("Phone microphone", "false"),
+                toml % "Phone microphone",
+                xml % "<InputDevice>htpc_phone_mic_in_mic</InputDevice>\n        ",
+            )
+            for empty in ("<InputDevice/>\n        ", "<InputDevice></InputDevice>\n        ", ""):
+                defaults = (ini % ("Auto", "true"), toml % "", xml % empty)
+                for f, text in zip((azahar, melon, cemu), defaults):
+                    f.write_text(text, encoding="utf-8")
+                self.assertEqual(after("on"), phone)
+                self.assertEqual(after("on"), phone)
+                self.assertEqual(after("off")[:2], defaults[:2])
+                self.assertEqual(after("off")[2], xml % "<InputDevice></InputDevice>\n        ")
+            chosen = (ini % ("Blue Yeti", "false"), toml % "Blue Yeti", xml % "<InputDevice>alsa_input.usb-Blue_Yeti</InputDevice>\n        ")
+            for f, text in zip((azahar, melon, cemu), chosen):
+                f.write_text(text, encoding="utf-8")
             self.assertEqual(after("on"), chosen)
             self.assertEqual(after("off"), chosen)
 
@@ -4103,7 +4125,7 @@ class ScreenFit(unittest.TestCase):
         app.removeEventFilter(fit)
 
 
-@unittest.skipUnless(sys.platform == "win32", "keeping games is the Windows stand in for the streaming cache")
+@unittest.skipUnless(sys.platform == "win32", "Keep games on this PC was Windows only")
 class RomKeep(unittest.TestCase):
     def setUp(self):
         import rom_keep
@@ -4111,42 +4133,35 @@ class RomKeep(unittest.TestCase):
 
         self.rk, self.rs = rom_keep, rom_stream
         self.tmp = Path(tempfile.mkdtemp())
-        self.share, self.kept = self.tmp / "share", self.tmp / "kept"
+        self.share, self.kept, self.cache = self.tmp / "share", self.tmp / "kept", self.tmp / "cache"
         touch(self.share / "GC ROMs/Melee.iso", "melee")
         touch(self.share / "WiiU ROMs/Zelda [Game]/code/app.rpx", "code")
         touch(self.share / "WiiU ROMs/Zelda [Game]/meta/meta.xml", "meta")
         self.patches = [
             mock.patch.object(rom_keep, "KEPT", self.kept),
             mock.patch.object(rom_keep, "RECORD", self.kept / ".rec.json"),
-            mock.patch.object(rom_keep, "PARTIAL", self.kept / ".partial"),
             mock.patch.object(rom_keep, "ON", self.tmp / "on"),
-            mock.patch.object(rom_keep, "LOCK", self.tmp / "lock"),
-            mock.patch.object(rom_keep, "PLAYED", self.tmp / "played.json"),
             mock.patch.object(rom_stream, "SOURCE", self.share),
-            mock.patch.object(rom_stream, "CHOSEN", self.tmp / "chosen.json"),
-            mock.patch.object(rom_stream, "SETTINGS", self.tmp / "settings.json"),
-            mock.patch.object(rom_stream, "STATUS", self.tmp / "status.json"),
-            mock.patch.object(rom_stream, "RESERVE", 0),
             mock.patch.object(rom_stream, "LOG", self.tmp / "log"),
         ]
         for p in self.patches:
             p.start()
         (self.tmp / "on").touch()
+        # Copies as Keep games on this PC left them: laid out like the share, with each game's files recorded
+        record = {}
+        for rel in ("GC ROMs/Melee.iso", "WiiU ROMs/Zelda [Game]"):
+            record[rel] = [list(f) for f in rom_stream.files_of(self.share, rel)]
+            for f, _, _ in record[rel]:
+                touch(self.kept / f, (self.share / f).read_text())
+        rom_stream.write_json(self.kept / ".rec.json", record)
 
     def tearDown(self):
         for p in self.patches:
             p.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_picked_games_are_copied_whole_relinked_and_dropped_when_unpicked(self):
-        self.rs.set_chosen(["GC ROMs/Melee.iso", "WiiU ROMs/Zelda [Game]"])
-        self.assertEqual(self.rk.ready(), set())
-        self.rk.fetch()
+    def test_kept_copies_stay_linked_until_the_cache_takes_them_over_without_downloading_again(self):
         self.assertEqual(self.rk.ready(), {"GC ROMs/Melee.iso", "WiiU ROMs/Zelda [Game]"})
-        self.assertEqual((self.kept / "WiiU ROMs/Zelda [Game]/meta/meta.xml").read_text(), "meta")
-        self.assertFalse((self.kept / ".partial/GC ROMs").exists())
-        status = self.rs.read_json(self.rs.STATUS)
-        self.assertEqual(sorted(k["game"] for k in status["kept"]), ["Melee.iso", "Zelda [Game]"])
-
         conf = {
             "share": str(self.share),
             "roms": str(self.tmp / "roms"),
@@ -4156,81 +4171,97 @@ class RomKeep(unittest.TestCase):
             "renames": {},
             "rule": [{"folder": "GC ROMs", "system": "gc", "match": ["*.iso"]}],
         }
-        links = rom_links.plan(conf)
-        self.assertEqual(links[str(self.tmp / "roms/gc/Melee.iso")], str(self.kept / "GC ROMs/Melee.iso"))
-        self.assertEqual(rom_links.plan(dict(conf, kept=set()))[str(self.tmp / "roms/gc/Melee.iso")], str(self.share / "GC ROMs/Melee.iso"))
+        self.assertEqual(rom_links.plan(conf)[str(self.tmp / "roms/gc/Melee.iso")], str(self.kept / "GC ROMs/Melee.iso"))
 
-        # A game changed on the share is copied again
-        touch(self.share / "GC ROMs/Melee.iso", "melee v2")
-        os.utime(self.share / "GC ROMs/Melee.iso", (time.time() + 10, time.time() + 10))
-        self.rk.fetch()
-        self.assertEqual((self.kept / "GC ROMs/Melee.iso").read_text(), "melee v2")
-
-        self.rs.set_chosen(["WiiU ROMs/Zelda [Game]"])
-        self.assertEqual(self.rk.ready(), {"WiiU ROMs/Zelda [Game]"})
-        self.rk.drop()
-        self.assertFalse((self.kept / "GC ROMs/Melee.iso").exists())
-        self.assertTrue((self.kept / "WiiU ROMs/Zelda [Game]/code/app.rpx").exists())
-        (self.tmp / "on").unlink()
+        self.assertTrue(self.rk.move_into(self.cache))
+        self.assertFalse(self.kept.exists())
+        self.assertFalse((self.tmp / "on").exists())
         self.assertEqual(self.rk.ready(), set())
-        self.rk.drop()
-        self.assertFalse((self.kept / "WiiU ROMs/Zelda [Game]").exists())
+        # The cache takes them as finished games, so they play from disk with nothing to download
+        stream = self.rs.Stream(self.share, self.cache, reserve=0, limit=1 << 30)
+        stream.restore()
+        self.assertTrue(stream.games["WiiU ROMs/Zelda [Game]"].done)
+        fh = stream.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        self.assertIsNone(stream.handles[fh][1], "a kept game opened the share")
+        self.assertEqual(stream.read("/GC ROMs/Melee.iso", 100, 0, fh), b"melee")
+        stream.release("/GC ROMs/Melee.iso", fh)
+        for c in (c for g in stream.games.values() for c in g.copies.values()):
+            c.close()
 
-    def test_a_game_past_the_limit_stays_on_the_share(self):
-        self.rs.set_limit_gb(0)
-        self.rs.set_chosen(["GC ROMs/Melee.iso"])
-        self.rk.fetch()
-        self.assertEqual(self.rk.ready(), set())
-        self.assertIn("doesn't fit", (self.tmp / "log").read_text())
+    def test_a_copy_that_cant_move_stays_where_it_is(self):
+        real = shutil.move
 
-    # Linux copies a game while it plays, so Windows copies each game started from the share and keeps the newest that fit
-    def test_played_games_are_kept_and_the_least_recently_played_make_room(self):
-        for name in "ABC":
-            touch(self.share / f"GC ROMs/{name}.iso", "four")
-        self.rs.set_limit_gb(2)
-        games = {f"GC ROMs/{n}.iso" for n in "ABC"}
+        def move(src, dest):
+            if "Melee" in str(src):
+                raise PermissionError("it's open")
+            return real(src, dest)
 
-        def play(name):
-            with mock.patch.object(self.rs, "stream_game", return_value=f"GC ROMs/{name}.iso"):
-                self.assertEqual(self.rk.played(["melonDS.exe", "game"]), f"GC ROMs/{name}.iso")
-            self.rk.fetch()
-            self.rk.drop()
+        with mock.patch.object(shutil, "move", move):
+            self.assertFalse(self.rk.move_into(self.cache))
+        self.assertTrue((self.kept / "GC ROMs/Melee.iso").exists())
+        self.assertFalse((self.tmp / "on").exists())
+        self.assertIn("left the copy of GC ROMs/Melee.iso", (self.tmp / "log").read_text())
 
-        # Four bytes on the test share stand for 1 GB
-        with mock.patch.object(self.rk, "size_of", lambda files: sum(f[1] for f in files) << 28):
-            play("A")
-            play("B")
-            self.assertEqual(self.rk.ready(), {"GC ROMs/A.iso", "GC ROMs/B.iso"})
-            play("C")
-            self.assertEqual(self.rk.ready(), {"GC ROMs/B.iso", "GC ROMs/C.iso"})
-            self.assertFalse((self.kept / "GC ROMs/A.iso").exists())
-            # A picked game is never pushed out by played ones
-            self.rs.set_chosen(["GC ROMs/C.iso"])
-            play("A")
-            play("B")
-            self.assertEqual(self.rk.ready(), {"GC ROMs/C.iso", "GC ROMs/B.iso"})
-            self.assertEqual({p.relative_to(self.kept).as_posix() for p in self.kept.glob("GC ROMs/*")}, games - {"GC ROMs/A.iso"})
-        (self.tmp / "on").unlink()
-        self.assertIsNone(self.rk.played(["melonDS.exe", "game"]))
 
-    def test_starting_a_game_from_the_share_starts_its_copy(self):
-        import play
+class RomStreamWindows(unittest.TestCase):
+    # Windows reads files as text unless told otherwise, which ends a read at the first 0x1A byte
+    def test_reads_from_the_share_and_the_copy_keep_every_byte(self):
+        import rom_stream
 
-        session = mock.Mock()
+        data = bytes(range(256)) * 9000 + b"\r\n\x1a end"
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(rom_stream, "LOG", Path(d, "log")):
+            share = Path(d, "share")
+            (share / "GC ROMs").mkdir(parents=True)
+            (share / "GC ROMs/Game.iso").write_bytes(data)
+            stream = rom_stream.Stream(share, Path(d, "cache"), reserve=0, limit=1 << 30)
+            fh = stream.open("/GC ROMs/Game.iso", os.O_RDONLY)
+            self.assertEqual(stream.read("/GC ROMs/Game.iso", len(data) + 10, 0, fh), data)
+            self.assertEqual(stream.read("/GC ROMs/Game.iso", 300, 1_000_000, fh), data[1_000_000:1_000_300])
+            game = stream.games["GC ROMs/Game.iso"]
+            stream.download(game)
+            self.assertTrue(game.done)
+            copy = game.copies["GC ROMs/Game.iso"]
+            self.assertEqual(rom_stream.pread(copy.fd, len(data) + 10, 0), data)
+            stream.release("/GC ROMs/Game.iso", fh)
+            copy.close()
+            self.assertTrue(stream.statfs("/")["f_blocks"] > 0)
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows refuses to replace an open file")
+    def test_a_file_another_program_is_reading_is_replaced_once_it_closes(self):
+        import threading
+
+        import suite_common
+
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "a").write_text("old")
+        (tmp / "a.tmp").write_text("new")
+        reader = open(tmp / "a")  # noqa: SIM115
+        threading.Timer(0.1, reader.close).start()
+        suite_common.durable_replace(tmp / "a.tmp", tmp / "a")
+        self.assertEqual((tmp / "a").read_text(), "new")
+        shutil.rmtree(tmp)
+
+    @unittest.skipUnless(sys.platform == "win32", "WinFsp is Windows only")
+    def test_winfsp_installs_only_from_the_pinned_download(self):
+        import suite_core
+
+        with mock.patch.object(suite_core, "RELEASE_PINS", Path(suite_core.__file__).with_name("release-pins")):
+            version, name, digest = suite_core.winfsp_pin()
+        self.assertEqual((version, len(digest)), ("2.2", 64))
+        self.assertRegex(name, r"^winfsp-2\.2\.\d+\.msi$")
         with (
-            mock.patch.object(self.rk, "played", return_value="GC ROMs/A.iso"),
-            mock.patch.object(self.rk, "ready", return_value=set()),
-            mock.patch.object(play.subprocess, "run") as run,
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(suite_core, "SHARE", Path(d)),
+            mock.patch.object(suite_core, "winfsp_pin", return_value=(version, name, digest)),
+            mock.patch.object(suite_core, "download", lambda url, dest: Path(dest).parent.mkdir(parents=True) or Path(dest).write_bytes(b"other")),
+            mock.patch.object(suite_core, "elevate") as elevate,
         ):
-            play.keep_played(["game"], session)
-            self.assertEqual(run.call_args.args[0], ["schtasks", "/Run", "/TN", "HTPC ROM links"])
-            run.reset_mock()
-            self.rk.ready.return_value = {"GC ROMs/A.iso"}
-            play.keep_played(["game"], session)
-            run.assert_not_called()
+            with self.assertRaisesRegex(suite_core.SuiteError, "checksum"):
+                suite_core.install_winfsp()
+            elevate.assert_not_called()
+            self.assertFalse(Path(d, "downloads/winfsp.msi").exists())
 
 
-# The Windows motion server speaks DSU the way Azahar and Cemu read it, with SDL's pads in its slots
 @unittest.skipUnless(sys.platform == "win32", "the Windows motion server")
 class MotionServer(unittest.TestCase):
     def setUp(self):
@@ -4460,7 +4491,7 @@ class AutologinWindows(unittest.TestCase):
 
     def test_the_helper_keeps_the_password_as_an_lsa_secret_and_its_code_compiles(self):
         helper = (HERE.parents[1] / "windows/suite/htpc-suite-helper.ps1").read_text(encoding="utf-8")
-        self.assertIn("'autologin')][string]$Component", helper)
+        self.assertIn("'autologin', 'winfsp')][string]$Component", helper)
         self.assertIn("[HtpcLsaSecret]::Store('DefaultPassword', [string]$account.password)", helper)
         self.assertIn("Set-ItemProperty $winlogon AutoAdminLogon '0'", helper)
         self.assertNotIn("Set-ItemProperty $winlogon DefaultPassword", helper)
@@ -4522,6 +4553,69 @@ class PhoneMedia(unittest.TestCase):
             )
             ini.write_text(chosen, encoding="utf-8")
             self.assertEqual(scope["phone_media"](ini), {})
+
+    # Only the suite's patched melonDS knows the Phone microphone, and it's used only under External input
+    @unittest.skipUnless(sys.platform == "win32", "play.py runs the phone stream on Windows")
+    def test_the_patched_melonds_takes_the_phones_microphone_while_it_streams(self):
+        import emulator_settings as es
+        import play
+        import suite_core
+
+        with tempfile.TemporaryDirectory() as d:
+            toml = Path(d, "melonDS.toml")
+            start = '[Mic]\nInputType = 1\nDevice = "Headset"\n'
+            toml.write_text(start, encoding="utf-8")
+            with mock.patch.object(suite_core.Release, "installed", return_value="1.1-htpc1"):
+                record = {}
+                es.patch_file(toml, "toml", play.melonds_phone_mic(toml), record)
+                self.assertIn('Device = "Phone"\n', toml.read_text(encoding="utf-8"))
+                es.restore_file(toml, record[str(toml)])
+                self.assertEqual(toml.read_text(encoding="utf-8"), start)
+                # No settings yet counts as External, melonDS's default
+                self.assertEqual(play.melonds_phone_mic(Path(d, "none.toml")), {("Mic", "InputType"): "1", ("Mic", "Device"): '"Phone"'})
+                toml.write_text("[Mic]\nInputType = 2\n", encoding="utf-8")
+                self.assertEqual(play.melonds_phone_mic(toml), {})
+            with mock.patch.object(suite_core.Release, "installed", return_value="1.1"):
+                self.assertEqual(play.melonds_phone_mic(Path(d, "none.toml")), {})
+
+    # Cemu's setting can be missing, empty or self closing, and each one comes back as it was
+    def test_the_patched_cemu_takes_the_phones_microphone_while_it_streams(self):
+        import emulator_settings as es
+        import play
+        import suite_core
+
+        audio = '<?xml version="1.0" encoding="UTF-8"?>\n<content>\n    <Audio>\n        <TVDevice>default</TVDevice>\n{}    </Audio>\n</content>\n'
+        starts = (
+            audio.format(""),
+            audio.format("        <InputDevice></InputDevice>\n"),
+            audio.format("        <InputDevice/>\n"),
+            '<?xml version="1.0" encoding="UTF-8"?>\n<content>\n</content>\n',
+        )
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(es, "cemu_dir", return_value=Path(d)),
+            mock.patch.object(play, "STATE", Path(d, "state.json")),
+            mock.patch.object(play, "phone_on", return_value=True),
+            mock.patch.object(suite_core.Release, "installed", return_value="2.6-htpc1"),
+        ):
+            settings = Path(d, "settings.xml")
+            for start in starts:
+                for apply in (play.split, play.phone_only):
+                    settings.write_text(start, encoding="utf-8")
+                    apply("Cemu.exe", "cemu")
+                    text = settings.read_text(encoding="utf-8")
+                    self.assertEqual(es.xml_get(text, "InputDevice"), "phone", text)
+                    self.assertEqual(text.count("InputDevice"), 2, text)
+                    self.assertIn("<Audio>", text)
+                    play.unsplit()
+                    after = settings.read_text(encoding="utf-8")
+                    self.assertFalse(es.xml_get(after, "InputDevice"), after)
+                    self.assertNotIn("open_pad", after)
+            # A microphone the owner chose stays, and the stock build gets nothing
+            chosen = audio.format("        <InputDevice>{0.0.1.00000000}.{abc}</InputDevice>\n")
+            self.assertEqual(play.cemu_phone_mic(chosen), (chosen, {}))
+            with mock.patch.object(suite_core.Release, "installed", return_value="2.6"):
+                self.assertEqual(play.cemu_phone_mic(starts[0]), (starts[0], {}))
 
 
 @unittest.skipUnless(sys.platform == "win32", "play.py places Windows emulator windows")
@@ -5899,6 +5993,17 @@ class SaveSync(unittest.TestCase):
             with mock.patch.object(self.ss, "ON", self.tmp / "on"):
                 (self.tmp / "on").write_text("")
                 self.assertEqual(self.ss.after_game()["pushed"], ["melonds/Kart.sav"])
+
+    def test_a_scan_lists_each_level_at_once_and_gives_each_saves_size(self):
+        root = self.tmp / "scan"
+        for rel in ("top.sav", "a/b/c/deep.sav", "a/x.sav", "z/y.sav", ".htpc-keep/skip.sav", "a/half.sav" + self.ss.TMP):
+            touch(root / rel, rel)
+        stats = {}
+        found = self.ss.scan(root, ["**"], [], stats=stats)
+        self.assertEqual(sorted(found), ["a/b/c/deep.sav", "a/x.sav", "top.sav", "z/y.sav"])
+        self.assertEqual(found["a/b/c/deep.sav"], root / "a/b/c/deep.sav")
+        self.assertEqual({rel: st.st_size for rel, st in stats.items()}, {rel: len(rel) for rel in found})
+        self.assertEqual(sorted(self.ss.scan(self.tmp / "missing", ["**"], [])), [])
 
     def test_a_slow_walk_of_the_share_stops_at_the_deadline(self):
         self.save("laptop", "Kart.sav", "lap 1")

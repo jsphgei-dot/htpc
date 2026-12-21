@@ -916,7 +916,7 @@ class ScriptRow(QWidget):
             self.power_apps.setToolTip(tip("Mark any app or game in Steam as a game, media or neither, such as a media app you added yourself."))
             self.power_apps.clicked.connect(self.choose_power_apps)
             self.extras.append(self.power_apps)
-        if c.key in ("rom-stream", "rom-keep"):
+        if c.key == "rom-stream":
             limit = WheelSafeSpinBox()
             limit.setObjectName(f"{c.key}-limit")
             limit.setRange(1, 1000)
@@ -929,8 +929,6 @@ class ScriptRow(QWidget):
                 tip(
                     "Saved as soon as you change it. The game cache uses the new limit within a few seconds "
                     "and removes the games you played longest ago until the rest fit."
-                    if c.key == "rom-stream"
-                    else "Saved as soon as you change it. The games you keep together stay under this size."
                 )
             )
             limit.valueChanged.connect(rom_stream.set_limit_gb)
@@ -940,11 +938,10 @@ class ScriptRow(QWidget):
             choose.setToolTip(tip("Select games that stay on this PC so they play without the network"))
             choose.clicked.connect(lambda: KeepGames(self).exec())
             self.extras.append(choose)
-            if c.key == "rom-stream":
-                clear = QPushButton("Clear cache")
-                clear.setObjectName(f"{c.key}-clear")
-                clear.clicked.connect(self.clear_cache)
-                self.extras.append(clear)
+            clear = QPushButton("Clear cache")
+            clear.setObjectName(f"{c.key}-clear")
+            clear.clicked.connect(self.clear_cache)
+            self.extras.append(clear)
             # How much the cache holds now, read from the status the cache service rewrites every two seconds
             self.cache_used = QLabel()
             self.cache_used.setObjectName(f"{c.key}-used")
@@ -986,7 +983,7 @@ class ScriptRow(QWidget):
             w.setVisible(enabled and not busy)
         if self.sgdb:
             self.sgdb.setText(("Change" if core.SGDB_KEY.unless_exists.exists() else "Add") + " SteamGridDB key")
-        if self.c.key in ("rom-stream", "rom-keep"):
+        if self.c.key == "rom-stream":
             self.cache_used.setVisible(enabled and not busy)
             if enabled and not busy:
                 self.show_cache_used()
@@ -1000,17 +997,6 @@ class ScriptRow(QWidget):
 
     def show_cache_used(self):
         status = rom_stream.read_json(rom_stream.STATUS)
-        if self.c.key == "rom-keep":
-            # Written by each copy run rather than a running service, so it's never out of date for being old
-            kept, copying = status.get("kept", []), status.get("games", [])
-            text = (
-                f"{len(kept)} game{'s' if len(kept) != 1 else ''} kept, {size_text(status.get('used', 0))} of "
-                f"{size_text(rom_stream.limit_gb() << 30)}"
-            )
-            if copying and time.time() - status.get("time", 0) <= CACHE_FRESH:
-                text += ". Copying " + ", ".join(f"{g['game']} ({g['percent']}%)" for g in copying)
-            self.cache_used.setText(text)
-            return
         if time.time() - status.get("time", 0) > CACHE_FRESH:
             self.cache_used.setText("Cache size unknown, since the cache service isn't running")
         elif "used" not in status:
@@ -2563,9 +2549,6 @@ class KeepGames(QDialog):
     def save(self):
         # Chosen games the list does not show stay chosen
         rom_stream.set_chosen([rel for rel in self.chosen if rel not in self.items] + self.checked())
-        if core.WINDOWS:
-            # The ROM link run copies the new picks and moves their links now, instead of on its next 15 minute turn
-            QProcess.startDetached(PYTHON, [ROM_LINKS])
         self.accept()
 
 

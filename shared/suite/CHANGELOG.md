@@ -8,9 +8,11 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
+* **The phone's microphone in DS games on Windows.** The suite's melonDS on Windows is now a patched build that hears the phone's microphone while a game streams to it, with no microphone driver, as Azahar already does. It also no longer crashes when closed.
+* **The phone's microphone for the Wii U GamePad.** While a game streams to the phone, the GamePad hears the phone's microphone, unless you chose a microphone in Cemu. On Linux, Cemu uses the microphone Sunshine already makes, and on Windows the suite's Cemu is now a patched build that reads it from Sunshine.
 * **Motion controls on Windows.** The gyro of a Switch Pro, Joy-Con, DualShock 4 or DualSense pad now reaches Azahar and Cemu on Windows too, through the suite's own motion server. It starts when you sign in, and makes way while a game shows its bottom screen on a phone.
 * **Automatic sign in on Windows.** It works with local, Microsoft and domain accounts. The password is checked first and kept as a protected Windows secret, and Windows Hello only sign in is turned off while it's on.
-* **Played games are kept on Windows.** With **Keep games on this PC** on, a game you start from the shared folder is copied to this PC while it plays, like the Linux game streaming cache. The least recently played copies make room when the cache limit is reached, and games you choose are never removed.
+* **Game streaming cache on Windows.** A game starts from the shared folder at once and copies to this PC while you play, then runs from disk, so a dropped network pauses it instead of stopping it. It works as on Linux, through WinFsp, a free file system driver the suite installs when you turn the cache on. It replaces **Keep games on this PC**: games it kept move into the cache when you turn the cache on, and stay linked until then.
 * **Turning off the shared ROM folder setup asks first.** Turning off Shared ROM folder, ROM library links, Steam game shortcuts or Game streaming cache now says what stops working and waits for you to confirm, with **Keep it on** selected.
 * **Turn off the pairing QR code.** **Show the pairing QR code when a game starts**, under Phone bottom screen, stops the popup once your phones are paired. **Pair a phone** still works.
 * **Sunshine has its own row under Programs.** It installs and removes the suite's own Sunshine apart from Phone bottom screen, which turns it on when needed. Turning Phone bottom screen off leaves Sunshine installed, and on Windows it now turns the phone screen off without removing Sunshine.
@@ -43,6 +45,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Changed
 
+* **Faster over a slow network.** Requests to the shared folder and SteamGridDB now overlap instead of waiting in line. On a test PC, save sync's look at the share before and after each game went from 33 seconds to about 1, turning the game streaming cache on relinked 141 games in 7 seconds instead of about 90, and Steam art downloads four games at a time, waiting when SteamGridDB asks it to slow down.
 * **Panel in Steam and Decky Loader are gone from the suite.** HTPC Settings, opened from Steam, has everything the panel did. An update removes the panel where the suite placed it. Decky Loader itself stays installed, since the suite can't tell whether it put it there.
 * **Manual scan fills in missing art.** Games whose Steam shortcut has no images at all get their art from SteamGridDB along with the games you add, or on their own when there's nothing new to add.
 * In a dialog with a long list, RB jumps to the buttons under it and LB back to the top, so you don't press Down through every row. **Review missing games** has **Select all**, and the save conflict chooser puts **Keep all from this PC** and **Use all shared copies** at the top and asks before either one.

@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from suite_common import HOME, LOCALAPPDATA, PROFILE, SHARE, WINDOWS, durable_replace, read_json, read_link, write_json  # noqa: E402
+from suite_common import HOME, LOCALAPPDATA, PROFILE, SHARE, WINDOWS, durable_replace, each, read_json, read_link, write_json  # noqa: E402
 
 SHARE_LINK = HOME / "Emulation/roms-share"
 REMOTE = SHARE_LINK / "Saves"
@@ -206,21 +206,41 @@ def glob_regex(glob):
 
 
 # A sync before a game stops between folders, since one walk over a slow share can outlast the game's deadline
-def scan(root, include, exclude, timed=False):
+# Each listing on a share waits a round trip, so the folders of one level are listed at once. `stats` takes each file's
+# size and time from the listing, which on Windows costs nothing more
+def scan(root, include, exclude, timed=False, stats=None):
     inc, exc = [glob_regex(g) for g in include], [glob_regex(g) for g in exclude]
-    found = {}
-    for dirpath, dirs, files in os.walk(root):
+    found, level = {}, [Path(root)]
+    while level:
         if timed:
             check_deadline()
-        dirs[:] = [d for d in dirs if not d.startswith(".htpc")]
-        for name in files:
-            if name.endswith(TMP):
-                continue
-            path = Path(dirpath) / name
-            rel = path.relative_to(root).as_posix()
-            if any(r.match(rel) for r in inc) and not any(r.match(rel) for r in exc) and not path.is_symlink():
-                found[rel] = path
+        folders, level = level, []
+        for entries in each(listing, folders):
+            for entry in entries:
+                if entry.is_symlink():
+                    continue
+                if entry.is_dir():
+                    if not entry.name.startswith(".htpc"):
+                        level.append(Path(entry.path))
+                    continue
+                if entry.name.endswith(TMP):
+                    continue
+                path = Path(entry.path)
+                rel = path.relative_to(root).as_posix()
+                if any(r.match(rel) for r in inc) and not any(r.match(rel) for r in exc):
+                    found[rel] = path
+                    if stats is not None:
+                        stats[rel] = entry.stat()
     return found
+
+
+# A folder that can't be read counts as empty, as os.walk takes it
+def listing(folder):
+    try:
+        with os.scandir(folder) as entries:
+            return list(entries)
+    except OSError:
+        return []
 
 
 # Steam accounts -------------------------------------------------------------------------------------------------------
@@ -313,8 +333,8 @@ class Offline(Exception):
     pass
 
 
-def digest(path, cache, key):
-    st = path.stat()
+def digest(path, cache, key, st=None):
+    st = st or path.stat()
     seen = cache.get(key)
     if seen and seen[0] == st.st_size and seen[1] == st.st_mtime_ns:
         return seen[2]
@@ -480,12 +500,20 @@ def check_deadline():
         raise Deadline()
 
 
-def sync_set(acct, state, name, root, include, exclude, when, report, label):
+# The saves of one set on the share, with their sizes and times
+def shared_saves(acct, name):
+    stats = {}
+    remote_root = REMOTE / acct / name
+    return (scan(remote_root, ["**"], [], timed=True, stats=stats) if remote_root.is_dir() else {}), stats
+
+
+def sync_set(acct, state, name, root, include, exclude, when, report, label, shared=None):
     check_deadline()
-    local = scan(root, include, exclude, timed=True) if root.is_dir() else {}
+    lstats = {}
+    local = scan(root, include, exclude, timed=True, stats=lstats) if root.is_dir() else {}
     remote_root = REMOTE / acct / name
     check_deadline()
-    remote = scan(remote_root, ["**"], [], timed=True) if remote_root.is_dir() else {}
+    remote, rstats = shared or shared_saves(acct, name)
     base, conflicts = state["base"], state["conflicts"]
     lcache, rcache = state["stat"]["local"], state["stat"]["remote"]
     names = sorted(set(local) | set(remote))
@@ -502,12 +530,12 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label):
         if name == "pcsx2" and (root / rel.split("/")[0]).is_file():
             continue
         try:
-            here = digest(local[rel], lcache, key) if rel in local else None
+            here = digest(local[rel], lcache, key, lstats.get(rel)) if rel in local else None
         except OSError as e:
             note(report, "errors", f"{label}{key}: {e}")
             continue
         try:
-            shared = digest(remote[rel], rcache, key) if rel in remote else None
+            shared = digest(remote[rel], rcache, key, rstats.get(rel)) if rel in remote else None
         except OSError as e:
             raise Offline(str(e))
         was = base.get(key)
@@ -621,8 +649,11 @@ def sync_account(acct, sets, online, report, label=""):
         if names and read_json(info).get("name") != names.get("name"):
             # Only the display name, since the login name is half of what signs in to Steam
             write_json(info, {"name": names.get("name", "")})
-        for name, root, include, exclude in sets:
-            sync_set(acct, state, name, Path(root), include, exclude, when, report, label)
+        # Every set's share folder is listed at once, before any is synced
+        sets = list(sets)
+        listed = each(lambda s: shared_saves(acct, s[0]), sets)
+        for (name, root, include, exclude), shared in zip(sets, listed):
+            sync_set(acct, state, name, Path(root), include, exclude, when, report, label, shared)
             save()
         state["pending"] = False
         state["last_sync"] = time.time()

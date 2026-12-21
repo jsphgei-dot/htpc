@@ -115,11 +115,14 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 |---|---|---|
 | [Steam](https://store.steampowered.com) | Steam | Linux (Fedora, Mint), Windows. Bazzite already has it |
 | [EmuDeck](https://github.com/dragoonDorise/EmuDeck) | EmuDeck (opens EmuDeck's own setup) | Linux |
-| [RetroArch](https://github.com/libretro/RetroArch), [Dolphin](https://github.com/dolphin-emu/dolphin), [melonDS](https://github.com/melonDS-emu/melonDS), [PCSX2](https://github.com/PCSX2/pcsx2), [Cemu](https://github.com/cemu-project/Cemu) | One part each | Linux (Flatpak), Windows (winget, Dolphin's beta release) |
+| [RetroArch](https://github.com/libretro/RetroArch), [Dolphin](https://github.com/dolphin-emu/dolphin), [PCSX2](https://github.com/PCSX2/pcsx2) | One part each | Linux (Flatpak), Windows (winget, Dolphin's beta release) |
+| [melonDS](https://github.com/melonDS-emu/melonDS) | melonDS | Linux (Flatpak), Windows (a patched build, [melonds-htpc](https://github.com/jsphgei-dot/melonds-htpc)) |
+| [Cemu](https://github.com/cemu-project/Cemu) | Cemu | Linux (Flatpak), Windows (a patched build, [cemu-htpc](https://github.com/jsphgei-dot/cemu-htpc)) |
 | [Azahar](https://github.com/azahar-emu/azahar) | Azahar | Linux (Flatpak, then a patched build), Windows (winget) |
 | [Switchfin](https://github.com/dragonflylee/switchfin) | Switchfin | Linux, Windows |
 | [evdevhook2](https://github.com/v1993/evdevhook2) | Motion controls | Linux |
 | [SDL](https://github.com/libsdl-org/SDL) | Motion controls | Windows |
+| [WinFsp](https://winfsp.dev) | Game streaming cache | Windows |
 | [Sunshine](https://github.com/LizardByte/Sunshine) (our patched fork, [sunshine-htpc](https://github.com/jsphgei-dot/sunshine-htpc)), krfb's virtual screen | Phone bottom screen | Linux |
 | [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Virtual test controller | Windows |
 | [python-evdev](https://github.com/gvalkov/python-evdev) | The installer, for L3 + R3 close and controller input | Linux (Fedora, Mint). Bazzite already has it |

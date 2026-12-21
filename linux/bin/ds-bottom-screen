@@ -110,15 +110,29 @@ azahar_restore() {
 # Cemu: open_pad opens the Wii U GamePad screen in its own window
 set_cemu() { sed -i "s#<open_pad>[a-z]*</open_pad>#<open_pad>$1</open_pad>#" "$cemu"; }
 
-# Points Azahar and melonDS at the phone's microphone, which ds-phone-screen makes, and back at the PC's default one.
-# A microphone the owner chose stays. Azahar's input_type 0 is its default too
+# Points Azahar, melonDS and Cemu at the phone's microphone, which Sunshine makes, and back at the PC's default one.
+# A microphone the owner chose stays. Azahar's input_type 0 is its default too, and Cemu's is an empty InputDevice
 set_mic() {  # $1 = on or off
     local old=Auto new="Phone microphone" default=false old_melon="" new_melon="Phone microphone"
     [ "$1" = on ] || { old="Phone microphone" new=Auto default=true old_melon="Phone microphone" new_melon=""; }
     if [ -f "$azahar" ] && grep -qx "input_device=\"\?$old\"\?" "$azahar"; then
         sed -i -E "s/^input_device=.*/input_device=$new/; s/^input_device\\\\default=.*/input_device\\\\default=$default/" "$azahar"
     fi
+    set_cemu_mic "$1"
     [ -f "$melon" ] && sed -i "/^\[Mic\]\$/,/^\[/ s/^Device = \"$old_melon\"\$/Device = \"$new_melon\"/" "$melon"
+}
+
+# Cemu names a microphone by its PulseAudio source, and Sunshine names the phone's htpc_phone_mic_in_mic
+cemu_mic=htpc_phone_mic_in_mic
+set_cemu_mic() {  # $1 = on or off
+    [ -f "$cemu" ] || return 0
+    if [ "$1" != on ]; then
+        sed -i "s#<InputDevice>$cemu_mic</InputDevice>#<InputDevice></InputDevice>#" "$cemu"
+    elif grep -qE '<InputDevice ?/>|<InputDevice></InputDevice>' "$cemu"; then
+        sed -i -E "s#<InputDevice ?/>|<InputDevice></InputDevice>#<InputDevice>$cemu_mic</InputDevice>#" "$cemu"
+    elif ! grep -q '<InputDevice>' "$cemu"; then
+        sed -i "0,/<Audio>/ s#<Audio>#<Audio>\\n        <InputDevice>$cemu_mic</InputDevice>#" "$cemu"
+    fi
 }
 
 # Points Azahar's three cameras at the phone's, which the patched Azahar gets from Sunshine, and back at none. A camera
