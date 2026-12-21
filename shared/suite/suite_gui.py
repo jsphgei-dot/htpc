@@ -456,7 +456,7 @@ class PairCode(QWidget):
     # The window never takes the focus until the PIN box is clicked, so typing reaches the game until then
     def eventFilter(self, watched, event):
         if (
-            watched is self.pin_box
+            watched is getattr(self, "pin_box", None)
             and event.type() == QEvent.Type.MouseButtonPress
             and self.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         ):

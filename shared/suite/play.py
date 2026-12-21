@@ -227,7 +227,7 @@ def phone_stream(exe, rect, stop, session):
     conf.write_text((core.SUNSHINE_CONFIG / "sunshine.conf").read_text(encoding="utf-8") + "".join(f"{line}\n" for line in lines), encoding="utf-8")
     sun = core.start_sunshine(conf)
     job = screens.tie_to_me(sun._handle)  # noqa: F841 kept open so Windows ends Sunshine with this process
-    session.note(f"Sunshine (PID {sun.pid}) streams {name} {width}x{height} to the phone")
+    session.note(f"Sunshine (PID {sun.pid}) streams {name} {rect[2]}x{rect[3]} to the phone")
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     code = subprocess.Popen([str(pythonw if pythonw.exists() else sys.executable), str(Path(__file__).with_name("htpc_suite.py")), "--pair-code"])
     code_job = screens.tie_to_me(code._handle)  # noqa: F841 the code lasts as long as the game, and no longer
