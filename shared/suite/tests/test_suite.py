@@ -26,6 +26,7 @@ import restart  # noqa: E402
 import rom_links  # noqa: E402
 import steam_games  # noqa: E402
 import vdf  # noqa: E402
+import virtual_screen  # noqa: E402
 
 # Tests never look for, close or start the programs really running on this PC
 restart.find = lambda targets: []
@@ -74,6 +75,10 @@ def _no_network(*args, **kwargs):
 
 
 urllib.request.urlopen = _no_network
+
+
+# Tests never reach the display driver, so no screen comes and goes on the PC running them
+virtual_screen.PIPE = str(HERE / "no-such-pipe")
 
 # Platform parity. A test that covers a fix or guard on one platform is marked @parity("<feature>", "linux") and the
 # test of the same guard on the other platform @parity("<feature>", "windows"). Parity fails while a Linux feature has
@@ -3969,6 +3974,8 @@ class WhereThingsAre(unittest.TestCase):
                 pads.refresh()
                 self.assertTrue(pads.abxy_held())
 
+        app = suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        self.addCleanup(lambda: app)
         with mock.patch.object(suite_gui.Changelog, "FILE", HERE / "no-such-changelog.md"):
             window = suite_gui.Changelog(None)
         self.assertIn("isn't on this PC", window.text.toPlainText())
@@ -4243,6 +4250,7 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(play, "missing_game", return_value=None),
                 mock.patch.object(play, "sync_saves"),
                 mock.patch.object(play, "after_game"),
+                mock.patch.object(play.virtual_screen, "start", return_value=None),
                 mock.patch.object(play, "phone_on", return_value=True) as phone,
                 mock.patch.object(play, "phone_stream", __name__="phone_stream"),
                 mock.patch.object(play.screens, "screens", return_value=[(0, 0, 1280, 800)]),
