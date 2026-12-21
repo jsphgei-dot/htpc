@@ -107,6 +107,13 @@ def phone_on():
     return core.SUNSHINE_APP.exists() and (core.SUNSHINE_CONFIG / "sunshine.conf").exists() and not core.PHONE_OFF.exists()
 
 
+# The screen the phone shows for a dual screen game: the second one, or the only one, which then holds both game screens
+def phone_rect(match, shown):
+    if match is None or not shown:
+        return None
+    return shown[1] if len(shown) > 1 else shown[0]
+
+
 # Puts the single screen settings back, also after a run that was killed before it could
 def unsplit():
     record = read_json(STATE)
@@ -197,9 +204,9 @@ def take_focus(pids, skip, stop, session, wait=180, tries=5):
 
 
 # The phone bottom screen: while the game runs, the suite's Sunshine streams the second screen, where place() put the
-# bottom screen, to Moonlight HTPC on the phone, and the pairing QR code shows over the game. Like ds-phone-screen on
-# Linux. It starts after the emulator, so loading the suite's code never holds up Steam attaching to the game. Sunshine
-# sends touch on the phone to the screen it captures, so touch needs no mapping here
+# bottom screen, or the only screen, to Moonlight HTPC on the phone, and the pairing QR code shows over the game. Like
+# ds-phone-screen on Linux. It starts after the emulator, so loading the suite's code never holds up Steam attaching to
+# the game. Sunshine sends touch on the phone to the screen it captures, so touch needs no mapping here
 def phone_stream(exe, rect, stop, session):
     import suite_core as core
 
@@ -413,7 +420,9 @@ def run(exe, args, session):
         phone = None
         if two:
             threading.Thread(target=place, args=({proc.pid}, match, shown[1], stop), daemon=True).start()
-            phone = threading.Thread(target=guarded, args=(phone_stream, session, exe, shown[1], stop, session), daemon=True)
+        rect = phone_rect(match, shown)
+        if rect:
+            phone = threading.Thread(target=guarded, args=(phone_stream, session, exe, rect, stop, session), daemon=True)
             phone.start()
         if shown:
             threading.Thread(target=settle, args=({proc.pid}, match if two else None, shown[0], stop), daemon=True).start()

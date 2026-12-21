@@ -622,7 +622,7 @@ COMPONENTS = [
         note="Turns on Sunshine under Programs too. In Moonlight HTPC on the phone, add this PC "
         "by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. "
         + (
-            "It streams the second screen, where a DS or 3DS game's bottom screen goes, so this PC needs one."
+            "It streams the second screen, where a DS or 3DS game's bottom screen goes. With one screen, the phone shows that screen."
             if WINDOWS
             else "Show both screens puts both screens of a DS or 3DS game on the phone, held upright, by default or for "
             "chosen games. KDE Plasma only. Without the laptop panel beside the TV, it uses a virtual screen from krfb."

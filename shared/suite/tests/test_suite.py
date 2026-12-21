@@ -4089,6 +4089,37 @@ class GameWindows(unittest.TestCase):
                 play.phone_stream("melonDS.exe", (1920, 0, 1024, 768), stop, session)
                 start.assert_not_called()
 
+    # The phone gets the second screen, or the only one when there is no second, and nothing for a single screen console
+    def test_the_phone_shows_the_only_screen_when_there_is_no_second(self):
+        import play
+
+        main, second = (0, 0, 1280, 800), (1280, 0, 1920, 1080)
+
+        def streamed(exe, shown):
+            proc = mock.Mock(pid=7, _handle=0)
+            proc.wait.return_value = 0
+            with (
+                mock.patch.object(play, "missing_game", return_value=None),
+                mock.patch.object(play, "sync_saves"),
+                mock.patch.object(play, "after_game"),
+                mock.patch.object(play, "unsplit"),
+                mock.patch.object(play, "split") as split,
+                mock.patch.object(play, "phone_stream", __name__="phone_stream") as stream,
+                mock.patch.object(play.screens, "screens", return_value=shown),
+                mock.patch.object(play.screens, "tie_to_me"),
+                mock.patch.object(play.sic, "take_test_delay", return_value=0),
+                mock.patch.object(play.subprocess, "Popen", return_value=proc),
+                mock.patch.multiple(play, place=mock.Mock(), settle=mock.Mock(), take_focus=mock.Mock(), refocus=mock.Mock(), watch=mock.Mock()),
+            ):
+                play.run(exe, [], mock.Mock())
+            return [c.args[1] for c in stream.call_args_list], split.called
+
+        for exe in ("azahar.exe", "melonDS.exe", "Cemu.exe"):
+            self.assertEqual(streamed(exe, [main]), ([main], False))
+            self.assertEqual(streamed(exe, [main, second]), ([second], True))
+        self.assertEqual(streamed("dolphin.exe", [main]), ([], False))
+        self.assertEqual(streamed("azahar.exe", []), ([], False))
+
     def test_fullscreen_snaps_to_the_main_screen_and_a_stray_window_moves_back_in(self):
         import play
 
