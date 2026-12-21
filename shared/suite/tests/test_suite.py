@@ -672,7 +672,7 @@ class PhoneScreen(unittest.TestCase):
         self.patches += [
             mock.patch.object(phone_hotspot, "SETTINGS", settings / "hotspot.json"),
             mock.patch.object(phone_hotspot, "OFF", settings / "hotspot-off"),
-            mock.patch.object(phone_hotspot, "BEFORE", settings / "hotspot-before.json"),
+            mock.patch.object(phone_hotspot, "BEFORE", settings / "hotspot.json.before"),
             mock.patch.object(phone_hotspot, "ready", return_value=False),
             mock.patch.object(suite_core, "PHONE_SETTINGS", settings),
             mock.patch.object(suite_core, "PHONE_OFF", settings / "off"),
@@ -694,74 +694,19 @@ class PhoneScreen(unittest.TestCase):
             self.assertIn("this PC's address", self.core.phone_where())
 
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
-    def test_the_pairing_code_names_the_addresses_the_pin_and_sunshines_certificate(self):
-        import hashlib
-        import ssl
-        import urllib.parse
-
-        creds = self.tmp / "share/sunshine/config/credentials"
-        creds.mkdir(parents=True)
-        subprocess.run(
-            [
-                "openssl",
-                "req",
-                "-x509",
-                "-newkey",
-                "rsa:2048",
-                "-nodes",
-                "-subj",
-                "/CN=Sunshine Gamestream Host",
-                "-days",
-                "1",
-                "-keyout",
-                str(creds / "cakey.pem"),
-                "-out",
-                str(creds / "cacert.pem"),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        der = ssl.PEM_cert_to_DER_cert((creds / "cacert.pem").read_text())
-        ip_out = (
-            "1: lo    inet 127.0.0.1/8 scope host lo\n3: wlp4s0    inet 192.168.1.65/24 brd x\n5: tailscale0    inet 100.64.0.1/32 scope global\n"
-        )
+    def test_the_pairing_code_is_the_link_sunshine_makes(self):
         with (
-            mock.patch.object(self.core, "local_address", return_value="192.168.1.65"),
-            mock.patch.object(self.core.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, ip_out, "")),
+            mock.patch.object(self.core, "_sunshine_up", return_value=True),
+            mock.patch.object(self.core, "sunshine_api", return_value={"link": "https://example.invalid/pair/#p=1234"}) as api,
         ):
-            link = self.core.phone_pair_link("0427")
-        url = urllib.parse.urlparse(link)
-        # the details ride after the "#", so the page's server never sees them
-        query = urllib.parse.parse_qs(url.fragment)
-        self.assertEqual((url.scheme, url.netloc, url.path, url.query), ("https", "jsphgei-dot.github.io", "/moonlight-htpc/pair/", ""))
-        self.assertEqual(query["a"], ["192.168.1.65,100.64.0.1"])
-        self.assertEqual(query["p"], ["0427"])
-        self.assertEqual(query["f"], [hashlib.sha256(der).hexdigest()])
-        self.assertRegex(self.core.new_pair_pin(), r"^\d{4}$")
-        with mock.patch.object(self.core, "phone_addresses", return_value=[]), self.assertRaises(self.core.SuiteError):
-            self.core.phone_pair_link("0427")
-
-    def test_the_pairing_code_hands_over_the_phone_hotspot_once_it_is_set_up(self):
-        import urllib.parse
-
-        with (
-            mock.patch.object(self.core, "phone_addresses", return_value=["192.168.1.65"]),
-            mock.patch.object(self.core, "sunshine_cert_sha256", return_value="ab" * 32),
-        ):
-            # not set up yet: nothing about the hotspot
-            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.core.phone_pair_link("0427")).fragment)
-            self.assertNotIn("w", query)
-            with mock.patch.object(self.hotspot, "ready", return_value=True):
-                first = urllib.parse.parse_qs(urllib.parse.urlparse(self.core.phone_pair_link("0427")).fragment)
-                again = urllib.parse.parse_qs(urllib.parse.urlparse(self.core.phone_pair_link("1234")).fragment)
-                self.hotspot.OFF.touch()
-                off = urllib.parse.parse_qs(urllib.parse.urlparse(self.core.phone_pair_link("0427")).fragment)
-        self.assertTrue(first["w"][0].startswith("HTPC "))
-        self.assertGreaterEqual(len(first["k"][0]), 8)
-        self.assertEqual(first["h"], [self.hotspot.ADDRESS])
-        # the name and password are made once and kept, so a phone paired earlier still finds the network
-        self.assertEqual((first["w"], first["k"]), (again["w"], again["k"]))
-        self.assertNotIn("w", off)
+            self.assertEqual(self.core.phone_pair_link(), "https://example.invalid/pair/#p=1234")
+        api.assert_called_once_with("/api/pair-link")
+        with mock.patch.object(self.core, "_sunshine_up", return_value=True), mock.patch.object(self.core, "sunshine_api", return_value={"link": ""}):
+            with self.assertRaisesRegex(self.core.SuiteError, "no network address"):
+                self.core.phone_pair_link()
+        with mock.patch.object(self.core, "_sunshine_up", return_value=False), mock.patch.object(self.core, "PAIR_START_WAIT", 0):
+            with self.assertRaisesRegex(self.core.SuiteError, "isn't running for the game"):
+                self.core.phone_pair_link()
 
     def test_the_hotspot_waits_for_a_download_in_progress(self):
         import rom_stream
@@ -810,23 +755,27 @@ class PhoneScreen(unittest.TestCase):
 
     @unittest.skipIf(sys.platform == "win32", "the hotspot service is Linux only")
     def test_the_hotspots_root_side_checks_the_users_file_and_finds_the_home_channel(self):
+        import importlib.machinery
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location("root_hotspot", HERE.parents[1] / "linux/suite/htpc-phone-hotspot.py")
-        root = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(root)
+        loader = importlib.machinery.SourceFileLoader("root_hotspot", str(HERE.parents[1] / "linux/suite/sunshine-hotspot"))
+        root = importlib.util.module_from_spec(importlib.util.spec_from_loader("root_hotspot", loader))
+        loader.exec_module(root)
+        uid = os.getuid()
         settings = self.tmp / "home/.config/htpc-suite/phone-screen/hotspot.json"
         settings.parent.mkdir(parents=True)
         settings.write_text(json.dumps({"ssid": "HTPC fedora", "password": "a-good-password"}))
-        self.assertEqual(root.settings(settings), ("HTPC fedora", "a-good-password"))
+        self.assertEqual(root.settings(settings, uid), ("HTPC fedora", "a-good-password"))
+        with self.assertRaises(root.Failure):
+            root.settings(settings, uid + 1)
         for bad in ({"ssid": "two\nlines", "password": "a-good-password"}, {"ssid": "HTPC fedora", "password": "short"}):
             settings.write_text(json.dumps(bad))
-            with self.assertRaises(RuntimeError):
-                root.settings(settings)
+            with self.assertRaises(root.Failure):
+                root.settings(settings, uid)
         link = settings.with_name("link.json")
         link.symlink_to(settings)
         with self.assertRaises(OSError):
-            root.settings(link)
+            root.settings(link, uid)
         iw = (
             "phy#0\n\tUnnamed/non-netdev interface\n\t\ttype P2P-device\n\tInterface p2p-wlp2s0-0\n\t\ttype P2P-GO\n"
             "\tInterface wlp2s0\n\t\ttype managed\n\t\tchannel 44 (5220 MHz), width: 80 MHz\n"
@@ -853,12 +802,11 @@ class PhoneScreen(unittest.TestCase):
             mock.patch.object(root.shutil, "which", return_value="/usr/bin/x"),
             mock.patch.object(root, "home", return_value=("wlp2s0", 5220)) as home,
             mock.patch.object(root, "is_up", return_value=True),
-            mock.patch.object(root, "ON", settings),
             mock.patch.object(root, "CONFIG", self.tmp / "wpa.conf"),
             mock.patch.object(root, "UNMANAGED", unmanaged),
             mock.patch.object(root, "IFACE", "htpcap-test"),
         ):
-            root.start(settings)
+            root.up(settings, uid, "htpc-phone")
             names = [step for step, _ in steps]
             added = names.index("iw dev wlp2s0 interface add htpcap-test type __ap")
             self.assertLess(names.index("nmcli general reload conf"), added)
@@ -869,13 +817,14 @@ class PhoneScreen(unittest.TestCase):
             self.assertIn("frequency=5220\n", config)
             self.assertIn("ssid=" + b"HTPC fedora".hex() + "\n", config)
             self.assertNotIn("a-good-password", config)
-            root.stop()
+            self.assertIn("firewall-cmd --zone=htpc-phone --change-interface=htpcap-test", names)
+            root.down("htpc-phone")
             self.assertFalse(root.CONFIG.exists() or unmanaged.exists())
             # A home connection still on the old hotspot interface is never cut
             home.return_value = ("htpcap-test", 5220)
             steps.clear()
-            with self.assertRaisesRegex(RuntimeError, "restart this PC"):
-                root.start(settings)
+            with self.assertRaisesRegex(root.Failure, "restart this PC"):
+                root.up(settings, uid, "htpc-phone")
             self.assertEqual(steps, [])
 
     def test_the_hotspot_starts_after_the_download_and_stops_with_the_game(self):
@@ -898,24 +847,24 @@ class PhoneScreen(unittest.TestCase):
             self.hotspot.run_for_game(stop, note=lambda line: None)
         start.assert_not_called()
 
-    def test_the_windows_mobile_hotspot_gets_the_owners_settings_back(self):
-        calls = []
-        state = {"on": True, "ssid": "Owner phone", "password": "owner-secret"}
-
-        def windows(action, ssid="", password="", on=False):
-            calls.append((action, ssid, password, on))
-            return ({**state, "status": "Success"}, None)
-
-        with mock.patch.object(self.hotspot, "_windows", side_effect=windows):
-            self.assertIsNone(self.hotspot._windows_start())
-            mine = self.hotspot.details()
-            # a second game doesn't save the suite's own settings as the owner's
-            state.update(ssid=mine["ssid"], password=mine["password"])
-            self.assertIsNone(self.hotspot._windows_start())
-            self.assertIsNone(self.hotspot._windows_stop())
-        self.assertEqual(calls[1], ("start", mine["ssid"], mine["password"], False))
-        self.assertEqual(calls[-1], ("stop", "Owner phone", "owner-secret", True))
-        self.assertFalse(self.hotspot.BEFORE.exists())
+    def test_the_windows_mobile_hotspot_runs_sunshines_script_and_keeps_the_owners_settings(self):
+        script = self.tmp / "scripts/sunshine-hotspot.ps1"
+        with mock.patch.object(self.hotspot, "WINDOWS_SCRIPT", script):
+            self.assertIn("no hotspot script", self.hotspot._windows_start())
+            script.parent.mkdir(parents=True)
+            script.touch()
+            old = self.hotspot.BEFORE.with_name("hotspot-before.json")
+            old.parent.mkdir(parents=True, exist_ok=True)
+            old.write_text('{"on": true, "ssid": "Owner phone", "password": "owner-secret"}')
+            done = subprocess.CompletedProcess([], 0, "", "")
+            with mock.patch.object(self.hotspot, "OLD_BEFORE", old), mock.patch.object(self.hotspot.subprocess, "run", return_value=done) as run:
+                self.assertIsNone(self.hotspot._windows_start())
+                self.assertEqual(run.call_args[0][0][-3:], [str(script), "start", str(self.hotspot.SETTINGS)])
+                self.assertIn("ssid", self.hotspot.details())
+                self.assertFalse(old.exists())
+                self.assertIn("Owner phone", self.hotspot.BEFORE.read_text())
+                run.return_value = subprocess.CompletedProcess([], 1, "", "the Mobile hotspot didn't start: Busy\n")
+                self.assertEqual(self.hotspot._windows_stop(), "couldn't stop the Mobile hotspot: the Mobile hotspot didn't start: Busy")
 
     def phone_settings(self):
         settings = self.tmp / "home/.config/htpc-suite/phone-screen"
@@ -1168,38 +1117,6 @@ class PhoneScreen(unittest.TestCase):
             with self.assertRaises(self.core.SuiteError):
                 self.core.pair_phone("12a4")
         self.assertEqual(calls[-1], ("/api/pin", {"pairing_id": "ab" * 16, "pin": "1234", "name": "Phone"}))
-
-    def test_pairing_over_a_game_waits_for_its_sunshine_and_never_starts_another(self):
-        with (
-            mock.patch.object(self.core, "_sunshine_up", return_value=False),
-            mock.patch.object(self.core, "PAIR_START_WAIT", 0),
-            mock.patch.object(self.core.subprocess, "Popen") as popen,
-        ):
-            with self.assertRaisesRegex(self.core.SuiteError, "isn't running for the game"):
-                self.core.pair_phone("1234", start=False)
-        popen.assert_not_called()
-
-    def test_pairing_the_same_phone_again_drops_its_older_entry(self):
-        devices = [
-            {"name": "Old phone", "uuid": "A", "cert": "one"},
-            {"name": "Moonlight HTPC", "uuid": "B", "cert": "two"},
-            {"name": "Other", "uuid": "C", "cert": "three"},
-            {"name": "Moonlight HTPC", "uuid": "D", "cert": "two"},
-        ]
-        touch(self.tmp / "conf/sunshine_state.json", json.dumps({"root": {"named_devices": devices}}))
-        with (
-            mock.patch.object(self.core, "SUNSHINE_CONFIG", self.tmp / "conf"),
-            mock.patch.object(self.core, "sunshine_api", return_value={"status": True}) as api,
-        ):
-            self.core._drop_older_pairings()
-        api.assert_called_once_with("/api/clients/unpair", {"uuid": "B"})
-
-    def test_sunshine_gets_the_systems_vaapi_drivers(self):
-        touch(self.tmp / "dri/radeonsi_drv_video.so")
-        with mock.patch.object(self.core, "VA_DRIVER_DIRS", (str(self.tmp / "none"), str(self.tmp / "dri"))):
-            self.assertEqual(self.core.sunshine_env()["LIBVA_DRIVERS_PATH"], str(self.tmp / "dri"))
-        with mock.patch.object(self.core, "VA_DRIVER_DIRS", (str(self.tmp / "none"),)):
-            self.assertNotIn("LIBVA_DRIVERS_PATH", self.core.sunshine_env())
 
     def test_the_sunshine_page_starts_sunshine_for_a_while_and_refuses_beside_another(self):
         touch(self.tmp / "share/sunshine/config/web-login.json", '{"username": "htpc", "password": "pw"}')
@@ -2740,12 +2657,6 @@ class WindowsComponents(unittest.TestCase):
             shutil.rmtree(work / "zip")
             self.assertFalse(core._unpack_sunshine(work / "bad.zip", work))
 
-    def test_windows_finds_tailscale_among_its_own_addresses(self):
-        core = self.load_as("win32")
-        infos = [(2, 1, 6, "", (a, 0)) for a in ("192.168.1.5", "100.64.0.1", "172.20.0.1")]
-        with mock.patch.object(core, "local_address", return_value="192.168.1.5"), mock.patch.object(core.socket, "getaddrinfo", return_value=infos):
-            self.assertEqual(core.phone_addresses(), ["192.168.1.5", "100.64.0.1"])
-
     # Only a Sunshine outside the suite's folder counts as another one, and one this user can't look into does
     def test_another_sunshine_on_windows_is_one_outside_the_suites_folder(self):
         core = self.load_as("win32")
@@ -3427,7 +3338,8 @@ class RiskyProcedures(unittest.TestCase):
         switch = "/usr/local/share/htpc-suite/phone-hotspot-on"
         self.assertIn("\nSHARE=/usr/local/share/htpc-suite\n", helper)
         self.assertIn("\nHOTSPOT_ON=$SHARE/phone-hotspot-on\n", helper)
-        self.assertIn(f'ON = Path("{switch}")', (HERE.parents[1] / "linux/suite/htpc-phone-hotspot.py").read_text(encoding="utf-8"))
+        unit = (HERE.parents[1] / "linux/systemd-system/htpc-phone-hotspot.service").read_text(encoding="utf-8")
+        self.assertIn(f"ExecCondition=/usr/bin/test -e {switch}\n", unit)
         self.assertIn(f'HELPER_ON = Path("{switch}")', (HERE.parents[1] / "shared/suite/phone_hotspot.py").read_text(encoding="utf-8"))
         refresh = re.search(r"^    refresh\).*?^        ;;", helper, re.M | re.S)[0]
         self.assertIn("(migrate_phone_hotspot) || true", refresh)
@@ -3811,10 +3723,8 @@ class WhereThingsAre(unittest.TestCase):
             mock.patch.object(suite_gui, "PadPresses") as pads,
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(core, "SUNSHINE_CONFIG", Path(tmp)),
-            mock.patch.object(core, "new_pair_pin", side_effect=["1111", "2222", "3333", "4444"]),
             mock.patch.object(core, "phone_pair_link", return_value="https://example.invalid/pair/") as link,
             mock.patch.object(core, "other_sunshine", return_value=False),
-            mock.patch.object(suite_gui.threading, "Thread") as answering,
             mock.patch.object(suite_gui.time, "monotonic") as clock,
         ):
             log = Path(tmp) / "sunshine.log"
@@ -3845,7 +3755,7 @@ class WhereThingsAre(unittest.TestCase):
             hold(124)
             self.assertTrue(code.isVisible())
             self.assertFalse(code.corner.isVisible())
-            self.assertEqual(code.pin, "1111")
+            self.assertTrue(code.active)
 
             def bring_back(at):
                 hold(at, down=False)
@@ -3853,51 +3763,57 @@ class WhereThingsAre(unittest.TestCase):
                 hold(at + 5)
                 self.assertTrue(code.isVisible())
 
-            # A connection from before the code doesn't count, and a new one ends it, with a new PIN on its return
+            # A connection from before the code doesn't count, and a new one ends it, with a new link on its return
             code.check_connected()
             self.assertTrue(code.isVisible())
             with log.open("a") as f:
                 f.write("CLIENT CONNECTED\n")
             code.check_connected()
             self.assertFalse(code.isVisible())
-            self.assertIsNone(code.pin)
+            self.assertFalse(code.active)
             bring_back(130)
-            self.assertEqual(code.pin, "2222")
+            self.assertTrue(code.active)
             code.check_connected()
             self.assertTrue(code.isVisible())
-            # So do the time running out and a click
+            # So do the time running out and the close button
             code.expire.timeout.emit()
             self.assertFalse(code.isVisible())
             bring_back(140)
-            self.assertEqual(code.pin, "3333")
-            code.mousePressEvent(None)
+            self.assertTrue(code.active)
+            code.close_button.click()
             self.assertFalse(code.isVisible())
-            self.assertEqual([c.kwargs["args"] for c in answering.call_args_list], [("1111",), ("2222",), ("3333",)])
+            self.assertEqual(link.call_count, 3)
             # With no network to name in a code it says so
             link.side_effect = core.SuiteError("this PC has no network address")
             bring_back(150)
             self.assertIn("no network address", code.hint.text())
-            self.assertIsNone(code.pin)
+            self.assertFalse(code.active)
             code.close()
 
-    def test_a_code_that_ended_stops_answering_pairings(self):
-        import types
-
+    @unittest.skipUnless(importlib.util.find_spec("segno"), "needs segno")
+    def test_the_pairing_code_takes_the_pin_another_moonlight_shows(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         import suite_gui
 
-        code = types.SimpleNamespace(pin="1111", status=mock.Mock())
-        asked = []
-
-        def pair_phone(pin, *_args, **_kwargs):
-            asked.append(pin)
-            if len(asked) == 2:
-                code.pin = "2222"
-            raise suite_gui.core.SuiteError("no phone asked to pair")
-
-        with mock.patch.object(suite_gui.core, "pair_phone", pair_phone):
-            suite_gui.PairCode.pair(code, "1111")
-        self.assertEqual(asked, ["1111", "1111"])
-        code.status.emit.assert_not_called()
+        suite_gui.QApplication.instance() or suite_gui.QApplication([])
+        core = suite_gui.core
+        with (
+            mock.patch.object(suite_gui, "PadPresses"),
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(core, "SUNSHINE_CONFIG", Path(tmp)),
+            mock.patch.object(core, "phone_pair_link", return_value="https://example.invalid/pair/"),
+            mock.patch.object(core, "other_sunshine", return_value=False),
+            mock.patch.object(core, "local_address", return_value="192.168.1.5"),
+            mock.patch.object(core, "pair_phone") as pair,
+            mock.patch.object(suite_gui.threading, "Thread") as thread,
+        ):
+            code = suite_gui.PairCode()
+            code.pin_box.setText("1234")
+            code.send_pin()
+            thread.call_args.kwargs["target"]()
+            pair.assert_called_once_with("1234")
+            self.assertEqual(code.pin_box.text(), "")
+            code.close()
 
     def test_controllers_that_connect_or_come_back_during_the_game_are_found(self):
         import types
@@ -4140,7 +4056,6 @@ class GameWindows(unittest.TestCase):
                 play.phone_stream("melonDS.exe", (1920, 0, 768, 1024), stop, session)
                 conf = (config / "run.conf").read_text()
                 self.assertIn("output_name = \\\\.\\DISPLAY2", conf)
-                self.assertIn("screen_orientation = portrait", conf)
                 self.assertIn("controller = disabled\nphone_motion_port = 26760\n", conf)
                 self.assertIn("stream_audio = disabled", conf)
                 self.assertIn(f"hotspot_file = {phone_hotspot.SETTINGS}\nhotspot_address = 192.168.137.1\n", conf)

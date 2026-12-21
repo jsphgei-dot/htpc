@@ -24,18 +24,6 @@ bottom_output() {
         /^\t(enabled|disable unsupported)$/ { on = 1 }
         /^\tGeometry: 1920,0 / && on { print name, $3; exit }'
 }
-# Sunshine's touchscreen appears in KWin when the phone connects, and lands on whatever screen KWin picks, so it is
-# mapped to the bottom screen every few seconds while the stream runs (a reconnect makes a new device)
-map_touch() {
-    local output=$1 dev name
-    for dev in $(busctl --user tree org.kde.KWin 2>/dev/null | grep -o '/org/kde/KWin/InputDevice/event[0-9]*'); do
-        name=$(busctl --user get-property org.kde.KWin "$dev" org.kde.KWin.InputDevice name 2>/dev/null)
-        [[ $name == *"libvirtualhid Touchscreen"* ]] || continue
-        [[ $(busctl --user get-property org.kde.KWin "$dev" org.kde.KWin.InputDevice outputName 2>/dev/null) == "s \"$output\"" ]] && continue
-        busctl --user set-property org.kde.KWin "$dev" org.kde.KWin.InputDevice outputName s "$output" &&
-            echo "touchscreen $dev mapped to $output"
-    done
-}
 # A tap makes KWin call the tapped screen the active one, where the start menu and new windows open. This makes the main
 # screen active again, which KWin calls Screen 0
 keep_main_active() {
@@ -43,35 +31,20 @@ keep_main_active() {
     busctl --user call org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component invokeShortcut s \
         "Switch to Screen 0" >/dev/null 2>&1
 }
-# The phone's microphone: Sunshine plays it into a sink nobody hears, and "Phone microphone" records that sink, which
-# ds-bottom-screen sets in the emulators. It comes first, since the emulator looks for it as the game starts. The low
-# priorities keep both from becoming the PC's default speakers and microphone
-mic_off() {
-    pactl list short modules 2>/dev/null | awk '/(sink|source)_name=htpc_phone_mic/ { print $1 }' | sort -rn |
-        while read -r module; do pactl unload-module "$module" 2>/dev/null; done
-}
-mic_on() {
-    mic_off
-    pactl load-module module-null-sink sink_name=htpc_phone_mic_in channels=1 rate=48000 \
-        "sink_properties='device.description=\"Phone microphone input\" priority.session=1'" >/dev/null &&
-        pactl load-module module-remap-source source_name=htpc_phone_mic master=htpc_phone_mic_in.monitor \
-            "source_properties='device.description=\"Phone microphone\" priority.session=1'" >/dev/null && return
-    echo "couldn't make the phone's microphone"
-    mic_off
-}
 sun=""
 code=""
 hotspot=""
-trap 'mic_off; [ -n "$code" ] && kill "$code" 2>/dev/null; [ -n "$hotspot" ] && kill "$hotspot" 2>/dev/null && wait "$hotspot"; [ -n "$sun" ] && kill "$sun" 2>/dev/null' EXIT
-# The system's VAAPI drivers. The AppImage's libva looks only in its own folders, finds no AMD or Intel driver there,
-# so Sunshine can't use VAAPI
-va_drivers() {
-    for d in /usr/lib64/dri /usr/lib/x86_64-linux-gnu/dri /usr/lib/dri; do
-        if ls "$d"/*_drv_video.so >/dev/null 2>&1; then echo "$d"; return; fi
-    done
+trap 'motion_back; [ -n "$code" ] && kill "$code" 2>/dev/null; [ -n "$hotspot" ] && kill "$hotspot" 2>/dev/null && wait "$hotspot"; [ -n "$sun" ] && kill "$sun" 2>/dev/null' EXIT
+# Sunshine serves the phone's motion to Azahar and Cemu on the motion server's port, so that server pauses for the game
+motion_paused=""
+motion_pause() {
+    systemctl --user -q is-active htpc-motion.service && systemctl --user stop htpc-motion.service && motion_paused=1
+}
+motion_back() {
+    [ -n "$motion_paused" ] && systemctl --user start htpc-motion.service
+    motion_paused=""
 }
 
-mic_on
 while true; do
     wid=$(find_bottom)
     if [ -z "$wid" ]; then sleep 2; continue; fi
@@ -93,26 +66,19 @@ while true; do
         while x getwindowname "$wid" >/dev/null; do sleep 2; done
         continue
     fi
-    # Sunshine reads the screen to capture at startup, so each game gets a config naming its bottom screen. A screen
-    # taller than wide (both screens on the phone) is sent as portrait, so Moonlight HTPC streams it upright
-    width=${size%x*} height=${size#*x}
+    # Sunshine reads the screen to capture at startup, so each game gets a config naming its bottom screen
     {
         cat "$conf_dir/sunshine.conf"
         echo "output_name = $output"
-        [[ $width =~ ^[0-9]+$ && $height =~ ^[0-9]+$ ]] && [ "$height" -gt "$width" ] && echo "screen_orientation = portrait"
-        # Sunshine tries Vulkan before VAAPI, and its Vulkan stream shows black on phones from AMD graphics. Naming
-        # VAAPI still falls back to the others when it fails
-        [ -n "$(va_drivers)" ] && echo "encoder = vaapi"
         echo "phone_microphone = htpc_phone_mic_in"
         # Phones already paired learn the PC's own WiFi network from Sunshine, so joining it needs no new QR code
         if [ -e "$hotspot_on" ] && [ ! -e "$hotspot_settings/hotspot-off" ]; then
             echo "hotspot_file = $hotspot_settings/hotspot.json"
             echo "hotspot_address = 10.42.0.1"
         fi
-        # Moonlight HTPC sends the phone's motion as a gamepad that Sunshine makes a DualSense, whose motion the
-        # suite's motion server hands to Azahar and Cemu. melonDS has no motion and could take the extra pad for a
-        # player, so its games get none
-        if x getwindowname "$wid" | grep -q 'melonDS'; then echo "controller = disabled"; else echo "gamepad = ds5"; fi
+        # Sunshine hands the phone's motion to Azahar and Cemu itself, since a pad it makes could take a player
+        echo "controller = disabled"
+        echo "phone_motion_port = 26760"
     } > "$conf_dir/run.conf"
     echo "streaming window $wid on $output ($size)"
     # A Sunshine left on for its page (Open Sunshine page in the suite) holds the ports, so it makes way
@@ -120,7 +86,8 @@ while true; do
         for _ in $(seq 20); do pgrep -f "/sunshine/app/usr/bin/sunshine $conf_dir/sunshine.conf\$" >/dev/null || break; sleep 0.5; done
         echo "stopped the Sunshine left on for its page"
     fi
-    APPIMAGE_EXTRACT_AND_RUN=1 LIBVA_DRIVERS_PATH="$(va_drivers)" "$app" "$conf_dir/run.conf" >/dev/null 2>&1 &
+    motion_pause
+    APPIMAGE_EXTRACT_AND_RUN=1 "$app" "$conf_dir/run.conf" >/dev/null 2>&1 &
     sun=$!
     # The pairing QR code over the game, which closes by itself once a phone connects
     code=""
@@ -136,11 +103,8 @@ while true; do
         hotspot=$!
     fi
     while x getwindowname "$wid" >/dev/null && kill -0 "$sun" 2>/dev/null; do
-        map_touch "$output"
-        for _ in 1 2 3 4 5 6; do
-            keep_main_active "$output"
-            sleep 0.5
-        done
+        keep_main_active "$output"
+        sleep 0.5
     done
     [ -n "$code" ] && kill "$code" 2>/dev/null
     code=""
@@ -159,5 +123,6 @@ while true; do
         while x getwindowname "$wid" >/dev/null; do sleep 2; done
     fi
     sun=""
+    motion_back
     sleep 2
 done

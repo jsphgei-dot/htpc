@@ -438,7 +438,8 @@ print(json.dumps({k: os.environ[v] for k, v in keys.items()}))' | suite --enable
 install_system_files() {
     sudo install -D -m 0755 "$here/suite/htpc-suite-helper" "$HELPER"
     sudo install -D -m 0644 "$here/suite/htpc-suite-elevator.py" "$SYS_SHARE/elevator.py"
-    sudo install -D -m 0644 "$here/suite/htpc-phone-hotspot.py" "$SYS_SHARE/phone-hotspot.py"
+    sudo install -D -m 0644 "$here/suite/sunshine-hotspot" "$SYS_SHARE/sunshine-hotspot"
+    sudo rm -f "$SYS_SHARE/phone-hotspot.py"
     sudo rm -f "$SYS_SHARE/udev/70-htpc-phone-hotspot.rules"
     for rule in "${UDEV_RULES[@]}"; do
         sudo install -D -m 0644 "$here/udev/$rule" "$SYS_SHARE/udev/$rule"
@@ -469,7 +470,7 @@ remove_old_units() {
 # Changes whenever a file install_system_files writes would change
 system_digest() {
     {
-        cat "$here/suite/htpc-suite-helper" "$here/suite/htpc-suite-elevator.py" "$here/suite/htpc-phone-hotspot.py" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
+        cat "$here/suite/htpc-suite-helper" "$here/suite/htpc-suite-elevator.py" "$here/suite/sunshine-hotspot" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
             "$here/etc/sddm-autologin.conf" "$here/etc/lightdm-autologin.conf" "$here/etc/htpc-phone.xml" \
             "${DECKY_FILES[@]/#/$here/decky/htpc-suite/}"
         for u in "${SYSTEM_UNITS[@]}"; do render "$here/systemd-system/$u"; done

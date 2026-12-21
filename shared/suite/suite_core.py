@@ -4,7 +4,6 @@ import functools
 import getpass
 import base64
 import hashlib
-import ipaddress
 import json
 import os
 import re
@@ -3260,27 +3259,21 @@ def sunshine_api(path, body=None):
 
 # Pairs the phone that is showing PIN in Moonlight. Sunshine runs only while a game is open, so pairing starts it for a
 # moment when no game is
-def pair_phone(pin, name="Phone", ask_wait=None, start=True):
+def pair_phone(pin, name="Phone"):
     if not re.fullmatch(r"\d{4}", pin.strip()):
         raise SuiteError("the PIN is the 4 numbers Moonlight shows")
     started = None
     try:
-        # Over a game the stream's own Sunshine is still opening its page, so wait for it rather than start a second
-        if not start and not _wait(_sunshine_up, PAIR_START_WAIT):
-            raise SuiteError("Sunshine isn't running for the game")
         if not _sunshine_up():
             started = start_sunshine(SUNSHINE_CONFIG / "sunshine.conf")
             if not _wait(_sunshine_up, PAIR_START_WAIT):
                 raise SuiteError("Sunshine didn't start, so try again")
         pending = []
-        if not _wait(
-            lambda: pending.extend(sunshine_api("/api/pin").get("pairings", [])) or pending, PAIR_ASK_WAIT if ask_wait is None else ask_wait
-        ):
+        if not _wait(lambda: pending.extend(sunshine_api("/api/pin").get("pairings", [])) or pending, PAIR_ASK_WAIT):
             raise SuiteError("no phone asked to pair. In Moonlight, select this PC and keep its PIN showing, then try again")
         result = sunshine_api("/api/pin", {"pairing_id": pending[-1]["id"], "pin": pin.strip(), "name": name})
         if not result.get("status"):
             raise SuiteError("Sunshine didn't take that PIN, so check it and try again")
-        _drop_older_pairings()
     except OSError as e:
         raise SuiteError(f"couldn't reach Sunshine ({e}), so try again")
     finally:
@@ -3288,94 +3281,22 @@ def pair_phone(pin, name="Phone", ask_wait=None, start=True):
             stop_sunshine(started)
 
 
-# Pairing a phone again (after removing the PC in Moonlight) adds a second entry with the same certificate, and Sunshine
-# then refuses that phone's stream as ambiguous ("Client certificate identity is not enabled"), so older entries go
-def _drop_older_pairings():
+# The link in the pairing QR code. The game's Sunshine makes it with a one time PIN, which it answers itself when the
+# phone that scanned it asks to pair
+def phone_pair_link():
+    if not _wait(_sunshine_up, PAIR_START_WAIT):
+        raise SuiteError("Sunshine isn't running for the game")
     try:
-        devices = json.loads(_read_text(SUNSHINE_CONFIG / "sunshine_state.json") or "{}")["root"]["named_devices"]
-    except (KeyError, TypeError, ValueError):
-        return
-    if not devices:
-        return
-    newest = devices[-1]
-    for d in devices[:-1]:
-        if d.get("cert") and d.get("cert") == newest.get("cert"):
-            sunshine_api("/api/clients/unpair", {"uuid": d["uuid"]})
-
-
-# The addresses Moonlight can reach this PC at: the home network's, then Tailscale's (100.64.0.0/10)
-def phone_addresses():
-    found = [a for a in [local_address()] if a]
-    if WINDOWS:
-        # Windows lists every address of its own name, Tailscale's too
-        try:
-            mine = [info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
-        except OSError:
-            mine = []
-    else:
-        try:
-            out = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5).stdout
-        except (OSError, subprocess.SubprocessError):
-            out = ""
-        mine = re.findall(r"\binet (\d+\.\d+\.\d+\.\d+)/", out)
-    for address in mine:
-        if ipaddress.ip_address(address) in ipaddress.ip_network("100.64.0.0/10") and address not in found:
-            found.append(address)
-    return found
-
-
-# The SHA-256 of the certificate Sunshine pairs with, which Moonlight HTPC checks before it trusts the PC
-def sunshine_cert_sha256():
-    pem = (SUNSHINE_CONFIG / "credentials/cacert.pem").read_text(encoding="ascii")
-    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
-
-
-# The page the pairing QR code opens, on Moonlight HTPC's GitHub Pages (its gh-pages branch). It hands the details to
-# the app as a moonlight-htpc://pair link, or sends a phone without the app to the install page. The details go after
-# the "#", which the browser keeps to itself
-PAIR_PAGE = "https://jsphgei-dot.github.io/moonlight-htpc/pair/"
-
-
-# The link in the pairing QR code. Scanning it opens Moonlight HTPC, which adds this PC and pairs with PIN, which the
-# suite then enters in Sunshine with pair_phone
-def phone_pair_link(pin):
-    addresses = phone_addresses()
-    if not addresses:
+        link = sunshine_api("/api/pair-link").get("link")
+    except OSError as e:
+        raise SuiteError(f"couldn't reach Sunshine ({e})")
+    if not link:
         raise SuiteError("this PC has no network address for the phone to reach")
-    try:
-        cert = sunshine_cert_sha256()
-    except (OSError, ValueError) as e:
-        raise SuiteError(f"couldn't read Sunshine's certificate ({e})")
-    fields = {"a": ",".join(addresses), "p": pin, "f": cert, "n": socket.gethostname()}
-    # The PC's own WiFi network for the phone, which Moonlight HTPC joins when this PC is tapped, and pairs through
-    # first when it is up already. Handed over even before it starts, since its name and password never change
-    import phone_hotspot
-
-    if phone_hotspot.wanted() and phone_hotspot.ready():
-        d = phone_hotspot.details()
-        fields.update({"w": d["ssid"], "k": d["password"], "h": phone_hotspot.ADDRESS})
-    query = urllib.parse.urlencode(fields)
-    return f"{PAIR_PAGE}#{query}"
-
-
-def new_pair_pin():
-    return f"{secrets.randbelow(10000):04d}"
-
-
-# Sunshine's environment with the system's VAAPI drivers. The AppImage's libva looks only in its own folders, finds no
-# AMD or Intel driver there, and Sunshine then falls back to its Vulkan encoder, whose stream shows black on phones
-VA_DRIVER_DIRS = ("/usr/lib64/dri", "/usr/lib/x86_64-linux-gnu/dri", "/usr/lib/dri")
+    return link
 
 
 def sunshine_env():
-    if WINDOWS:
-        return dict(os.environ)
-    env = dict(os.environ, APPIMAGE_EXTRACT_AND_RUN="1")
-    for d in VA_DRIVER_DIRS:
-        if any(Path(d).glob("*_drv_video.so")):
-            env["LIBVA_DRIVERS_PATH"] = d
-            break
-    return env
+    return dict(os.environ) if WINDOWS else dict(os.environ, APPIMAGE_EXTRACT_AND_RUN="1")
 
 
 # Opens Sunshine's page for its settings and paired phones, signed in as the suite. Sunshine runs only while a game is

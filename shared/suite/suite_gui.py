@@ -290,8 +290,9 @@ class HoldMeter(QWidget):
 
 
 # The pairing QR code shown on the TV when a DS or 3DS game starts streaming its bottom screen. Like the banner it
-# never takes the focus. Scanning it with the phone's camera opens Moonlight HTPC, which pairs with the code's PIN while
-# this window enters the same PIN in Sunshine. It hides once a phone connects, after PAIR_CODE_WAIT, or on a click
+# never takes the focus. Scanning it with the phone's camera opens Moonlight HTPC, which pairs with the code's one time
+# PIN, which Sunshine answers itself. Any other Moonlight pairs with the PIN it shows typed in the box, which is the one
+# place the window takes the focus. It hides once a phone connects, after PAIR_CODE_WAIT, or with its close button
 # Holding A B X and Y for PAIR_HOLD_SECONDS also hides it, and brings it back at any time until the game closes, which
 # ends this process. A code that ended comes back with a new PIN
 class PairCode(QWidget):
@@ -302,21 +303,47 @@ class PairCode(QWidget):
         super().__init__(None, flags | Qt.WindowType.X11BypassWindowManagerHint)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setStyleSheet("QWidget { background: #102030; color: white; } QLabel#title { color: #81d4fa; } QLabel#hint { color: #bdbdbd; }")
-        self.pin = None
+        self.setStyleSheet(
+            "QWidget { background: #102030; color: white; } QLabel#title { color: #81d4fa; } QLabel#hint { color: #bdbdbd; }"
+            " QLineEdit, QPushButton:!flat { border: 2px solid #90a4ae; border-radius: 4px; padding: 4px 8px; }"
+            " QLineEdit:focus, QPushButton:!flat:focus { border-color: #81d4fa; }"
+        )
+        self.active = False
         layout = QVBoxLayout(self)
+        top = QHBoxLayout()
         title = QLabel("Phone bottom screen")
         title.setObjectName("title")
         title.setFont(QFont(title.font().family(), 14, QFont.Weight.Bold))
-        layout.addWidget(title)
+        top.addWidget(title, 1)
+        self.close_button = QPushButton("\u2715")
+        self.close_button.setAccessibleName("Close")
+        self.close_button.setToolTip("Close")
+        self.close_button.setFlat(True)
+        self.close_button.clicked.connect(self.end_code)
+        top.addWidget(self.close_button)
+        layout.addLayout(top)
         self.code = QLabel()
         self.code.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.code)
         text = QLabel(
-            "New phone: scan this with its camera to pair Moonlight HTPC,\nor to install it first.\nPaired already: open Moonlight HTPC and choose Desktop."
+            "New phone: scan this with its camera to pair Moonlight HTPC,\nor to install it first.\nPaired already: open Moonlight HTPC and choose Desktop.\n"
+            f"Other Moonlight: add {core.local_address() or 'this PC'}, select it, and enter the PIN it shows here."
         )
         text.setFont(QFont(text.font().family(), 11))
         layout.addWidget(text)
+        entry = QHBoxLayout()
+        self.pin_box = QLineEdit()
+        self.pin_box.setPlaceholderText("PIN from Moonlight")
+        self.pin_box.setAccessibleName("PIN from Moonlight")
+        self.pin_box.setMaxLength(4)
+        self.pin_box.setInputMethodHints(Qt.InputMethodHint.ImhDigitsOnly)
+        self.pin_box.installEventFilter(self)
+        self.pin_box.returnPressed.connect(self.send_pin)
+        entry.addWidget(self.pin_box, 1)
+        self.pair_button = QPushButton("Pair")
+        self.pair_button.clicked.connect(self.send_pin)
+        entry.addWidget(self.pair_button)
+        layout.addLayout(entry)
         self.hold = QLabel(f"Hold A, B, X and Y for {PAIR_HOLD_SECONDS} seconds to hide this. Hold them again during the game to bring it back.")
         self.hold.setObjectName("hint")
         self.hold.setFont(QFont(self.hold.font().family(), 10))
@@ -351,8 +378,7 @@ class PairCode(QWidget):
 
         import segno
 
-        pin = core.new_pair_pin()
-        link = core.phone_pair_link(pin)
+        link = core.phone_pair_link()
         png = io.BytesIO()
         segno.make(link, error="m").save(png, kind="png", scale=6, border=2, dark="black", light="white")
         image = QPixmap()
@@ -368,8 +394,7 @@ class PairCode(QWidget):
             self.hint.setText("Another Sunshine is running, like the Flatpak one, so the phone can't connect. Close it and start the game again")
             return
         self.hint.setText("Waiting for the phone")
-        self.pin = pin
-        threading.Thread(target=self.pair, args=(pin,), daemon=True).start()
+        self.active = True
 
     def place(self):
         pad = self.pads.found()
@@ -382,7 +407,7 @@ class PairCode(QWidget):
         self.meter.move(10, self.height() - self.meter.height() - 10)
 
     def bring_back(self):
-        if not self.pin:
+        if not self.active:
             try:
                 self.new_code()
             except core.SuiteError as e:
@@ -393,7 +418,7 @@ class PairCode(QWidget):
         self.show()
 
     def end_code(self):
-        self.pin = None
+        self.active = False
         self.watch.stop()
         self.expire.stop()
         self.hide()
@@ -419,21 +444,6 @@ class PairCode(QWidget):
         self.corner.move(self.mapToGlobal(self.meter.pos()))
         self.corner.setVisible(not self.isVisible() and progress > 0)
 
-    # A pairing the phone started the usual way, with Moonlight's own PIN, fails with this one, so keep answering
-    # pairings until one takes or the code ends. Each wait is short so an ended code soon stops answering
-    def pair(self, pin):
-        while self.pin == pin:
-            try:
-                core.pair_phone(pin, "Moonlight HTPC", ask_wait=2, start=False)
-                self.status.emit("Paired. Choose Desktop in Moonlight HTPC")
-                return
-            except core.SuiteError as e:
-                if "no phone asked" in str(e):
-                    continue
-                if self.pin == pin:
-                    self.status.emit(f"Couldn't pair ({e}). Scan the code again")
-                time.sleep(2)
-
     def check_connected(self):
         try:
             with open(self.log, "rb") as f:
@@ -443,11 +453,36 @@ class PairCode(QWidget):
         except OSError:
             pass
 
-    def mousePressEvent(self, _event):
-        self.end_code()
+    # The window never takes the focus until the PIN box is clicked, so typing reaches the game until then
+    def eventFilter(self, watched, event):
+        if (
+            watched is self.pin_box
+            and event.type() == QEvent.Type.MouseButtonPress
+            and self.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        ):
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+            self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+            self.show()
+            self.activateWindow()
+            self.pin_box.setFocus()
+        return super().eventFilter(watched, event)
+
+    def send_pin(self):
+        pin = self.pin_box.text()
+        self.pin_box.clear()
+        self.hint.setText("Pairing...")
+
+        def work():
+            try:
+                core.pair_phone(pin)
+                self.status.emit("Paired. Choose Desktop in Moonlight")
+            except core.SuiteError as e:
+                self.status.emit(f"Couldn't pair: {e}")
+
+        threading.Thread(target=work, daemon=True).start()
 
     def closeEvent(self, event):
-        self.pin = None
+        self.active = False
         self.pads.close()
         self.corner.close()
         super().closeEvent(event)

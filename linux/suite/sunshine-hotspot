@@ -1,0 +1,313 @@
+#!/usr/bin/python3
+# The PC's own WiFi network for Moonlight clients, an access point beside the home WiFi with its own wpa_supplicant
+# and dnsmasq. Sunshine runs it as its hotspot_command, and hotspot/README.md lists its commands
+import argparse
+import hashlib
+import json
+import os
+import pwd
+import re
+import secrets
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+NAME = "sunshine-hotspot"
+UNIT = f"{NAME}.service"
+LIB = Path(f"/usr/local/lib/{NAME}")
+PROGRAM = LIB / NAME
+UNIT_FILE = Path(f"/etc/systemd/system/{UNIT}")
+POLKIT_RULE = Path(f"/etc/polkit-1/rules.d/49-{NAME}.rules")
+ZONE = NAME
+ZONE_FILE = Path(f"/etc/firewalld/zones/{ZONE}.xml")
+STATE_DIR = Path(f"/run/{NAME}")
+CONFIG = STATE_DIR / "wpa.conf"
+ERROR = STATE_DIR / "error"
+# Keeps NetworkManager off the interface, or it would use it for the home WiFi
+UNMANAGED = Path(f"/run/NetworkManager/conf.d/90-{NAME}.conf")
+IFACE = "sunshineap0"
+ADDRESS = "10.42.0.1"
+# With no home connection, 2.4 GHz channel 6, which every card may send on
+FALLBACK_FREQUENCY = 2437
+DEFAULT_FILE = Path.home() / ".config/sunshine/hotspot.json"
+
+UNIT_TEXT = """[Unit]
+Description=WiFi network for Moonlight clients
+After=NetworkManager.service wpa_supplicant.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -I {program} up {file} {uid}
+ExecStop=/usr/bin/python3 -I {program} down
+"""
+
+POLKIT_TEXT = """// Lets {user} start and stop the WiFi network for Moonlight clients. The unit reads only that user's name and password
+polkit.addRule(function (action, subject) {{
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "{unit}" &&
+        (action.lookup("verb") == "start" || action.lookup("verb") == "stop") && subject.user == "{user}") {{
+        return polkit.Result.YES;
+    }}
+}});
+"""
+
+# Address handout and Sunshine's ports, nothing else
+ZONE_TEXT = """<?xml version="1.0" encoding="utf-8"?>
+<zone>
+  <short>Sunshine hotspot</short>
+  <description>The WiFi network for Moonlight clients: addresses, and Sunshine's streaming ports.</description>
+  <service name="dhcp"/>
+  <port protocol="tcp" port="47984"/>
+  <port protocol="tcp" port="47989"/>
+  <port protocol="tcp" port="47990"/>
+  <port protocol="tcp" port="48010"/>
+  <port protocol="udp" port="47998-48000"/>
+  <port protocol="udp" port="48002"/>
+  <port protocol="udp" port="48010"/>
+</zone>
+"""
+
+
+class Failure(Exception):
+    pass
+
+
+def run(*args, timeout=10):
+    subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout)
+
+
+# A step whose failure must not stop the rest, such as one for a program this PC does not have
+def attempt(*args, timeout=10):
+    if shutil.which(args[0]):
+        try:
+            subprocess.run(args, capture_output=True, timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def valid(saved):
+    ssid, password = saved.get("ssid"), saved.get("password")
+    return (
+        isinstance(ssid, str)
+        and re.fullmatch(r"[ -~]{1,32}", ssid) is not None
+        and isinstance(password, str)
+        and re.fullmatch(r"[ -~]{8,63}", password) is not None
+    )
+
+
+# The user side: the name and password, made once and kept, so a client can be told them before the network is up
+def details(path):
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(saved, dict) and valid(saved):
+            return saved
+    except (OSError, ValueError):
+        pass
+    host = re.sub(r"[^0-9A-Za-z]", "", socket.gethostname()) or "PC"
+    saved = {"ssid": f"Sunshine {host}"[:32], "password": secrets.token_urlsafe(12), "address": ADDRESS}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".new")
+    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
+        json.dump(saved, out)
+    temporary.replace(path)
+    return saved
+
+
+def systemctl(action):
+    return subprocess.run(["systemctl", action, UNIT], capture_output=True, text=True, timeout=90, check=False)
+
+
+def start(path):
+    if not UNIT_FILE.exists():
+        raise Failure(f"the hotspot isn't set up on this PC, run: sudo {NAME} install --user $USER --file {path}")
+    details(path)
+    started = systemctl("start")
+    if started.returncode != 0:
+        try:
+            reason = ERROR.read_text(encoding="utf-8").strip()
+        except OSError:
+            reason = (started.stderr or started.stdout).strip()
+        raise Failure(f"couldn't start the hotspot: {reason}")
+
+
+# The root side: the name and password, read from the user's own file without following a link
+def settings(path, uid):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_size > 4096:
+            raise Failure("the hotspot settings file isn't the user's own")
+        saved = json.loads(os.read(fd, 4096).decode("utf-8"))
+    finally:
+        os.close(fd)
+    if not isinstance(saved, dict) or not valid(saved):
+        raise Failure("the hotspot name must be 1 to 32 characters and its password 8 to 63")
+    return saved["ssid"], saved["password"]
+
+
+# The home WiFi interface and its frequency, since a card runs a second network beside a connection only on the same
+# channel (iw list: #channels <= 1)
+def home():
+    out = subprocess.run(["iw", "dev"], capture_output=True, text=True, timeout=5, check=False).stdout
+    name = kind = first = None
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("Interface "):
+            name, kind = line.split()[1], None
+        elif line.startswith("type "):
+            kind = line.split(None, 1)[1]
+            if kind == "managed" and first is None and not name.startswith("p2p-"):
+                first = name
+        elif line.startswith("channel ") and kind == "managed" and name and not name.startswith("p2p-"):
+            found = re.match(r"channel \d+ \((\d+) MHz\)", line)
+            if found:
+                return name, int(found[1])
+    if first is None:
+        raise Failure("this PC has no WiFi card")
+    return first, FALLBACK_FREQUENCY
+
+
+# The name and key as hex, so no character in either can end its line or quote
+def supplicant_config(ssid, password, frequency):
+    key = hashlib.pbkdf2_hmac("sha1", password.encode(), ssid.encode(), 4096, 32).hex()
+    return (
+        "p2p_disabled=1\nnetwork={\n"
+        f"ssid={ssid.encode().hex()}\npsk={key}\nmode=2\nfrequency={frequency}\n"
+        "key_mgmt=WPA-PSK\nproto=RSN\npairwise=CCMP\n}\n"
+    )
+
+
+def is_up():
+    try:
+        return Path(f"/sys/class/net/{IFACE}/operstate").read_text().strip() == "up"
+    except OSError:
+        return False
+
+
+def up(path, uid, zone):
+    ssid, password = settings(path, uid)
+    base, frequency = home()
+    if base == IFACE:
+        raise Failure("the home WiFi is on the hotspot's interface, restart this PC")
+    down(zone)
+    UNMANAGED.parent.mkdir(parents=True, exist_ok=True)
+    UNMANAGED.write_text(f"[device-{NAME}]\nmatch-device=interface-name:{IFACE}\nmanaged=0\n")
+    attempt("nmcli", "general", "reload", "conf")
+    run("iw", "dev", base, "interface", "add", IFACE, "type", "__ap")
+    CONFIG.unlink(missing_ok=True)
+    with open(os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as config:
+        config.write(supplicant_config(ssid, password, frequency))
+    # Stays in the unit with dnsmasq, so systemd ends both on stop
+    supplicant = subprocess.Popen(["wpa_supplicant", "-D", "nl80211", "-i", IFACE, "-c", str(CONFIG)])
+    for _ in range(60):
+        if is_up():
+            break
+        if supplicant.poll() is not None:
+            raise Failure(f"wpa_supplicant ended with {supplicant.returncode}")
+        time.sleep(0.25)
+    else:
+        raise Failure("the network didn't come up")
+    run("ip", "address", "add", f"{ADDRESS}/24", "dev", IFACE)
+    attempt("firewall-cmd", f"--zone={zone}", f"--change-interface={IFACE}", timeout=20)
+    # Addresses only, with no router or name server
+    run(
+        "dnsmasq", "--conf-file=/dev/null", f"--interface={IFACE}", "--bind-interfaces", "--except-interface=lo",
+        "--port=0", "--leasefile-ro", "--pid-file=", "--dhcp-authoritative", "--dhcp-option=3", "--dhcp-option=6",
+        "--dhcp-range=10.42.0.10,10.42.0.250,255.255.255.0,12h",
+    )  # fmt: skip
+
+
+def down(zone):
+    if Path(f"/sys/class/net/{IFACE}").exists():
+        attempt("firewall-cmd", f"--zone={zone}", f"--remove-interface={IFACE}", timeout=20)
+        attempt("iw", "dev", IFACE, "del")
+    CONFIG.unlink(missing_ok=True)
+    if UNMANAGED.exists():
+        UNMANAGED.unlink()
+        attempt("nmcli", "general", "reload", "conf")
+
+
+def install(user, path):
+    if not re.fullmatch(r"[a-z_][a-z0-9_.-]*", user):
+        raise Failure("that user name can't go in a polkit rule")
+    account = pwd.getpwnam(user)
+    path = Path(path).absolute()
+    if any(character in str(path) for character in " \n\"'\\%"):
+        raise Failure("the settings path can't have spaces, quotes, backslashes or percent signs")
+    LIB.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(__file__).resolve(), PROGRAM)
+    PROGRAM.chmod(0o755)
+    UNIT_FILE.write_text(UNIT_TEXT.format(program=PROGRAM, file=path, uid=account.pw_uid))
+    POLKIT_RULE.write_text(POLKIT_TEXT.format(user=user, unit=UNIT))
+    if ZONE_FILE.parent.is_dir():
+        ZONE_FILE.write_text(ZONE_TEXT)
+        attempt("firewall-cmd", "--reload", timeout=30)
+    run("systemctl", "daemon-reload", timeout=30)
+
+
+def uninstall():
+    attempt("systemctl", "stop", UNIT, timeout=90)
+    for path in (UNIT_FILE, POLKIT_RULE, ZONE_FILE, PROGRAM):
+        path.unlink(missing_ok=True)
+    if LIB.is_dir() and not any(LIB.iterdir()):
+        LIB.rmdir()
+    if ZONE_FILE.parent.is_dir():
+        attempt("firewall-cmd", "--reload", timeout=30)
+    attempt("systemctl", "daemon-reload", timeout=30)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog=NAME, description="The PC's own WiFi network for Moonlight clients.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    command = commands.add_parser("start", help="start the network")
+    command.add_argument("file", nargs="?", type=Path)
+    commands.add_parser("stop", help="stop the network")
+    command = commands.add_parser("install", help="set up the root service for a user (as root)")
+    command.add_argument("--user", required=True)
+    command.add_argument("--file", required=True)
+    commands.add_parser("uninstall", help="remove what install made (as root)")
+    command = commands.add_parser("up")
+    command.add_argument("file", type=Path)
+    command.add_argument("owner", help="the user id that owns the file, or a folder that user owns")
+    command.add_argument("--zone", default=ZONE)
+    command = commands.add_parser("down")
+    command.add_argument("--zone", default=ZONE)
+    args = parser.parse_args()
+    try:
+        if args.command == "start":
+            start(args.file or Path(os.environ.get("SUNSHINE_HOTSPOT_FILE") or DEFAULT_FILE))
+        elif args.command == "stop":
+            systemctl("stop")
+        elif args.command == "install":
+            install(args.user, args.file)
+        elif args.command == "uninstall":
+            uninstall()
+        elif args.command == "up":
+            STATE_DIR.mkdir(mode=0o755, exist_ok=True)
+            ERROR.unlink(missing_ok=True)
+            try:
+                uid = int(args.owner) if args.owner.isdigit() else os.stat(args.owner).st_uid
+                up(args.file, uid, args.zone)
+            except BaseException:
+                down(args.zone)
+                raise
+        elif args.command == "down":
+            down(args.zone)
+    except (OSError, KeyError, ValueError, Failure, subprocess.SubprocessError) as error:
+        message = str(error)
+        if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+            message = f"{error.cmd[0]} said: {error.stderr.strip()}"
+        if args.command == "up":
+            ERROR.write_text(message + "\n")
+        print(f"{NAME}: {message}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

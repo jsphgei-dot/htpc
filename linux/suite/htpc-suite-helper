@@ -159,7 +159,7 @@ phone_hotspot() {
         disown_path /etc/udev/rules.d/70-htpc-phone-hotspot.rules
         udevadm control --reload 2>/dev/null || true
     fi
-    for iface in /sys/class/net/htpcap*; do
+    for iface in /sys/class/net/htpcap* /sys/class/net/sunshineap*; do
         [ -e "$iface" ] || continue
         [ "$(cat "$iface/operstate")" = up ] || iw dev "${iface##*/}" del || true
     done

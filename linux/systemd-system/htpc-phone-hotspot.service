@@ -6,5 +6,6 @@ After=NetworkManager.service wpa_supplicant.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/python3 -I /usr/local/share/htpc-suite/phone-hotspot.py start @HOME@/.config/htpc-suite/phone-screen/hotspot.json
-ExecStop=/usr/bin/python3 -I /usr/local/share/htpc-suite/phone-hotspot.py stop
+ExecCondition=/usr/bin/test -e /usr/local/share/htpc-suite/phone-hotspot-on
+ExecStart=/usr/bin/python3 -I /usr/local/share/htpc-suite/sunshine-hotspot up @HOME@/.config/htpc-suite/phone-screen/hotspot.json @HOME@ --zone htpc-phone
+ExecStop=/usr/bin/python3 -I /usr/local/share/htpc-suite/sunshine-hotspot down --zone htpc-phone

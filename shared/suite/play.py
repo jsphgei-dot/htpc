@@ -215,11 +215,7 @@ def phone_stream(exe, rect, stop, session):
         if core._own_sunshine_path(path):
             core.run(["taskkill", "/PID", str(pid), "/F"])
             session.note(f"stopped the suite's Sunshine (PID {pid}) left on for its page")
-    width, height = rect[2], rect[3]
     lines = [f"output_name = {name}"]
-    # A screen taller than wide is sent as portrait, so Moonlight HTPC streams it upright
-    if height > width:
-        lines.append("screen_orientation = portrait")
     # Sunshine hands the phone motion to Azahar and Cemu itself since a pad it makes could take a player
     lines += ["controller = disabled", f"phone_motion_port = {es.MOTION_PORT}"]
     import phone_hotspot
