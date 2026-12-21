@@ -14,7 +14,6 @@ What the suite adds to Steam as non Steam games, so it shows up in Big Picture a
 |---|---|
 | **Steam library** | Native |
 | **Emulated games** | One Steam shortcut per game with pinned titles and art, from the suite's **Steam game shortcuts**. See [Steam game shortcuts](steam-games.md). The games come from another PC's shared folder. See [Shared ROM folder](shared-roms.md) |
-| **Decky Loader** | Plugin loader inside Big Picture's Quick Access menu (`plugin_loader.service`), where **Panel in Steam** puts the HTPC Suite panel |
 
 ## Emulators
 

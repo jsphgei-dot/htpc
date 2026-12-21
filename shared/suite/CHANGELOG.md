@@ -8,6 +8,8 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
+* **Turn off the pairing QR code.** **Show the pairing QR code when a game starts**, under Phone bottom screen, stops the popup once your phones are paired. **Pair a phone** still works.
+* **Sunshine has its own row under Programs.** It installs and removes the suite's own Sunshine apart from Phone bottom screen, which turns it on when needed. Turning Phone bottom screen off leaves Sunshine installed, and on Windows it now turns the phone screen off without removing Sunshine.
 * **See which parts turn on with nothing to fill in.** Parts that are off and ask no questions when turned on are tinted green, with a "Ready to turn on" line.
 * **Share your games in one step.** `share-setup.sh` on Linux and `share-setup.ps1` on Windows share a games folder for the other PCs: a share account that can only read the games and change the `Saves` and `HTPC Suite` folders, the console folders, a firewall rule for the home network and Tailscale, and Tailscale itself. They write `htpc-share.zip`, locked with a short password, and **Use a share file** in the Shared ROM folder form fills in everything from it. `--undo` (`-Undo` on Windows) takes it all back.
 * **Type the password with a controller.** When the suite needs to change system files on Linux, it asks for the password in a full screen keyboard laid out like Steam's, with A typing the selected key, X deleting, Y adding a space, L2 for Shift, L3 for Caps, R2 for Enter and B to cancel. Without it installed the system password prompt is used as before.
@@ -29,6 +31,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Changed
 
+* **Panel in Steam and Decky Loader are gone from the suite.** HTPC Settings, opened from Steam, has everything the panel did. An update removes the panel where the suite placed it. Decky Loader itself stays installed, since the suite can't tell whether it put it there.
 * **Manual scan fills in missing art.** Games whose Steam shortcut has no images at all get their art from SteamGridDB along with the games you add, or on their own when there's nothing new to add.
 * In a dialog with a long list, RB jumps to the buttons under it and LB back to the top, so you don't press Down through every row. **Review missing games** has **Select all**, and the save conflict chooser puts **Keep all from this PC** and **Use all shared copies** at the top and asks before either one.
 * **Add games to Steam** starts with every game selected, so you clear only the ones you don't want instead of selecting each one. **Clear all** replaces **Select all**.

@@ -18,10 +18,6 @@ CRED=/etc/htpc-suite/rom-share.cred
 FSTAB_MARK='#htpc-suite# '
 # While this file exists, run takes any command, for working on the suite on a PC whose owner chose that
 ANY_COMMAND=/etc/htpc-suite/any-command
-# What this helper will install as root. The Decky lines are only changed by tools/refresh_pins.py
-DECKY_TAG=v3.3.1
-DECKY_SHA256_X86_64=7bb73b0502c49e7194f34f9ce4ddb6777764e9277d7a5e54665f66460d50c315
-DECKY_SHA256_ARM64=6320bcf990aacc1c7a8aff67e17c98ece66601d1a7cc3d21d4259c7273adb2bb
 # The patched Azahar is installed when it is signed by this key (kept as azahar-htpc's AZAHAR_SIGNING_KEY secret), so
 # a new Azahar build needs no change here. Which release to install is in shared/suite/release-pins.
 # The one copy of the key that signs the patched Azahar and Sunshine builds, each under its own namespace. The suite
@@ -191,10 +187,7 @@ file() {
     if [ "$1" = enable ]; then place "$2"; else unplace "$2"; fi
 }
 
-# The Steam panel goes into Decky Loader's root owned plugin folder from the root owned staged copy only, never from
-# the user's files, and never as a plugin Decky would run as root
-DECKY_SRC=$SHARE/decky/htpc-suite
-
+# Finds the Steam panel an older suite placed in Decky Loader's root owned plugin folder
 decky_dest() {
     local user home plugins
     user=$(login_user)
@@ -208,22 +201,6 @@ decky_dest() {
     echo "$plugins/htpc-suite"
 }
 
-place_decky() {
-    local dest
-    dest=$(decky_dest)
-    if [ ! -f "$DECKY_SRC/plugin.json" ] || grep -q '_root' "$DECKY_SRC/plugin.json"; then
-        echo "the staged Steam panel is missing or asks for root" >&2
-        exit 1
-    fi
-    rm -rf "$dest.new"
-    cp -r "$DECKY_SRC" "$dest.new"
-    chmod -R a+rX,go-w "$dest.new"
-    rm -rf "$dest"
-    mv "$dest.new" "$dest"
-    own "$dest"
-    systemctl try-restart plugin_loader.service || true
-}
-
 unplace_decky() {
     local dest
     dest=$(decky_dest)
@@ -232,68 +209,6 @@ unplace_decky() {
         disown_path "$dest"
         systemctl try-restart plugin_loader.service || true
     fi
-}
-
-# Does what Decky Loader's installer does, with its pinned release checked before anything runs as root. Decky Loader
-# keeps itself up to date after this, so the pin only needs to change if a first install stops working
-decky_loader() {
-    local user home folder services asset sha work steam
-    user=$(login_user)
-    home=$(getent passwd "$user" | cut -d: -f6)
-    [ -n "$home" ] || { echo "couldn't find the home folder of $user" >&2; exit 1; }
-    folder=$home/homebrew
-    services=$folder/services
-    if [ "$1" != enable ]; then
-        systemctl disable --now plugin_loader.service >/dev/null 2>&1 || true
-        rm -f "/etc/systemd/system/plugin_loader.service" "$services/PluginLoader" \
-            "$home/.steam/steam/.cef-enable-remote-debugging" \
-            "$home/.var/app/com.valvesoftware.Steam/data/Steam/.cef-enable-remote-debugging"
-        systemctl daemon-reload
-        return
-    fi
-    case "$(uname -m)" in
-        aarch64|arm64) asset=PluginLoader-arm64 sha=$DECKY_SHA256_ARM64 ;;
-        *) asset=PluginLoader sha=$DECKY_SHA256_X86_64 ;;
-    esac
-    work=$(mktemp -d)
-    if ! curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 -o "$work/PluginLoader" \
-        "https://github.com/SteamDeckHomebrew/decky-loader/releases/download/$DECKY_TAG/$asset" ||
-        ! echo "$sha  $work/PluginLoader" | sha256sum -c --quiet - >/dev/null 2>&1; then
-        rm -rf "$work"
-        echo "couldn't verify the Decky Loader download, so nothing was changed" >&2
-        exit 1
-    fi
-    systemctl disable --now plugin_loader.service >/dev/null 2>&1 || true
-    runuser -u "$user" -- mkdir -p "$folder/plugins" "$services/.systemd"
-    for steam in "$home/.steam/steam" "$home/.var/app/com.valvesoftware.Steam/data/Steam"; do
-        if [ -d "$steam" ]; then runuser -u "$user" -- touch "$steam/.cef-enable-remote-debugging"; fi
-    done
-    install -m 0755 "$work/PluginLoader" "$services/PluginLoader"
-    rm -rf "$work"
-    if command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]; then chcon -t bin_t "$services/PluginLoader"; fi
-    echo "$DECKY_TAG" > "$services/.loader.version"
-    cat > /etc/systemd/system/plugin_loader.service <<EOF
-[Unit]
-Description=SteamDeck Plugin Loader
-After=network.target
-[Service]
-Type=simple
-User=root
-Restart=always
-KillMode=process
-TimeoutStopSec=15
-ExecStart=$services/PluginLoader
-WorkingDirectory=$services
-Environment=UNPRIVILEGED_PATH=$folder
-Environment=PRIVILEGED_PATH=$folder
-Environment=LOG_LEVEL=INFO
-[Install]
-WantedBy=multi-user.target
-EOF
-    cp /etc/systemd/system/plugin_loader.service "$services/.systemd/plugin_loader-release.service"
-    cp /etc/systemd/system/plugin_loader.service "$services/.systemd/plugin_loader-backup.service"
-    systemctl daemon-reload
-    systemctl enable --now plugin_loader.service
 }
 
 # Whether $1 carries a good signature $2 from the Azahar signing key
@@ -646,8 +561,6 @@ case "${1:-}" in
                 file "$1" "$LOGIN"
                 ;;
             rom-share) if [ "$1" = enable ]; then enable_rom_share; else disable_rom_share; fi ;;
-            decky-panel) if [ "$1" = enable ]; then place_decky; else unplace_decky; fi ;;
-            decky-loader) decky_loader "$1" ;;
             steam) steam_package "$1" ;;
             flatpak-installation) flatpak_installation "$1" ;;
             *) echo "unknown component: ${2:-}" >&2; exit 2 ;;
@@ -679,11 +592,8 @@ case "${1:-}" in
         (migrate_phone_hotspot) || true
         (rom_share_paths && [ -d "$EMULATION" ] && own_emulation_folder) || true
         (guard_share) || true
-        # A Decky Loader that was removed since leaves nothing to refresh
-        if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null && dest=$(decky_dest 2>/dev/null) \
-            && ! diff -rq "$DECKY_SRC" "$dest" >/dev/null 2>&1; then
-            place_decky
-        fi
+        # The Steam panel is gone from the suite, so a copy an older suite placed goes too
+        if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null; then (unplace_decky) || true; fi
         ;;
     heal-share) heal_share ;;
     # The patched Azahar the installer downloaded, only ever into the suite's own installation

@@ -2674,10 +2674,10 @@ class WindowsComponents(unittest.TestCase):
         keys = set(core.BY_KEY)
         self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
         self.assertTrue({"steam", "developer-mode", "vigembus"} <= keys)
-        self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "window-rules", "decky-loader", "emudeck"} & keys)
-        # The phone bottom screen there is the suite's Sunshine alone, which play.py starts for each game
-        self.assertEqual(core.BY_KEY["phone-screen"].spec.kind, "sunshine")
-        self.assertIs(core.KINDS["sunshine"], core.SunshineOnly)
+        self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "window-rules", "emudeck"} & keys)
+        # The phone bottom screen there is a switch on the suite's Sunshine, which play.py starts for each game
+        self.assertEqual(core.BY_KEY["sunshine"].spec.kind, "sunshine")
+        self.assertEqual(core.BY_KEY["phone-screen"].spec.kind, "phone-screen-windows")
         self.assertTrue(str(core.SUNSHINE_APP).endswith("sunshine.exe"))
         self.assertEqual(core.SUNSHINE_ASSET, "sunshine-htpc-windows-x64.zip")
         self.assertIn("system_tray = disabled", core.SUNSHINE_SETTINGS)
@@ -3393,8 +3393,6 @@ class RiskyProcedures(unittest.TestCase):
 
     def test_the_helper_pins_what_it_installs_as_root(self):
         helper = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text(encoding="utf-8")
-        for key in ("DECKY_SHA256_X86_64", "DECKY_SHA256_ARM64"):
-            self.assertRegex(helper, rf"(?m)^{key}=[0-9a-f]{{64}}$")
         # Azahar is pinned by its signing key, and the release to install is a plain suite file
         self.assertRegex(helper, r"(?m)^BUILD_SIGNER='azahar-htpc,sunshine-htpc ssh-ed25519 [A-Za-z0-9+/]{68}'$")
         pins = (HERE.parents[1] / "shared/suite/release-pins").read_text(encoding="utf-8")
@@ -3791,6 +3789,16 @@ class WhereThingsAre(unittest.TestCase):
             code.close()
 
     @unittest.skipUnless(importlib.util.find_spec("segno"), "needs segno")
+    def test_the_pairing_code_stays_hidden_when_its_switch_is_off(self):
+        import suite_gui
+
+        core = suite_gui.core
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(core, "NO_PAIR_CODE", Path(tmp) / "no-pair-code"):
+            core.NO_PAIR_CODE.touch()
+            with mock.patch.object(suite_gui, "QApplication") as app:
+                self.assertEqual(suite_gui.pair_code_main(), 0)
+            app.assert_not_called()
+
     def test_the_pairing_code_takes_the_pin_another_moonlight_shows(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         import suite_gui
@@ -6859,7 +6867,6 @@ class Requirements(unittest.TestCase):
     VENDORED = {"shared/suite/mfusepy.py"}
     # Modules the suite never installs, each with where it comes from and the only folder allowed to import it
     HOST = {
-        "decky": ("Decky Loader runs the plugin", "linux/decky/"),
         "dbus": ("the e2e containers install python3-dbus", "linux/tests/e2e/"),
         "gi": ("the e2e containers install python3-gobject or python3-gi", "linux/tests/e2e/"),
         "Xlib": ("the e2e containers install python3-xlib", "linux/tests/e2e/"),

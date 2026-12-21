@@ -28,8 +28,6 @@ VNC_BOX=vnc-box
 # Flathub Azahar with the suite patches, built and released from its own private repo
 AZAHAR_REPO=jsphgei-dot/azahar-htpc
 AZAHAR_APP=org.azahar_emu.Azahar
-# The built Steam panel for Decky Loader, staged root owned so the helper never copies user files into Decky
-DECKY_FILES=(plugin.json package.json main.py dist/index.js)
 # The suite's own Python, so an OS update that moves the system Python to a new version can't take PySide6 or evdev away
 # Changing the version, the build or shared/requirements.txt installs a new runtime next to the old one
 RUNTIMES=$SHARE/runtime
@@ -450,9 +448,6 @@ install_system_files() {
     done
     sed "s/@USER@/$USER/" "$here/suite/49-htpc-suite.rules" | sudo install -D -m 0644 /dev/stdin "$POLKIT_RULE"
     sudo rm -rf "$SYS_SHARE/decky"
-    for f in "${DECKY_FILES[@]}"; do
-        sudo install -D -m 0644 "$here/decky/htpc-suite/$f" "$SYS_SHARE/decky/htpc-suite/$f"
-    done
     remove_old_units
     sudo systemctl daemon-reload
     sudo systemctl try-restart "${SWITCHABLE_UNITS[@]}"
@@ -471,8 +466,7 @@ remove_old_units() {
 system_digest() {
     {
         cat "$here/suite/htpc-suite-helper" "$here/suite/htpc-suite-elevator.py" "$here/suite/sunshine-hotspot" "${UDEV_RULES[@]/#/$here/udev/}" "$here/etc/plasmalogin.conf" "$here/suite/49-htpc-suite.rules" \
-            "$here/etc/sddm-autologin.conf" "$here/etc/lightdm-autologin.conf" "$here/etc/htpc-phone.xml" \
-            "${DECKY_FILES[@]/#/$here/decky/htpc-suite/}"
+            "$here/etc/sddm-autologin.conf" "$here/etc/lightdm-autologin.conf" "$here/etc/htpc-phone.xml"
         for u in "${SYSTEM_UNITS[@]}"; do render "$here/systemd-system/$u"; done
         echo "$USER"
     } | sha256sum

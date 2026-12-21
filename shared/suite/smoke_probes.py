@@ -131,10 +131,6 @@ if not core.WINDOWS:
         need(not doubled, f"more than one branch installed: {', '.join(doubled)}")
         return f"{len(flatpaks)} apps"
 
-    @check("DKL-02", "decky-loader")
-    def decky_loader_runs():
-        unit_active("plugin_loader", user=False)
-
     @check("LNK-01", "rom-links", timeout=200)
     def rom_links_dry_run_is_clean():
         last = run(["journalctl", "--user", "-u", "rom-links.service", "-n", "20", "-o", "cat", "--no-pager"]).stdout
@@ -177,10 +173,6 @@ if not core.WINDOWS:
     @check("SCR-01", "screen-on")
     def screen_stays_on():
         need(core.is_enabled(core.BY_KEY["screen-on"]), "KDE dims or turns off the screen when idle")
-
-    @check("DKP-01", "decky-panel")
-    def decky_panel_installed():
-        need(core.is_enabled(core.BY_KEY["decky-panel"]), "the HTPC Suite plugin isn't in Decky's plugins")
 
     @check("USB-02", "usb-wake")
     def usb_wake_unit_not_failed():

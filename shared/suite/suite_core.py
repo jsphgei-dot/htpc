@@ -76,6 +76,7 @@ FULL_PANEL = PHONE_SETTINGS / "full-panel"
 # What DS and 3DS games show on the phone: both screens in portrait while this file is there, otherwise the bottom
 # screen alone, and each game's own choice over that, as lines of "both NAME" or "bottom NAME" by ROM file name
 BOTH_SCREENS = PHONE_SETTINGS / "both-screens"
+NO_PAIR_CODE = PHONE_SETTINGS / "no-pair-code"
 PHONE_GAMES = PHONE_SETTINGS / "games"
 PHONE_CHOICES = ("both", "bottom")
 # Moonlight HTPC, the suite's Moonlight for Android, streams both screens upright
@@ -363,12 +364,13 @@ COMPONENTS = [
         tools=(("/usr/lib/udev/rules.d/60-steam-input.rules", "steam-devices"),),
     ),
     Component(
-        "decky-loader",
-        "Decky Loader",
-        "Plugin loader for Big Picture that the Panel in Steam runs in",
+        "sunshine",
+        "Sunshine",
+        "The suite's own build of the game streaming host, which streams the bottom screen to the phone",
         "Programs",
-        Spec("decky-loader", "homebrew/services/PluginLoader"),
-        note="Linux only. Decky Loader's own scripts install and remove it.",
+        Spec("sunshine"),
+        Spec("sunshine"),
+        note="Kept apart from any Sunshine you have yourself. Turning it off also turns off Phone bottom screen.",
     ),
     Component(
         "emudeck",
@@ -616,8 +618,8 @@ COMPONENTS = [
             ),
             reload=USER_RELOAD,
         ),
-        Spec("sunshine"),
-        note="Installs the suite's own Sunshine, set up for the bottom screen. In Moonlight HTPC on the phone, add this PC "
+        Spec("phone-screen-windows"),
+        note="Turns on Sunshine under Programs too. In Moonlight HTPC on the phone, add this PC "
         "by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. "
         + (
             "It streams the second screen, where a DS or 3DS game's bottom screen goes, so this PC needs one."
@@ -687,14 +689,6 @@ COMPONENTS = [
             if WINDOWS
             else " Offers the profiles of power-profiles-daemon or TuneD's tuned-ppd, which Bazzite and Fedora have."
         ),
-    ),
-    Component(
-        "decky-panel",
-        "Panel in Steam",
-        "Save sync, the game cache, the phone bottom screen and updates in Big Picture's quick access menu",
-        "System",
-        Spec("decky-panel", "homebrew/plugins/htpc-suite"),
-        note="Linux only. Needs Decky Loader, which restarts for a moment when you turn on or update the panel.",
     ),
     Component(
         "autologin",
@@ -2800,30 +2794,6 @@ class RomKeep(Kind):
             rom_keep.drop()
 
 
-# The root helper copies the panel into Decky Loader's root owned plugin folder
-class DeckyPanel(Elevated):
-    released = True
-
-    @staticmethod
-    def state(c):
-        try:
-            return '"HTPC Suite"' in (HOME / c.spec.target / "plugin.json").read_text()
-        except OSError:
-            return False
-
-    @staticmethod
-    def enable(c, params):
-        if not (HOME / "homebrew/plugins").is_dir():
-            raise SuiteError("Decky Loader isn't installed, so install it under Programs first")
-        Elevated.enable(c, params)
-
-
-class DeckyLoader(Elevated):
-    @staticmethod
-    def state(c):
-        return (HOME / c.spec.target).exists()
-
-
 STEAM_FLATPAK = "com.valvesoftware.Steam"
 FLATPAK_STEAM_APP = HOME / ".var/app/com.valvesoftware.Steam"
 FLATPAK_STEAM_ROOT = FLATPAK_STEAM_APP / ".local/share/Steam"
@@ -3435,17 +3405,17 @@ def _wait(check, seconds):
         time.sleep(1)
 
 
-# An update brings a phone bottom screen that is on over to Sunshine. A failed download leaves the part waiting and
-# says why, and the next update tries again
+# An update brings an installed Sunshine to the pinned release. A failed download leaves the old one and says why, and
+# the next update tries again
 def refresh_phone_screen():
     c = BY_KEY.get("phone-screen")
-    if not c or not (SUNSHINE_APP.exists() if WINDOWS else UserFiles.state(c)):
+    if not (SUNSHINE_APP.exists() or (c and not WINDOWS and UserFiles.state(c))):
         return
     try:
         install_sunshine()
         setup_sunshine()
     except SuiteError as e:
-        print(f"Couldn't update the phone bottom screen: {e}", file=sys.stderr)
+        print(f"Couldn't update Sunshine: {e}", file=sys.stderr)
 
 
 # Takes away what an older suite set up for the phone bottom screen over VNC: its unit, scripts, password and the
@@ -3492,6 +3462,7 @@ class PhoneScreen(UserFiles):
     def enable(cls, c, params):
         install_sunshine()
         setup_sunshine()
+        PHONE_OFF.unlink(missing_ok=True)
         super().enable(c, params)
         # The phone's WiFi network is on by default with the phone screen, and its interface needs root once
         import phone_hotspot
@@ -3503,7 +3474,6 @@ class PhoneScreen(UserFiles):
     def disable(cls, c):
         run(["systemctl", "--user", "stop", "ds-phone-screen.service"])
         super().disable(c)
-        shutil.rmtree(SUNSHINE, ignore_errors=True)
         import phone_hotspot
 
         if phone_hotspot.ready():
@@ -3511,8 +3481,7 @@ class PhoneScreen(UserFiles):
             elevate(["disable", "phone-hotspot"])
 
 
-# The phone bottom screen on Windows: only the suite's Sunshine, which play.py starts for each DS, 3DS or Wii U game
-# that has a second screen to put its bottom screen on
+# The suite's own Sunshine, which the phone bottom screen streams with
 class SunshineOnly(Kind):
     released = True
 
@@ -3527,10 +3496,33 @@ class SunshineOnly(Kind):
 
     @staticmethod
     def disable(c):
-        for pid, path in windows_sunshines():
+        phone = BY_KEY.get("phone-screen")
+        if phone and is_enabled(phone):
+            KINDS[phone.spec.kind].disable(phone)
+        for pid, path in windows_sunshines() if WINDOWS else ():
             if _own_sunshine_path(path):
                 run(["taskkill", "/PID", str(pid), "/F"])
         shutil.rmtree(SUNSHINE, ignore_errors=True)
+
+
+# The phone bottom screen on Windows, where play.py starts the suite's Sunshine for each DS, 3DS or Wii U game that has
+# a second screen to put its bottom screen on
+class PhoneScreenWindows(Kind):
+    released = True
+
+    @staticmethod
+    def state(c):
+        return SUNSHINE_APP.exists() and not PHONE_OFF.exists()
+
+    @staticmethod
+    def enable(c, params):
+        SunshineOnly.enable(c, params)
+        PHONE_OFF.unlink(missing_ok=True)
+
+    @staticmethod
+    def disable(c):
+        PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
+        PHONE_OFF.touch()
         import phone_hotspot
 
         # Puts the owner's own Mobile hotspot back if a game left the suite's on
@@ -3905,13 +3897,12 @@ KINDS = {
     "power-saving": PowerSaving,
     "rom-stream": RomStream,
     "rom-keep": RomKeep,
-    "decky-panel": DeckyPanel,
-    "decky-loader": DeckyLoader,
     "steam": Steam,
     "emudeck": EmuDeck,
     "developer-mode": DeveloperMode,
     "phone-screen": PhoneScreen,
     "sunshine": SunshineOnly,
+    "phone-screen-windows": PhoneScreenWindows,
     "motion": Motion,
 }
 

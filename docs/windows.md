@@ -7,7 +7,6 @@ The same couch setup on Windows 10 or 11: boot into Big Picture, drive everythin
 | `l3r3-quit` (Python, systemd) | **`l3r3-quit.exe`** in [`windows/`](../windows/), run by a logon task |
 | Autologin + Steam autostart | Windows autologin + Steam's own startup settings (below) |
 | Wake: BIOS + `usb-wake` + udev rule + kernel args | BIOS + [`enable-controller-wake.ps1`](../windows/enable-controller-wake.ps1) |
-| Decky Loader | **Not available.** Decky is Linux only |
 | HTPC Suite tray app and installer | [`windows/install.ps1`](../windows/install.ps1), below |
 | Tailscale | Available for Windows |
 

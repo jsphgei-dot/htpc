@@ -52,14 +52,6 @@ def python_text(path):
             yield node.lineno, node.value
 
 
-def panel_text(path):
-    # Comments are left out, and only quoted text and text between tags can reach the screen
-    source = re.sub(r"//.*|/\*.*?\*/", "", path.read_text(encoding="utf-8"))
-    for number, line in enumerate(source.splitlines(), 1):
-        for groups in re.findall(r'"([^"]*)"|`([^`]*)`|>([^<>{}]+)<', line):
-            yield number, next((g for g in groups if g), "")
-
-
 def installer_text(path):
     # What an installer prints: its messages and its help text. Function names and paths stay out
     source = path.read_text(encoding="utf-8")
@@ -79,8 +71,6 @@ class Wording(unittest.TestCase):
         for path in sorted(HERE.glob("*.py")):
             if path.name not in SKIP:
                 found += [f"{path.name}:{n}: {why}: {t.strip()[:90]}" for n, t in python_text(path) for why in problems(t)]
-        panel = REPO / "linux/decky/htpc-suite/src/index.tsx"
-        found += [f"{panel.name}:{n}: {why}: {t.strip()[:90]}" for n, t in panel_text(panel) for why in problems(t)]
         self.assertEqual(found, [], "\n" + "\n".join(found))
 
     def test_the_installers_follow_it_too(self):

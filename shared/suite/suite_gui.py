@@ -489,6 +489,8 @@ class PairCode(QWidget):
 
 
 def pair_code_main():
+    if core.NO_PAIR_CODE.exists():
+        return 0
     if not core.WINDOWS:
         os.environ["QT_QPA_PLATFORM"] = "xcb"
     app = QApplication([])
@@ -732,6 +734,12 @@ class ScriptRow(QWidget):
             pair.setToolTip(tip("In Moonlight HTPC on the phone, select this PC. Then select this and enter the PIN it shows."))
             pair.clicked.connect(self.pair_phone)
             self.extras.append(pair)
+            code = QCheckBox("Show the pairing QR code when a game starts")
+            code.setObjectName(f"{c.key}-code")
+            code.setChecked(not core.NO_PAIR_CODE.exists())
+            code.setToolTip(tip("A game that streams to the phone shows a QR code that pairs a new phone. Clear it once your phones are paired."))
+            code.toggled.connect(self.show_pair_code)
+            self.extras.append(code)
             self.paired = Probe()
             self.paired.finished.connect(self.phone_paired)
         # The laptop screen and both screen settings are Linux only for now (TODO.md, phone screen on Windows)
@@ -1018,6 +1026,13 @@ class ScriptRow(QWidget):
             "Clear cache",
         ):
             rom_stream.CLEAR.touch()
+
+    def show_pair_code(self, on):
+        if on:
+            core.NO_PAIR_CODE.unlink(missing_ok=True)
+        else:
+            core.PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
+            core.NO_PAIR_CODE.touch()
 
     def lower_panel(self, on):
         if on:
@@ -1854,7 +1869,7 @@ class Window(QWidget):
         self.update_now.setText(f"Update now: {', '.join(found)}" if len(found) < 4 else f"Update now ({len(found)} updates)")
         self.update_now.setVisible(bool(found))
         self.update_now.setEnabled(not self.updating())
-        # The HTPC Suite panel in Steam shows the same list
+        # HTPC Settings shows the same list
         core.write_json(core.SHARE / "updates.json", {"found": found, "time": time.time()})
         self.tray.setIcon(update_icon() if found else app_icon())
         self.tray.setToolTip(f"{APP_NAME}: updates available for {', '.join(found)}" if found else APP_NAME)

@@ -13,7 +13,6 @@ RUN useradd -m -s /bin/bash tester \
     && mkdir -p /etc/lightdm/lightdm.conf.d \
     && printf '# distro default\n[Seat:*]\ngreeter-session=slick-greeter\n' > /etc/lightdm/lightdm.conf.d/70-linuxmint.conf \
     && echo '//oldserver/ROMs /home/tester/Emulation/roms-share cifs credentials=/etc/old-cred,noauto,nofail,x-systemd.automount 0 0' >> /etc/fstab
-RUN mkdir -p /home/tester/homebrew/plugins && chown tester:tester /home/tester/homebrew
 RUN mkdir -p /etc/systemd/system/user@.service.d \
     && printf '[Service]\nEnvironment=XDG_RUNTIME_DIR=/run/user/%%i\n' > /etc/systemd/system/user@.service.d/e2e.conf
 COPY flatpak-stub /usr/bin/flatpak
