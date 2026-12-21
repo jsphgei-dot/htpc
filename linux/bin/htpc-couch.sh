@@ -26,6 +26,13 @@ case "$(basename "$0") $*" in
     retroarch.sh*|*org.libretro.RetroArch*) htpc_save_sets=retroarch ;;
 esac
 
+# The game is the last argument in the Emulation folder, so save sync can check only that game's saves
+htpc_game=""
+for htpc_arg in "$@"; do
+    case "$htpc_arg" in "$HOME"/Emulation/*) htpc_game=$htpc_arg ;; esac
+done
+unset htpc_arg
+
 # Splits the DS 3DS and Wii U bottom screen to the phone from the top level launcher only
 if [ "${BASH_SUBSHELL:-0}" = 0 ] && [ -z "${DS_BOTTOM_HOOKED:-}" ] && [ -x "$HOME/.local/bin/ds-bottom-screen" ]; then
 case "$(basename "$0") $*" in
@@ -46,7 +53,7 @@ fi
 if [ "${BASH_SUBSHELL:-0}" = 0 ] && [ -z "${SAVE_SYNC_HOOKED:-}" ] && [ -x "$HOME/.local/bin/htpc-save-sync" ] \
     && [ -e "$HOME/.local/share/htpc-suite/save-sync-on" ]; then
     export SAVE_SYNC_HOOKED=1
-    "$HOME/.local/bin/htpc-save-sync" before-game "$$" "${htpc_save_sets:-}" >/dev/null 2>&1
+    "$HOME/.local/bin/htpc-save-sync" before-game "$$" "${htpc_save_sets:-}" "$htpc_game" >/dev/null 2>&1
     htpc_save_sync=1
     trap htpc_couch_exit EXIT
     trap 'exit 143' TERM HUP INT

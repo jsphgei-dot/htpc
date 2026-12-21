@@ -3,7 +3,7 @@
 # Games always play from local saves, sync pulls before a game and pushes after it, and the tray app retries in the background
 # The emulators hold the saves of the Steam account logged in, and the other accounts' saves wait in a stash on this machine
 # Only save files are synced, never save states or installed games, and a file is never deleted by a sync
-# Usage: save_sync.py before-game [PID [SET,SET]] | after-game [SET,SET] | hand-off [SET,SET] | background | sync | status | resolve KEY here|shared | resolve-all here|shared
+# Usage: save_sync.py before-game [PID [SET,SET [GAME]]] | after-game [SET,SET] | hand-off [SET,SET] | background | sync | status | resolve KEY here|shared | resolve-all here|shared
 import datetime
 import filecmp
 import hashlib
@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -506,6 +507,19 @@ def check_deadline():
         raise Deadline()
 
 
+# The named files that exist under root, with their sizes and times, looked up at once
+def known_files(root, rels):
+    def look(rel):
+        try:
+            st = (root / rel).stat()
+        except OSError:
+            return None
+        return st if not os.path.isdir(root / rel) else None
+
+    found = {rel: st for rel, st in zip(rels, each(look, rels)) if st}
+    return {rel: root / rel for rel in found}, found
+
+
 # The saves of one set on the share, with their sizes and times
 def shared_saves(acct, name):
     stats = {}
@@ -513,13 +527,18 @@ def shared_saves(acct, name):
     return (scan(remote_root, ["**"], [], timed=True, stats=stats) if remote_root.is_dir() else {}), stats
 
 
-def sync_set(acct, state, name, root, include, exclude, when, report, label, shared=None):
+def sync_set(acct, state, name, root, include, exclude, when, report, label, shared=None, rels=None):
     check_deadline()
     lstats = {}
-    local = scan(root, include, exclude, timed=True, stats=lstats) if root.is_dir() else {}
     remote_root = REMOTE / acct / name
-    check_deadline()
-    remote, rstats = shared or shared_saves(acct, name)
+    if rels is not None:
+        # Only the files the game index names, each looked up on its own, so no folder of the share is walked
+        local, lstats = known_files(root, rels)
+        remote, rstats = known_files(remote_root, rels)
+    else:
+        local = scan(root, include, exclude, timed=True, stats=lstats) if root.is_dir() else {}
+        check_deadline()
+        remote, rstats = shared or shared_saves(acct, name)
     base, conflicts = state["base"], state["conflicts"]
     lcache, rcache = state["stat"]["local"], state["stat"]["remote"]
     # The newest saves first, so a save another PC just made is checked before a sync that runs out of time stops
@@ -636,7 +655,7 @@ def gather_retroarch_saves(report):
 
 
 # The logged in account syncs the emulator folders, and every stashed account syncs its stash
-def sync_account(acct, sets, online, report, label=""):
+def sync_account(acct, sets, online, report, label="", files=None):
     state = load_state(acct)
     known = set(state["conflicts"])
 
@@ -659,9 +678,9 @@ def sync_account(acct, sets, online, report, label=""):
             write_json(info, {"name": names.get("name", "")})
         # Every set's share folder is listed at once, before any is synced
         sets = list(sets)
-        listed = each(lambda s: shared_saves(acct, s[0]), sets)
+        listed = [None] * len(sets) if files else each(lambda s: shared_saves(acct, s[0]), sets)
         for (name, root, include, exclude), shared in zip(sets, listed):
-            sync_set(acct, state, name, Path(root), include, exclude, when, report, label, shared)
+            sync_set(acct, state, name, Path(root), include, exclude, when, report, label, shared, files and files.get(name, []))
             save()
         state["pending"] = False
         state["last_sync"] = time.time()
@@ -691,7 +710,7 @@ def keep_resolved(acct, state, known):
 
 # With only set, just those save folders of the account logged in are synced, which is what a game about to start needs.
 # The full sync is slow over a far share, and an emulator started late is one Steam doesn't count as part of the game
-def sync(timeout=15, only=None):
+def sync(timeout=15, only=None, game=None, since=None):
     report = {"pushed": [], "pulled": [], "conflicts": [], "errors": [], "offline": False, "account": None}
     started = time.monotonic()
     owner = read_owner()
@@ -715,7 +734,16 @@ def sync(timeout=15, only=None):
     online = reachable(timeout)
     report["offline"] = not online
     sets = [s for s in save_sets() if not only or s[0] in only]
-    sync_account(active, sets, online, report)
+    # Before a game the index of its saves, when it has every set, limits the check to them. After it, the full check
+    # runs and the files that changed while it ran join the index
+    files = game_files(active, game, [s[0] for s in sets]) if online and game and since is None else None
+    if files:
+        log(f"checking the {sum(map(len, files.values()))} saves of {game} only")
+    # Read before the sync brings in anything, so a save that came from another PC isn't counted as this game's
+    changed = changed_since(sets, since) if online and game and since is not None else None
+    sync_account(active, sets, online, report, files=files)
+    if changed:
+        learn_game(active, game, changed)
     others = [] if only else sorted(d.parent.name for d in (SYNC / "accounts").glob("*/stash") if d.parent.name != active)
     for acct in others:
         sync_account(acct, [(n, stash(acct) / n, ["**"], []) for n, _, _, _ in sets], online, report, label=f"{acct}:")
@@ -767,7 +795,7 @@ def locked(wait):
         time.sleep(0.5)
 
 
-def run_locked(wait, timeout, only=None):
+def run_locked(wait, timeout, only=None, game=None, since=None):
     SHARE.mkdir(parents=True, exist_ok=True)
     if not locked(wait):
         if wait:
@@ -775,9 +803,98 @@ def run_locked(wait, timeout, only=None):
         return None
     try:
         with share_priority.Job(share_priority.SAVES, "save sync"):
-            return sync(timeout, only)
+            return sync(timeout, only, game, since)
     finally:
         LOCK.unlink(missing_ok=True)
+
+
+# Game index -----------------------------------------------------------------------------------------------------------
+
+# Each Steam account keeps the save files of each game it played, by emulator, beside its saves on the share, so the
+# check before a game reads only those. A game not in it yet gets the full check
+GAMES = "games.json"
+# The game this PC started last, so the sync after it knows what to add to the index
+LAST_GAME = SYNC / "last-game.json"
+# A game that touches more files than this is someone's whole folder, not one game's saves
+GAME_FILES_MAX = 64
+# A file changed this long before the game's sync started still counts, for clocks a little apart
+GAME_SLACK = 5
+# Writers wait this long for the index lock, and a lock left by a PC that went away is taken over after this long
+INDEX_LOCK_WAIT = 10
+INDEX_LOCK_STALE = 120
+
+
+def game_key(game):
+    return Path(str(game).replace("\\", "/")).name.lower()
+
+
+def game_files(acct, game, names):
+    entry = read_json(REMOTE / acct / GAMES).get(game_key(game), {})
+    files = {name: entry.get(name) for name in names}
+    return files if all(files.values()) else None
+
+
+# Only one PC changes an account's index at a time. The lock is made with an exclusive create, which the share does in
+# one step, and holds who made it. Readers take no lock, since the index is always replaced whole
+class IndexLock:
+    def __init__(self, path):
+        self.path = Path(path).with_name(Path(path).name + ".lock")
+
+    def __enter__(self):
+        end = time.monotonic() + INDEX_LOCK_WAIT
+        while True:
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    stale = time.time() - self.path.stat().st_mtime > INDEX_LOCK_STALE
+                except OSError:
+                    continue
+                if stale:
+                    self.path.unlink(missing_ok=True)
+                    continue
+                if time.monotonic() > end:
+                    raise TimeoutError(f"{self.path.name} is held by another PC")
+                time.sleep(0.2)
+                continue
+            try:
+                os.write(fd, json.dumps({"host": socket.gethostname(), "pid": os.getpid()}).encode())
+            finally:
+                os.close(fd)
+            return self
+
+    def __exit__(self, *_):
+        self.path.unlink(missing_ok=True)
+
+
+# The files of each set on this PC that changed since the game started, the newest first
+def changed_since(sets, since):
+    changed = {}
+    for name, root, include, exclude in sets:
+        stats = {}
+        if Path(root).is_dir():
+            scan(Path(root), include, exclude, stats=stats)
+        new = sorted((rel for rel, st in stats.items() if st.st_mtime >= since - GAME_SLACK), key=lambda r: -stats[r].st_mtime)
+        if new:
+            changed[name] = new
+    return changed
+
+
+# The files that changed while the game ran join its entry, the newest first if there are too many
+def learn_game(acct, game, changed):
+    path = REMOTE / acct / GAMES
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with IndexLock(path):
+            index = read_json(path)
+            entry = index.setdefault(game_key(game), {})
+            for name, new in changed.items():
+                entry[name] = (new + [r for r in entry.get(name, []) if r not in new])[:GAME_FILES_MAX]
+            write_json(path, index)
+    except (OSError, TimeoutError) as e:
+        log(f"couldn't add {game_key(game)} to the game index: {e}")
+        return
+    log(f"the game index now knows {sum(len(entry[n]) for n in entry)} saves of {game_key(game)}")
 
 
 # Games ----------------------------------------------------------------------------------------------------------------
@@ -845,13 +962,18 @@ GAME_SHARE_TIMEOUT = 3
 GAME_DEADLINE = 8
 
 
-def before_game(pid, only=None):
+def before_game(pid, only=None, game=None):
     global _deadline
     if not ON.exists():
         return None
     _deadline = time.monotonic() + GAME_DEADLINE
+    if game:
+        write_json(LAST_GAME, {"game": game_key(game), "since": time.time(), "only": sorted(only or [])})
+    else:
+        LAST_GAME.unlink(missing_ok=True)
     result = []
-    t = threading.Thread(target=lambda: result.append(run_locked(wait=GAME_LOCK_WAIT, timeout=GAME_SHARE_TIMEOUT, only=only)), daemon=True)
+    run = lambda: run_locked(wait=GAME_LOCK_WAIT, timeout=GAME_SHARE_TIMEOUT, only=only, game=game)
+    t = threading.Thread(target=lambda: result.append(run()), daemon=True)
     t.start()
     t.join(GAME_WAIT)
     write_json(PLAYING, {"pid": pid, "since": time.time(), "only": list(only or [])})
@@ -864,9 +986,13 @@ def after_game(only=None):
     global _deadline
     _deadline = None  # play.py runs this itself when the tray doesn't, and the deadline before the game is long past
     PLAYING.unlink(missing_ok=True)
+    # The game this PC started, when it ran the same emulator, so its saves join the index
+    last = read_json(LAST_GAME)
+    LAST_GAME.unlink(missing_ok=True)
+    known = last.get("game") and last.get("only") == sorted(only or [])
     if not ON.exists():
         return None
-    return run_locked(wait=60, timeout=15, only=only)
+    return run_locked(wait=60, timeout=15, only=only, game=last["game"] if known else None, since=last.get("since") if known else None)
 
 
 # Steam shows a game as playing until play.py ends, so after the emulator closes play.py hands its sync to the tray and
@@ -996,7 +1122,7 @@ def main(argv):
     cmd = argv[0] if argv else "sync"
     if cmd == "before-game":
         only = argv[2].split(",") if len(argv) > 2 and argv[2] else None
-        report = before_game(int(argv[1]) if len(argv) > 1 else os.getppid(), only)
+        report = before_game(int(argv[1]) if len(argv) > 1 else os.getppid(), only, argv[3] if len(argv) > 3 and argv[3] else None)
     elif cmd == "after-game":
         report = after_game(argv[1].split(",") if len(argv) > 1 and argv[1] else None)
     elif cmd == "hand-off":

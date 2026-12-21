@@ -38,7 +38,7 @@ if [ -n "$game" ] && ! exists "$game"; then
     done
     # Repeats the sync before the game once the share is back
     if [ -n "$found" ] && [ -n "${htpc_save_sync:-}" ]; then
-        "$HOME/.local/bin/htpc-save-sync" before-game "$$" "${htpc_save_sets:-}" >/dev/null 2>&1
+        "$HOME/.local/bin/htpc-save-sync" before-game "$$" "${htpc_save_sets:-}" "$game" >/dev/null 2>&1
     fi
 fi
 if [ -z "$found" ]; then

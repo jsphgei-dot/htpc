@@ -30,7 +30,7 @@ Steam attaches a program to a game (and gives it the game's controller layout) o
 
 An emulator Steam hasn't attached to gets the **Desktop** layout. melonDS and Azahar read pads through SDL, and Steam tells SDL (`SDL_GAMECONTROLLER_IGNORE_DEVICES`) to ignore the real pad and read only Steam's virtual one, which does nothing on Desktop. So the pad is dead in the game. Cemu, Dolphin, PCSX2 and RetroArch read XInput, which ignores that, so they keep working even unattached.
 
-So the save sync before a game stops after 8 s (`save_sync.GAME_DEADLINE`), between files so nothing is half copied, and the rest syncs after the game. The lock and share waits are 3 s each, and the sync after a game covers only that emulator's saves, so the lock is free in seconds. The tray does the full sync on its timer.
+So the save sync before a game stops after 8 s (`save_sync.GAME_DEADLINE`), between files so nothing is half copied, and the rest syncs after the game. A game already in its account's game index checks only its own saves, so it finishes well within that. The lock and share waits are 3 s each, and the sync after a game covers only that emulator's saves, so the lock is free in seconds. The tray does the full sync on its timer.
 
 ### A game opening behind another window gets no controller (Windows)
 

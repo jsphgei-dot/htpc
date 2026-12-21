@@ -536,7 +536,9 @@ def run(exe, args, session):
 
 def play(exe, args, session, flags, files, match, virtual, panel=False):
     started, report = time.monotonic(), []
-    sync_saves(lambda: report.append(save_sync.before_game(os.getpid(), SAVE_SETS.get(Path(exe).name.lower()))))
+    # The game is the last argument naming a file, so save sync can check only that game's saves
+    game = next((a for a in reversed(args) if not a.startswith("-") and Path(a).suffix), None)
+    sync_saves(lambda: report.append(save_sync.before_game(os.getpid(), SAVE_SETS.get(Path(exe).name.lower()), game)))
     session.sync_seconds = time.monotonic() - started if save_sync.ON.exists() else None
     late = bool(report and report[0] and report[0].get("late"))
     session.note(

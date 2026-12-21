@@ -17,6 +17,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### Fixed
 
 * **A game's save comes down before it starts.** The check before a game now reads the shared folder about 7 times faster and checks the newest saves first, so a save made on another PC moments ago reaches this one in time. Before, a far shared folder could use up the check's time before it got to the game's save.
+* **Only the game's own saves are checked before it starts.** Each Steam account keeps an index of each game's save files on the shared folder, learned when the game closes, so the check before a game you've played since this update reads only its saves.
 
 ## Version 0.7.0
 

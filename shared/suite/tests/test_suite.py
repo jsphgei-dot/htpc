@@ -6234,6 +6234,97 @@ class SaveSync(unittest.TestCase):
             os.utime(self.tmp / "laptop/saves" / name, (when, when))
         self.assertEqual(self.on("laptop", self.ss.sync)["pushed"], ["melonds/Zelda.sav", "melonds/Mario.sav", "melonds/Kart.sav"])
 
+    def test_a_game_s_saves_join_its_account_index_and_the_next_start_checks_only_those(self):
+        self.save("laptop", "Kart.sav", "lap 1")
+        self.save("laptop", "Zelda.sav", "old")
+        old = time.time() - 3600
+        os.utime(self.tmp / "laptop/saves/Zelda.sav", (old, old))
+        self.on("laptop", self.ss.sync, 15, ["melonds"], "/home/x/Emulation/roms/nds/Kart.nds", time.time() - 60)
+        self.assertEqual(json.loads((self.remote / "100" / self.ss.GAMES).read_text()), {"kart.nds": {"melonds": ["Kart.sav"]}})
+        self.save("laptop", "Kart.sav", "lap 2")
+        self.save("laptop", "Zelda.sav", "new")
+        self.on("laptop", self.ss.sync)
+        # The next start of the game never walks the share, and leaves the other game's save for later
+        with mock.patch.object(self.ss, "shared_saves", side_effect=AssertionError("walked the share")):
+            report = self.on("desk", self.ss.sync, 15, ["melonds"], "C:\\ROMs\\Kart.nds")
+        self.assertEqual(report["pulled"], ["melonds/Kart.sav"])
+        self.assertEqual(self.read("desk", "Kart.sav"), "lap 2")
+        self.assertIn("checking the 1 saves of C:\\ROMs\\Kart.nds only", (self.tmp / "log").read_text())
+        # A game the index lacks, or lacks for one of the emulators asked for, gets the full check
+        self.assertIsNone(self.ss.game_files("100", "Mario.nds", ["melonds"]))
+        self.assertIsNone(self.ss.game_files("100", "Kart.nds", ["melonds", "azahar"]))
+
+    def test_each_steam_account_keeps_its_own_game_index(self):
+        self.account["other"] = "200"
+        self.save("laptop", "Kart.sav", "mine")
+        self.save("other", "Kart.sav", "theirs")
+        self.save("other", "Ghost.sav", "theirs too")
+        since = time.time() - 60
+        self.on("laptop", self.ss.sync, 15, ["melonds"], "Kart.nds", since)
+        self.on("other", self.ss.sync, 15, ["melonds"], "Kart.nds", since)
+        self.assertEqual(json.loads((self.remote / "100" / self.ss.GAMES).read_text())["kart.nds"], {"melonds": ["Kart.sav"]})
+        self.assertEqual(sorted(json.loads((self.remote / "200" / self.ss.GAMES).read_text())["kart.nds"]["melonds"]), ["Ghost.sav", "Kart.sav"])
+
+    def test_a_save_another_pc_made_during_the_game_is_not_counted_as_the_game_s(self):
+        since = time.time() - 60
+        self.save("desk", "Zelda.sav", "made on the desk meanwhile")
+        self.on("desk", self.ss.sync)
+        self.save("laptop", "Kart.sav", "lap 1")
+        report = self.on("laptop", self.ss.sync, 15, ["melonds"], "Kart.nds", since)
+        self.assertEqual(report["pulled"], ["melonds/Zelda.sav"])
+        self.assertEqual(json.loads((self.remote / "100" / self.ss.GAMES).read_text()), {"kart.nds": {"melonds": ["Kart.sav"]}})
+
+    def test_one_pc_at_a_time_changes_the_index_and_a_lock_left_behind_is_taken_over(self):
+        index = self.remote / "100" / self.ss.GAMES
+        index.parent.mkdir(parents=True)
+        lock = index.with_name(index.name + ".lock")
+        with mock.patch.object(self.ss, "INDEX_LOCK_WAIT", 0.3):
+            with self.ss.IndexLock(index):
+                self.assertIn("pid", json.loads(lock.read_text()))
+                with self.assertRaises(TimeoutError):
+                    with self.ss.IndexLock(index):
+                        pass
+                # The sync after a game goes on without adding to the index while another PC holds it
+                self.ss.learn_game("100", "Kart.nds", {"melonds": ["Kart.sav"]})
+                self.assertFalse(index.exists())
+                self.assertIn("couldn't add kart.nds to the game index", (self.tmp / "log").read_text())
+            self.assertFalse(lock.exists())
+            lock.write_text("{}")
+            old = time.time() - self.ss.INDEX_LOCK_STALE - 10
+            os.utime(lock, (old, old))
+            self.ss.learn_game("100", "Kart.nds", {"melonds": ["Kart.sav"]})
+        self.assertEqual(json.loads(index.read_text()), {"kart.nds": {"melonds": ["Kart.sav"]}})
+        self.assertFalse(lock.exists())
+
+    def test_an_entry_keeps_the_newest_files_up_to_its_limit(self):
+        with mock.patch.object(self.ss, "GAME_FILES_MAX", 3):
+            self.ss.learn_game("100", "Kart.nds", {"melonds": ["a", "b"]})
+            self.ss.learn_game("100", "Kart.nds", {"melonds": ["c", "a"]})
+        self.assertEqual(json.loads((self.remote / "100" / self.ss.GAMES).read_text())["kart.nds"]["melonds"], ["c", "a", "b"])
+
+    def test_the_sync_after_a_game_learns_the_game_this_pc_started(self):
+        on = self.tmp / "on"
+        on.write_text("")
+        last = self.tmp / "last-game.json"
+        with (
+            mock.patch.object(self.ss, "ON", on),
+            mock.patch.object(self.ss, "LAST_GAME", last),
+            mock.patch.object(self.ss, "PLAYING", self.tmp / "playing"),
+            mock.patch.object(self.ss, "run_locked", return_value={}) as run,
+        ):
+            self.ss.before_game(1, ["melonds"], "/home/x/Emulation/roms/nds/Kart.nds")
+            self.assertEqual(run.call_args.kwargs["game"], "/home/x/Emulation/roms/nds/Kart.nds")
+            self.ss.after_game(["melonds"])
+            self.assertEqual(run.call_args.kwargs["game"], "kart.nds")
+            self.assertIsInstance(run.call_args.kwargs["since"], float)
+            self.assertFalse(last.exists())
+            # Another emulator's game, or none recorded, learns nothing
+            self.ss.before_game(1, ["azahar"], "Pokemon X.3ds")
+            self.ss.after_game(["melonds"])
+            self.assertIsNone(run.call_args.kwargs["game"])
+            self.ss.after_game(["melonds"])
+            self.assertIsNone(run.call_args.kwargs["since"])
+
     def test_a_slow_walk_of_the_share_stops_at_the_deadline(self):
         self.save("laptop", "Kart.sav", "lap 1")
         with mock.patch.object(self.ss, "_deadline", time.monotonic() - 1):
@@ -6763,7 +6854,7 @@ class SharePriority(unittest.TestCase):
 
         seen = []
 
-        def sync(timeout, only):
+        def sync(timeout, only, game=None, since=None):
             notes = [json.loads(p.read_text()) for p in share_priority.JOBS.glob("*.json")]
             seen.extend((n["priority"], n["what"]) for n in notes)
             return {}
@@ -8190,7 +8281,15 @@ class AfterGameHandOff(unittest.TestCase):
         with mock.patch.object(self.ss, "before_game", return_value=None) as before:
             self.assertEqual(self.ss.main(["before-game", "123", "retroarch"]), 0)
             self.assertEqual(self.ss.main(["before-game", "123", ""]), 0)
-        self.assertEqual(before.call_args_list, [mock.call(123, ["retroarch"]), mock.call(123, None)])
+            self.assertEqual(self.ss.main(["before-game", "123", "azahar", "/home/x/Emulation/roms/n3ds/Pokemon X.3ds"]), 0)
+        self.assertEqual(
+            before.call_args_list,
+            [
+                mock.call(123, ["retroarch"], None),
+                mock.call(123, None, None),
+                mock.call(123, ["azahar"], "/home/x/Emulation/roms/n3ds/Pokemon X.3ds"),
+            ],
+        )
 
     def test_a_sync_skipped_for_a_held_lock_is_logged(self):
         with mock.patch.object(self.ss, "locked", return_value=False), mock.patch.object(self.ss, "log") as log:
