@@ -187,28 +187,26 @@ file() {
     if [ "$1" = enable ]; then place "$2"; else unplace "$2"; fi
 }
 
-# Finds the Steam panel an older suite placed in Decky Loader's root owned plugin folder
-decky_dest() {
-    local user home plugins
+# Decky Loader is gone from the suite, so this takes it away with its plugins and settings, and turns off the Steam
+# remote debugging it needed. Its folder goes only when it is a real folder in the home folder, never through a link
+remove_decky() {
+    local user home folder steam
     user=$(login_user)
     home=$(getent passwd "$user" | cut -d: -f6)
-    plugins=$home/homebrew/plugins
-    if [ -L "$home/homebrew" ] || [ -L "$plugins" ] || [ ! -d "$plugins" ] || [ "$(stat -c %U "$plugins")" != root ] \
-        || [ "$(realpath "$plugins")" != "$(realpath "$home")/homebrew/plugins" ]; then
-        echo "Decky Loader's plugin folder is missing or not where it should be" >&2
-        exit 1
+    [ -n "$home" ] && [ "$home" != / ] && [ -d "$home" ] || return 0
+    folder=$home/homebrew
+    if [ -e /etc/systemd/system/plugin_loader.service ]; then
+        systemctl disable --now plugin_loader.service >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/plugin_loader.service
+        systemctl daemon-reload
     fi
-    echo "$plugins/htpc-suite"
-}
-
-unplace_decky() {
-    local dest
-    dest=$(decky_dest)
-    if owned "$dest"; then
-        rm -rf "$dest"
-        disown_path "$dest"
-        systemctl try-restart plugin_loader.service || true
+    for steam in "$home/.steam/steam" "$home/.var/app/com.valvesoftware.Steam/data/Steam"; do
+        rm -f "$steam/.cef-enable-remote-debugging"
+    done
+    if [ -d "$folder" ] && [ ! -L "$folder" ] && [ "$(realpath "$folder")" = "$(realpath "$home")/homebrew" ]; then
+        rm -rf --one-file-system "$folder"
     fi
+    disown_path "$folder/plugins/htpc-suite"
 }
 
 # Whether $1 carries a good signature $2 from the Azahar signing key
@@ -592,8 +590,7 @@ case "${1:-}" in
         (migrate_phone_hotspot) || true
         (rom_share_paths && [ -d "$EMULATION" ] && own_emulation_folder) || true
         (guard_share) || true
-        # The Steam panel is gone from the suite, so a copy an older suite placed goes too
-        if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null; then (unplace_decky) || true; fi
+        (remove_decky) || true
         ;;
     heal-share) heal_share ;;
     # The patched Azahar the installer downloaded, only ever into the suite's own installation
@@ -624,7 +621,7 @@ case "${1:-}" in
                 mv "$dest$BACKUP" "$dest"
             fi
         done < <(managed)
-        if grep -q '/homebrew/plugins/htpc-suite$' "$OWNED" 2>/dev/null; then (unplace_decky) || true; fi
+        (remove_decky) || true
         (phone_hotspot disable) || true
         rm -f "$OWNED"
         purge_rom_share
