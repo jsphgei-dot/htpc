@@ -1,4 +1,4 @@
-# Which shared ROM folders feed which EmuDeck systems for htpc-rom-links
+# Which shared ROM folders feed which ~/Emulation/roms systems for htpc-rom-links
 # The keys are explained in docs/shared-roms.md
 
 share = "~/Emulation/roms-share"

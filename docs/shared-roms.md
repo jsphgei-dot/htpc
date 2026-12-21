@@ -1,6 +1,6 @@
 # Shared ROM folder
 
-The games live on another PC and are shared over SMB. Each couch PC mounts that share and links each game into the folders EmuDeck and the emulators expect, with clean names. Nothing on the share is ever changed.
+The games live on another PC and are shared over SMB. Each couch PC mounts that share and links each game into the `~/Emulation/roms` folders the emulators expect, with clean names. Nothing on the share is ever changed.
 
 ```
  //SERVER/ROMs  (another PC, SMB over Tailscale)
@@ -61,7 +61,7 @@ It only ever creates or removes **symlinks that point into the share**. A real f
 
 | Key | Meaning |
 |---|---|
-| `share`, `roms` | Where the share is mounted and where the EmuDeck roms folders are. `~` works on both platforms |
+| `share`, `roms` | Where the share is mounted and where the `~/Emulation/roms` folders are. `~` works on both platforms |
 | `[[rule]]` | One block per share folder to system mapping. Several rules can read the same folder |
 | `folder` | Folder inside the share, like `N64 ROMs/Keep` |
 | `system` | Folder inside `roms`, like `n64` or `wiiu/roms` |
@@ -131,7 +131,7 @@ The mirror uses FUSE (WinFsp's FUSE layer on Windows) through [mfusepy](https://
 * **The PC that hosts the share** can run the suite too: its share link points at its own share (or straight at the shared folder), and its saves sync like any other machine's.
 
 * Every game plays from the saves on its own machine, so a lost network never touches a running game.
-* Before a game starts, newer saves are pulled from the share (waiting at most half a minute, then playing from the local saves). After it closes, changed saves are pushed. On Linux this runs from the EmuDeck launcher hook (EmuDeck couch fixes must be on), on Windows from the suite's game launcher.
+* Before a game starts, newer saves are pulled from the share (waiting at most half a minute, then playing from the local saves). After it closes, changed saves are pushed. On Linux this runs from `htpc-emu`, on Windows from the suite's game launcher.
 * Every 15 minutes the tray app retries anything that could not sync, skipping while an emulator runs.
 * When two machines both changed the same save, neither copy is touched. The tray sends a notification and **Choose which saves to keep** shows when each copy was written. The copy you don't keep stays in `~/.local/share/htpc-suite/save-backups` (Windows: `%LOCALAPPDATA%\htpc-suite\save-backups`) for 30 days, as does every save a pull replaced.
 * Copies land under a temporary name and replace the old file in one step, so a drop mid copy leaves the old save whole. A sync never deletes a save: one removed on one machine comes back from the share.

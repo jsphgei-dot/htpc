@@ -1,5 +1,5 @@
 [Unit]
-Description=Link the shared ROM folder into the EmuDeck roms folders
+Description=Link the shared ROM folder into the ~/Emulation/roms folders
 
 [Service]
 Type=oneshot

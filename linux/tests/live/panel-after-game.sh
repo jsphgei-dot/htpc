@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live check for the laptop panel staying on after a game (needs the TV connected and the phone screen part on). Runs the installed EmuDeck couch hook as if it were the
+# Live check for the laptop panel staying on after a game (needs the TV connected and the phone screen part on). Runs the installed couch fixes as if they were the
 # melonDS launcher (no emulator starts), lets the bottom screen set up, then ends the launcher's process group
 # with SIGTERM twice, the second one while the cleanup runs, like Steam ending the launcher early.
 # With "kill" as the second argument it ends the group with SIGKILL instead, like Steam force closing a game whose
@@ -10,7 +10,7 @@ mode=${2:-term}
 panel() { cat /sys/class/drm/card1-eDP-1/enabled; }
 : > "$out"
 echo "before: panel $(panel)" >> "$out"
-SAVE_SYNC_HOOKED=1 setsid bash -c '. "$HOME/.config/EmuDeck/htpc-couch.sh"; sleep 600 & wait $!' melonds.sh &
+SAVE_SYNC_HOOKED=1 setsid bash -c '. "$HOME/.local/bin/htpc-couch.sh"; sleep 600 & wait $!' melonds.sh &
 pid=$!
 sleep 6
 echo "after prep: panel $(panel), phone share $(systemctl --user is-active ds-phone-screen.service), lowered flag $([ -f ~/.config/ds-bottom-screen/panel-lowered ] && echo yes || echo no)" >> "$out"

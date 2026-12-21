@@ -51,7 +51,7 @@ It installs Python 3.13 for your user with winget if there's no Python 3.11 or n
 
 **Your own emulators stay yours.** The first time the suite installs its own copy of an emulator, it copies only what games need from the copy you already have: saves, save states, system files, keys and cheats. Your settings, controller setups and per game options stay with your copy, so the suite's starts from the emulator's defaults plus the suite's own couch settings. Dolphin's per game files come along, since they hold its cheats. A copy an older suite set up with your settings has them deleted once, on its next update or the next time **Emulator settings** is checked, and then gets the suite's settings again. Saves, system files and cheats stay, and so does an mlc folder chosen for the suite's Cemu. A `.htpc-own-settings` file in the copy's data folder marks it as done.
 
-**Linux only, not offered on Windows:** USB wake (a Linux kernel setting), EmuDeck couch fixes and the emulator window rules (KWin; on Windows `play.py` places the windows instead).
+**Linux only, not offered on Windows:** USB wake (a Linux kernel setting) and the emulator window rules (KWin; on Windows `play.py` places the windows instead).
 
 ### Emulators on Windows
 
@@ -128,6 +128,6 @@ As on Linux, it depends on the controller: wired Xbox style controllers usually 
 | App | Windows |
 |---|---|
 | Switchfin | Windows zip from its GitHub releases |
-| EmuDeck, Steam | Official Windows installers |
+| Steam | Official Windows installer |
 
 Steam Input layouts in [`shared/steam-controller-layouts/`](../shared/steam-controller-layouts/) work on Windows too. Steam keeps them in `Steam\steamapps\common\Steam Controller Configs\<account>\config\<shortcut>\`, where `<shortcut>` is the shortcut's title in lower case with only letters, digits, dashes and underscores. When Steam game shortcuts are on, the suite places the shipped layout for any of its shortcuts whose title matches a layout folder and that has no layout yet, so a layout you change in Steam is never replaced. Uninstall takes back only the layouts it placed.

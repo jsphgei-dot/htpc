@@ -63,8 +63,8 @@ SUITE_FLATPAK_CONF = Path("/etc/flatpak/installations.d/htpc-suite.conf")
 # The folder access each program in it gets, passed by htpc-emu on every launch instead of a lasting override
 FLATPAK_ACCESS = SHARE / "flatpak-access"
 BIOS_NOTE = "Needs USB wake from sleep (S3) turned on in your PC's firmware settings (BIOS or UEFI)"
-EMUDECK_NOTE = "Needs EmuDeck for its launchers in ~/Emulation/tools/launchers"
-HOOK_LINE = '[ -f "$HOME/.config/EmuDeck/htpc-couch.sh" ] && . "$HOME/.config/EmuDeck/htpc-couch.sh"  # htpc-suite'
+# What an older suite placed to hook EmuDeck's launchers, taken away on update
+OLD_HOOK_LINE = '[ -f "$HOME/.config/EmuDeck/htpc-couch.sh" ] && . "$HOME/.config/EmuDeck/htpc-couch.sh"  # htpc-suite'
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ROM_SHARE_LINK = HOME / "Emulation/roms-share"
 # The share details without the password, which stays in the root only login file or Windows Credential Manager
@@ -284,8 +284,9 @@ RETROARCH = ".var/app/org.libretro.RetroArch/config/retroarch"
 DOLPHIN_PROFILE = PROFILE.format("org.DolphinEmu.dolphin-emu") + "/dolphin-emu"
 RETROARCH_PROFILE = PROFILE.format("org.libretro.RetroArch") + "/retroarch"
 CEMU_PROFILE = PROFILE.format("info.cemu.Cemu") + "/Cemu"
-# The bezels the RetroArch settings point at come from EmuDeck's RetroArch setup, which keeps its own copy of them
-EMUDECK_OVERLAYS = ".config/EmuDeck/backend/configs/org.libretro.RetroArch/config/retroarch/overlays/pegasus"
+# The folders the emulator settings name, which EmuDeck made before the suite did
+EMULATION_FOLDERS = ("roms", "bios", "saves/retroarch/saves", "saves/retroarch/states", "saves/melonds/saves", "saves/melonds/states", "storage")
+LINUX_CORES = "https://buildbot.libretro.com/nightly/linux/x86_64/latest/{}.so.zip"
 SETTINGS_FILES = (
     ("Dolphin.ini", f"{DOLPHIN_PROFILE}/Dolphin.ini", 0o644),
     ("GCPadNew.ini", f"{DOLPHIN_PROFILE}/GCPadNew.ini", 0o644),
@@ -386,16 +387,6 @@ COMPONENTS = [
         Spec("sunshine"),
         Spec("sunshine"),
         note="Kept apart from any Sunshine you have yourself. Turning it off also turns off Phone bottom screen.",
-    ),
-    Component(
-        "emudeck",
-        "EmuDeck",
-        "Emulator launchers and folders that the Linux game parts build on",
-        "Programs",
-        Spec("emudeck", "https://api.github.com/repos/EmuDeck/emudeck-electron/releases/latest", dest="Applications/EmuDeck.AppImage"),
-        note="Linux only. Opens EmuDeck's own setup. Select Internal storage and the Highest "
-        "integration, but close Steam ROM Manager without saving, since Steam game shortcuts adds the games. "
-        "Then turn on Emulator settings for the tuned configs.",
     ),
     Component(
         "switchfin",
@@ -541,7 +532,7 @@ COMPONENTS = [
     Component(
         "rom-links",
         "ROM library links",
-        "Links games on the shared folder into the EmuDeck roms folders every 15 minutes",
+        "Links games on the shared folder into the ~/Emulation/roms folders every 15 minutes",
         "Games",
         Spec("user-unit", "rom-links.timer"),
         Spec("user-task", "HTPC ROM links", command='"{pythonw}" "{share}/rom_links.py"'),
@@ -607,14 +598,6 @@ COMPONENTS = [
         "Games",
         Spec("kwin-rules", ".config/kwinrulesrc", asset="htpc-window-rules.kwinrules"),
         note="KDE Plasma only. Expects the laptop panel to the right of the TV, starting at 1920,0.",
-    ),
-    Component(
-        "emudeck-couch",
-        "EmuDeck couch fixes",
-        "Keeps Steam controller layouts in emulators and runs the phone bottom screen",
-        "Games",
-        Spec("emudeck-hook", ".config/EmuDeck/settings.sh", files=(("htpc-couch.sh", ".config/EmuDeck/htpc-couch.sh", 0o644),)),
-        note=EMUDECK_NOTE,
     ),
     Component(
         "motion",
@@ -1125,7 +1108,7 @@ class UserFiles(Kind):
         if c.spec.settings:
             _save_base(c, enable)
             if enable:
-                restore_overlays()
+                emulation_files()
                 apply_bezels()
         if c.spec.reload:
             run(list(c.spec.reload))
@@ -1145,16 +1128,39 @@ def _save_base(c, enable):
         shutil.copytree(FILES / c.key, SETTINGS_BASE / c.key)
 
 
-# Puts back bezels a RetroArch reinstall that cleared its data took away, leaving any that are there alone
-def restore_overlays():
-    source = HOME / EMUDECK_OVERLAYS
-    if WINDOWS or not source.is_dir():
+# Makes the Emulation folders and fetches the bezels the RetroArch settings name and the cores the Steam shortcuts load.
+# One that is already there is left alone, and a failed download is tried again with the next update
+def emulation_files():
+    if WINDOWS:
         return
-    for src in source.rglob("*"):
-        dest = HOME / RETROARCH / "overlays/pegasus" / src.relative_to(source)
-        if src.is_file() and not os.path.lexists(dest):
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dest)
+    import emulator_settings as es
+
+    for rel in EMULATION_FOLDERS:
+        (HOME / "Emulation" / rel).mkdir(parents=True, exist_ok=True)
+    retroarch = HOME / RETROARCH
+    overlays = retroarch / "overlays/pegasus"
+    overlays.mkdir(parents=True, exist_ok=True)
+    try:
+        shortcuts = (FILES / "config/steam-games.toml").read_text(encoding="utf-8")
+    except OSError:
+        shortcuts = ""
+    for name in es.BEZEL_FILES:
+        if not (overlays / name).exists():
+            try:
+                es.fetch_bezel(name, overlays, {})
+            except (OSError, ValueError) as e:
+                print(f"Couldn't fetch the RetroArch bezel {name} ({e}), so it is tried again with the next update", file=sys.stderr)
+    for name in sorted(set(re.findall(r"cores/(\w+_libretro)\.so", shortcuts))):
+        if (retroarch / "cores" / f"{name}.so").exists():
+            continue
+        archive = SHARE / "downloads" / f"{name}.so.zip"
+        try:
+            download(LINUX_CORES.format(name), archive)
+            with zipfile.ZipFile(archive) as z:
+                z.extract(f"{name}.so", retroarch / "cores")
+        except (OSError, KeyError, zipfile.BadZipFile) as e:
+            print(f"Couldn't fetch the RetroArch core {name} ({e}), so it is tried again with the next update", file=sys.stderr)
+        archive.unlink(missing_ok=True)
 
 
 # On Linux the settings files already hold the American art, so a hand tuned file is only touched for another choice
@@ -1188,7 +1194,7 @@ def set_bezels(on, region):
 
 
 def file_components():
-    return [c for c in SCRIPTS if c.spec.files and issubclass(KINDS[c.spec.kind], (UserFiles, EmuDeckHook))]
+    return [c for c in SCRIPTS if c.spec.files and issubclass(KINDS[c.spec.kind], UserFiles)]
 
 
 # A part set up by hand with links, like one run from its own checkout, is left as it is
@@ -1277,12 +1283,12 @@ def refresh_settings():
     import settings_merge
 
     owned = move_settings(_owned())
+    if any(c.spec.settings and UserFiles.state(c) for c in file_components()):
+        emulation_files()
     for c in file_components():
         if not c.spec.settings:
             continue
         on = UserFiles.state(c)
-        if on:
-            restore_overlays()
         for src, dest, mode in _files(c):
             running = src is not None and save_sync.emulator_running((SETTINGS_EMULATOR.get(src.name, "retroarch"),))
             if src is not None and str(dest) not in owned and on and not running:
@@ -1353,36 +1359,6 @@ def release_user_files():
             if os.path.lexists(backup) and not os.path.lexists(dest):
                 backup.rename(dest)
     OWNED.unlink(missing_ok=True)
-
-
-class EmuDeckHook(Kind):
-    @staticmethod
-    def settings(c):
-        return HOME / c.spec.target
-
-    @classmethod
-    def state(cls, c):
-        try:
-            return HOOK_LINE in cls.settings(c).read_text().splitlines()
-        except OSError:
-            return False
-
-    @classmethod
-    def enable(cls, c, params):
-        settings = cls.settings(c)
-        if not settings.exists():
-            raise SuiteError("EmuDeck isn't set up yet (it has no settings.sh), so set it up under Programs first")
-        UserFiles.place(c, True)
-        text = settings.read_text()
-        settings.write_text(text + ("" if text.endswith("\n") else "\n") + HOOK_LINE + "\n")
-
-    @classmethod
-    def disable(cls, c):
-        settings = cls.settings(c)
-        if settings.exists():
-            lines = [l for l in settings.read_text().splitlines() if l != HOOK_LINE]
-            settings.write_text("\n".join(lines) + "\n")
-        UserFiles.place(c, False)
 
 
 class Package(Kind):
@@ -1476,7 +1452,7 @@ class Flatpak(Package):
         write_access(s)
         release_legacy(c)
         if s.target == "org.libretro.RetroArch":
-            restore_overlays()
+            emulation_files()
 
     # An installed program counts as behind while it has an update, its access settings changed or it is still an older
     # suite's copy
@@ -3136,55 +3112,6 @@ class Steam(Elevated):
                     desktop.write_text(desktop.read_text().replace(f"flatpak run {STEAM_FLATPAK}", exe))
 
 
-# Only fetches and opens EmuDeck's own setup since it installs and removes itself
-class EmuDeck(Kind):
-    @staticmethod
-    def state(c):
-        return (HOME / ".config/EmuDeck/settings.sh").exists()
-
-    @staticmethod
-    def enable(c, params):
-        app = dest_path(c.spec.dest)
-        if not app.exists():
-            try:
-                url = next(
-                    a["browser_download_url"]
-                    for a in fetch_json(c.spec.target).get("assets", [])
-                    if a["name"].endswith(".AppImage") and "arm64" not in a["name"]
-                )
-                download(url, app, 0o755)
-            except (OSError, ValueError, KeyError, StopIteration) as e:
-                raise SuiteError(f"couldn't download EmuDeck ({e}), so check your network and try again")
-        if not EmuDeck.launcher(c).exists():
-            EmuDeck.add_launcher(c)
-        run([str(app)])
-
-    @staticmethod
-    def launcher(c):
-        return HOME / ".local/share/applications/EmuDeck.desktop"
-
-    @staticmethod
-    def add_launcher(c):
-        app = dest_path(c.spec.dest)
-        if not app.exists():
-            return
-        work = SHARE / "downloads" / c.key
-        shutil.rmtree(work, ignore_errors=True)
-        work.mkdir(parents=True)
-        run([str(app), "--appimage-extract", "usr/share/icons/*"], cwd=work)
-        icons = work / "squashfs-root/usr/share/icons"
-        if icons.is_dir():
-            shutil.copytree(icons, HOME / ".local/share/icons", dirs_exist_ok=True)
-        shutil.rmtree(work, ignore_errors=True)
-        entry = EmuDeck.launcher(c)
-        entry.parent.mkdir(parents=True, exist_ok=True)
-        entry.write_text(f'[Desktop Entry]\nType=Application\nName=EmuDeck\nExec="{app}"\nIcon=emudeck\nCategories=Game;\n')
-
-    @staticmethod
-    def disable(c):
-        raise SuiteError("EmuDeck uninstalls itself, so open EmuDeck and select Uninstall")
-
-
 class DeveloperMode(Elevated):
     @staticmethod
     def state(c):
@@ -3912,6 +3839,25 @@ def retire_vnc():
     run(list(USER_RELOAD))
 
 
+# Takes away the hook an older suite added to EmuDeck's settings and the couch fixes it placed beside them. EmuDeck
+# itself stays for anyone who uses it
+def retire_emudeck_hook():
+    settings = HOME / ".config/EmuDeck/settings.sh"
+    try:
+        lines = settings.read_text().splitlines()
+    except OSError:
+        lines = []
+    if OLD_HOOK_LINE in lines:
+        settings.write_text("".join(line + "\n" for line in lines if line != OLD_HOOK_LINE))
+    couch = HOME / ".config/EmuDeck/htpc-couch.sh"
+    owned = _owned()
+    if str(couch) in owned:
+        _remove(couch)
+        owned.discard(str(couch))
+        _save_owned(owned)
+    shutil.rmtree(FILES / "emudeck-couch", ignore_errors=True)
+
+
 # Moves the phone bottom screen's settings from where an older suite kept them. Its switch was a placed file there, so
 # a missing file with the part on meant turned off
 def move_phone_settings():
@@ -4433,7 +4379,6 @@ KINDS = {
     "screen-timeout": ScreenTimeout,
     "emulator-settings": EmulatorSettings,
     "user-files": UserFiles,
-    "emudeck-hook": EmuDeckHook,
     "flatpak": Flatpak,
     "winget": Winget,
     "test-controller": TestController,
@@ -4457,7 +4402,6 @@ KINDS = {
     "rom-stream": RomStream,
     "rom-stream-windows": RomStreamWindows,
     "steam": Steam,
-    "emudeck": EmuDeck,
     "developer-mode": DeveloperMode,
     "phone-screen": PhoneScreen,
     "sunshine": SunshineOnly,

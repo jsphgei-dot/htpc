@@ -218,6 +218,7 @@ def main():
         return suite_gui.pair_code_main()
     if args.refresh_files:
         core.retire_vnc()
+        core.retire_emudeck_hook()
         core.move_phone_settings()
         core.refresh_user_files()
         core.refresh_phone_screen()

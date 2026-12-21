@@ -415,7 +415,6 @@ stage_all() {
     sed -i "s#/usr/bin/bazzite-steam#$(steam_command)#" "$FILES/steam-autostart/steam.desktop"
     stage window-rules "$here/kwin/htpc-window-rules.kwinrules"
     for f in "$here"/emulators/*; do stage emulator-settings "$f"; done
-    stage emudeck-couch "$here/emudeck/htpc-couch.sh"
     for f in "$here"/bin/ds-*; do stage phone-screen "$f"; done
     stage phone-screen "$here/systemd-user/ds-phone-screen.service"
     stage motion "$here/systemd-user/htpc-motion.service"
@@ -582,6 +581,7 @@ install_suite() {
     say "Installing L3 + R3 close and the ROM link timer (off until turned on)"
     put "$here/bin/l3r3-quit.py" "$BIN/l3r3-quit.py" 0755
     put "$here/bin/htpc-emu" "$BIN/htpc-emu" 0755
+    put "$here/bin/htpc-couch.sh" "$BIN/htpc-couch.sh" 0644
     put "$here/bin/htpc-x11-relay" "$BIN/htpc-x11-relay" 0755
     put "$here/bin/htpc-steam-app" "$BIN/htpc-steam-app" 0755
     for u in "${USER_UNIT_FILES[@]}"; do
@@ -724,6 +724,7 @@ uninstall_suite() {
     if [ -x "$HELPER" ]; then sudo "$HELPER" purge; fi
     restore "$BIN/l3r3-quit.py"
     restore "$BIN/htpc-emu"
+    restore "$BIN/htpc-couch.sh"
     restore "$BIN/htpc-x11-relay"
     restore "$BIN/htpc-steam-app"
     for u in "${USER_UNIT_FILES[@]}"; do restore "$USER_UNITS/$u"; done

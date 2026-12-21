@@ -45,7 +45,6 @@ Parts that need details, like the shared folder's login, ask for them in a small
 * `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
 * git, which Bazzite, Fedora and Mint already have. The installer keeps the suite's own copy of this repo in `~/.local/share/htpc-suite/source` and updates from it, so no GitHub account is needed
 * Automatic sign in works with the Plasma sign in screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 close closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
-* Only for the parts that use them: EmuDeck (its launchers, which save sync, the couch fixes, the phone bottom screen and the Steam game shortcuts build on) under Programs in the suite
 
 **Windows**
 * Windows 10 or 11 with winget and Windows PowerShell 5.1
@@ -64,7 +63,7 @@ Parts that need details, like the shared folder's login, ask for them in a small
 | [Boot to couch](docs/boot-to-couch.md) | OS, autologin, Big Picture on startup, wake from suspend, power state |
 | [Apps](docs/apps.md) | Everything launchable from Big Picture, and how each is wired in |
 | [Input](docs/input.md) | The L3 + R3 close helper and the phone as the DS, 3DS and GamePad bottom screen |
-| [Shared ROM folder](docs/shared-roms.md) | Mounting the games share and linking it into the EmuDeck roms folders |
+| [Shared ROM folder](docs/shared-roms.md) | Mounting the games share and linking it into the `~/Emulation/roms` folders |
 | [Steam game shortcuts](docs/steam-games.md) | Every game in Steam with pinned titles and art, and how to fix a wrong one |
 | [Known issues and lessons](docs/known-issues.md) | Open problems, and how the suite works around Steam and emulator quirks |
 | [Windows](docs/windows.md) | The same stack on Windows: the suite installer, the L3 + R3 helper, autologin, wake, apps |
@@ -116,7 +115,6 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | Project | Part | Platform |
 |---|---|---|
 | [Steam](https://store.steampowered.com) | Steam | Linux (Fedora, Mint), Windows. Bazzite already has it |
-| [EmuDeck](https://github.com/dragoonDorise/EmuDeck) | EmuDeck (opens EmuDeck's own setup) | Linux |
 | [RetroArch](https://github.com/libretro/RetroArch), [Dolphin](https://github.com/dolphin-emu/dolphin), [PCSX2](https://github.com/PCSX2/pcsx2) | One part each | Linux (Flatpak), Windows (winget, Dolphin's beta release) |
 | [melonDS](https://github.com/melonDS-emu/melonDS) | melonDS | Linux (Flatpak), Windows (a patched build, [melonds-htpc](https://github.com/jsphgei-dot/melonds-htpc)) |
 | [Cemu](https://github.com/cemu-project/Cemu) | Cemu | Linux (Flatpak), Windows (a patched build, [cemu-htpc](https://github.com/jsphgei-dot/cemu-htpc)) |

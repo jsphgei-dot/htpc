@@ -7,7 +7,7 @@
 #              alone in landscape (the default). Wii U games always show the GamePad screen alone
 #   game both|bottom|default NAME  one game's own choice, by its ROM file name, over the touch list and the
 #              default. Games in the touch list (touch-games.txt on the game share) show both screens
-#   prep       run by the EmuDeck launchers before a game starts, with the launcher's PID, name and arguments (its
+#   prep       run by htpc-emu before a game starts, with the launcher's PID, name and arguments (its
 #              ROM picks the game's choice). If the switch is on, gives the bottom
 #              screen a screen of its own right of the TV: the laptop panel at 1024x768 to the right of the TV,
 #              or a 1024x768 virtual screen when there is no separate screen (no TV, lid closed or no

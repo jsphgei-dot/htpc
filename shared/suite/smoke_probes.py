@@ -156,9 +156,9 @@ if not core.WINDOWS:
     def window_rules_listed():
         need(core.is_enabled(core.BY_KEY["window-rules"]), "a suite window rule is missing from kwinrulesrc")
 
-    @check("CCH-01", "emudeck-couch")
-    def emudeck_hook_in_place():
-        couch = core.HOME / ".config/EmuDeck/htpc-couch.sh"
+    @check("CCH-01", "steam-games")
+    def couch_fixes_in_place():
+        couch = core.HOME / ".local/bin/htpc-couch.sh"
         need(couch.exists(), f"{couch} is missing")
         need(run(["bash", "-n", str(couch)]).returncode == 0, "htpc-couch.sh has a syntax error")
 

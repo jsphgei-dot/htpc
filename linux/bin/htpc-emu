@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Starts an emulator flatpak for a Steam shortcut with the EmuDeck couch fixes when they are on
-couch="$HOME/.config/EmuDeck/htpc-couch.sh"
+# Starts an emulator flatpak for a Steam shortcut with the couch fixes
+couch="$HOME/.local/bin/htpc-couch.sh"
 [ -f "$couch" ] && . "$couch"
 
 EVENTS="$HOME/.local/share/htpc-suite/steam-input-events.jsonl"

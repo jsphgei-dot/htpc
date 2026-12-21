@@ -40,7 +40,7 @@ Steam controller layouts are not installed, since they need your Steam account. 
 The tray app is [`shared/suite/`](../shared/suite/), the same code on Linux and Windows. The window has three groups:
 
 * **Programs** have an Install button that greys out to "Installed", with a trash icon beside it to uninstall (after a confirm): Switchfin, RetroArch, Dolphin, melonDS, Azahar, PCSX2 and Cemu from Flathub per user (no password, each with the folder access it needs).
-* **Games** are checkboxes: Shared ROM folder ([details](../docs/shared-roms.md)), ROM library links, Steam game shortcuts ([details](../docs/steam-games.md)), Emulator settings, EmuDeck couch fixes, Emulator window rules and Phone bottom screen.
+* **Games** are checkboxes: Shared ROM folder ([details](../docs/shared-roms.md)), ROM library links, Steam game shortcuts ([details](../docs/steam-games.md)), Emulator settings, Emulator window rules and Phone bottom screen.
 * **System** are checkboxes: L3 + R3 close, Steam Big Picture at sign in, Screen stays on (no dimming or screen off on mains power, so the TV never needs the keyboard to wake), autologin, USB wake and the controller wake rule. The two wake switches also need USB wake from S3 sleep turned on in the BIOS or UEFI setup, which the window notes under each one.
 
 Parts that need details (the share login, the SteamGridDB key) ask for them in a small dialog. Closing the window hides it to the system tray. Click the tray icon to bring it back, or right click it to flip a part or quit. It starts hidden at login and is in the app menu as **HTPC Suite**.
@@ -53,11 +53,11 @@ Every change in the window runs the same `htpc-suite --enable` or `--disable` co
 |---|---|---|
 | `kwin/htpc-window-rules.kwinrules` | merged into `~/.config/kwinrulesrc` | Emulator window placement: games fullscreen on the TV, bottom screens on the laptop panel. The **Emulator window rules** part |
 | `bin/l3r3-quit.py` | `~/.local/bin/` | Closes the focused window on L3 + R3. See [Input](../docs/input.md) |
-| `bin/htpc-emu` | `~/.local/bin/` | Starts an emulator flatpak for a Steam game shortcut, with the EmuDeck couch fixes when they are on. See [Steam game shortcuts](../docs/steam-games.md) |
+| `bin/htpc-emu` | `~/.local/bin/` | Starts an emulator flatpak for a Steam game shortcut, with the couch fixes. See [Steam game shortcuts](../docs/steam-games.md) |
 | `systemd-user/l3r3-quit.service` | `~/.config/systemd/user/` | Runs it for the graphical session |
 | `systemd-user/rom-links.*` | `~/.config/systemd/user/` | Runs `htpc-rom-links` 2 minutes after login and every 15 minutes. See [Shared ROM folder](../docs/shared-roms.md) |
 | `emulators/*` | Each emulator's config folder (Flatpak or `~/.config`) | Tuned settings for Dolphin, melonDS, PCSX2, Azahar and Cemu. See [Apps](../docs/apps.md#emulators) |
-| `emudeck/htpc-couch.sh` | `~/.config/EmuDeck/`, sourced from `settings.sh` | XWayland and generic pad settings for every EmuDeck launcher, plus the phone bottom screen hook |
+| `bin/htpc-couch.sh` | `~/.local/bin/`, sourced by `htpc-emu` | XWayland and generic pad settings for every emulator, plus the phone bottom screen and save sync hooks |
 | `bin/ds-bottom-screen`, `bin/ds-phone-screen` | `~/.local/bin/` | Phone as the DS, 3DS and GamePad bottom screen, streamed with Sunshine. See [Input](../docs/input.md#phone-as-the-ds-3ds-and-gamepad-bottom-screen) |
 | `systemd-user/ds-phone-screen.service` | `~/.config/systemd/user/` | Streams the bottom screen while a game runs |
 | `udev/99-controller-wakeup.rules` | `/etc/udev/rules.d/` | Lets one wired controller and one Bluetooth adapter wake the PC, by USB id. Add a line for another controller. See [Wake from suspend](../docs/boot-to-couch.md#wake-from-suspend) |

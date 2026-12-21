@@ -17,7 +17,7 @@ What the suite adds to Steam as non Steam games, so it shows up in Big Picture a
 
 ## Emulators
 
-The six emulators with games on the shared folder are installed by the suite as Flatpaks, each with the folder access it needs. The Steam shortcuts start them through `~/.local/bin/htpc-emu` rather than EmuDeck's launchers, which install an emulator's AppImage and reset its config whenever the AppImage is missing. Steam has to be the native package. Flatpak Steam cannot see the emulators outside its sandbox, so it keeps its Big Picture controller layout and the emulators get no input. The suite marks flatpak Steam as behind, and its **Update** installs native Steam, moves the Steam folder (games, login, shortcuts and controller layouts) over and removes the flatpak.
+The six emulators with games on the shared folder are installed by the suite as Flatpaks, each with the folder access it needs. The Steam shortcuts start them through `~/.local/bin/htpc-emu` rather than EmuDeck's launchers. The suite needs no EmuDeck: it makes the `~/Emulation` folders itself and fetches the RetroArch cores the shortcuts load and the bezels its settings name. EmuDeck's launchers, which install an emulator's AppImage and reset its config whenever the AppImage is missing. Steam has to be the native package. Flatpak Steam cannot see the emulators outside its sandbox, so it keeps its Big Picture controller layout and the emulators get no input. The suite marks flatpak Steam as behind, and its **Update** installs native Steam, moves the Steam folder (games, login, shortcuts and controller layouts) over and removes the flatpak.
 
 | Systems | Emulator | Flatpak | Notes |
 |---|---|---|---|
@@ -32,4 +32,4 @@ The six emulators with games on the shared folder are installed by the suite as 
 
 **Emulator settings** also places tuned configs (in [`linux/emulators/`](../linux/emulators/)): controller bindings, display and path settings, update checks off, and no recent file lists. They're placed once and never overwritten by an update, so changes made inside an emulator stick.
 
-**EmuDeck couch fixes** hooks [`linux/emudeck/htpc-couch.sh`](../linux/emudeck/htpc-couch.sh) onto the end of EmuDeck's `settings.sh`, which every EmuDeck launcher loads. It runs emulator windows through XWayland so Steam keeps the game's controller layout instead of dropping to the desktop layout, presents Steam's virtual pad generically so one binding works for any controller, and starts the phone bottom screen for DS, 3DS and Wii U games.
+**Couch fixes.** `htpc-emu` loads [`linux/bin/htpc-couch.sh`](../linux/bin/htpc-couch.sh) for every game a Steam shortcut starts. It runs emulator windows through XWayland so Steam keeps the game's controller layout instead of dropping to the desktop layout, presents Steam's virtual pad generically so one binding works for any controller, and starts the phone bottom screen for DS, 3DS and Wii U games.

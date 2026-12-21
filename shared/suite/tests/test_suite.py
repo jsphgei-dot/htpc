@@ -106,8 +106,6 @@ LINUX_ONLY = {}
 # Parts and options only one platform has, each with why. Parity fails for one that isn't here, and for one here that both
 # platforms have. "To port:" marks work still to do
 ONE_PLATFORM = {
-    "emudeck": "Windows uses the suite's own copies of the emulators, so it needs no EmuDeck",
-    "emudeck-couch": "play.py does this for every game on Windows",
     "window-rules": "play.py places the emulator windows on Windows",
     "usb-wake": "Windows has controller-wake for this",
     "vigembus": "A Windows driver that only the automated controller tests use",
@@ -1509,7 +1507,7 @@ class FlatpakOverrides(unittest.TestCase):
         bin_dir = tmp / "bin"
         touch(bin_dir / "flatpak", '#!/bin/sh\n[ "$1" = info ] && { echo command=melonDS; exit 0; }\nexit 7\n')
         (bin_dir / "flatpak").chmod(0o755)
-        touch(tmp / ".config/EmuDeck/htpc-couch.sh", "trap 'touch \"$HOME/cleaned\"' EXIT\n")
+        touch(tmp / ".local/bin/htpc-couch.sh", "trap 'touch \"$HOME/cleaned\"' EXIT\n")
         emu = Path(__file__).resolve().parents[3] / "linux/bin/htpc-emu"
         env = {"HOME": str(tmp), "PATH": f"{bin_dir}:/usr/bin:/bin"}
         access = tmp / ".local/share/htpc-suite/flatpak-access/net.kuribo64.melonDS"
@@ -2854,7 +2852,7 @@ class WindowsComponents(unittest.TestCase):
         keys = set(core.BY_KEY)
         self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
         self.assertTrue({"steam", "developer-mode", "vigembus"} <= keys)
-        self.assertFalse({"usb-wake", "emudeck-couch", "window-rules", "emudeck"} & keys)
+        self.assertFalse({"usb-wake", "window-rules"} & keys)
         self.assertEqual(core.BY_KEY["autologin"].spec.kind, "autologin-windows")
         # The phone bottom screen there is a switch on the suite's Sunshine, which play.py starts for each game
         self.assertEqual(core.BY_KEY["sunshine"].spec.kind, "sunshine")
@@ -5644,6 +5642,7 @@ class Updates(unittest.TestCase):
         with (
             mock.patch.object(core, "FILES", tmp / "files"),
             mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "emulation_files"),
             mock.patch.object(core, "OWNED", tmp / "owned"),
             mock.patch.object(core, "SETTINGS_BASE", tmp / "base"),
             mock.patch.object(core, "SETTINGS_BACKUPS", tmp / "settings-backups"),
@@ -5674,6 +5673,7 @@ class Updates(unittest.TestCase):
         with (
             mock.patch.object(core, "FILES", tmp / "files"),
             mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "emulation_files"),
             mock.patch.object(core, "OWNED", tmp / "owned"),
             mock.patch.object(core, "SETTINGS_BASE", tmp / "base"),
             mock.patch.object(core, "SETTINGS_BACKUPS", tmp / "settings-backups"),
@@ -5701,6 +5701,7 @@ class Updates(unittest.TestCase):
         with (
             mock.patch.object(core, "FILES", tmp / "files"),
             mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "emulation_files"),
             mock.patch.object(core, "OWNED", tmp / "owned"),
             mock.patch.object(core, "SETTINGS_BASE", tmp / "base"),
             mock.patch.object(core, "SETTINGS_BACKUPS", tmp / "settings-backups"),
@@ -5764,17 +5765,57 @@ class Updates(unittest.TestCase):
             # melonDS is running, so its file waits for the next refresh
             self.assertEqual((tmp / toml).read_text(), "made by the suite")
 
-    def test_retroarch_bezels_come_back_from_emudeck_without_replacing_any(self):
+    def test_emulation_files_fill_in_what_is_missing_and_keep_the_rest(self):
         core = self.core
+        import emulator_settings as es
+
         tmp = Path(tempfile.mkdtemp())
-        touch(tmp / core.EMUDECK_OVERLAYS / "N64.cfg", "overlay0_overlay = n64.png\n")
-        touch(tmp / core.EMUDECK_OVERLAYS / "n64.png", "emudeck")
         live = tmp / core.RETROARCH / "overlays/pegasus"
         touch(live / "n64.png", "changed by hand")
-        with mock.patch.object(core, "HOME", tmp), mock.patch.object(core, "WINDOWS", False):
-            core.restore_overlays()
-        self.assertEqual((live / "N64.cfg").read_text(), "overlay0_overlay = n64.png\n")
-        self.assertEqual((live / "n64.png").read_text(), "changed by hand")
+        touch(tmp / core.RETROARCH / "cores/mgba_libretro.so", "already here")
+        touch(tmp / "files/config/steam-games.toml", 'a = "cores/mgba_libretro.so" b = "cores/snes9x_libretro.so"\n')
+
+        def fake_download(url, dest, mode=None, timeout=300):
+            import zipfile
+
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(dest, "w") as z:
+                z.writestr(url.rsplit("/", 1)[1].removesuffix(".zip"), "core")
+
+        fetched = []
+        with (
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "WINDOWS", False),
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "SHARE", tmp / "share"),
+            mock.patch.object(core, "download", fake_download),
+            mock.patch.object(es, "fetch_bezel", lambda name, folder, record: fetched.append(name)),
+        ):
+            core.emulation_files()
+        self.assertNotIn("n64.png", fetched)
+        self.assertIn("N64.cfg", fetched)
+        self.assertEqual((tmp / core.RETROARCH / "cores/mgba_libretro.so").read_text(), "already here")
+        self.assertEqual((tmp / core.RETROARCH / "cores/snes9x_libretro.so").read_text(), "core")
+        self.assertTrue((tmp / "Emulation/bios").is_dir() and (tmp / "Emulation/saves/melonds/saves").is_dir())
+
+    def test_an_older_emudeck_hook_is_taken_away_and_emudeck_kept(self):
+        core = self.core
+        tmp = Path(tempfile.mkdtemp())
+        settings = tmp / ".config/EmuDeck/settings.sh"
+        touch(settings, "emudeck=1\n" + core.OLD_HOOK_LINE + "\n")
+        couch = tmp / ".config/EmuDeck/htpc-couch.sh"
+        touch(couch, "fixes")
+        owned = {str(couch)}
+        with (
+            mock.patch.object(core, "HOME", tmp),
+            mock.patch.object(core, "FILES", tmp / "files"),
+            mock.patch.object(core, "_owned", lambda: owned),
+            mock.patch.object(core, "_save_owned", lambda o: None),
+        ):
+            core.retire_emudeck_hook()
+            core.retire_emudeck_hook()
+        self.assertEqual(settings.read_text(), "emudeck=1\n")
+        self.assertFalse(couch.exists())
 
     def test_retroarch_install_brings_back_its_bezels(self):
         core = self.core
@@ -5783,28 +5824,10 @@ class Updates(unittest.TestCase):
             mock.patch.object(core.Flatpak, "install"),
             mock.patch.object(core, "write_access"),
             mock.patch.object(core, "release_legacy"),
-            mock.patch.object(core, "restore_overlays") as restore,
+            mock.patch.object(core, "emulation_files") as restore,
         ):
             core.Flatpak.enable(retroarch, {})
         restore.assert_called_once_with()
-
-    def test_refresh_adds_missing_menu_entries_of_programs_that_are_on(self):
-        core = self.core
-        tmp = Path(tempfile.mkdtemp())
-        emudeck = core.BY_KEY["emudeck"]
-        with (
-            mock.patch.object(core, "HOME", tmp),
-            mock.patch.object(core, "AVAILABLE", [emudeck]),
-            mock.patch.object(core.EmuDeck, "add_launcher") as add,
-        ):
-            core.place_launchers()
-            add.assert_not_called()
-            touch(tmp / ".config/EmuDeck/settings.sh")
-            core.place_launchers()
-            add.assert_called_once_with(emudeck)
-            touch(core.EmuDeck.launcher(emudeck))
-            core.place_launchers()
-            add.assert_called_once()
 
     def test_update_takes_needed_flatpaks_only_from_the_suites_installation(self):
         core = self.core

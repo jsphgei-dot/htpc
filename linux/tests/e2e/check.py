@@ -55,8 +55,7 @@ CEMU_PROFILE = HOME / ".var/app/info.cemu.Cemu/htpc/config/Cemu/settings.xml"
 MY_CEMU = "<mine/>\n"
 CEMU_APPIMAGE = HOME / "Applications/Cemu.AppImage"
 EMUDECK = HOME / ".config/EmuDeck/settings.sh"
-HOOK = '. "$HOME/.config/EmuDeck/htpc-couch.sh"  # htpc-suite'
-LAUNCHERS = HOME / "Emulation/tools/launchers"
+COUCH = HOME / ".local/bin/htpc-couch.sh"
 ROMS = HOME / "Emulation/roms"
 FAKE_SHARE = HOME / "fake-share"
 HAND_ROM = ROMS / "nes/Hand Made.nes"
@@ -82,7 +81,6 @@ EXPECTED = {
     "rom-links": True,
     "steam-games": True,
     "emulator-settings": True,
-    "emudeck-couch": True,
     "phone-screen": True,
     "window-rules": True,
 }
@@ -97,7 +95,6 @@ NAMES = {
     "rom-links": "ROM library links",
     "steam-games": "Steam game shortcuts",
     "emulator-settings": "Emulator settings",
-    "emudeck-couch": "EmuDeck couch fixes",
     "phone-screen": "Phone bottom screen",
     "window-rules": "Emulator window rules",
 }
@@ -202,8 +199,6 @@ def system_state(key):
     if key == "emulator-settings":
         owned = SHARE / "owned"
         return owned.exists() and str(CEMU_PROFILE) in owned.read_text().splitlines()
-    if key == "emudeck-couch":
-        return HOOK in EMUDECK.read_text()
     if key == "phone-screen":
         return (HOME / ".local/bin/ds-bottom-screen").exists()
     if key == "window-rules":
@@ -403,8 +398,6 @@ def phase_install():
     write(CEMU, MY_CEMU)
     write(CEMU_APPIMAGE, "appimage", 0o755)
     write(EMUDECK, "emudeck=1\n")
-    for name in ("azahar.sh", "melonds.sh"):
-        write(LAUNCHERS / name, "#!/bin/sh\n", 0o755)
     write(HAND_ROM, "rom")
     # The pinned Sunshine already unpacked, since the container has no network to download it
     pin = next(line.split()[1] for line in (SUITE_SRC / "release-pins").read_text().splitlines() if line.startswith("sunshine "))
@@ -450,7 +443,6 @@ def phase_install():
         "rom-links",
         "steam-games",
         "emulator-settings",
-        "emudeck-couch",
         "phone-screen",
     ):
         check(not system_state(key), f"{key} stays off after install")
@@ -542,7 +534,7 @@ def phase_cli():
         "installer lists every part with its state, and a RetroArch the owner installed isn't the suite's",
     )
 
-    out = installer("--enable", "dolphin,melonds,retroarch,emulator-settings,emudeck-couch,phone-screen", "--sgdb-key", "testkey", "--confirmed")
+    out = installer("--enable", "dolphin,melonds,retroarch,emulator-settings,phone-screen", "--sgdb-key", "testkey", "--confirmed")
     check(out.returncode == 0, "installer switches on parts by name")
     check(flatpak_installed("org.DolphinEmu.dolphin-emu"), "installer installs Dolphin")
     calls = (HOME / ".flatpak-calls").read_text()
@@ -561,8 +553,8 @@ def phase_cli():
     check(CEMU_PROFILE.read_text() == (SHARE / "files/emulator-settings/settings.xml").read_text(), "emulator settings placed in the suite's profile")
     check(CEMU.read_text() == MY_CEMU and not Path(f"{CEMU}{BAK}").exists(), "existing emulator settings left alone")
     check(not CEMU_APPIMAGE.exists() and Path(f"{CEMU_APPIMAGE}{BAK}").exists(), "EmuDeck AppImage moved aside so the flatpak runs")
-    check(HOOK in EMUDECK.read_text() and "emudeck=1" in EMUDECK.read_text(), "EmuDeck settings hooked without losing what was there")
-    check((HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "couch fixes placed next to EmuDeck settings")
+    check(EMUDECK.read_text() == "emudeck=1\n", "EmuDeck settings left alone")
+    check(COUCH.exists(), "couch fixes placed beside htpc-emu")
     check(os.access(HOME / ".local/bin/ds-phone-screen", os.X_OK), "phone bottom screen script placed")
     check(
         "ds-phone-screen.service" in run("systemctl", "--user", "list-unit-files", "ds-phone-screen.service").stdout,
@@ -982,7 +974,7 @@ def phase_uninstall():
     check(flatpak_installed("org.libretro.RetroArch"), "a program that was already installed is kept")
     check(not SUITE_FLATPAK_CONF.exists() and not Path("/var/lib/htpc-suite/flatpak").exists(), "the suite's own Flatpak installation is removed")
     check(CEMU.read_text() == MY_CEMU and CEMU_APPIMAGE.read_text() == "appimage", "emulator settings and AppImages put back")
-    check(EMUDECK.read_text() == "emudeck=1\n" and not (HOME / ".config/EmuDeck/htpc-couch.sh").exists(), "EmuDeck settings put back")
+    check(EMUDECK.read_text() == "emudeck=1\n" and not COUCH.exists(), "EmuDeck settings untouched and couch fixes removed")
     check(not (HOME / ".local/bin/ds-bottom-screen").exists(), "phone bottom screen scripts removed")
     fstab = Path("/etc/fstab").read_text()
     check(FSTAB_LINE in fstab and "#htpc-suite#" not in fstab, "the old fstab share mount is back")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Links shared ROM folder games into the EmuDeck roms folders and only ever touches links into the share
+# Links shared ROM folder games into the ~/Emulation/roms folders and only ever touches links into the share
 import argparse
 import fnmatch
 import os
@@ -378,7 +378,7 @@ def remove_links(conf, links):
     return done
 
 
-# Copies the PS2 BIOS dump on the share into the EmuDeck bios folder and its ROM0 main image also under the bin name PCSX2 is set to
+# Copies the PS2 BIOS dump on the share into the ~/Emulation/bios folder and its ROM0 main image also under the bin name PCSX2 is set to
 def copy_ps2_bios(share, dest=None):
     src, dest = os.path.join(share, *PS2_BIOS.split("/")), dest or expand(BIOS)
     if not os.path.isdir(src):
@@ -481,7 +481,7 @@ def link_titles(manifest=None, sdmc=None, dry_run=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Link the shared ROM folder into the EmuDeck roms folders")
+    parser = argparse.ArgumentParser(description="Link the shared ROM folder into the ~/Emulation/roms folders")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
     parser.add_argument("--roms", help="build the links here instead of the configured roms folder")
     parser.add_argument("--dry-run", action="store_true", help="show what would change")

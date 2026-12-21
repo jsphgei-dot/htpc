@@ -1,7 +1,4 @@
-# Sourced at the end of the EmuDeck settings.sh by the htpc suite for every EmuDeck launcher
-
-# Keeps EmuDeck automap off for Dolphin
-autoMapDolphin=false
+# Sourced by htpc-emu for every emulator a Steam shortcut starts
 
 # Runs emulator windows through XWayland with the Steam virtual pad shown as a generic pad
 export QT_QPA_PLATFORM=xcb
