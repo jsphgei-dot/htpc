@@ -7294,7 +7294,7 @@ class InstallLists(unittest.TestCase):
             self.assertEqual(self.needs(entry) - listed - self.WINDOWS_ONLY, set(), entry)
 
     # Only Windows code paths import these, so Linux leaves them out
-    WINDOWS_ONLY = {"screens.py", "play.py", "emulator_settings.py", "laptop_panel.py"}
+    WINDOWS_ONLY = {"screens.py", "play.py", "laptop_panel.py"}
 
     def test_the_update_shortcut_and_its_summary(self):
         import steam_update
