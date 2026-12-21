@@ -37,6 +37,7 @@ from suite_common import (
     SHARE,
     WINDOWS,
     download,
+    each,
     fetch_json,
     installed_flatpaks,
     read_json,
@@ -802,16 +803,21 @@ def unit_states(units, user=False):
     return {u: s.strip() for u, s in zip(units, lines)}
 
 
+# The kinds check at the same time and every export writes the same file, so one runs at a time
+WINGET_EXPORT = threading.Lock()
+
+
 def installed_winget():
     if not shutil.which("winget"):
         return set()
     out = SHARE / "winget-export.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    run(["winget", "export", "-o", str(out), "--accept-source-agreements", "--disable-interactivity"])
-    try:
-        data = json.loads(out.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return set()
+    with WINGET_EXPORT:
+        run(["winget", "export", "-o", str(out), "--accept-source-agreements", "--disable-interactivity"], timeout=120)
+        try:
+            data = json.loads(out.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return set()
     return {p["PackageIdentifier"] for s in data.get("Sources", []) for p in s.get("Packages", [])}
 
 
@@ -824,7 +830,7 @@ def installed_packages():
 def upgradable_winget():
     if not shutil.which("winget"):
         return set()
-    out = run(["winget", "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"]).stdout
+    out = run(["winget", "upgrade", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"], timeout=180).stdout
     return {word for line in out.splitlines() for word in line.split()}
 
 
@@ -875,9 +881,23 @@ def all_states(components=None):
     for c in components or AVAILABLE:
         groups.setdefault(c.spec.kind, []).append(c)
     out = {}
-    for kind, members in groups.items():
-        out.update(KINDS[kind].states(members))
+    for states in each(lambda g: timed_check(f"checking {g[0]} parts", lambda: KINDS[g[0]].states(g[1])), groups.items()):
+        out.update(states)
     return out
+
+
+# A check slower than this leaves a line in the parts log, so a slow or stuck start can be traced
+SLOW_CHECK = 5
+
+
+def timed_check(what, work):
+    start = time.monotonic()
+    try:
+        return work()
+    finally:
+        took = time.monotonic() - start
+        if took >= SLOW_CHECK:
+            log_part(f"{what}: took {took:.0f} s")
 
 
 def is_enabled(c):
@@ -2249,7 +2269,7 @@ class Elevated(Kind):
 
     @staticmethod
     def state(c):
-        return re.search(c.spec.target, run(["powercfg", "/devicequery", "wake_armed"]).stdout, re.I) is not None
+        return re.search(c.spec.target, run(["powercfg", "/devicequery", "wake_armed"], timeout=30).stdout, re.I) is not None
 
 
 class SystemUnit(Elevated):
@@ -2743,7 +2763,8 @@ def save_share_details(params):
 def share_where():
     d = read_json(SHARE_DETAILS)
     if not d and WINDOWS:
-        d = dict(zip(("server", "share"), share_target().lstrip("\\").split("\\")))
+        target = share_target() if ROM_SHARE_LINK.is_symlink() else ""
+        d = dict(zip(("server", "share"), target.lstrip("\\").split("\\"))) if target else {}
     elif not d:
         unit = Path("/etc/systemd/system") / rom_share_units()[0]
         found = re.search(r"^What=//([^/\s]+)/(\S+)", unit.read_text() if unit.exists() else "", re.M)
@@ -4546,8 +4567,8 @@ def kinds_outdated(components=None):
     for c in components or AVAILABLE:
         groups.setdefault(c.spec.kind, []).append(c)
     out = set()
-    for kind, members in groups.items():
-        out |= KINDS[kind].outdated(members)
+    for behind in each(lambda g: timed_check(f"checking {g[0]} updates", lambda: KINDS[g[0]].outdated(g[1])), groups.items()):
+        out |= behind
     return out
 
 
@@ -4618,7 +4639,10 @@ def own_folder(c):
 
 
 def outdated(components=None):
-    return kinds_outdated(components) | needs_outdated(components)
+    kinds, needs = each(
+        lambda work: work(), (lambda: kinds_outdated(components), lambda: timed_check("checking package updates", lambda: needs_outdated(components)))
+    )
+    return kinds | needs
 
 
 # Rewrites the suite's Steam shortcuts whose launch lines no longer match where the programs are now
@@ -4722,12 +4746,12 @@ def source():
 GIT_CONTEXT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX")
 
 
-def git(repo, *args):
+def git(repo, *args, **kw):
     exe = which("git")
     if not exe:
         raise SuiteError("git isn't installed, so install it and try again")
     env = {k: v for k, v in os.environ.items() if k not in GIT_CONTEXT}
-    return check([exe, "-C", repo, *args], f"git {args[0]}", env={**env, **GIT_QUIET})
+    return check([exe, "-C", repo, *args], f"git {args[0]}", env={**env, **GIT_QUIET}, **kw)
 
 
 # Counts the commits in a checkout or on its upstream branch that the installed copy does not have yet
@@ -4741,7 +4765,10 @@ def update_skipped(repo, ref):
 
 
 def commits_behind(src):
-    git(src["repo"], "fetch", "--quiet", "--tags", "--force")
+    try:
+        timed_check("checking for a suite update", lambda: git(src["repo"], "fetch", "--quiet", "--tags", "--force", timeout=90))
+    except subprocess.TimeoutExpired:
+        raise SuiteError("checking for a suite update took over 90 seconds, so check the network and try again")
     if update_skipped(src["repo"], "@{u}"):
         return 0
     return int(git(src["repo"], "rev-list", "--count", "HEAD", "@{u}", f"^{src['commit']}").stdout.strip() or 0)

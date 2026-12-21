@@ -3177,6 +3177,47 @@ class WindowsComponents(unittest.TestCase):
             run.assert_called_once_with(["cmdkey", "/delete:fileserver"])
         self.assertFalse(details.exists())
 
+    # The window's first check took over 2 minutes and left nothing in any log
+    def test_kinds_are_checked_at_once_and_a_slow_check_is_logged(self):
+        core = self.load_as("win32")
+        log = Path(tempfile.mkdtemp()) / "parts.log"
+        a, b = add_tv(core), core.BY_KEY["rom-share"]
+
+        def slow(c):
+            time.sleep(0.4)
+            return True
+
+        with (
+            mock.patch.dict(os.environ, {"HTPC_SUITE_PARTS_LOG": str(log)}),
+            mock.patch.object(core.KINDS[a.spec.kind], "state", side_effect=slow),
+            mock.patch.object(core.KINDS[b.spec.kind], "state", side_effect=slow),
+            mock.patch.object(core, "SLOW_CHECK", 0.3),
+        ):
+            start = time.monotonic()
+            self.assertEqual(core.all_states([a, b]), {a.key: True, b.key: True})
+            self.assertLess(time.monotonic() - start, 0.75)
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(sorted(line.split(" ", 2)[2] for line in lines), sorted(f"checking {k} parts: took 0 s" for k in (a.spec.kind, b.spec.kind)))
+
+    # Turning the share on again after turning it off left its switch checked and greyed with no step started
+    def test_turning_the_share_back_on_starts_its_step_while_it_has_no_link(self):
+        core = self.load_as("win32")
+        import suite_gui
+
+        tmp = Path(tempfile.mkdtemp())
+        with (
+            mock.patch.object(core, "SHARE_DETAILS", tmp / "rom-share.json"),
+            mock.patch.object(core, "ROM_SHARE_LINK", tmp / "roms-share"),
+        ):
+            self.assertEqual(core.share_where(), "Server unknown, share unknown, user name unknown")
+            suite_gui.QApplication.instance() or suite_gui.QApplication([])
+            row = suite_gui.ScriptRow(core.BY_KEY["rom-share"], lambda *a: None)
+            with mock.patch.object(core, "share_where", side_effect=FileNotFoundError) as where:
+                row.show_state(True, True)
+                where.assert_not_called()
+            self.assertFalse(row.box.isEnabled())
+            self.assertTrue(row.where.isHidden())
+
     # New details that fail the sign in check leave a share that works alone, and ones that pass replace it
     @unittest.skipUnless(sys.platform == "win32", "network folder links are Windows only")
     def test_share_details_that_fail_keep_the_link_that_works(self):
@@ -3220,7 +3261,7 @@ class WindowsComponents(unittest.TestCase):
         (tmp / "source.json").write_text('{"repo": "C:/htpc", "commit": "abc"}', encoding="utf-8-sig")
         calls = []
 
-        def git(repo, *args):
+        def git(repo, *args, **kw):
             calls.append(args)
             return mock.Mock(stdout="3\n" if args[0] == "rev-list" else "")
 

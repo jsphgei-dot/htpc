@@ -990,9 +990,10 @@ class ScriptRow(QWidget):
                 self.cache_timer.start(CACHE_CHECK_MS)
             else:
                 self.cache_timer.stop()
+        # Filled in once the part is on, since the share has no link to read while it is still turning on
         if self.where:
-            self.where.setVisible(enabled)
-            if enabled:
+            self.where.setVisible(enabled and not busy)
+            if enabled and not busy:
                 self.where.setText(core.share_where() if self.c.key == "rom-share" else core.phone_where())
 
     def show_cache_used(self):
@@ -1431,7 +1432,7 @@ class Window(QWidget):
         self.tray.activated.connect(self.tray_activated)
         if tray_available:
             self.tray.show()
-        self.show_status("Checking what's on...")
+        self.show_status("Checking which parts are on...")
         self.refresh()
         self.pending_timer = QTimer(self)
         self.pending_timer.timeout.connect(self.check_pending)
@@ -1897,7 +1898,7 @@ class Window(QWidget):
             self.update_all.setText(f"Update {len(names)} part{'s' if len(names) != 1 else ''}: {', '.join(names)}")
             self.update_all.setEnabled(not self.updating())
             self.update_all.setVisible(bool(names))
-            if self.status.text() == "Checking what's on...":
+            if self.status.text() == "Checking which parts are on...":
                 self.show_status("")
             if result["check_suite"]:
                 self.suite_behind, self.add_ons_behind = result.get("suite", 0), result["add_ons"]
@@ -2071,15 +2072,21 @@ class Window(QWidget):
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy[c.key] = proc
-        self.show_state(c, enable)
-        verbs = ("Installing", "Uninstalling") if c.program else ("Turning on", "Turning off")
-        self.follow(proc, f"{verbs[0] if enable else verbs[1]} {c.name}...")
-        proc.finished.connect(lambda code, _status: self.done(c, enable, proc, code))
-        proc.errorOccurred.connect(lambda _err: self.done(c, enable, proc, -1))
-        flag = "--enable" if enable else "--disable"
-        proc.start(PYTHON, ["-u", CLI, flag, c.key, "--params-stdin", "--confirmed"])
-        proc.write(json.dumps(params or {}).encode())
-        proc.closeWriteChannel()
+        # A switch left busy with no step running can't be selected again until the suite restarts
+        try:
+            self.show_state(c, enable)
+            verbs = ("Installing", "Uninstalling") if c.program else ("Turning on", "Turning off")
+            self.follow(proc, f"{verbs[0] if enable else verbs[1]} {c.name}...")
+            proc.finished.connect(lambda code, _status: self.done(c, enable, proc, code))
+            proc.errorOccurred.connect(lambda _err: self.done(c, enable, proc, -1))
+            flag = "--enable" if enable else "--disable"
+            proc.start(PYTHON, ["-u", CLI, flag, c.key, "--params-stdin", "--confirmed"])
+            proc.write(json.dumps(params or {}).encode())
+            proc.closeWriteChannel()
+        except Exception as e:  # noqa: BLE001 whatever stops the step from starting is shown and the switch freed
+            del self.busy[c.key]
+            self.show_status(f"Couldn't change {c.name}: {e}")
+            self.show_state(c, self.states.get(c.key, False))
 
     def done(self, c, enable, proc, code):
         if self.busy.get(c.key) is not proc:

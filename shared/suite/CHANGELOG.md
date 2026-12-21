@@ -60,6 +60,8 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 * **The suite's emulators no longer start with your settings on Windows.** Like Azahar, a new install of Dolphin, melonDS, PCSX2, Cemu or RetroArch brings the saves, system files and cheats from the copy you already have, but not its settings or controller setups. Copies set up by an older version have those settings removed once and start from the suite's own, with every save kept.
+- Shared ROM folder can be turned on again after you turn it off on Windows. Before, its switch stayed selected and dimmed, and nothing happened until the suite restarted.
+- The suite window finds which parts are on faster, since it checks them all at once. A check that takes 5 seconds or more is written to the parts log, and a stuck check stops after a time limit and says so.
 - Shared ROM folder stays on when new details fail on Windows. Entering details that the server refuses no longer removes a share that was working.
 - A console collection in Steam that lost its games, as when Steam Cloud brings down an empty copy from another PC, gets them back. The suite fills it again the next time it runs with Steam closed, and while Steam is open the suite window and the Status page of HTPC Settings show **Put the games back in their Steam collections**. Games you took out yourself stay out.
 - After a game moves on the shared folder, Remove links clears the old link for good. Before, a link scan running at the same time could bring the removed game back, and the suite window kept asking.
