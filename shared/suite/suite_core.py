@@ -1686,7 +1686,7 @@ def _seed_copy(source, data, only=None):
 def _seed_dolphin(data):
     import emulator_settings as es
 
-    _seed_copy(es.dolphin_shared_dir(), data)
+    _seed_copy(es.dolphin_shared_dir(), data, DOLPHIN_DATA)
 
 
 def _shared_exe(name):
@@ -1701,7 +1701,7 @@ def _seed_melonds(data):
     if exe:
         folder = Path(os.path.realpath(exe)).parent
         portable = folder / "portable"
-        _seed_copy(portable if portable.is_dir() else folder, data, None if portable.is_dir() else MELONDS_DATA)
+        _seed_copy(portable if portable.is_dir() else folder, data, MELONDS_DATA)
 
 
 # What games need. The owner's settings stay with their own copy, so the suite's starts from Azahar's defaults
@@ -1718,8 +1718,7 @@ def _seed_pcsx2(data):
     import emulator_settings as es
 
     source = es.pcsx2_dir(shared=True)
-    # A portable PCSX2 keeps its data among its program files
-    _seed_copy(source, data, None if source == es.DOCUMENTS / "PCSX2" else PCSX2_DATA)
+    _seed_copy(source, data, PCSX2_DATA)
 
 
 def _shared_cemu_dir():
@@ -1729,22 +1728,35 @@ def _shared_cemu_dir():
     return es.cemu_dir(exe) if exe else es.APPDATA / "Cemu"
 
 
+# An mlc folder the owner moved elsewhere is copied in as the copy's own, which holds the saves and installed games
 def _seed_cemu(data):
-    exe = _shared_exe("Cemu.exe")
+    import emulator_settings as es
+
     source = _shared_cemu_dir()
-    # Cemu's old layout kept its settings among its program files
-    _seed_copy(source, data, CEMU_DATA if exe and source == Path(os.path.realpath(exe)).parent else None)
+    _seed_copy(source, data, CEMU_DATA)
+    try:
+        mlc = es.xml_get((source / "settings.xml").read_text(encoding="utf-8-sig", errors="replace"), "mlc_path")
+    except OSError:
+        mlc = None
+    if mlc and Path(mlc).is_dir() and not (data / "mlc01").exists() and not _inside(mlc, source):
+        shutil.copytree(mlc, data / "mlc01", ignore=shutil.ignore_patterns(*SEED_SKIP))
 
 
 def _seed_retroarch(data):
     import emulator_settings as es
 
-    _seed_copy(es.retroarch_dir(shared=True), data, RETROARCH_DATA + ("retroarch.cfg",))
+    _seed_copy(es.retroarch_dir(shared=True), data, RETROARCH_SEED)
 
 
-MELONDS_DATA = ("melonDS.toml", "melonDS.ini", "rtc.bin", "wfcsettings.bin")
-PCSX2_DATA = ("inis", "bios", "memcards", "sstates", "cheats", "patches", "covers", "gamesettings", "textures", "inputprofiles")
-CEMU_DATA = ("settings.xml", "network_services.xml", "controllerProfiles", "mlc01", "sdcard", "keys.txt", "otp.bin", "seeprom.bin", "graphicPacks")
+# What each emulator's games need from the owner's copy: saves, system files, keys and cheats. Their settings, controller
+# setups and per game options stay with their own copy, so the suite's starts from the emulator's defaults plus its own
+# Dolphin keeps cheats in GameSettings, beside any per game options
+DOLPHIN_DATA = ("GC", "Wii", "StateSaves", "Load", "ResourcePacks", "GameSettings")
+MELONDS_DATA = ("rtc.bin", "wfcsettings.bin")
+PCSX2_DATA = ("bios", "memcards", "sstates", "cheats", "patches", "covers", "textures")
+CEMU_DATA = ("mlc01", "sdcard", "keys.txt", "otp.bin", "seeprom.bin", "graphicPacks")
+# RetroArch's config and remaps folders hold per core and per game options and controller remaps
+RETROARCH_SEED = tuple(name for name in RETROARCH_DATA if name not in ("config", "remaps"))
 
 
 def _fix_retroarch(folder):
@@ -1787,6 +1799,68 @@ def _fix_cemu(folder):
         shutil.copytree(mlc, own, ignore=shutil.ignore_patterns(*SEED_SKIP))
     own.mkdir(parents=True, exist_ok=True)
     path.write_text(es.xml_set(text, "mlc_path", str(own)), encoding="utf-8")
+
+
+# The settings an older suite copied in from the owner's copy along with its data, by data folder. They go once, so the
+# copy starts from the emulator's defaults plus the suite's own settings, and the marker says it's done
+SEEDED_SETTINGS = {
+    "dolphin": ("Config",),
+    "melonds": ("melonDS.toml", "melonDS.ini"),
+    "azahar": ("config",),
+    "pcsx2": ("inis", "inputprofiles", "gamesettings"),
+    "cemu": ("settings.xml", "network_services.xml", "controllerProfiles"),
+    "retroarch": ("retroarch.cfg", "config", "remaps"),
+}
+OWN_SETTINGS = ".htpc-own-settings"
+
+
+def settings_to_reset(c):
+    return c.key in SEEDED_SETTINGS and Release.own(c) and Release.data(c).is_dir() and not (Release.data(c) / OWN_SETTINGS).exists()
+
+
+# Saves, system files and cheats stay. An mlc folder named for the suite's Cemu stays named, since its games are there
+def reset_seeded_settings(c):
+    import emulator_settings as es
+
+    data = Release.data(c)
+    mlc = None
+    if c.key == "cemu":
+        try:
+            mlc = es.xml_get((data / "settings.xml").read_text(encoding="utf-8-sig", errors="replace"), "mlc_path")
+        except OSError:
+            pass
+    for name in SEEDED_SETTINGS[c.key]:
+        path = data / name
+        # A folder stays, emptied, since the program's folder may link to it
+        if path.is_dir() and not _is_link(path):
+            shutil.rmtree(path)
+            path.mkdir()
+        elif path.exists():
+            path.unlink()
+    # RetroArch with no retroarch.cfg next to it would read the owner's from %APPDATA%
+    for name in c.spec.keep:
+        for path in (data / name, Release.folder(c) / name):
+            if path.parent.is_dir():
+                path.write_text("")
+    if mlc and not _inside(mlc, data):
+        (data / "settings.xml").write_text(
+            f'<?xml version="1.0" encoding="UTF-8"?>\n<content>\n    <mlc_path>{mlc}</mlc_path>\n    <Audio>\n'
+            "        <TVDevice>default</TVDevice>\n        <TVVolume>50</TVVolume>\n    </Audio>\n</content>\n",
+            encoding="utf-8",
+        )
+    # What the suite recorded as these files' old values were the owner's, so switching the settings off mustn't bring them back
+    record = read_json(es.RECORD)
+    stale = [path for path, saved in record.items() if isinstance(saved, dict) and "style" in saved and _inside(path, data)]
+    for path in stale:
+        del record[path]
+    if stale:
+        write_json(es.RECORD, record)
+    (data / OWN_SETTINGS).write_text("")
+    # RetroArch's new cfg names the suite's own save and system folders again
+    fix = PORTABLE_FIXES.get(c.key)
+    if fix and Release.folder(c).is_dir():
+        fix(Release.folder(c))
+    print(f"{c.name} starts from its own settings now, with your saves kept")
 
 
 # Changes a program's own copy needs after every install so it stays apart from the owner's copy, and what switching
@@ -1867,6 +1941,9 @@ class Release(Kind):
             seed = PORTABLE_SEEDS.get(c.key)
             if seed:
                 seed(data)
+            (data / OWN_SETTINGS).write_text("")
+        elif settings_to_reset(c):
+            reset_seeded_settings(c)
         marker, sub, *text = c.spec.portable or ("", ())
         if marker:
             (folder / marker).write_text(text[0] if text else "")
@@ -4121,6 +4198,13 @@ def ps2_bios():
     return folder if folder.is_dir() else None
 
 
+# The suite's own emulator copies still holding settings an older suite copied from the owner's
+def components_seeded():
+    if not WINDOWS:
+        return []
+    return [c for c in COMPONENTS if c.spec and c.spec.kind == "release" and settings_to_reset(c)]
+
+
 class EmulatorSettings(Kind):
     @staticmethod
     def state(c):
@@ -4133,6 +4217,8 @@ class EmulatorSettings(Kind):
         import emulator_settings
         import steam_games
 
+        for own in components_seeded():
+            reset_seeded_settings(own)
         try:
             emulator_settings.apply(steam_games.find_exe, steam_games.load_manifest(), ps2_bios())
         except OSError as e:
@@ -4149,7 +4235,8 @@ class EmulatorSettings(Kind):
         import emulator_settings
         import steam_games
 
-        return {c.key for c in components if emulator_settings.missing(steam_games.find_exe)}
+        stale = emulator_settings.missing(steam_games.find_exe) or (emulator_settings.is_applied() and components_seeded())
+        return {c.key for c in components if stale}
 
     @classmethod
     def update(cls, c):

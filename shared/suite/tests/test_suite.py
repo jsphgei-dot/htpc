@@ -8806,14 +8806,14 @@ class SeparablePrograms(unittest.TestCase):
 
         return es.xml_get((folder / "portable/settings.xml").read_text(), "mlc_path")
 
-    # The seed copied the owner's settings.xml as it was, so the suite's Cemu and save sync kept using the owner's mlc
-    # folder
+    # The seed once copied the owner's settings.xml as it was, so the suite's Cemu and save sync kept using the owner's mlc
+    # folder. Now only the mlc folder comes, and the suite's own settings.xml names it
     def test_cemu_seeded_from_the_owners_copy_keeps_its_saves_in_its_own_mlc_folder(self):
         roaming, appdata, shared = self.owner_cemu(str(self.tmp / "Roaming/Cemu/mlc01"))
         with appdata, shared:
             folder = self.install(self.cemu(), {"Cemu.exe": ""})
         own = folder / "portable/mlc01"
-        self.assertEqual(self.mlc_of(folder), str(own))
+        self.assertFalse((folder / "portable/settings.xml").exists())
         self.assertEqual((own / "usr/save/00050000/101a0e00/user/80000001/game.sav").read_text(), "owner save")
         self.assertIn(str(roaming / "Cemu/mlc01"), (roaming / "Cemu/settings.xml").read_text())
         self.assertTrue((roaming / "Cemu/mlc01/usr/save/00050000/101a0e00/user/80000001/game.sav").exists())
@@ -8823,12 +8823,79 @@ class SeparablePrograms(unittest.TestCase):
         _, appdata, shared = self.owner_cemu(str(mlc))
         with appdata, shared:
             folder = self.install(self.cemu(), {"Cemu.exe": ""})
-            self.assertEqual(self.mlc_of(folder), str(folder / "portable/mlc01"))
+            self.assertFalse((folder / "portable/settings.xml").exists())
             self.assertEqual((folder / "portable/mlc01/usr/save/00050000/101a0e00/user/80000001/game.sav").read_text(), "owner save")
             self.assertEqual((mlc / "usr/save/00050000/101a0e00/user/80000001/game.sav").read_text(), "owner save")
             # An update runs the fix again and finds nothing to change
             self.core.Release.make_portable(self.cemu(), folder)
-        self.assertEqual(self.mlc_of(folder), str(folder / "portable/mlc01"))
+        self.assertFalse((folder / "portable/settings.xml").exists())
+
+    # Copies an older suite seeded with the owner's settings start from their own settings once, keeping every save
+    def test_settings_copied_by_an_older_suite_go_once_and_saves_stay(self):
+        import emulator_settings as es
+
+        data = self.tmp / "share/program-data/dolphin"
+        touch(data / "Config/Dolphin.ini", "[Core]\nowner=1\n")
+        touch(data / "GC/USA/Card A/save.gci", "card")
+        touch(data / "GameSettings/GALE01.ini", "cheat")
+        outside = str(self.tmp / "elsewhere/Dolphin.ini")
+        record = {str(data / "Config/Dolphin.ini"): {"style": "ini", "keys": {}}, outside: {"style": "ini", "keys": {}}, "on": True}
+        with mock.patch.object(es, "RECORD", self.tmp / "record.json"):
+            es.write_json(es.RECORD, record)
+            folder = self.install(self.c, {"Dolphin.exe": ""})
+            self.assertEqual(list((data / "Config").iterdir()), [])
+            self.assertEqual((data / "GC/USA/Card A/save.gci").read_text(), "card")
+            self.assertTrue((data / "GameSettings/GALE01.ini").exists())
+            self.assertTrue((data / self.core.OWN_SETTINGS).exists())
+            self.assertEqual(set(es.read_json(es.RECORD)), {outside, "on"})
+            # Done once: settings made since stay
+            touch(data / "Config/Dolphin.ini", "[Core]\nmine=1\n")
+            self.core.Release.make_portable(self.c, folder)
+        self.assertTrue((data / "Config/Dolphin.ini").exists())
+        self.assertFalse(self.core.settings_to_reset(self.c))
+
+    # Emulator settings resets an installed copy outside an install, so RetroArch still gets its own folders
+    def test_a_reset_outside_an_install_keeps_retroarch_on_its_own_folders(self):
+        spec = self.core.Spec("release", dest="{share}/programs/retroarch", portable=("", ("saves",)), keep=("retroarch.cfg",))
+        retroarch = self.core.Component("retroarch", "RetroArch", "", "Programs", linux=spec, windows=spec)
+        folder = self.install(retroarch, {"retroarch.exe": ""})
+        (self.tmp / "share/program-data/retroarch" / self.core.OWN_SETTINGS).unlink()
+        touch(folder / "retroarch.cfg", 'savefile_directory = "C:\\owner"\n')
+        self.core.reset_seeded_settings(retroarch)
+        self.assertIn('savefile_directory = ":\\saves"', (folder / "retroarch.cfg").read_text())
+
+    def test_a_new_copy_is_marked_as_starting_from_its_own_settings(self):
+        self.install(self.c, {"Dolphin.exe": ""})
+        self.assertTrue((self.tmp / "share/program-data/dolphin" / self.core.OWN_SETTINGS).exists())
+        self.assertFalse(self.core.settings_to_reset(self.c))
+
+    def test_retroarch_and_cemu_lose_the_owners_settings_but_keep_their_folders(self):
+        spec = self.core.Spec("release", dest="{share}/programs/retroarch", portable=("", ("saves", "config")), keep=("retroarch.cfg",))
+        retroarch = self.core.Component("retroarch", "RetroArch", "", "Programs", linux=spec, windows=spec)
+        data = self.tmp / "share/program-data/retroarch"
+        touch(data / "retroarch.cfg", 'savefile_directory = "C:\\owner"\n')
+        touch(data / "config/Snes9x/Snes9x.opt", "owner")
+        touch(data / "saves/a.srm", "save")
+        folder = self.install(retroarch, {"retroarch.exe": "", "retroarch.cfg": "owner"})
+        # Only the suite's own folder lines are written back
+        self.assertNotIn("owner", (folder / "retroarch.cfg").read_text())
+        self.assertIn('savefile_directory = ":\\saves"', (folder / "retroarch.cfg").read_text())
+        self.assertFalse((data / "config/Snes9x").exists())
+        # The program's link to the config folder still leads somewhere
+        self.assertTrue((folder / "config").is_dir())
+        self.assertEqual((data / "saves/a.srm").read_text(), "save")
+
+        chosen = self.tmp / "E/games/mlc01"
+        cemu = self.cemu()
+        data = self.tmp / "share/program-data/cemu"
+        touch(data / "settings.xml", f"<content>\n    <mlc_path>{chosen}</mlc_path>\n    <fullscreen>owner</fullscreen>\n</content>\n")
+        touch(data / "controllerProfiles/controller0.xml", "owner")
+        touch(data / "mlc01/usr/save/a.bin", "save")
+        folder = self.install(cemu, {"Cemu.exe": ""})
+        self.assertEqual(self.mlc_of(folder), str(chosen))
+        self.assertNotIn("owner", (data / "settings.xml").read_text())
+        self.assertEqual(list((data / "controllerProfiles").iterdir()), [])
+        self.assertEqual((data / "mlc01/usr/save/a.bin").read_text(), "save")
 
     def test_cemu_leaves_an_mlc_folder_chosen_for_the_suites_copy_alone(self):
         chosen = str(self.tmp / "E/games/mlc01")
@@ -8927,7 +8994,62 @@ class SeparablePrograms(unittest.TestCase):
         data = self.tmp / "seeded"
         data.mkdir()
         self.core._seed_copy(shared, data, self.core.MELONDS_DATA)
-        self.assertEqual(sorted(p.name for p in data.iterdir()), ["melonDS.toml", "rtc.bin"])
+        self.assertEqual(sorted(p.name for p in data.iterdir()), ["rtc.bin"])
+
+    # Azahar's leak was in every emulator's first copy: only game data comes from the owner's copies, never settings
+    def test_no_emulator_brings_the_owners_settings(self):
+        import emulator_settings as es
+
+        owner = {
+            "dolphin": (
+                "Config/Dolphin.ini",
+                "Config/GCPadNew.ini",
+                "GC/USA/Card A/save.gci",
+                "Wii/title/save.bin",
+                "GameSettings/GALE01.ini",
+                "StateSaves/a.s01",
+            ),
+            "pcsx2": ("inis/PCSX2.ini", "inputprofiles/pad.ini", "gamesettings/SLUS.ini", "bios/scph.bin", "memcards/Mcd001.ps2", "cheats/a.pnach"),
+            "cemu": (
+                "settings.xml",
+                "controllerProfiles/controller0.xml",
+                "network_services.xml",
+                "mlc01/usr/save/a.bin",
+                "keys.txt",
+                "graphicPacks/a/rules.txt",
+            ),
+            "retroarch": ("retroarch.cfg", "config/Snes9x/Snes9x.opt", "remaps/Snes9x/a.rmp", "saves/a.srm", "states/a.state", "system/bios.bin"),
+        }
+        kept = {
+            "dolphin": ["GC", "GameSettings", "StateSaves", "Wii"],
+            "pcsx2": ["bios", "cheats", "memcards"],
+            "cemu": ["graphicPacks", "keys.txt", "mlc01"],
+            "retroarch": ["saves", "states", "system"],
+        }
+        for name, files in owner.items():
+            shared, data = self.tmp / f"owner-{name}", self.tmp / f"seeded-{name}"
+            for f in files:
+                touch(shared / f)
+            data.mkdir()
+            with (
+                mock.patch.object(es, "dolphin_shared_dir", return_value=shared),
+                mock.patch.object(es, "pcsx2_dir", return_value=shared),
+                mock.patch.object(es, "retroarch_dir", return_value=shared),
+                mock.patch.object(self.core, "_shared_cemu_dir", return_value=shared),
+            ):
+                getattr(self.core, f"_seed_{name}")(data)
+            self.assertEqual(sorted(p.name for p in data.iterdir()), kept[name], name)
+
+    # Saves and installed games in an mlc folder the owner moved come along as the copy's own
+    def test_a_moved_cemu_mlc_folder_is_copied_in(self):
+        shared, moved, data = self.tmp / "owner-cemu", self.tmp / "games/mlc", self.tmp / "seeded-cemu"
+        touch(moved / "usr/save/00050000/a.bin", "save")
+        touch(shared / "settings.xml", f"<content>\n    <mlc_path>{moved}</mlc_path>\n</content>\n")
+        data.mkdir()
+        with mock.patch.object(self.core, "_shared_cemu_dir", return_value=shared):
+            self.core._seed_cemu(data)
+        self.assertEqual((data / "mlc01/usr/save/00050000/a.bin").read_text(), "save")
+        self.assertFalse((data / "settings.xml").exists())
 
     # Options the owner turned on in their Azahar, such as its console window, once showed up in the suite's
     def test_azahar_brings_the_owners_saves_but_not_their_settings(self):
