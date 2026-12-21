@@ -28,6 +28,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import restart  # noqa: E402
 import rom_links  # noqa: E402
+import share_priority  # noqa: E402
 import steam_games  # noqa: E402
 import vdf  # noqa: E402
 import virtual_screen  # noqa: E402
@@ -61,6 +62,8 @@ def setUpModule():
     _saved_tmp = (tempfile.tempdir, os.environ.get("TMPDIR"))
     _test_tmp = tempfile.TemporaryDirectory(prefix="htpc-tests-", ignore_cleanup_errors=True)
     tempfile.tempdir = os.environ["TMPDIR"] = _test_tmp.name
+    # Jobs on the share leave their notes here, away from the installed suite's
+    share_priority.JOBS = Path(_test_tmp.name) / "share-jobs"
     if sys.platform == "win32":
         laptop_panel.MARKER = Path(_test_tmp.name) / "laptop-panel"
 
@@ -6634,6 +6637,117 @@ class Ps2Cards(unittest.TestCase):
 
 
 @unittest.skipIf(sys.platform == "win32", "the streaming cache is a FUSE mount, which is Linux only")
+class SharePriority(unittest.TestCase):
+    def setUp(self):
+        self.jobs = Path(tempfile.mkdtemp()) / "jobs"
+        self.patch = mock.patch.multiple(share_priority, RESCAN=0, STEP=0.01, TRICKLE=1000)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+
+    def job(self, priority, what):
+        return share_priority.Job(priority, what, jobs=self.jobs)
+
+    def test_a_higher_priority_outranks_a_lower_one_only(self):
+        with self.job(share_priority.SAVES, "save sync") as saves, self.job(share_priority.KEEP, "a kept game") as keep:
+            self.assertEqual(keep.outranked(), "save sync")
+            self.assertIsNone(saves.outranked())
+
+    def test_the_newest_job_goes_first_within_one_priority(self):
+        with self.job(share_priority.PLAYING, "the older game") as older, self.job(share_priority.PLAYING, "the newer game") as newer:
+            self.assertEqual(older.outranked(), "the newer game")
+            self.assertIsNone(newer.outranked())
+
+    def test_the_highest_job_above_is_named(self):
+        with (
+            self.job(share_priority.SAVES, "save sync"),
+            self.job(share_priority.PLAYING, "a game"),
+            self.job(share_priority.KEEP, "a kept game") as keep,
+        ):
+            self.assertEqual(keep.outranked(), "save sync")
+
+    def test_a_note_left_by_a_job_that_died_counts_for_nothing_and_goes(self):
+        self.jobs.mkdir(parents=True)
+        dead = self.jobs / "1-1.json"
+        dead.write_text(json.dumps({"priority": share_priority.SAVES, "started": 1, "pid": 12345, "what": "save sync"}))
+        with self.job(share_priority.KEEP, "a kept game") as keep, mock.patch.object(share_priority, "alive", return_value=False):
+            self.assertIsNone(keep.outranked())
+        self.assertFalse(dead.exists())
+
+    def test_a_note_too_old_to_be_a_running_job_counts_for_nothing(self):
+        self.jobs.mkdir(parents=True)
+        old_note = self.jobs / "1-1.json"
+        old_note.write_text(json.dumps({"priority": share_priority.SAVES, "started": 1, "pid": os.getpid(), "what": "save sync"}))
+        old = time.time() - share_priority.MAX_AGE - 5
+        os.utime(old_note, (old, old))
+        with self.job(share_priority.KEEP, "a kept game") as keep:
+            self.assertIsNone(keep.outranked())
+        self.assertFalse(old_note.exists())
+
+    def test_an_unreadable_note_is_skipped(self):
+        self.jobs.mkdir(parents=True)
+        (self.jobs / "2-2.json").write_text("not json")
+        with self.job(share_priority.KEEP, "a kept game") as keep:
+            self.assertIsNone(keep.outranked())
+
+    def test_a_job_takes_its_note_away_when_it_ends(self):
+        with self.job(share_priority.KEEP, "a kept game") as keep:
+            self.assertTrue(keep.path.exists())
+        self.assertEqual(list(self.jobs.glob("*.json")), [])
+
+    def test_an_outranked_job_trickles_and_says_so(self):
+        lines = []
+        with self.job(share_priority.SAVES, "save sync"):
+            keep = share_priority.Job(share_priority.KEEP, "the copy of a game", lines.append, self.jobs)
+            with keep:
+                began = time.monotonic()
+                keep.took(50)
+                self.assertGreaterEqual(time.monotonic() - began, 0.04)
+        keep.took(50)
+        self.assertEqual(lines, ["the copy of a game slowed down for save sync", "the copy of a game is back to full speed"])
+
+    def test_a_job_nothing_outranks_never_waits(self):
+        with self.job(share_priority.KEEP, "a kept game") as keep:
+            began = time.monotonic()
+            keep.took(10_000_000)
+            self.assertLess(time.monotonic() - began, 0.5)
+
+    def test_an_outranked_job_speeds_up_as_soon_as_the_job_above_ends(self):
+        keep = self.job(share_priority.KEEP, "a kept game")
+        saves = self.job(share_priority.SAVES, "save sync")
+        with keep:
+            saves.__enter__()
+            threading.Timer(0.1, saves.__exit__).start()
+            began = time.monotonic()
+            keep.took(1_000_000)
+            self.assertLess(time.monotonic() - began, 5)
+
+    def test_a_cancelled_copy_stops_waiting(self):
+        cancel = threading.Event()
+        cancel.set()
+        with self.job(share_priority.SAVES, "save sync"), self.job(share_priority.KEEP, "a kept game") as keep:
+            began = time.monotonic()
+            keep.took(1_000_000, cancel)
+            self.assertLess(time.monotonic() - began, 0.5)
+
+    def test_save_sync_holds_the_top_priority_while_it_runs(self):
+        import save_sync
+
+        seen = []
+
+        def sync(timeout, only):
+            notes = [json.loads(p.read_text()) for p in share_priority.JOBS.glob("*.json")]
+            seen.extend((n["priority"], n["what"]) for n in notes)
+            return {}
+
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(save_sync, "LOCK", tmp / "lock"), mock.patch.object(save_sync, "sync", side_effect=sync):
+            save_sync.run_locked(0, 1)
+        self.assertEqual(seen, [(share_priority.SAVES, "save sync")])
+        self.assertEqual(list(share_priority.JOBS.glob("*.json")), [])
+
+
 class RomStream(unittest.TestCase):
     def setUp(self):
         import rom_stream
@@ -6644,6 +6758,9 @@ class RomStream(unittest.TestCase):
         touch(self.tmp / "share/GC ROMs/Melee.iso")
         (self.tmp / "share/GC ROMs/Melee.iso").write_bytes(self.data)
         self.st = rom_stream.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=1 << 40)
+        self.jobs = mock.patch.object(share_priority, "JOBS", self.tmp / "jobs")
+        self.jobs.start()
+        self.addCleanup(self.jobs.stop)
         self.log = mock.patch.multiple(
             rom_stream,
             LOG=self.tmp / "log",
@@ -6664,6 +6781,51 @@ class RomStream(unittest.TestCase):
                 return g
             __import__("time").sleep(0.01)
         self.fail("never copied")
+
+    def test_chosen_games_download_the_most_recently_picked_first(self):
+        for name in ("a.iso", "b.iso", "c.iso"):
+            (self.tmp / "share/GC ROMs" / name).write_bytes(b"x")
+        with mock.patch.object(self.rs.time, "time", return_value=100):
+            self.rs.set_chosen(["GC ROMs/a.iso"])
+        with mock.patch.object(self.rs.time, "time", return_value=200):
+            self.rs.set_chosen(["GC ROMs/a.iso", "GC ROMs/b.iso"])
+        with mock.patch.object(self.rs.time, "time", return_value=300):
+            self.rs.set_chosen(["GC ROMs/c.iso", "GC ROMs/a.iso", "GC ROMs/b.iso"])
+        self.assertEqual(self.rs.picked(), {"GC ROMs/a.iso": 100, "GC ROMs/b.iso": 200, "GC ROMs/c.iso": 300})
+        order = []
+        self.st.pinned = set(self.rs.chosen())
+        with mock.patch.object(self.st, "download", side_effect=lambda game, priority: order.append((game.rel, priority))):
+            self.st.fetch(self.rs.chosen())
+        keep = self.rs.share_priority.KEEP
+        self.assertEqual(order, [("GC ROMs/c.iso", keep), ("GC ROMs/b.iso", keep), ("GC ROMs/a.iso", keep)])
+
+    def test_a_started_game_copies_at_the_playing_priority(self):
+        made = []
+        real = self.rs.share_priority.Job
+
+        def job(priority, what, *args):
+            made.append((priority, what))
+            return real(priority, what, *args)
+
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        with mock.patch.object(self.rs.share_priority, "Job", side_effect=job):
+            self.st.download(self.st.games["GC ROMs/Melee.iso"])
+        self.st.release("/GC ROMs/Melee.iso", fh)
+        self.assertEqual(made, [(self.rs.share_priority.PLAYING, "the copy of GC ROMs/Melee.iso")])
+
+    def test_a_copy_slows_down_while_save_sync_runs(self):
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        game = self.st.games["GC ROMs/Melee.iso"]
+        sizes = []
+        with (
+            share_priority.Job(share_priority.SAVES, "save sync"),
+            mock.patch.object(share_priority.Job, "took", lambda job, size, cancel=None: sizes.append((job.outranked(), size))),
+        ):
+            self.st.download(game)
+        self.st.release("/GC ROMs/Melee.iso", fh)
+        self.assertTrue(game.done)
+        self.assertEqual({s[0] for s in sizes}, {"save sync"})
+        self.assertEqual(sum(s[1] for s in sizes), len(self.data))
 
     def test_a_game_list_peek_copies_nothing(self):
         fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
@@ -6762,7 +6924,7 @@ class RomStream(unittest.TestCase):
         real = st.download
         with (
             mock.patch.object(self.rs.threading.Thread, "start", lambda t: t.run()),
-            mock.patch.object(st, "download", side_effect=lambda g: real(g) if g.rel != games[1] else os.pwrite(-1, b"", 0)),
+            mock.patch.object(st, "download", side_effect=lambda g, *rest: real(g, *rest) if g.rel != games[1] else os.pwrite(-1, b"", 0)),
         ):
             st.keep_chosen(games, 0)
         self.assertFalse(st.games["GC ROMs/Gone.iso"].done)

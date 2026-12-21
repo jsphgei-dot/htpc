@@ -2,6 +2,14 @@
 
 What changed in HTPC Suite, newest first. Versions before 0.6.0 were numbered afterward, and each one names the commit it matches.
 
+## Version 0.8.0
+
+In testing on the `nightly` branch. The date and commit are added when it's released.
+
+### New
+
+* **Saves go to the shared folder first.** Save sync now goes ahead of game copies on the shared folder, and a game you just started copies ahead of the games chosen in **Choose games to keep**. Between two copies of the same kind, the newest goes first. A copy that has to wait keeps going slowly and speeds up again as soon as the other one ends, so a game copy no longer holds a save back for minutes after you close the game.
+
 ## Version 0.7.0
 
 Released 2026-12-21, from commit 6574512.

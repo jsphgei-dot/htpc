@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import share_priority  # noqa: E402
 from suite_common import HOME, LOCALAPPDATA, PROFILE, SHARE, WINDOWS, durable_replace, each, read_json, read_link, write_json  # noqa: E402
 
 SHARE_LINK = HOME / "Emulation/roms-share"
@@ -766,7 +767,8 @@ def run_locked(wait, timeout, only=None):
             log(f"another sync held the lock for {wait}s, so this {', '.join(only) if only else 'full'} sync was skipped")
         return None
     try:
-        return sync(timeout, only)
+        with share_priority.Job(share_priority.SAVES, "save sync"):
+            return sync(timeout, only)
     finally:
         LOCK.unlink(missing_ok=True)
 

@@ -120,6 +120,7 @@ New games get Steam shortcuts on their own when **Steam game shortcuts** is on, 
 * A game counts as played after 16 MB was read while it stayed open, so an emulator scanning its game list never starts a copy or pushes out kept games, even when the scan holds the files open for a long time. A game is the share entry two levels down, so a Wii U game folder copies as a whole.
 * Before the copy is complete, a read that misses it goes to the share. If the share is gone, that read waits for it to come back (up to 10 minutes) instead of failing, so the game pauses rather than crashes.
 * A game is not copied if that would leave less than 10 GB free. The log is `~/.local/share/htpc-suite/rom-stream.log`.
+* Everything that reads from the share takes turns by priority: save sync first, then the copy of a game you just started, then the games picked in **Choose games to keep**, which download the most recently picked first. Between two jobs of the same kind, the newest goes first. A job that has to wait never stops: it slows to about 256 KB/s and speeds up again as soon as the jobs ahead of it end. The cache log says when a copy slows down and when it's back to full speed. Each running job leaves a small note in `~/.local/share/htpc-suite/share-jobs` (Windows: `%LOCALAPPDATA%\htpc-suite\share-jobs`), which the other jobs read.
 
 The mirror uses FUSE (WinFsp's FUSE layer on Windows) through [mfusepy](https://github.com/mxmlnkn/mfusepy) (ISC license), bundled unchanged as `shared/suite/mfusepy.py`.
 

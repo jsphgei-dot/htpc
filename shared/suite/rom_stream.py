@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import share_priority  # noqa: E402
 from suite_common import CONFIG, HOME, SHARE, read_json, read_link, write_json  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
@@ -63,7 +64,7 @@ MAX_ASKS = 4
 # A chosen game that could not be downloaded is tried again after this long
 RETRY_SECONDS = 300
 # An update replaces these files under the running service, which then restarts on them once no game is open or copying
-CODE = (Path(__file__).resolve(), Path(__file__).resolve().parent / "suite_common.py")
+CODE = tuple(Path(__file__).resolve().parent / f for f in ("rom_stream.py", "suite_common.py", "share_priority.py"))
 # Windows opens files as text unless told otherwise, which ends a read at the first 0x1A byte
 BINARY = getattr(os, "O_BINARY", 0)
 
@@ -111,8 +112,14 @@ def chosen():
     return read_json(CHOSEN).get("games", [])
 
 
+# When each chosen game was picked, so the most recent picks download first
+def picked():
+    return read_json(CHOSEN).get("picked", {})
+
+
 def set_chosen(games):
-    write_json(CHOSEN, {"games": games})
+    before, now = picked(), time.time()
+    write_json(CHOSEN, {"games": games, "picked": {g: before.get(g, now) for g in games}})
 
 
 # Every share game behind a Steam shortcut as its path, minutes played on this PC and shortcut name, most played first
@@ -277,8 +284,8 @@ class Game:
 
 
 class Stream:
-    def __init__(self, source=SOURCE, cache=CACHE, reserve=RESERVE, limit=None):
-        self.source, self.cache, self.reserve, self.limit = Path(source), Path(cache), reserve, limit
+    def __init__(self, source=SOURCE, cache=CACHE, reserve=RESERVE, limit=None, jobs=None):
+        self.source, self.cache, self.reserve, self.limit, self.jobs = Path(source), Path(cache), reserve, limit, jobs
         self.lock = threading.Lock()
         self.games = {}
         self.attrs = {}
@@ -515,7 +522,7 @@ class Stream:
             game.started = True
         threading.Thread(target=self.download, args=(game,), daemon=True).start()
 
-    def download(self, game):
+    def download(self, game, priority=share_priority.PLAYING):
         try:
             files = files_of(self.source, game.rel)
         except OSError as e:
@@ -533,18 +540,19 @@ class Stream:
         began = time.time()
         # Files the game has open come first, then the rest of the game
         open_now = {h[0] for h in list(self.handles.values()) if h[2] is game}
-        for rel, size, _ in sorted(files, key=lambda f: (f[0] not in open_now, f[0])):
-            c = Copy(rel, size, game.dir / rel)
-            game.copies[rel] = c
-            if not self.fill(game, c):
-                return
+        with share_priority.Job(priority, f"the copy of {game.rel}", log, self.jobs) as job:
+            for rel, size, _ in sorted(files, key=lambda f: (f[0] not in open_now, f[0])):
+                c = Copy(rel, size, game.dir / rel)
+                game.copies[rel] = c
+                if not self.fill(game, c, job):
+                    return
         for c in game.copies.values():
             os.fsync(c.fd)
         write_json(game.dir / MANIFEST, {"game": game.rel, "files": files})
         game.done = True
         log(f"copied {game.rel} in {time.time() - began:.0f} s, it now plays from disk")
 
-    def fill(self, game, c):
+    def fill(self, game, c, job=None):
         src = None
         while c.left and not game.cancel.is_set():
             i = next((j % c.chunks for j in range(c.hint, c.hint + c.chunks) if not c.have[j % c.chunks]), None)
@@ -575,6 +583,8 @@ class Stream:
             c.have[i] = 1
             c.left -= 1
             c.hint = i + 1
+            if job:
+                job.took(len(data), game.cancel)
         if src is not None:
             os.close(src)
         return not game.cancel.is_set()
@@ -683,9 +693,11 @@ class Stream:
             self.fetcher = threading.Thread(target=self.fetch, args=(missing,), daemon=True)
             self.fetcher.start()
 
-    # Downloads the given games in order before anyone plays them, and tidy clears any copy that did not finish
+    # Downloads the given games, the most recently picked first, before anyone plays them, and tidy clears any copy that
+    # did not finish
     def fetch(self, games):
-        for rel in games:
+        when = picked()
+        for rel in sorted(games, key=lambda g: -when.get(g, 0)):
             with self.lock:
                 if rel not in self.pinned:
                     continue
@@ -696,7 +708,7 @@ class Stream:
                     continue
                 game.started = True
             try:
-                self.download(game)
+                self.download(game, share_priority.KEEP)
             except Exception as e:
                 log(f"copy of {rel} failed, trying again later: {e}")
                 with self.lock:
