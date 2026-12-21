@@ -353,7 +353,7 @@ source_record() {
 }
 
 # The single file installer has no git checkout, so the suite keeps its own clone of the public repo to update from
-SUITE_GIT=${HTPC_SUITE_GIT:-https://github.com/jsphgei-dot/htpc.git}
+SUITE_GIT=${HTPC_SUITE_GIT:-https://github.com/jsphgei-dot/htpc-suite.git}
 use_own_clone() {
     local clone=$SHARE/source branch
     [ -z "$(source_record "$here")" ] && [ "$here" != "$clone/linux" ] || return 0

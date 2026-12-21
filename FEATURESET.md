@@ -103,4 +103,4 @@ The [roadmap](ROADMAP.md) lists what's planned, including:
 * Steam Input only gives a game its layout when the emulator starts within about 11 to 15 s of the launch, and only to the focused window.
 * Updates only install when someone starts one (tray, HTPC Settings or the Steam update shortcut), so PCs drift apart on versions.
 * Save sync copies each emulator's save paths as they are, so two PCs with different save folder layouts (RetroArch core folders) don't see each other's saves.
-* Open bugs are in the [GitHub issues](https://github.com/jsphgei-dot/htpc/issues).
+* Open bugs are in the [GitHub issues](https://github.com/jsphgei-dot/htpc-suite/issues).

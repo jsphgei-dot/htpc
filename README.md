@@ -2,9 +2,9 @@
 
 Turn a PC into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with a wired controller's Home button), land in Steam Big Picture, and launch emulated games and media apps without touching a keyboard or mouse. It runs on Bazzite, plain Fedora (KDE) and Linux Mint 22 (Cinnamon), and on [Windows](docs/windows.md).
 
-[![Tests](https://github.com/jsphgei-dot/htpc/actions/workflows/tests.yml/badge.svg?branch=nightly)](https://github.com/jsphgei-dot/htpc/actions/workflows/tests.yml)
-[![Stable release](https://img.shields.io/github/v/tag/jsphgei-dot/htpc?filter=v*&sort=semver&label=stable)](https://github.com/jsphgei-dot/htpc/tags)
-[![License: GPL v3](https://img.shields.io/github/license/jsphgei-dot/htpc)](LICENSE)
+[![Tests](https://github.com/jsphgei-dot/htpc-suite/actions/workflows/tests.yml/badge.svg?branch=nightly)](https://github.com/jsphgei-dot/htpc-suite/actions/workflows/tests.yml)
+[![Stable release](https://img.shields.io/github/v/tag/jsphgei-dot/htpc-suite?filter=v*&sort=semver&label=stable)](https://github.com/jsphgei-dot/htpc-suite/tags)
+[![License: GPL v3](https://img.shields.io/github/license/jsphgei-dot/htpc-suite)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-HTPC%20Forum-5865F2?logo=discord&logoColor=white)](https://discord.gg/YXcTSfVxvC)
 
 <p>
@@ -27,10 +27,10 @@ Turn a PC into a couch gaming and media machine you run entirely from a controll
 
 ## Getting started
 
-The [setup guide](https://jsphgei-dot.github.io/htpc/) asks how your PCs are set up and walks you through sharing your games, installing the suite on each PC and pairing your phone, step by step.
+The [setup guide](https://jsphgei-dot.github.io/htpc-suite/) asks how your PCs are set up and walks you through sharing your games, installing the suite on each PC and pairing your phone, step by step.
 
-* **Linux:** download [`htpc-suite-setup.run`](https://jsphgei-dot.github.io/htpc/htpc-suite-setup.run), make it executable and open it. It installs the HTPC Suite tray app and opens its window. From a checkout, `linux/install.sh` does the same.
-* **Windows:** download [`setup.ps1`](https://jsphgei-dot.github.io/htpc/setup.ps1) and run it from a normal PowerShell with `powershell -ExecutionPolicy Bypass -File setup.ps1`.
+* **Linux:** download [`htpc-suite-setup.run`](https://jsphgei-dot.github.io/htpc-suite/htpc-suite-setup.run), make it executable and open it. It installs the HTPC Suite tray app and opens its window. From a checkout, `linux/install.sh` does the same.
+* **Windows:** download [`setup.ps1`](https://jsphgei-dot.github.io/htpc-suite/setup.ps1) and run it from a normal PowerShell with `powershell -ExecutionPolicy Bypass -File setup.ps1`.
 
 Parts that need details, like the shared folder's login, ask for them in a small form. Nothing changes until you turn a part on.
 
@@ -70,7 +70,7 @@ Parts that need details, like the shared folder's login, ask for them in a small
 ## Support
 
 * Ask questions and show your setup in the [HTPC Forum Discord](https://discord.gg/YXcTSfVxvC).
-* Report bugs as [GitHub issues](https://github.com/jsphgei-dot/htpc/issues), with the logs that **Where things are** in the suite window lists.
+* Report bugs as [GitHub issues](https://github.com/jsphgei-dot/htpc-suite/issues), with the logs that **Where things are** in the suite window lists.
 
 ## Contributing
 
@@ -94,7 +94,7 @@ Pull requests are welcome. Before you commit:
 
 | Repo | What it is |
 |---|---|
-| [`htpc`](https://github.com/jsphgei-dot/htpc) (this repo) | HTPC Suite: the tray app, its installers, every part and the setup guide |
+| [`htpc`](https://github.com/jsphgei-dot/htpc-suite) (this repo) | HTPC Suite: the tray app, its installers, every part and the setup guide |
 
 **Our forks:** patched builds the suite installs in place of the upstream release. Each one follows its upstream project's releases, and the suite installs only builds signed with its own key, or for the display driver the one build it names by its SHA-256.
 

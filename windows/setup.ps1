@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $Share = Join-Path $env:LOCALAPPDATA 'htpc-suite'
 $Clone = Join-Path $Share 'source'
-$Url = if ($env:HTPC_SUITE_GIT) { $env:HTPC_SUITE_GIT } else { 'https://github.com/jsphgei-dot/htpc.git' }
+$Url = if ($env:HTPC_SUITE_GIT) { $env:HTPC_SUITE_GIT } else { 'https://github.com/jsphgei-dot/htpc-suite.git' }
 $MinGitUrl = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip'
 $MinGitHash = 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28'
 $MinGit = Join-Path $Share 'programs\mingit'

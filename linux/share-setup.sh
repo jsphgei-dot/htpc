@@ -302,7 +302,7 @@ def setup_text(pc, server, lan, name, user, password, folder):
 The games folder {folder} on {pc} is shared as {name}. Keep this file private, since it holds the password the other PCs use for the share.
 
 On each PC that plays from it:
-1. Install HTPC Suite from https://github.com/jsphgei-dot/htpc
+1. Install HTPC Suite from https://github.com/jsphgei-dot/htpc-suite
 2. Install Tailscale from https://tailscale.com/download and sign in with the same account as {pc}. You can skip this when every PC stays on the same home network.
 3. In HTPC Suite, turn on Shared ROM folder, select Use a share file, choose htpc-share.zip and enter its password.
 
