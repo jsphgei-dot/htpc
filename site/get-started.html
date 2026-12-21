@@ -20,44 +20,47 @@
 <p>Answer these questions and the guide builds your route. You can come back and change your answers any time. They stay in this browser and nothing is sent anywhere.</p>
 <form id="route-picker">
 <fieldset>
-<legend>Are your games already shared?</legend>
-<label class="choice"><input type="radio" name="shareReady" value="no" required><span>No, I'm starting from the beginning</span></label>
-<label class="choice"><input type="radio" name="shareReady" value="yes"><span>Yes, I only need to set up HTPC clients<span class="choice-hint">Skips sharing your games and goes straight to installing HTPC Suite on the PC you play on.</span></span></label>
+<legend>Games already shared?</legend>
+<label class="choice"><input type="radio" name="shareReady" value="no" required><span>No</span></label>
+<label class="choice"><input type="radio" name="shareReady" value="yes"><span>Yes<span class="choice-hint">Skips to setting up HTPC clients.</span></span></label>
 </fieldset>
 <fieldset>
-<legend>Where will your games live?</legend>
-<label class="choice"><input type="radio" name="games" value="this-pc" required><span>On the PC I'm setting up to play on<span class="choice-hint">The same PC holds the games and plays them. Other PCs can join it later.</span></span></label>
-<label class="choice"><input type="radio" name="games" value="other-pc"><span>On another PC in my home<span class="choice-hint">A desktop or server that stays on while people play.</span></span></label>
+<legend>Where are your games?</legend>
+<label class="choice"><input type="radio" name="games" value="this-pc" required><span>On the PC I play on<span class="choice-hint">The same PC holds the games and plays them. Other PCs can join it later.</span></span></label>
+<label class="choice"><input type="radio" name="games" value="other-pc"><span>On another PC<span class="choice-hint">A desktop or server that stays on while people play.</span></span></label>
 <label class="choice"><input type="radio" name="games" value="nas"><span>On a NAS<span class="choice-hint">A network storage box like Synology, QNAP or TrueNAS.</span></span></label>
 </fieldset>
 <fieldset id="share-pc-question">
-<legend>What runs on the PC that holds the games?</legend>
-<p class="field-hint">Skip this when the games are on the PC you play on. The guide uses your answer to the next question.</p>
-<label class="choice"><input type="radio" name="sharePc" value="linux"><span>Linux</span></label>
+<legend>Game PC's operating system?</legend>
 <label class="choice"><input type="radio" name="sharePc" value="windows"><span>Windows 10 or 11</span></label>
+<label class="choice"><input type="radio" name="sharePc" value="linux"><span>Linux</span></label>
 </fieldset>
 <fieldset id="connect-question">
-<legend>How will you connect to the share?</legend>
-<label class="choice"><input type="radio" name="connect" value="file"><span>With the share file<span class="choice-hint">The <code>htpc-share.zip</code> the share setup made, and its password.</span></span></label>
-<label class="choice"><input type="radio" name="connect" value="typed"><span>By typing the share's details in HTPC Suite<span class="choice-hint">The server's name or address, the share name, the user name and the password.</span></span></label>
+<legend>How will you connect?</legend>
+<label class="choice"><input type="radio" name="connect" value="file"><span>Share file<span class="choice-hint">The <code>htpc-share.zip</code> the share setup made, and its password.</span></span></label>
+<label class="choice"><input type="radio" name="connect" value="typed"><span>Type the details in HTPC Suite<span class="choice-hint">The server's name or address, the share name, the user name and the password.</span></span></label>
 </fieldset>
 <fieldset>
-<legend>What runs on the PC you play on?</legend>
-<label class="choice"><input type="radio" name="couchPc" value="bazzite" required><span>Bazzite<span class="choice-hint">The main target. Steam comes with it.</span></span></label>
-<label class="choice"><input type="radio" name="couchPc" value="fedora"><span>Fedora with KDE Plasma</span></label>
-<label class="choice"><input type="radio" name="couchPc" value="mint"><span>Linux Mint 22 with Cinnamon</span></label>
-<label class="choice"><input type="radio" name="couchPc" value="windows"><span>Windows 10 or 11</span></label>
+<legend>Which operating system?</legend>
+<label class="choice"><input type="radio" name="couchOs" value="windows" required><span>Windows 10 or 11</span></label>
+<label class="choice"><input type="radio" name="couchOs" value="linux"><span>Linux</span></label>
+</fieldset>
+<fieldset id="linux-question">
+<legend>Which distro?</legend>
+<label class="choice"><input type="radio" name="couchPc" value="bazzite"><span>Bazzite<span class="choice-hint">The main target. Steam comes with it.</span></span></label>
+<label class="choice"><input type="radio" name="couchPc" value="fedora"><span>Fedora KDE</span></label>
+<label class="choice"><input type="radio" name="couchPc" value="mint"><span>Linux Mint 22</span></label>
 </fieldset>
 <fieldset>
-<legend>Are all your PCs in the same home?</legend>
-<label class="choice"><input type="radio" name="sameHome" value="yes" required><span>Yes, they're all on one home network</span></label>
-<label class="choice"><input type="radio" name="sameHome" value="no"><span>No, some are in another home, or a laptop travels<span class="choice-hint">Adds a step to connect them safely with Tailscale.</span></span></label>
+<legend>All PCs in one home?</legend>
+<label class="choice"><input type="radio" name="sameHome" value="yes" required><span>Yes</span></label>
+<label class="choice"><input type="radio" name="sameHome" value="no"><span>No<span class="choice-hint">Some are in another home, or a laptop travels. Adds a step to connect them safely with Tailscale.</span></span></label>
 </fieldset>
 <fieldset>
-<legend>Do you want your phone as the DS and 3DS bottom screen?</legend>
-<label class="choice"><input type="radio" name="phone" value="android" required><span>Yes, on an Android phone</span></label>
-<label class="choice"><input type="radio" name="phone" value="iphone"><span>Yes, on an iPhone<span class="choice-hint">Not supported yet. The guide explains what works today.</span></span></label>
-<label class="choice"><input type="radio" name="phone" value="none"><span>No, not now</span></label>
+<legend>Phone as the DS and 3DS bottom screen?</legend>
+<label class="choice"><input type="radio" name="phone" value="android" required><span>Android</span></label>
+<label class="choice"><input type="radio" name="phone" value="iphone"><span>iPhone<span class="choice-hint">Not supported yet. The guide explains what works today.</span></span></label>
+<label class="choice"><input type="radio" name="phone" value="none"><span>No</span></label>
 </fieldset>
 <button class="button" type="submit">Start my route</button>
 </form>
