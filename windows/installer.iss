@@ -33,7 +33,8 @@ Source: "setup.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{localappdata}\htpc-suite\source\windows\install.ps1"" -Uninstall"; RunOnceId: "UninstallSuite"; Flags: waituntilterminated
 
 [Code]
-// Runs setup.ps1 once the files are in place and says so when it fails
+// Runs setup.ps1 once the files are in place and says so when it fails. A winget upgrade runs this too, so it updates the
+// suite, and its silent run gets no message box to wait on
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
@@ -42,5 +43,5 @@ begin
     exit;
   WizardForm.StatusLabel.Caption := 'Installing HTPC Suite. This can take several minutes the first time.';
   if not Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\setup.ps1') + '"', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
-    MsgBox('HTPC Suite could not finish installing. The PowerShell window said why. Fix that, then run this setup again.', mbError, MB_OK);
+    SuppressibleMsgBox('HTPC Suite could not finish installing. The PowerShell window said why. Fix that, then run this setup again.', mbError, MB_OK, IDOK);
 end;

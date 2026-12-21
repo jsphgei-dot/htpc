@@ -193,6 +193,7 @@ def main():
     parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key from stdin and save it")
     parser.add_argument("--reset", action="store_true", help="undo everything HTPC Suite changed")
     parser.add_argument("--hidden", action="store_true", help="start in the system tray")
+    parser.add_argument("--check-now", action="store_true", help="ask the running tray app to check for updates now")
     parser.add_argument("--pair-code", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--phone-hotspot", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -263,7 +264,22 @@ def main():
     if enable or args.disable:
         codes = [cli_switch(keys, on, args.params_stdin, args.confirmed) for keys, on in ((enable, True), (args.disable, False)) if keys]
         return max(codes)
+    if args.check_now:
+        return check_now()
     return start_tray(args.hidden)
+
+
+# The deb and rpm packages run this for each signed in user after an upgrade, so the new version is offered at once. With
+# no tray app running there is nothing to tell, and the next one checks soon after it starts
+def check_now():
+    from PySide6.QtCore import QCoreApplication
+
+    import suite_gui
+
+    app = QCoreApplication.instance() or QCoreApplication(sys.argv[:1])  # noqa: F841 Qt wants one for its sockets
+    told = suite_gui.show_running(b"check", tries=1)
+    print("Asked HTPC Suite to check for updates" if told else "HTPC Suite isn't running, so it checks for updates when it starts")
+    return 0
 
 
 TRAY_CRASH_LOG = core.SHARE / "tray-crash.log"

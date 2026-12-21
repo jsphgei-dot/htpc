@@ -12,6 +12,8 @@ OFF = core.PHONE_SETTINGS / "no-virtual-screen"
 SIZE = (1024, 768)
 # Held upright, for both screens of a DS or 3DS game
 TALL = (768, 1024)
+# The Wii U GamePad's own 16:9 screen, at full resolution
+WIDE = (1920, 1080)
 REPO = "jsphgei-dot/virtual-display-htpc"
 ASSET = "virtual-display-htpc-x64.zip"
 # Where the elevated helper finds the download, and what it leaves in the registry once the driver is in

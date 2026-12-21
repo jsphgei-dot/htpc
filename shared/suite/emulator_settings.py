@@ -494,10 +494,32 @@ def cemu_profile(n):
     )
 
 
-CEMU_SETTINGS = {"fullscreen": "true", "check_update": "false", "vk_warning": "true", "gp_download": "true", "fullscreen_menubar": "false"}
+# Vulkan (Graphic/api 1), since Cemu's default OpenGL drew wrong colors or a white or blue screen on Intel graphics
+CEMU_SETTINGS = {
+    "fullscreen": "true",
+    "check_update": "false",
+    "vk_warning": "true",
+    "gp_download": "true",
+    "fullscreen_menubar": "false",
+    "Graphic/api": "1",
+}
 
 
+# A section/tag key is a tag inside that section, which is added with the tag when it's missing
 def xml_set(text, tag, value):
+    if "/" in tag:
+        section, inner = tag.split("/", 1)
+        m = re.search(r"<" + section + r">(.*?)</" + section + ">", text, re.DOTALL)
+        if m:
+            body = m.group(1)
+            if value is not None and not re.search(r"<" + inner + r">[^<]*</" + inner + ">", body):
+                body = body.rstrip(" ") + f"        <{inner}>{value}</{inner}>\n    "
+            else:
+                body = xml_set(body, inner, value)
+            return text[: m.start(1)] + body + text[m.end(1) :]
+        if value is None:
+            return text
+        return text.replace("</content>", f"    <{section}>\n        <{inner}>{value}</{inner}>\n    </{section}>\n</content>", 1)
     if value is None:
         return re.sub(r"\n?\s*<" + tag + r">[^<]*</" + tag + ">", "", text, count=1)
     if re.search(r"<" + tag + r">[^<]*</" + tag + ">", text):
@@ -507,6 +529,10 @@ def xml_set(text, tag, value):
 
 
 def xml_get(text, tag):
+    if "/" in tag:
+        section, inner = tag.split("/", 1)
+        m = re.search(r"<" + section + r">(.*?)</" + section + ">", text, re.DOTALL)
+        return xml_get(m.group(1), inner) if m else None
     m = re.search(r"<" + tag + r">([^<]*)</" + tag + ">", text)
     return m.group(1) if m else None
 

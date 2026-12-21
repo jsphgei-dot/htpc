@@ -986,7 +986,7 @@ class PhoneScreen(unittest.TestCase):
         self.core.set_phone_game("Miitopia.3ds", "both")
         self.core.set_phone_game("Pokemon Y.3ds", "bottom")
 
-        fns = "\n".join(re.search(rf"^{f}\(\) \{{.*?^\}}", script, re.M | re.S)[0] for f in ("touch_key", "touch_game"))
+        fns = "\n".join(re.search(rf"^{f}\(\) \{{.*?^\}}", script, re.M | re.S)[0] for f in ("touch_key", "touch_game", "gamepad_game"))
         (self.tmp / "touch-games.txt").write_text("# a comment\nKirby Mass Attack\n")
 
         def both(launch, game):
@@ -5441,12 +5441,41 @@ class EmulatorSettings(unittest.TestCase):
             self.assertIn("<check_update>false</check_update>", text)
             self.assertIn("<mlc_path>", text)
             self.assertIn("<TVDevice>default</TVDevice>", text)
+            self.assertEqual(self.es.xml_get(text, "Graphic/api"), "1")
             self.assertIn("XInput", (cemu / "controllerProfiles/controller0.xml").read_text())
             for path, saved in record.items():
                 (self.es.restore_xml if saved["style"] == "xml" else self.es.restore_whole)(path, saved)
         self.assertFalse((cemu / "settings.xml").exists())
         self.assertEqual((cemu / "controllerProfiles/controller0.xml").read_text(), "mine")
         self.assertFalse((cemu / "controllerProfiles/controller1.xml").exists())
+
+    # Cemu's default OpenGL drew wrong colors or a white or blue screen on Intel graphics, so it gets Vulkan, and the owner's
+    # renderer comes back after. The audio section has an api tag too, which stays as it is
+    def test_cemu_gets_vulkan_and_its_renderer_comes_back(self):
+        exe = self.tmp / "Cemu_2.6/Cemu.exe"
+        touch(exe)
+        cemu = self.tmp / "Roaming/Cemu"
+        mine = "<content>\n    <Graphic>\n        <api>0</api>\n        <VSync>0</VSync>\n    </Graphic>\n    <Audio>\n        <api>0</api>\n    </Audio>\n</content>\n"
+        touch(cemu / "settings.xml", mine)
+        record = {}
+        with mock.patch.object(self.es, "APPDATA", self.tmp / "Roaming"):
+            self.es.patch_cemu(exe, record)
+            text = (cemu / "settings.xml").read_text()
+            self.assertEqual(self.es.xml_get(text, "Graphic/api"), "1")
+            self.assertEqual(self.es.xml_get(text, "Audio/api"), "0")
+            self.assertEqual(self.es.xml_get(text, "Graphic/VSync"), "0")
+            self.es.restore_xml(str(cemu / "settings.xml"), record[str(cemu / "settings.xml")])
+        self.assertEqual(self.es.xml_get((cemu / "settings.xml").read_text(), "Graphic/api"), "0")
+
+    def test_a_tag_in_a_section_is_added_with_its_section_and_taken_out_again(self):
+        bare = "<content>\n</content>\n"
+        added = self.es.xml_set(bare, "Graphic/api", "1")
+        self.assertEqual(added, "<content>\n    <Graphic>\n        <api>1</api>\n    </Graphic>\n</content>\n")
+        section = "<content>\n    <Graphic>\n        <VSync>0</VSync>\n    </Graphic>\n</content>\n"
+        inside = self.es.xml_set(section, "Graphic/api", "1")
+        self.assertEqual(inside, "<content>\n    <Graphic>\n        <VSync>0</VSync>\n        <api>1</api>\n    </Graphic>\n</content>\n")
+        self.assertEqual(self.es.xml_set(inside, "Graphic/api", None), section)
+        self.assertEqual(self.es.xml_set(bare, "Graphic/api", None), bare)
 
     # re.sub read the backslashes of a Windows path as escapes and stopped at \U
     def test_an_xml_value_with_a_windows_path_is_written_as_it_is(self):
@@ -8672,7 +8701,8 @@ class VirtualScreen(unittest.TestCase):
             (settings / "both-screens").touch()
             self.assertEqual(size("melonDS.exe", "Other.nds"), self.vs.TALL)
             self.assertEqual(size("azahar.exe", "Pokémon Y.3ds"), self.vs.SIZE)
-            self.assertEqual(size("Cemu.exe", "Game.wua"), self.vs.SIZE)
+            self.assertEqual(size("Cemu.exe", "Game.wua"), self.vs.WIDE)
+            self.assertEqual(self.vs.WIDE[0] * 9, self.vs.WIDE[1] * 16)
             self.assertIsNone(size("Cemu.exe", "Game.wua", alone=False))
 
     @unittest.skipUnless(sys.platform == "win32", "play.py is Windows only")
@@ -8958,19 +8988,126 @@ class LaptopPanel(unittest.TestCase):
             mock.patch.object(play.virtual_screen, "start", side_effect=lambda note, choose: asked.append(choose())),
             mock.patch.object(play, "virtual_size", side_effect=lambda exe, args, alone: alone),
             mock.patch.object(play.laptop_panel, "free", return_value=True),
-            mock.patch.object(play.laptop_panel, "show", return_value=lit),
+            mock.patch.object(play.laptop_panel, "show", return_value=lit) as shown,
             mock.patch.object(play.laptop_panel, "put_back") as back,
             mock.patch.object(play.screens, "screens", return_value=[main]),
             mock.patch.object(play.screens, "tie_to_me"),
             mock.patch.object(play.sic, "take_test_delay", return_value=0),
             mock.patch.object(play.subprocess, "Popen", return_value=proc),
             mock.patch.multiple(play, place=mock.Mock(), settle=mock.Mock(), take_focus=mock.Mock(), refocus=mock.Mock(), watch=mock.Mock()),
+            mock.patch.object(play, "FULL_PANEL", self.tmp / "full-panel"),
         ):
             play.run("azahar.exe", ["Game.3ds"], mock.Mock())
-        self.assertEqual(asked, [False])
-        self.assertEqual(stream.call_args.args[1], lit)
-        self.assertEqual(split.call_args.args[1][0][2], {("Layout", "layout_option"): "4"})
-        self.assertGreaterEqual(back.call_count, 2)
+            self.assertEqual(asked, [False])
+            self.assertEqual(stream.call_args.args[1], lit)
+            self.assertEqual(split.call_args.args[1][0][2], {("Layout", "layout_option"): "4"})
+            self.assertGreaterEqual(back.call_count, 2)
+            # A DS or 3DS game lowers the laptop screen to 1024x768, and the Wii U GamePad keeps its full resolution
+            self.assertFalse(shown.call_args.args[0])
+            play.run("Cemu.exe", ["Game.wua"], mock.Mock())
+            self.assertTrue(shown.call_args.args[0])
+
+
+class PackageUpdates(unittest.TestCase):
+    def setUp(self):
+        self.repo = HERE.parents[1]
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_the_tray_checks_when_asked_and_shows_its_window_otherwise(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_gui
+
+        for data, check in ((b"check", True), (b"check\n", True), (b"show", False), (b"", False)):
+            window = mock.Mock()
+            suite_gui.on_message(window, data)
+            self.assertEqual(window.timed_check.called, check, data)
+            self.assertEqual(window.show_window.called, not check, data)
+
+    # The tray app on this PC must never get the message from a test, so the socket is mocked
+    def test_check_now_tells_a_running_tray_and_says_so_without_one(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+
+        import htpc_suite
+        import suite_gui
+
+        # A plain QCoreApplication made here would stand in for the QApplication later tests need
+        QApplication.instance() or QApplication([])
+        for running, said in ((True, "Asked HTPC Suite"), (False, "isn't running")):
+            out = io.StringIO()
+            with mock.patch.object(suite_gui, "show_running", return_value=running) as show, contextlib.redirect_stdout(out):
+                self.assertEqual(htpc_suite.check_now(), 0)
+            show.assert_called_once_with(b"check", tries=1)
+            self.assertIn(said, out.getvalue())
+
+    def test_the_deb_and_rpm_run_the_hook_after_installing(self):
+        build = (self.repo / "linux/build-packages.sh").read_text(encoding="utf-8")
+        self.assertIn('cat > "$deb/DEBIAN/postinst"', build)
+        self.assertIn('chmod 755 "$deb/DEBIAN/postinst"', build)
+        self.assertIn("\n%post\n", build)
+        self.assertEqual(build.count("bash /usr/share/htpc-suite/linux/package-updated.sh || true"), 2)
+        hook = (self.repo / "linux/package-updated.sh").read_text(encoding="utf-8")
+        self.assertTrue(hook.rstrip().endswith("exit 0"))
+        self.assertIn("--check-now", hook)
+
+    # A silent winget upgrade runs the setup too, and a message box would hold it until someone closed it
+    def test_the_windows_setup_shows_no_message_box_in_a_silent_install(self):
+        iss = (self.repo / "windows/installer.iss").read_text(encoding="utf-8")
+        self.assertIn("SuppressibleMsgBox(", iss)
+        self.assertNotRegex(iss, r"(?<!Suppressible)MsgBox\(")
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash"), "the package hook is Linux only")
+    def test_the_hook_asks_each_signed_in_user_with_the_suite(self):
+        stubs, asked = self.tmp / "stubs", self.tmp / "asked"
+        stubs.mkdir()
+        homes = {"ann": self.tmp / "ann", "bo": self.tmp / "bo"}
+        (homes["ann"] / ".local/bin").mkdir(parents=True)
+        (homes["ann"] / ".local/bin/htpc-suite").write_text("#!/bin/sh\n")
+        (homes["ann"] / ".local/bin/htpc-suite").chmod(0o755)
+        homes["bo"].mkdir()
+        scripts = {
+            "loginctl": "printf '1000 ann no active\\n1001 bo no active\\n0 root no active\\n'",
+            "getent": f'case "$2" in ann) echo "ann:x:1000:1000::{homes["ann"]}:/bin/bash" ;; bo) echo "bo:x:1001:1001::{homes["bo"]}:/bin/bash" ;; esac',
+            "runuser": f'echo "$*" >> "{asked}"',
+            "timeout": 'shift; "$@"',
+        }
+        for name, body in scripts.items():
+            (stubs / name).write_text(f"#!/bin/bash\n{body}\n")
+            (stubs / name).chmod(0o755)
+        hook = (self.repo / "linux/package-updated.sh").read_text(encoding="utf-8").replace("/run/user/", f"{self.tmp}/run/")
+        (self.tmp / "run/1000").mkdir(parents=True)
+        (self.tmp / "run/1001").mkdir(parents=True)
+        result = subprocess.run(
+            ["bash", "-c", hook], env={**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}, capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 0)
+        lines = asked.read_text().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("-u ann -- env -u TMPDIR"))
+        self.assertTrue(lines[0].endswith("/.local/bin/htpc-suite --check-now"))
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash") and shutil.which("python3"), "the installer is Linux only")
+    def test_setup_from_an_older_package_keeps_the_newer_own_copy(self):
+        script = (self.repo / "linux/install.sh").read_text(encoding="utf-8")
+        fns = "\n".join(re.search(rf"^{f}\(\) \{{.*?^\}}", script, re.MULTILINE | re.DOTALL)[0] for f in ("build_count", "use_own_build"))
+        share, package = self.tmp / "share", self.tmp / "package"
+        for top, count, name in ((share / "source", 50, "own"), (package, 40, "package")):
+            (top / "linux").mkdir(parents=True)
+            (top / "BUILD.json").write_text(json.dumps({"commit": name, "count": count}))
+            (top / "linux/install.sh").write_text(f"#!/bin/bash\necho {name}\n")
+            (top / "linux/install.sh").chmod(0o755)
+
+        def run():
+            body = f'SHARE="$1"; here="$2"; say() {{ :; }}; warn() {{ :; }}; source_record() {{ :; }}\n{fns}\nuse_own_build'
+            return subprocess.run(
+                ["bash", "-c", body, "t", str(share), str(package / "linux")], capture_output=True, text=True, check=False
+            ).stdout.strip()
+
+        self.assertEqual(run(), "own")
+        (package / "BUILD.json").write_text(json.dumps({"commit": "package", "count": 60}))
+        self.assertEqual(run(), "package")
+        self.assertEqual(json.loads((share / "source/BUILD.json").read_text())["count"], 60)
 
 
 class PausedUpdates(unittest.TestCase):

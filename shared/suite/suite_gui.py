@@ -2999,17 +2999,27 @@ def ask_params(parent, c):
     return {f: e.text() for f, e in edits.items()}
 
 
-# Asks the running copy to show its window, giving it a few seconds in case it is still starting
-def show_running():
-    for _ in range(20):
+# Asks the running copy to show its window, or with b"check" to look for updates now, giving it a few seconds in case it
+# is still starting. Returns whether a running copy got it
+def show_running(message=b"show", tries=20):
+    for _ in range(tries):
         socket = QLocalSocket()
         socket.connectToServer(INSTANCE_KEY)
         if socket.waitForConnected(250):
-            socket.write(b"show")
+            socket.write(message)
             socket.waitForBytesWritten(500)
             socket.disconnectFromServer()
-            return
+            return True
         time.sleep(0.25)
+    return False
+
+
+# What a message from another copy asks for. Anything else, like an older copy's, shows the window
+def on_message(window, data):
+    if data.strip() == b"check":
+        window.timed_check()
+    else:
+        window.show_window()
 
 
 def run(hidden):
@@ -3044,8 +3054,10 @@ def run(hidden):
         ticker.start(250)
 
     def on_connection():
-        server.nextPendingConnection().deleteLater()
-        window.show_window()
+        socket = server.nextPendingConnection()
+        socket.waitForReadyRead(1000)
+        on_message(window, bytes(socket.readAll()))
+        socket.deleteLater()
 
     server.newConnection.connect(on_connection)
     if not hidden or not window.tray_available:

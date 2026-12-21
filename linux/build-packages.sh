@@ -100,6 +100,15 @@ mkdir -p "$deb/DEBIAN" "$deb/etc/apt/sources.list.d" "$deb/usr/share/keyrings"
 cp "$repo/htpc-suite.gpg" "$deb/usr/share/keyrings/"
 cp "$repo/htpc-suite.sources" "$deb/etc/apt/sources.list.d/"
 echo /etc/apt/sources.list.d/htpc-suite.sources > "$deb/DEBIAN/conffiles"
+# After an install or upgrade, each signed in user's suite checks for updates right away
+cat > "$deb/DEBIAN/postinst" <<'POSTINST'
+#!/bin/sh
+if [ "$1" = configure ]; then
+    bash /usr/share/htpc-suite/linux/package-updated.sh || true
+fi
+exit 0
+POSTINST
+chmod 755 "$deb/DEBIAN/postinst"
 cat > "$deb/DEBIAN/control" <<EOF
 Package: htpc-suite
 Version: $release+$count.$commit
@@ -139,6 +148,9 @@ $description
 
 %install
 cp -a $root/. %{buildroot}/
+
+%post
+bash /usr/share/htpc-suite/linux/package-updated.sh || true
 
 %files
 %config(noreplace) /etc/yum.repos.d/htpc-suite.repo

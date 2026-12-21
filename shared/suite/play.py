@@ -151,15 +151,22 @@ def hybrid(exe, files, both=False):
     return [(path, style, {**({} if name == "azahar.exe" else wanted), **extra}) for path, style, wanted in files]
 
 
-# The virtual screen a game needs: upright for both screens on the phone, whatever screens the PC has, wide for the bottom
-# screen on a PC with one screen, or None. A Wii U game always shows its GamePad screen alone
+# A Wii U game's GamePad screen is a full 16:9 screen, not a small DS or 3DS one
+def gamepad_screen(exe):
+    return Path(exe).name.lower() == "cemu.exe"
+
+
+# The virtual screen a game needs: upright for both screens on the phone, whatever screens the PC has, landscape for the
+# bottom screen on a PC with one screen, or None. A Wii U game always shows its GamePad screen alone, at 16:9
 def virtual_size(exe, args, alone):
     import suite_core as core
 
     game = next((Path(a).name for a in reversed(args) if not a.startswith("-")), "")
     if Path(exe).name.lower() in STACKED and core.wants_both(game):
         return virtual_screen.TALL
-    return virtual_screen.SIZE if alone else None
+    if not alone:
+        return None
+    return virtual_screen.WIDE if gamepad_screen(exe) else virtual_screen.SIZE
 
 
 def split(exe, files):
@@ -541,7 +548,8 @@ def play(exe, args, session, flags, files, match, virtual, panel=False):
     beside = screens.named_rect(virtual.name) if virtual and virtual.wait() else None
     shown = screens.screens()
     # Beside a TV the laptop screen is the bottom screen, unless the phone shows both
-    lit = laptop_panel.show(FULL_PANEL.exists(), session.note) if panel and not beside else None
+    # The GamePad screen keeps the laptop screen at its full resolution
+    lit = laptop_panel.show(FULL_PANEL.exists() or gamepad_screen(exe), session.note) if panel and not beside else None
     if lit:
         shown = screens.screens()
     if beside or lit:

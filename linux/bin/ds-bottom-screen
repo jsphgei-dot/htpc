@@ -12,6 +12,7 @@
 #              screen a screen of its own right of the TV: the laptop panel at 1024x768 to the right of the TV,
 #              or a 1024x768 virtual screen when there is no separate screen (no TV, lid closed or no
 #              panel). The panel keeps its full resolution when the full-panel flag file is there.
+#              A Wii U game gets the panel at full resolution, or a 1920x1080 virtual screen, for its GamePad.
 #              Then splits the emulator so the bottom screen gets its own window there, and
 #              starts ds-phone-screen, which streams that screen to Moonlight on the phone with Sunshine.
 #   guard PID  started by prep outside Steam's game, runs restore once the launcher PID is gone. Steam's X closes a
@@ -277,7 +278,7 @@ panel_mode() {
 }
 
 # KWin's virtual monitor, made with krfb, whose own VNC server goes unused. The phone gets the screen from Sunshine
-virtual_on() {  # $1 = size, 1024x768 or 768x1024 for both screens
+virtual_on() {  # $1 = size, 1024x768, 768x1024 for both screens or 1920x1080 for the Wii U GamePad
     [ ! -f "$no_virtual" ] || { log "the virtual screen is turned off in the suite"; return 1; }
     command -v krfb-virtualmonitor >/dev/null || { echo "krfb-virtualmonitor is missing so there is no virtual bottom screen" >&2; return 1; }
     systemctl --user is-active -q ds-virtual-screen.service || systemd-run --user -q --collect --unit ds-virtual-screen \
@@ -342,10 +343,16 @@ touch_game() {  # $1 = the game's ROM file name
     return 1
 }
 
+# A Wii U game, whose GamePad screen is a full 16:9 screen rather than a small DS or 3DS one
+gamepad_game() {  # $1 = the launcher and its arguments
+    case "$1" in cemu.sh*|*info.cemu.Cemu*) return 0 ;; esac
+    return 1
+}
+
 # Whether the phone shows both screens for this game: its own choice in the games file, then the touch list, otherwise
 # the default. Wii U games always show the GamePad screen alone, since it is one screen
 wants_both() {  # $1 = the launcher and its arguments, $2 = the game's ROM file name
-    case "$1" in cemu.sh*|*info.cemu.Cemu*) return 1 ;; esac
+    gamepad_game "$1" && return 1
     local choice=""
     [ -n "$2" ] && [ -f "$games" ] && choice=$(awk -v n="$2" 'substr($0, index($0, " ") + 1) == n {c = $1} END {print c}' "$games")
     case "$choice" in both) return 0 ;; bottom) return 1 ;; esac
@@ -388,7 +395,8 @@ prep)
         split_layouts panel
         mapfile -t unmirror < <(unmirror_args; tv_home_args)
         measure
-        if [ -f "$full_panel" ]; then
+        # The GamePad screen keeps the panel at its full resolution
+        if [ -f "$full_panel" ] || gamepad_game "$launch"; then
             kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.position."$beside",0
         else
             kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.mode.1024x768@60 output.eDP-1.position."$beside",0 \
@@ -405,7 +413,7 @@ prep)
             log "the laptop panel didn't become a screen of its own at $beside,0 beside the TV, so the game uses its normal layout"
             "$0" restore
         fi
-    elif virtual_on "$([ -n "$both" ] && echo 768x1024 || echo 1024x768)"; then
+    elif virtual_on "$(if [ -n "$both" ]; then echo 768x1024; elif gamepad_game "$launch"; then echo 1920x1080; else echo 1024x768; fi)"; then
         log "bottom screen on the virtual screen"
         start_guard "$launcher_pid"
         split_layouts virtual "$both"

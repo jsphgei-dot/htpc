@@ -386,14 +386,24 @@ download_build() {
     return $status
 }
 
+# How many commits a build is from the start, or 0 when it can't be read
+build_count() {  # $1 = a build's BUILD.json
+    python3 -c 'import json, sys; print(int(json.load(open(sys.argv[1])).get("count", 0)))' "$1" 2>/dev/null || echo 0
+}
+
 # Installs from the suite's own copy of a build. A package or build is copied there, and the installer or an older git
-# copy downloads one. Any other git checkout installs from where it is
+# copy downloads one. Any other git checkout installs from where it is. A package older than the copy, which updated
+# itself since, leaves the copy as it is
 use_own_build() {
     local own=$SHARE/source
     if [ "$here" = "$own/linux" ]; then
         [ -d "$own/.git" ] || return 0
     elif [ ! -f "$here/../BUILD.json" ] && [ -n "$(source_record "$here")" ]; then
         return 0
+    elif [ -f "$here/../BUILD.json" ] && [ -f "$own/BUILD.json" ] && [ -x "$own/linux/install.sh" ] &&
+        [ "$(build_count "$own/BUILD.json")" -gt "$(build_count "$here/../BUILD.json")" ]; then
+        say "Keeping the newer HTPC Suite already in $own"
+        exec "$own/linux/install.sh" "$@"
     fi
     mkdir -p "$SHARE"
     rm -rf "$own.new"
