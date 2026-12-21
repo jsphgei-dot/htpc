@@ -614,7 +614,13 @@ COMPONENTS = [
         Spec(
             "motion", "htpc-motion.service", files=(("htpc-motion.service", ".config/systemd/user/htpc-motion.service", 0o644),), reload=USER_RELOAD
         ),
-        note="Linux only. Downloads the evdevhook2 motion server and lets your account read controller motion sensors. "
+        Spec("motion-windows", "HTPC motion"),
+        note=(
+            "Downloads SDL, the controller library many emulators use, and runs the suite's motion server whenever you sign in. "
+            if WINDOWS
+            else "Downloads the evdevhook2 motion server and lets your account read controller motion sensors. "
+        )
+        + "It pauses while a game shows its bottom screen on a phone, which then sends its own motion. "
         "Controllers that pair as an Xbox controller have no motion, so pair them over Bluetooth in Switch mode.",
     ),
     Component(
@@ -3243,6 +3249,76 @@ class Motion(UserFiles):
         MOTION_SERVER.unlink(missing_ok=True)
 
 
+# The SDL release the Windows motion server reads pads with, and the SHA-256 of its zip
+def sdl_pin():
+    for line in _read_text(RELEASE_PINS).splitlines():
+        words = line.split()
+        if len(words) == 3 and words[0] == "sdl3":
+            return words[1], words[2].lower()
+    return "", ""
+
+
+def fetch_sdl():
+    import motion_server
+    import zipfile
+
+    version, digest = sdl_pin()
+    if not version:
+        raise SuiteError("this suite version names no SDL release, so reinstall the suite")
+    work = SHARE / "downloads" / "sdl"
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        zip_path = work / "sdl.zip"
+        download(f"https://github.com/libsdl-org/SDL/releases/download/release-{version}/SDL3-{version}-win32-x64.zip", zip_path)
+        if _digest(zip_path) != digest:
+            raise SuiteError("the SDL download didn't match its checksum, so try again")
+        with zipfile.ZipFile(zip_path) as z:
+            z.extract("SDL3.dll", work)
+        motion_server.SDL_DLL.parent.mkdir(parents=True, exist_ok=True)
+        (work / "SDL3.dll").replace(motion_server.SDL_DLL)
+    except (OSError, KeyError, zipfile.BadZipFile) as e:
+        raise SuiteError(f"couldn't download SDL for Motion controls ({e}), so check your network and try again")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# The motion server starts at each sign in from the Run key, and now, by Windows, so nothing the suite ends takes it along
+class MotionWindows(Kind):
+    @staticmethod
+    def command():
+        pythonw = Path(sys.executable).with_name("pythonw.exe")
+        return f'"{pythonw if pythonw.exists() else sys.executable}" "{SHARE / "motion_server.py"}"'
+
+    @classmethod
+    def state(cls, c):
+        import motion_server
+
+        return bool(RunKey.read(c.spec.target)) and motion_server.SDL_DLL.exists()
+
+    @classmethod
+    def enable(cls, c, params):
+        import winreg
+
+        fetch_sdl()
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, c.spec.target, 0, winreg.REG_SZ, cls.command())
+        subprocess.Popen(cls.command(), cwd=SHARE, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
+
+    @classmethod
+    def disable(cls, c):
+        import winreg
+
+        import motion_server
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+                winreg.DeleteValue(k, c.spec.target)
+        except OSError:
+            pass
+        motion_server.stop()
+        shutil.rmtree(motion_server.SDL_DLL.parent, ignore_errors=True)
+
+
 # This machine's address on its network, from the route a UDP socket would take (connecting one sends nothing)
 def local_address():
     try:
@@ -4260,6 +4336,7 @@ KINDS = {
     "system-file": SystemFile,
     "autologin": Autologin,
     "autologin-windows": AutologinWindows,
+    "motion-windows": MotionWindows,
     "rom-share-mount": RomShareMount,
     "kwin-rules": KwinRules,
     "elevated": Elevated,

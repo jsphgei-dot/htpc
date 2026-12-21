@@ -1,6 +1,8 @@
 # The patched programs this suite version installs, as a name and its release tag. Each is installed only when the key
 # in linux/suite/htpc-suite-helper signed it. tools/refresh_pins.py moves them to the newest releases
-# virtual-screen, the display driver for Windows, is moved by hand and names the SHA-256 of its zip too
+# virtual-screen, the display driver for Windows, and sdl3, the controller library the Windows motion server reads pads
+# with, are moved by hand and name the SHA-256 of their zips too
 azahar 2127.1.1-htpc5
 sunshine 2026.914.233613-htpc7
+sdl3 3.4.22 274a51d063f1e66dc4a529af80e52e5f9de382be3f045b84f0560d76b277f417
 virtual-screen 26.12.3-htpc1 bbc99feb39b069435b9a9ac0d230468427a90bc62214022ef4d4ad03d26da058

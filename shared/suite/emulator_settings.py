@@ -449,6 +449,8 @@ def azahar_files():
             ("Renderer", "async_shader_compilation"): "true",
             # Hybrid, a large top screen with both screens small beside it
             ("Layout", "layout_option"): "5",
+            # Motion from the motion server, a controller's or the phone's, as on Linux
+            ("Controls", "profiles\\1\\motion_device"): "engine:cemuhookudp",
         }
     )
     return [(azahar_ini(), "qt", wanted)]
@@ -469,7 +471,8 @@ CEMU_FACE = {1: 13, 2: 12, 3: 15, 4: 14, 5: 8, 6: 9, 7: 42, 8: 43, 9: 4, 10: 5}
 CEMU_REST = [0, 1, 2, 3, 6, 7, 39, 45, 44, 38, 41, 47, 46, 40]
 
 
-# Where Azahar and Cemu look for a motion server which on Windows is the suite Sunshine while a phone shows the bottom screen
+# Where Azahar and Cemu look for a motion server: Motion controls for a controller, or the suite's Sunshine while a phone shows
+# the bottom screen
 MOTION_PORT = 26760
 
 

@@ -8,6 +8,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
+* **Motion controls on Windows.** The gyro of a Switch Pro, Joy-Con, DualShock 4 or DualSense pad now reaches Azahar and Cemu on Windows too, through the suite's own motion server. It starts when you sign in, and makes way while a game shows its bottom screen on a phone.
 * **Automatic sign in on Windows.** It works with local, Microsoft and domain accounts. The password is checked first and kept as a protected Windows secret, and Windows Hello only sign in is turned off while it's on.
 * **Played games are kept on Windows.** With **Keep games on this PC** on, a game you start from the shared folder is copied to this PC while it plays, like the Linux game streaming cache. The least recently played copies make room when the cache limit is reached, and games you choose are never removed.
 * **Turning off the shared ROM folder setup asks first.** Turning off Shared ROM folder, ROM library links, Steam game shortcuts or Game streaming cache now says what stops working and waits for you to confirm, with **Keep it on** selected.

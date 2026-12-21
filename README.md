@@ -119,6 +119,7 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | [Azahar](https://github.com/azahar-emu/azahar) | Azahar | Linux (Flatpak, then a patched build), Windows (winget) |
 | [Switchfin](https://github.com/dragonflylee/switchfin) | Switchfin | Linux, Windows |
 | [evdevhook2](https://github.com/v1993/evdevhook2) | Motion controls | Linux |
+| [SDL](https://github.com/libsdl-org/SDL) | Motion controls | Windows |
 | [Sunshine](https://github.com/LizardByte/Sunshine) (our patched fork, [sunshine-htpc](https://github.com/jsphgei-dot/sunshine-htpc)), krfb's virtual screen | Phone bottom screen | Linux |
 | [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Virtual test controller | Windows |
 | [python-evdev](https://github.com/gvalkov/python-evdev) | The installer, for L3 + R3 close and controller input | Linux (Fedora, Mint). Bazzite already has it |

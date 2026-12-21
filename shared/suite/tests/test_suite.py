@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -109,7 +110,6 @@ ONE_PLATFORM = {
     "rom-stream": "To port: Windows has rom-keep, which copies played and chosen games whole but doesn't stream them",
     "rom-keep": "The Windows stand in for rom-stream until that is ported",
     "window-rules": "play.py places the emulator windows on Windows",
-    "motion": "To port: controller gyro. The phone's motion already works on both",
     "usb-wake": "Windows has controller-wake for this",
     "vigembus": "A Windows driver that only the automated controller tests use",
     "game-bar-off": "Only Windows has Xbox Game Bar",
@@ -4230,6 +4230,159 @@ class RomKeep(unittest.TestCase):
             run.assert_not_called()
 
 
+# The Windows motion server speaks DSU the way Azahar and Cemu read it, with SDL's pads in its slots
+@unittest.skipUnless(sys.platform == "win32", "the Windows motion server")
+class MotionServer(unittest.TestCase):
+    def setUp(self):
+        import motion_server
+
+        self.m = motion_server
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def client(self, kind, body):
+        import zlib
+
+        data = bytearray(b"DSUC" + struct.pack("<HHII", 1001, len(body) + 4, 0, 9) + struct.pack("<I", kind) + body)
+        data[8:12] = struct.pack("<I", zlib.crc32(data))
+        return bytes(data)
+
+    def server_message(self, data):
+        import zlib
+
+        self.assertEqual(data[:4], b"DSUS")
+        _, length, crc, _ = struct.unpack_from("<HHII", data, 4)
+        self.assertEqual(len(data), 16 + length)
+        blank = bytearray(data)
+        blank[8:12] = bytes(4)
+        self.assertEqual(zlib.crc32(blank), crc)
+        return struct.unpack_from("<I", data, 16)[0], data[20:]
+
+    def test_messages_have_the_sizes_and_checksums_clients_check(self):
+        m = self.m
+        self.assertEqual(m.parse(self.client(m.DATA, bytes(8))), (m.DATA, bytes(8)))
+        broken = bytearray(self.client(m.DATA, bytes(8)))
+        broken[-1] = 1
+        self.assertIsNone(m.parse(bytes(broken)))
+        self.assertIsNone(m.parse(b"DSUS" + bytes(20)))
+        data = m.packet(m.DATA, m.data_body(0, 2, 7, 123, (0.0,) * 6), 5)
+        # A data reply is 100 bytes, a port reply 32
+        self.assertEqual(len(data), 100)
+        self.assertEqual(len(m.packet(m.PORTS, m.slot_info(1, 1) + b"\0", 5)), 32)
+        kind, body = self.server_message(data)
+        self.assertEqual(kind, m.DATA)
+        self.assertEqual(body[:4], bytes([0, 2, 2, 2]))
+        self.assertEqual(struct.unpack_from("<I", body, 12)[0], 7)
+        self.assertEqual(struct.unpack_from("<Q", body, 48)[0], 123)
+
+    # Flat on a table SDL reads gravity as +Y; turning like a steering wheel is SDL's Z
+    def test_motion_comes_out_the_way_azahar_and_cemu_read_dsu(self):
+        ax, ay, az, pitch, yaw, roll = self.m.to_dsu((0.0, 9.80665, 0.0), (1.0, 0.0, -0.5))
+        self.assertEqual((ax, az), (-0.0, -0.0))
+        self.assertAlmostEqual(ay, -1.0)
+        self.assertAlmostEqual(pitch, 57.29578, 4)
+        self.assertEqual(yaw, -0.0)
+        self.assertAlmostEqual(roll, 28.64789, 4)
+
+    def test_a_request_names_every_slot_one_by_number_or_one_by_address(self):
+        slots = self.m.requested_slots
+        self.assertEqual(slots(bytes(8)), [0, 1, 2, 3])
+        self.assertEqual(slots(bytes([1, 2]) + bytes(6)), [2])
+        self.assertEqual(slots(bytes([2, 0]) + bytes(5) + bytes([2])), [1])
+        self.assertEqual(slots(bytes([1, 9]) + bytes(6)), [])
+        self.assertEqual(slots(b"\0"), [])
+
+    # A game that streams to a phone pauses the server until it ends, even if it's killed first
+    def test_only_a_running_game_holds_the_server_paused(self):
+        with mock.patch.object(self.m, "PAUSED", self.tmp / "paused"):
+            self.assertFalse(self.m.paused())
+            (self.tmp / "paused").write_text(str(os.getpid()))
+            self.assertTrue(self.m.paused())
+            dead = subprocess.Popen([sys.executable, "-c", ""])
+            dead.wait()
+            (self.tmp / "paused").write_text(str(dead.pid))
+            self.assertFalse(self.m.paused())
+            self.m.resume()
+            self.assertFalse((self.tmp / "paused").exists())
+
+    def fake_sdl(self, pads):
+        sdl = mock.Mock()
+        sdl.gamepads.side_effect = lambda: list(pads)
+        sdl.OpenGamepad.side_effect = lambda pad_id: f"pad{pad_id}"
+        sdl.GamepadConnected.side_effect = lambda pad: int(pad[3:]) in pads
+        sdl.GamepadHasSensor.side_effect = lambda pad, sensor: pad != "pad1"
+        sdl.GetGamepadConnectionState.return_value = 2
+        sdl.GetGamepadName.return_value = b"Pro Controller"
+        sdl.read.side_effect = lambda pad, sensor: (0.0, 9.80665, 0.0) if sensor == 1 else (0.0, 0.0, 0.0)
+        return sdl
+
+    # Pads with motion fill the slots in order, an Xbox pad is passed over, and a pad that goes frees its slot
+    def test_pads_with_motion_take_slots_and_data_goes_only_to_who_asks(self):
+        pads = [1, 2, 3]
+        sdl = self.fake_sdl(pads)
+        server = self.m.Server(sdl, 5)
+        server.sock = mock.Mock()
+        with mock.patch.object(self.m, "LOG", self.tmp / "log"):
+            server.refresh_pads()
+            self.assertEqual([s and s[0] for s in server.slots], [2, 3, None, None])
+            sdl.CloseGamepad.assert_called_once_with("pad1")
+
+            server.answer(self.client(self.m.PORTS, struct.pack("<i", 2) + bytes([0, 2])), "app")
+            replies = [self.server_message(c.args[0]) for c in server.sock.sendto.call_args_list]
+            self.assertEqual([body[1] for _, body in replies], [2, 0])
+
+            # Nobody asked, so no data and the sensors stay off
+            server.sock.reset_mock()
+            server.send_motion()
+            server.sock.sendto.assert_not_called()
+            sdl.SetGamepadSensorEnabled.assert_not_called()
+
+            server.answer(self.client(self.m.DATA, bytes([1, 1]) + bytes(6)), "cemu")
+            server.send_motion()
+            sent = server.sock.sendto.call_args_list
+            self.assertEqual([c.args[1] for c in sent], ["cemu"])
+            _, body = self.server_message(sent[0].args[0])
+            self.assertEqual(body[0], 1)
+            self.assertAlmostEqual(struct.unpack_from("<f", body, 60)[0], -1.0)
+            sdl.SetGamepadSensorEnabled.assert_any_call("pad3", 2, True)
+
+            # A client that stops asking is dropped and the sensors go off
+            with mock.patch.object(self.m.time, "monotonic", return_value=self.m.time.monotonic() + 10):
+                server.send_motion()
+            self.assertEqual(server.clients, {})
+            sdl.SetGamepadSensorEnabled.assert_any_call("pad3", 2, False)
+
+            pads.remove(2)
+            server.refresh_pads()
+            self.assertEqual([s and s[0] for s in server.slots], [None, 3, None, None])
+
+    def test_the_server_makes_way_for_a_phone_stream_and_comes_back(self):
+        server = self.m.Server(self.fake_sdl([]), 5)
+        with (
+            mock.patch.object(self.m, "LOG", self.tmp / "log"),
+            mock.patch.object(self.m.socket.socket, "bind"),
+        ):
+            self.assertTrue(server.open_port())
+            server.clients["app"] = {0: 1.0}
+            server.close_port("a phone stream")
+            self.assertIsNone(server.sock)
+            self.assertEqual(server.clients, {})
+        self.assertIn("a phone stream", (self.tmp / "log").read_text())
+
+    def test_the_part_downloads_the_pinned_sdl_and_runs_at_sign_in(self):
+        import suite_core as core
+
+        c = core.BY_KEY["motion"]
+        self.assertEqual(c.spec.kind, "motion-windows")
+        with mock.patch.object(core, "RELEASE_PINS", HERE / "release-pins"):
+            version, digest = core.sdl_pin()
+        self.assertRegex(version, r"^3\.\d+\.\d+$")
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        command = core.MotionWindows.command()
+        self.assertIn("motion_server.py", command)
+        self.assertTrue(command.startswith('"'))
+
+
 @unittest.skipUnless(sys.platform == "win32", "Winlogon automatic sign in")
 class AutologinWindows(unittest.TestCase):
     def setUp(self):
@@ -4376,6 +4529,7 @@ class GameWindows(unittest.TestCase):
     # With Phone bottom screen on, the suite's Sunshine streams the second screen while the game runs, the pairing code
     # shows, and both stop with the game
     def test_the_phone_stream_runs_sunshine_on_the_second_screen_for_the_game(self):
+        import motion_server
         import phone_hotspot
         import play
         import suite_core
@@ -4404,8 +4558,13 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(phone_hotspot, "OFF", Path(tmp) / "hotspot-off"),
                 mock.patch.object(phone_hotspot, "ready", return_value=True) as ready,
                 mock.patch.object(play.subprocess, "Popen", return_value=code) as popen,
+                mock.patch.object(motion_server, "pause_for", return_value=True) as pause,
+                mock.patch.object(motion_server, "resume") as resume,
             ):
                 play.phone_stream("melonDS.exe", (1920, 0, 768, 1024), stop, session)
+                # The controller motion server makes way for Sunshine's phone motion while it streams
+                pause.assert_called_once_with(os.getpid())
+                resume.assert_called_once()
                 conf = (config / "run.conf").read_text()
                 self.assertIn("output_name = \\\\.\\DISPLAY2", conf)
                 self.assertIn("controller = disabled\nphone_motion_port = 26760\n", conf)

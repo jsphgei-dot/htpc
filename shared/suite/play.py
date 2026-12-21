@@ -287,6 +287,11 @@ def phone_stream(exe, rect, stop, session):
         lines += [f"hotspot_file = {phone_hotspot.SETTINGS}", f"hotspot_address = {phone_hotspot.ADDRESS}"]
     conf = core.SUNSHINE_CONFIG / "run.conf"
     conf.write_text((core.SUNSHINE_CONFIG / "sunshine.conf").read_text(encoding="utf-8") + "".join(f"{line}\n" for line in lines), encoding="utf-8")
+    import motion_server
+
+    # The controller motion server makes way, and comes back with the game's end even if this process is killed
+    if not motion_server.pause_for(os.getpid()):
+        session.note(f"port {es.MOTION_PORT} stayed taken, so the phone's motion may not reach the game")
     sun = core.start_sunshine(conf)
     job = screens.tie_to_me(sun._handle)  # noqa: F841 kept open so Windows ends Sunshine with this process
     session.note(f"Sunshine (PID {sun.pid}) streams {name} {rect[2]}x{rect[3]} to the phone")
@@ -301,6 +306,7 @@ def phone_stream(exe, rect, stop, session):
     if code.poll() is None:
         code.terminate()
     core.stop_sunshine(sun)
+    motion_server.resume()
     session.note(f"Sunshine stopped with the game (exit {sun.returncode})")
 
 
