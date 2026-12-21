@@ -8,6 +8,8 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
+* **Install HTPC Suite like other apps.** Windows gets `htpc-suite-setup.exe`, which installs with no administrator rights and lists HTPC Suite in Settings under Apps, where it uninstalls. Fedora and Linux Mint get `htpc-suite.rpm` and `htpc-suite.deb`, which add **HTPC Suite setup** to the app menu with an **Uninstall HTPC Suite** action. Bazzite keeps `htpc-suite-setup.run`. The packages carry the suite's own Python, so installing downloads nothing.
+* **Updates come from signed builds.** The suite now updates from builds published for each channel, Nightly every evening and Stable with each release, and checks each one's signature before installing it. No PC needs Git anymore, and an update that fails goes back to the build before it. A PC installed from a git checkout still updates from it.
 * **The phone's microphone in DS games on Windows.** The suite's melonDS on Windows is now a patched build that hears the phone's microphone while a game streams to it, with no microphone driver, as Azahar already does. It also no longer crashes when closed.
 * **The phone's microphone for the Wii U GamePad.** While a game streams to the phone, the GamePad hears the phone's microphone, unless you chose a microphone in Cemu. On Linux, Cemu uses the microphone Sunshine already makes, and on Windows the suite's Cemu is now a patched build that reads it from Sunshine.
 * **Motion controls on Windows.** The gyro of a Switch Pro, Joy-Con, DualShock 4 or DualSense pad now reaches Azahar and Cemu on Windows too, through the suite's own motion server. It starts when you sign in, and makes way while a game shows its bottom screen on a phone.

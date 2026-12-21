@@ -1,43 +1,45 @@
-# Installs HTPC Suite from its public repo with no Git or GitHub sign in, and passes any install.ps1 option through
-# Run from a normal PowerShell as powershell -ExecutionPolicy Bypass -File setup.ps1
+# Installs HTPC Suite from the signed build CI publishes, with no Git or GitHub sign in, and passes any install.ps1
+# option through. Run from a normal PowerShell as powershell -ExecutionPolicy Bypass -File setup.ps1
 $ErrorActionPreference = 'Stop'
 $Share = Join-Path $env:LOCALAPPDATA 'htpc-suite'
-$Clone = Join-Path $Share 'source'
-$Url = if ($env:HTPC_SUITE_GIT) { $env:HTPC_SUITE_GIT } else { 'https://github.com/jsphgei-dot/htpc-suite.git' }
-$MinGitUrl = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip'
-$MinGitHash = 'e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28'
-$MinGit = Join-Path $Share 'programs\mingit'
+$Own = Join-Path $Share 'source'
+$Builds = if ($env:HTPC_SUITE_BUILDS) { $env:HTPC_SUITE_BUILDS } else { 'https://github.com/jsphgei-dot/htpc-suite/releases' }
+# The CI release key in shared\suite\release-signers, which a unit test keeps the same
+$Signer = 'htpc-ci-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICKMgeLnma7TXLAINOKEBnQhBiIbuj4uKFA9jdd6vN0b'
 
 New-Item -ItemType Directory -Force -Path $Share | Out-Null
-$git = (Get-Command git -ErrorAction SilentlyContinue).Source
-if (-not $git) {
-    $git = Join-Path $MinGit 'cmd\git.exe'
-    if (-not (Test-Path -LiteralPath $git)) {
-        Write-Host '==> Downloading MinGit for the suite to update itself with'
-        $zip = Join-Path $Share 'mingit.zip'
-        Invoke-WebRequest -Uri $MinGitUrl -OutFile $zip -UseBasicParsing -TimeoutSec 120
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $MinGitHash) {
-            Remove-Item -LiteralPath $zip
-            throw "The MinGit download doesn't match its release, so nothing was installed. Try again later"
-        }
-        Remove-Item -LiteralPath "$MinGit.new" -Recurse -Force -ErrorAction SilentlyContinue
-        Expand-Archive -LiteralPath $zip -DestinationPath "$MinGit.new"
-        Remove-Item -LiteralPath $zip
-        Remove-Item -LiteralPath $MinGit -Recurse -Force -ErrorAction SilentlyContinue
-        Move-Item -LiteralPath "$MinGit.new" -Destination $MinGit
-    }
+$channelFile = Join-Path $Share 'update-channel'
+$channel = if (Test-Path -LiteralPath $channelFile) { (Get-Content -LiteralPath $channelFile -TotalCount 1).Trim() } else { 'stable' }
+$from = if ($channel -eq 'nightly') { "$Builds/download/nightly-build" } else { "$Builds/latest/download" }
+$work = Join-Path $Share 'downloads\setup'
+Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+try {
+    Write-Host "==> Downloading HTPC Suite to $Own"
+    $ProgressPreference = 'SilentlyContinue'
+    $archive = Join-Path $work 'htpc-suite.tar.gz'
+    try {
+        Invoke-WebRequest -Uri "$from/htpc-suite.tar.gz" -OutFile $archive -UseBasicParsing -TimeoutSec 300
+        Invoke-WebRequest -Uri "$from/htpc-suite.tar.gz.sig" -OutFile "$archive.sig" -UseBasicParsing -TimeoutSec 60
+    } catch { throw "Couldn't download HTPC Suite from $from. Check the internet connection and try again" }
+    $signers = Join-Path $work 'signers'
+    [IO.File]::WriteAllText($signers, "$Signer`n")
+    $keygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+    if (-not (Test-Path -LiteralPath $keygen)) { throw 'Turn on the OpenSSH Client in Settings, System, Optional features, then run this again' }
+    $verify = Start-Process -FilePath $keygen -NoNewWindow -Wait -PassThru -RedirectStandardInput $archive `
+        -RedirectStandardOutput (Join-Path $work 'out') -RedirectStandardError (Join-Path $work 'err') `
+        -ArgumentList '-Y', 'verify', '-f', "`"$signers`"", '-I', 'htpc-ci-release', '-n', 'htpc-suite', '-s', "`"$archive.sig`""
+    if ($verify.ExitCode) { throw "The HTPC Suite download isn't signed by its release key, so nothing was installed" }
+    $new = "$Own.new"
+    Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $new | Out-Null
+    & tar.exe -xzf $archive -C $new
+    if ($LASTEXITCODE) { throw "Couldn't unpack the HTPC Suite download" }
+    Remove-Item -LiteralPath "$Own.old" -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $Own) { Move-Item -LiteralPath $Own -Destination "$Own.old" }
+    Move-Item -LiteralPath $new -Destination $Own
+    Remove-Item -LiteralPath "$Own.old" -Recurse -Force -ErrorAction SilentlyContinue
+} finally {
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
-
-$env:GIT_TERMINAL_PROMPT = '0'
-if (Test-Path -LiteralPath (Join-Path $Clone '.git')) {
-    Write-Host "==> Updating the suite's own copy of HTPC Suite"
-    & $git -C $Clone pull --quiet --ff-only
-    if ($LASTEXITCODE) { Write-Warning "Couldn't update $Clone, so it installs as it is and the tray app will try again later" }
-} else {
-    Write-Host "==> Downloading HTPC Suite to $Clone"
-    $channel = Join-Path $Share 'update-channel'
-    $branch = if (Test-Path -LiteralPath $channel) { (Get-Content -LiteralPath $channel -TotalCount 1).Trim() } else { 'stable' }
-    & $git clone --quiet --branch $branch $Url $Clone
-    if ($LASTEXITCODE) { throw "Couldn't download HTPC Suite from $Url. Check the internet connection and try again" }
-}
-& (Join-Path $Clone 'windows\install.ps1') @args
+& (Join-Path $Own 'windows\install.ps1') @args

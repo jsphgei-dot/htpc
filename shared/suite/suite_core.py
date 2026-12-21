@@ -16,6 +16,7 @@ import ssl
 import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.parse
@@ -4816,8 +4817,64 @@ def channel_move(repo):
     return want if branch in CHANNEL_BRANCHES and branch != want else ""
 
 
+# Builds CI publishes for each channel, signed with the CI release key. Stable is the newest release, Nightly a release
+# its tag moves along
+SUITE_BUILDS = os.environ.get("HTPC_SUITE_BUILDS", "https://github.com/jsphgei-dot/htpc-suite/releases")
+BUILD_PATHS = {"stable": "latest/download", "nightly": "download/nightly-build"}
+SUITE_ARCHIVE = "htpc-suite.tar.gz"
+
+
+def build_url(name):
+    return f"{SUITE_BUILDS}/{BUILD_PATHS[update_channel()]}/{name}"
+
+
+# The suite's own copy follows builds, and so does an older git copy there, which the next update turns into a build
+def from_builds(src):
+    return bool(src.get("build")) or Path(src["repo"]) == SHARE / "source"
+
+
+# Commits the channel's build has past the installed one. A newer installed build stays until its channel catches up
+def build_behind(src):
+    try:
+        info = fetch_json(build_url("BUILD.json"))
+    except (OSError, ValueError) as e:
+        raise SuiteError(f"couldn't check for a suite update ({e}), so check the network and try again")
+    if info.get("commit") in (src["commit"], read_json(UPDATE_SKIP).get(src["repo"])):
+        return 0
+    count = src["build"]["count"] if src.get("build") else int(git(src["repo"], "rev-list", "--count", "HEAD").stdout)
+    return max(0, int(info.get("count", 0)) - int(count))
+
+
+def signed_suite(path, sig):
+    with open(path, "rb") as f:
+        command = [ssh_keygen(), "-Y", "verify", "-f", str(RELEASE_SIGNERS), "-I", "htpc-ci-release", "-n", "htpc-suite", "-s", str(sig)]
+        return subprocess.run(command, stdin=f, capture_output=True).returncode == 0
+
+
+# Downloads the channel's build, checks its signature against the installed release keys and unpacks it beside FOLDER
+def fetch_build(folder):
+    work = SHARE / "downloads" / "suite"
+    shutil.rmtree(work, ignore_errors=True)
+    try:
+        download(build_url(SUITE_ARCHIVE + ".sig"), work / "sig")
+        download(build_url(SUITE_ARCHIVE), work / SUITE_ARCHIVE)
+        if not signed_suite(work / SUITE_ARCHIVE, work / "sig"):
+            raise SuiteError("the suite update isn't signed by a trusted key, so it wasn't installed")
+        new = Path(folder).with_name(Path(folder).name + ".new")
+        shutil.rmtree(new, ignore_errors=True)
+        with tarfile.open(work / SUITE_ARCHIVE) as archive:
+            archive.extractall(new, filter="data")
+        return new
+    except OSError as e:
+        raise SuiteError(f"couldn't download the suite update ({e}), so check the network and try again")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def suite_behind():
     src = source()
+    if from_builds(src):
+        return build_behind(src)
     want = channel_move(src["repo"])
     if not want:
         return commits_behind(src)
@@ -4901,7 +4958,7 @@ def check_release_signature(repo):
 
 
 # Starts the installer under a guard that goes back to the version in `before` if the update fails
-def start_guarded(before, command):
+def start_guarded(before, command, swap=None):
     repos = [{"repo": repo, "branch": branch, "from": old, "to": git(repo, "rev-parse", "HEAD").stdout.strip()} for repo, branch, old in before]
     health = (
         [str(SHARE / "venv/Scripts/python.exe"), str(SHARE / "htpc_suite.py"), "--list"]
@@ -4913,6 +4970,7 @@ def start_guarded(before, command):
         plan,
         {
             "repos": repos,
+            "swap": swap,
             "command": command,
             "health": health,
             "log": str(UPDATE_LOG),
@@ -4973,20 +5031,28 @@ def update_suite():
         print("HTPC Suite is up to date")
         return False
     pulled = [a for a in add_ons.ADD_ONS if a.key in newer and a.repo()]
-    repos = ([src["repo"]] if behind else []) + [a.repo() for a in pulled]
+    build = behind and from_builds(src)
+    repos = ([src["repo"]] if behind and not build else []) + [a.repo() for a in pulled]
     for repo in repos:
         if git(repo, "status", "--porcelain", "--untracked-files=no").stdout.strip():
             raise SuiteError(f"{repo} has uncommitted changes, so commit or put them aside and update again")
     # A part linked to its checkout changes as the checkout moves on, so it restarts here instead of in the installer
     moving = [BY_KEY[key] for a in pulled for key in a.parts if key in BY_KEY and linked(BY_KEY[key])]
-    if behind:
+    if behind and not build:
         check_release_signature(src["repo"])
+    new = fetch_build(src["repo"]) if build else None
     before = [(repo, git(repo, "branch", "--show-current").stdout.strip(), git(repo, "rev-parse", "HEAD").stdout.strip()) for repo in repos]
     # The last safe place to stop, since the checkouts move and the installer starts after this
     if update_cancelled():
         print("Stopped before installing HTPC Suite")
         return False
     print(PAST_SAFE_POINT, flush=True)
+    swap = None
+    if new:
+        swap = {"dir": src["repo"], "old": src["repo"] + ".old", "to": json.loads((new / "BUILD.json").read_text(encoding="utf-8"))["commit"]}
+        shutil.rmtree(swap["old"], ignore_errors=True)
+        os.replace(src["repo"], swap["old"])
+        os.replace(new, src["repo"])
     with restart.restarting([t for c in moving for t in file_targets(c)]):
         for repo in repos:
             if repo == src["repo"]:
@@ -5008,7 +5074,7 @@ def update_suite():
         ]
     else:
         command = ["bash", str(Path(src["repo"]) / "linux/install.sh"), "--from-tray"]
-    start_guarded(before, command)
+    start_guarded(before, command, swap)
     what = ([f"{behind} new HTPC Suite change{'s' if behind != 1 else ''}"] if behind else []) + list(newer.values())
     print(f"Installing {' and '.join(what)}, and HTPC Suite restarts in a moment")
     return True

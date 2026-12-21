@@ -1,0 +1,143 @@
+name: suite build
+
+# Publishes the signed build each channel updates from, with the packages and Windows setup made from it. Nightly builds
+# every evening when nightly moved since its last build, and Stable when the stable release workflow tags a version
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel to build
+        type: choice
+        options: [nightly, stable]
+        default: nightly
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        default: stable
+    secrets:
+      HTPC_CI_RELEASE_KEY:
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: suite-build-${{ inputs.channel || 'nightly' }}
+  cancel-in-progress: false
+
+env:
+  CHANNEL: ${{ inputs.channel || 'nightly' }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.what.outputs.tag }}
+      skip: ${{ steps.what.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ env.CHANNEL }}
+
+      - name: Decide what to build
+        id: what
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$CHANNEL" = stable ]; then
+            tag=$(git describe --tags --exact-match --match 'v[0-9]*' HEAD)
+          else
+            tag=nightly-build
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          built=$(gh release download "$tag" -p BUILD.json -O - 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null || true)
+          if [ ! -x tools/build-suite.sh ]; then
+            echo "$tag is from before suite builds"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "$built" = "$(git rev-parse HEAD)" ] && ! { [ "$CHANNEL" = nightly ] && [ "$EVENT" = workflow_dispatch ]; }; then
+            echo "$tag is already built at this commit"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the suite, its packages and its installer
+        if: steps.what.outputs.skip != 'true'
+        run: |
+          sudo apt-get install -y rpm >/dev/null
+          tools/build-suite.sh --out dist
+          linux/build-packages.sh --out dist
+          linux/build-installer.sh --out dist/htpc-suite-setup.run
+
+      - name: Sign the build with the CI release key
+        if: steps.what.outputs.skip != 'true'
+        env:
+          KEY: ${{ secrets.HTPC_CI_RELEASE_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "the HTPC_CI_RELEASE_KEY secret is missing"; exit 1; }
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$KEY" > "$key"
+          ssh-keygen -q -Y sign -f "$key" -n htpc-suite dist/htpc-suite.tar.gz
+          ssh-keygen -q -Y verify -f shared/suite/release-signers -I htpc-ci-release -n htpc-suite -s dist/htpc-suite.tar.gz.sig < dist/htpc-suite.tar.gz
+
+      - if: steps.what.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist
+
+  windows:
+    needs: linux
+    if: needs.linux.outputs.skip != 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ env.CHANNEL }}
+      - name: Build the Windows setup program
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $described = git describe --tags --match 'v[0-9]*' --abbrev=0
+          $version = if ($described) { $described.TrimStart('v') } else { '0.0.0' }
+          & $iscc /Qp "/DVersion=$version" windows\installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/htpc-suite-setup.exe
+
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHANNEL }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the build
+        env:
+          TAG: ${{ needs.linux.outputs.tag }}
+        run: |
+          if [ "$CHANNEL" = nightly ]; then
+            git tag -f "$TAG" HEAD
+            git push -f origin "refs/tags/$TAG"
+            gh release view "$TAG" >/dev/null 2>&1 ||
+              gh release create "$TAG" --prerelease --title "Nightly build" --notes "The newest build of the nightly branch, which PCs on the Nightly channel update from."
+          else
+            gh release view "$TAG" >/dev/null 2>&1 ||
+              gh release create "$TAG" --verify-tag --latest --title "HTPC Suite ${TAG#v}" --notes "What changed is in shared/suite/CHANGELOG.md and under What's new in HTPC Suite."
+          fi
+          cd dist
+          gh release upload "$TAG" --clobber htpc-suite.tar.gz htpc-suite.tar.gz.sig htpc-suite.rpm htpc-suite.deb htpc-suite-setup.run htpc-suite-setup.exe
+          # Uploads BUILD.json after the build files it names
+          gh release upload "$TAG" --clobber BUILD.json

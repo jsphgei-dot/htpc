@@ -160,6 +160,9 @@ runtime_dir() {
     echo "$RUNTIMES/cpython-$RUNTIME_PY+$RUNTIME_BUILD-$(sha256sum < "$shared/requirements.txt" | cut -c1-12)"
 }
 
+# Where an rpm or deb package keeps a ready built runtime for this one to copy instead of downloading
+BUNDLED_RUNTIMES=${HTPC_BUNDLED_RUNTIMES:-/usr/share/htpc-suite/runtime}
+
 # The downloaded runtime matches its pinned hash
 runtime_ok() { echo "$RUNTIME_SHA256  $1" | sha256sum -c --quiet - >&2; }
 
@@ -185,12 +188,15 @@ install_runtime() {
     if [ -n "${HTPC_RUNTIME_CACHE:-}" ] && mkdir -p "$HTPC_RUNTIME_CACHE"; then
         tarball=$HTPC_RUNTIME_CACHE/${RUNTIME_URL##*/}
     fi
-    if { runtime_ok "$tarball" 2>/dev/null ||
-        { curl -fsSL --retry 3 --connect-timeout 20 "$RUNTIME_URL" -o "$tarball" && runtime_ok "$tarball"; }; } &&
-        tar -xzf "$tarball" -C "$part" &&
-        "$part/python/bin/python3" -I -m pip install --quiet --disable-pip-version-check --no-warn-script-location \
-            --only-binary=:all: --require-hashes -r "$shared/requirements.txt" >&2 &&
-        runtime_works "$part/python"; then
+    local bundled=$BUNDLED_RUNTIMES/${dest##*/}
+    if { runtime_works "$bundled" && cp -a "$bundled" "$part/python"; } || {
+        rm -rf "$part/python"
+        { runtime_ok "$tarball" 2>/dev/null ||
+            { curl -fsSL --retry 3 --connect-timeout 20 "$RUNTIME_URL" -o "$tarball" && runtime_ok "$tarball"; }; } &&
+            tar -xzf "$tarball" -C "$part" &&
+            "$part/python/bin/python3" -I -m pip install --quiet --disable-pip-version-check --no-warn-script-location \
+                --only-binary=:all: --require-hashes -r "$shared/requirements.txt" >&2
+    } && runtime_works "$part/python"; then
         rm -rf "$dest"
         mv "$part/python" "$dest"
         rm -rf "$part"
@@ -344,33 +350,64 @@ stage_add_ons() {
     done
 }
 
-# Prints the git checkout holding DIR and its commit as JSON, or nothing when DIR is not in one
+# Prints where DIR's suite came from as JSON, a build with its BUILD.json or a git checkout and its commit, or nothing
 source_record() {
     local top commit
+    if [ -f "$1/../BUILD.json" ]; then
+        top=$(cd "$1/.." && pwd)
+        python3 -c 'import json, sys; b = json.load(open(sys.argv[2])); print(json.dumps({"repo": sys.argv[1], "commit": b["commit"], "build": b}))' "$top" "$top/BUILD.json"
+        return
+    fi
     top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 0
     commit=$(git -C "$top" rev-parse HEAD 2>/dev/null) || return 0
     python3 -c 'import json, sys; print(json.dumps({"repo": sys.argv[1], "commit": sys.argv[2]}))' "$top" "$commit"
 }
 
-# The single file installer has no git checkout, so the suite keeps its own clone of the public repo to update from
-SUITE_GIT=${HTPC_SUITE_GIT:-https://github.com/jsphgei-dot/htpc-suite.git}
-use_own_clone() {
-    local clone=$SHARE/source branch
-    [ -z "$(source_record "$here")" ] && [ "$here" != "$clone/linux" ] || return 0
-    command -v git >/dev/null || { warn "git isn't installed, so this copy of the suite can't update itself"; return 0; }
-    branch=$(cat "$SHARE/update-channel" 2>/dev/null || echo stable)
-    export GIT_TERMINAL_PROMPT=0
-    if [ -d "$clone/.git" ]; then
-        say "Updating the suite's own copy of HTPC Suite"
-        git -C "$clone" fetch --quiet origin && git -C "$clone" merge --quiet --ff-only "origin/$(git -C "$clone" branch --show-current)" ||
-            warn "couldn't update $clone, so it installs as it is and the tray app will try again later"
-    else
-        say "Downloading HTPC Suite to $clone so it can update itself"
-        mkdir -p "$SHARE"
-        git clone --quiet --branch "$branch" "$SUITE_GIT" "$clone.new" && mv "$clone.new" "$clone" ||
-            { rm -rf "$clone.new"; warn "couldn't download HTPC Suite from $SUITE_GIT, so this copy can't update itself until the installer runs again online"; return 0; }
+# The signed builds CI publishes for each channel, which the suite keeps its own copy of to update from
+SUITE_BUILDS=${HTPC_SUITE_BUILDS:-https://github.com/jsphgei-dot/htpc-suite/releases}
+build_url() {
+    case "$(cat "$SHARE/update-channel" 2>/dev/null)" in
+        nightly) echo "$SUITE_BUILDS/download/nightly-build/$1" ;;
+        *) echo "$SUITE_BUILDS/latest/download/$1" ;;
+    esac
+}
+
+# Unpacks the channel's build into DEST only when a key in this copy's release-signers signed it
+download_build() {
+    local work status
+    command -v ssh-keygen >/dev/null || { warn "ssh-keygen isn't installed, so the suite can't check its download"; return 1; }
+    work=$(mktemp -d)
+    curl -fsSL --retry 3 "$(build_url htpc-suite.tar.gz)" -o "$work/build" &&
+        curl -fsSL --retry 3 "$(build_url htpc-suite.tar.gz.sig)" -o "$work/build.sig" &&
+        ssh-keygen -Y verify -f "$shared/suite/release-signers" -I htpc-ci-release -n htpc-suite -s "$work/build.sig" < "$work/build" >/dev/null 2>&1 &&
+        mkdir -p "$1" && tar -xzf "$work/build" -C "$1"
+    status=$?
+    rm -rf "$work"
+    return $status
+}
+
+# Installs from the suite's own copy of a build. A package or build is copied there, and the installer or an older git
+# copy downloads one. Any other git checkout installs from where it is
+use_own_build() {
+    local own=$SHARE/source
+    if [ "$here" = "$own/linux" ]; then
+        [ -d "$own/.git" ] || return 0
+    elif [ ! -f "$here/../BUILD.json" ] && [ -n "$(source_record "$here")" ]; then
+        return 0
     fi
-    exec "$clone/linux/install.sh" "$@"
+    mkdir -p "$SHARE"
+    rm -rf "$own.new"
+    if [ -f "$here/../BUILD.json" ]; then
+        mkdir -p "$own.new" && tar -C "$here/.." --exclude=./runtime -cf - . | tar -C "$own.new" -xf -
+    else
+        say "Downloading HTPC Suite to $own so it can update itself"
+        download_build "$own.new" ||
+            { rm -rf "$own.new"; warn "couldn't download HTPC Suite, so this copy can't update itself until the installer runs again online"; return 0; }
+    fi
+    rm -rf "$own.old"
+    if [ -e "$own" ]; then mv "$own" "$own.old"; fi
+    mv "$own.new" "$own" && rm -rf "$own.old"
+    exec "$own/linux/install.sh" "$@"
 }
 
 stage_all() {
@@ -759,7 +796,7 @@ if [ "$mode" = system ]; then
     exit 0
 fi
 [ "$(id -u)" -ne 0 ] || die "run this as your normal user, not root"
-if [ "$mode" = install ]; then use_own_clone "${args[@]}"; fi
+if [ "$mode" = install ]; then use_own_build "${args[@]}"; fi
 if [ "$from_tray" = 1 ]; then trap finish_from_tray EXIT; fi
 
 case "$mode" in

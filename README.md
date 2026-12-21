@@ -29,8 +29,11 @@ Turn a PC into a couch gaming and media machine you run entirely from a controll
 
 The [setup guide](https://jsphgei-dot.github.io/htpc-suite/) asks how your PCs are set up and walks you through sharing your games, installing the suite on each PC and pairing your phone, step by step.
 
-* **Linux:** download [`htpc-suite-setup.run`](https://jsphgei-dot.github.io/htpc-suite/htpc-suite-setup.run), make it executable and open it. It installs the HTPC Suite tray app and opens its window. From a checkout, `linux/install.sh` does the same.
-* **Windows:** download [`setup.ps1`](https://jsphgei-dot.github.io/htpc-suite/setup.ps1) and run it from a normal PowerShell with `powershell -ExecutionPolicy Bypass -File setup.ps1`.
+* **Windows:** download [`htpc-suite-setup.exe`](https://github.com/jsphgei-dot/htpc-suite/releases/latest/download/htpc-suite-setup.exe) and open it. It needs no administrator rights, and HTPC Suite then shows in Settings under Apps, where it uninstalls. [`setup.ps1`](https://jsphgei-dot.github.io/htpc-suite/setup.ps1), run from a normal PowerShell with `powershell -ExecutionPolicy Bypass -File setup.ps1`, does the same without the Apps entry.
+* **Fedora and Linux Mint:** install [`htpc-suite.rpm`](https://github.com/jsphgei-dot/htpc-suite/releases/latest/download/htpc-suite.rpm) with `sudo dnf install` or [`htpc-suite.deb`](https://github.com/jsphgei-dot/htpc-suite/releases/latest/download/htpc-suite.deb) with `sudo apt install`, then open **HTPC Suite setup** from the app menu, or run `htpc-suite-setup`.
+* **Bazzite and other Linux:** download [`htpc-suite-setup.run`](https://jsphgei-dot.github.io/htpc-suite/htpc-suite-setup.run), make it executable and open it. From a checkout, `linux/install.sh` does the same.
+
+Each installs the HTPC Suite tray app for your user and opens its window.
 
 Parts that need details, like the shared folder's login, ask for them in a small form. Nothing changes until you turn a part on.
 
@@ -46,9 +49,8 @@ Parts that need details, like the shared folder's login, ask for them in a small
 
 **Windows**
 * Windows 10 or 11 with winget and Windows PowerShell 5.1
-* Python 3.11 or newer, which the installer gets with winget if it's missing
+* The OpenSSH Client, which Windows has by default, to check the suite's signed download
 * Developer Mode, for the shared ROM folder and ROM library links. The suite can switch it on under System
-* Git for updates, or none: `setup.ps1` then downloads MinGit into the suite's own folder
 
 **Shared ROM folder and save sync**
 * A PC that shares its game folder over SMB with a login, reachable by name, Tailscale or address. Save sync also needs to write to it

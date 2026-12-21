@@ -50,3 +50,11 @@ jobs:
       - name: Forget the key
         if: always()
         run: rm -f ~/.ssh/htpc-ci-release
+
+  build:
+    needs: promote
+    if: ${{ !inputs.dry_run }}
+    uses: ./.github/workflows/suite-build.yml
+    with:
+      channel: stable
+    secrets: inherit

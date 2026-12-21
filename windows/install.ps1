@@ -404,10 +404,14 @@ function Update-AddOns {
     }
 }
 
-# Notes the git checkout and commit this install came from so the tray app can check for a newer suite
+# Notes the build or git checkout and commit this install came from so the tray app can check for a newer suite
 function Save-Source {
     $source = [ordered]@{ repo = $Repo; commit = '' }
-    if (Get-Command git -ErrorAction SilentlyContinue) {
+    $build = Join-Path $Repo 'BUILD.json'
+    if (Test-Path -LiteralPath $build) {
+        $source.build = Get-Content -LiteralPath $build -Raw | ConvertFrom-Json
+        $source.commit = $source.build.commit
+    } elseif (Get-Command git -ErrorAction SilentlyContinue) {
         $commit = Invoke-Probe git '-C', $Repo, 'rev-parse', 'HEAD'
         if ($commit) { $source.commit = $commit }
     }

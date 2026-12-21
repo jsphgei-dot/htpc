@@ -1311,7 +1311,7 @@ class Window(QWidget):
         self.update_all.hide()
         self.update_suite = QPushButton()
         self.update_suite.setObjectName("update-suite")
-        self.update_suite.setToolTip(tip("Gets the newest HTPC Suite into its git checkout and reinstalls it, then restarts the tray app"))
+        self.update_suite.setToolTip(tip("Gets the newest HTPC Suite and reinstalls it, then restarts the tray app"))
         self.update_suite.clicked.connect(self.run_suite_update)
         self.update_suite.hide()
         restart = QPushButton("Restart services")

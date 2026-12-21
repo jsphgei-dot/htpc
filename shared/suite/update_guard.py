@@ -28,16 +28,21 @@ def starts(command):
 
 
 # Update checks refuse uncommitted changes and save local commits first, so moving back loses nothing. A checkout someone
-# has moved since the update isn't touched
-def move_back(repos):
+# has moved since the update isn't touched. A build swapped in goes back to the folder kept beside it
+def move_back(plan):
     skipped = {}
-    for r in repos:
+    for r in plan["repos"]:
         if git(r["repo"], "rev-parse", "HEAD") != r["to"]:
             continue
         if r["branch"]:
             git(r["repo"], "switch", "--quiet", r["branch"])
         git(r["repo"], "reset", "--hard", "--quiet", r["from"])
         skipped[r["repo"]] = r["to"]
+    swap = plan.get("swap")
+    if swap and os.path.isdir(swap["old"]):
+        shutil.rmtree(swap["dir"], ignore_errors=True)
+        os.replace(swap["old"], swap["dir"])
+        skipped[swap["dir"]] = swap["to"]
     return skipped
 
 
@@ -53,11 +58,13 @@ def main(plan_path):
     log, result = plan["log"], Path(plan["result"])
     code = install(plan["command"], log)
     if code == 0 and starts(plan["health"]):
+        if plan.get("swap"):
+            shutil.rmtree(plan["swap"]["old"], ignore_errors=True)
         Path(plan_path).unlink(missing_ok=True)
         return 0
     retry = RETRY_REASONS.get(code)
     try:
-        skipped = move_back(plan["repos"])
+        skipped = move_back(plan)
         if not retry:
             Path(plan["skip"]).write_text(json.dumps(skipped), encoding="utf-8")
         restored = install(plan["command"], log) == 0 and starts(plan["health"])

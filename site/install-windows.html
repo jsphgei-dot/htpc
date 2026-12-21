@@ -25,15 +25,18 @@
 </ul>
 <h2>Instructions</h2>
 <ol>
-<li>Download the installer.
-<p><a class="button secondary" href="setup.ps1" download>Download setup.ps1</a></p></li>
-<li>Open PowerShell: select <strong>Start</strong>, type <strong>PowerShell</strong> and select it. Don't run it as administrator.</li>
-<li>Run the installer.
-<pre><code>powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\setup.ps1"</code></pre></li>
+<li>Download the setup program.
+<p><a class="button secondary" href="https://github.com/jsphgei-dot/htpc-suite/releases/latest/download/htpc-suite-setup.exe" download>Download htpc-suite-setup.exe</a></p></li>
+<li>Open it and select <strong>Install</strong>. It doesn't need administrator rights. If Windows SmartScreen says it protected your PC, select <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
 <li>When it finishes, the HTPC Suite window opens, and the suite stays in the notification area.</li>
 <li>In the suite window, under <strong>System</strong>, turn on <strong>Developer Mode</strong>. The games links need it.</li>
 </ol>
-<div class="notice info"><p><span class="notice-label">Note:</span> The installer gets Python with winget if it's missing, and its own copy of Git if you don't have one. It never needs a GitHub account.</p></div>
+<div class="notice info"><p><span class="notice-label">Note:</span> The installer downloads the suite and its own Python, and checks the download's signature. It never needs a GitHub account or Git. To remove the suite, go to <strong>Settings</strong> &gt; <strong>Apps</strong> &gt; <strong>Installed apps</strong> and uninstall <strong>HTPC Suite</strong>. Your emulator saves are copied to Documents first.</p></div>
+<details><summary>Install from PowerShell instead</summary>
+<p><a class="button secondary" href="setup.ps1" download>Download setup.ps1</a></p>
+<p>Open PowerShell (not as administrator) and run:</p>
+<pre><code>powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\setup.ps1"</code></pre>
+</details>
 <div id="continue"></div>
 </main>
 </div>

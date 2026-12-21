@@ -12,6 +12,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -2811,6 +2812,14 @@ class WindowsComponents(unittest.TestCase):
         self.assertIn(f"BUILD_SIGNER='{core.WINDOWS_BUILD_SIGNER}'", helper)
         self.assertEqual(core.build_signer(), core.WINDOWS_BUILD_SIGNER)
 
+    # The Windows setup checks its download before any of the suite is on the PC, so it keeps its own copy of the CI key
+    def test_the_windows_setup_trusts_the_ci_release_key(self):
+        setup = (HERE.parents[1] / "windows/setup.ps1").read_text(encoding="utf-8")
+        signers = (HERE / "release-signers").read_text(encoding="utf-8")
+        key = re.search(r"^\$Signer = '(.+)'$", setup, re.M)[1]
+        self.assertIn(key + "\n", signers)
+        self.assertTrue(key.startswith("htpc-ci-release "))
+
     # The Windows zip holds a Sunshine folder, which becomes the app folder as the AppImage's own does
     def test_the_windows_sunshine_zip_unpacks_its_sunshine_folder(self):
         import zipfile
@@ -3522,8 +3531,83 @@ class RiskyProcedures(unittest.TestCase):
         old, new, sh = self.repo(repo)
         (repo / "f").write_text("later")
         sh("git", "commit", "-qam", "later", cwd=repo)
-        self.assertEqual(update_guard.move_back([{"repo": str(repo), "branch": "main", "from": old, "to": new}]), {})
+        self.assertEqual(update_guard.move_back({"repos": [{"repo": str(repo), "branch": "main", "from": old, "to": new}]}), {})
         self.assertEqual((repo / "f").read_text(), "later")
+
+    def test_a_failed_build_update_puts_the_previous_build_back(self):
+        import update_guard
+
+        for code, kept in ((1, "old"), (0, "new")):
+            with self.subTest(code=code):
+                tmp = Path(tempfile.mkdtemp())
+                source, old = tmp / "source", tmp / "source.old"
+                for folder, text in ((source, "new"), (old, "old")):
+                    folder.mkdir()
+                    (folder / "f").write_text(text)
+                plan = self.guard_plan(tmp, source, "", "", [sys.executable, "-c", f"import sys; sys.exit({code})"])
+                data = json.loads(plan.read_text())
+                data.update(repos=[], swap={"dir": str(source), "old": str(old), "to": "abc"})
+                plan.write_text(json.dumps(data))
+                with mock.patch("shutil.which", return_value=None):
+                    self.assertEqual(update_guard.main(plan), code and 1)
+                self.assertEqual((source / "f").read_text(), kept)
+                self.assertFalse(old.exists())
+                if code:
+                    self.assertEqual(json.loads((tmp / "skip.json").read_text()), {str(source): "abc"})
+
+    def test_a_build_is_behind_only_when_its_channel_has_a_newer_one(self):
+        import suite_core as core
+
+        src = {"repo": "/s", "commit": "aaa", "build": {"count": 10}}
+        cases = (({"commit": "bbb", "count": 14}, {}, 4), ({"commit": "aaa", "count": 10}, {}, 0), ({"commit": "ccc", "count": 8}, {}, 0))
+        cases += (({"commit": "bbb", "count": 14}, {"/s": "bbb"}, 0),)
+        own = {"repo": str(core.SHARE / "source"), "commit": "aaa"}
+        self.assertTrue(core.from_builds(own))
+        self.assertFalse(core.from_builds({"repo": "/home/someone/htpc", "commit": "aaa"}))
+        with mock.patch.object(core, "fetch_json", return_value={"commit": "bbb", "count": 14}), mock.patch.object(core, "git") as git:
+            git.return_value.stdout = "11\n"
+            self.assertEqual(core.build_behind(own), 3)
+        for info, skip, want in cases:
+            with self.subTest(info=info, skip=skip):
+                with mock.patch.object(core, "fetch_json", return_value=info), mock.patch.object(core, "read_json", return_value=skip):
+                    self.assertEqual(core.build_behind(src), want)
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "needs ssh-keygen")
+    def test_a_build_unpacks_only_when_a_release_key_signed_it(self):
+        import suite_core as core
+
+        tmp = Path(tempfile.mkdtemp())
+        files = tmp / "files"
+        files.mkdir()
+        (files / "BUILD.json").write_text('{"commit": "abc"}')
+        archive = tmp / core.SUITE_ARCHIVE
+        with tarfile.open(archive, "w:gz") as out:
+            out.add(files / "BUILD.json", "BUILD.json")
+        for name in ("trusted", "other"):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp / name)], check=True)
+        signers = tmp / "signers"
+        signers.write_text("htpc-ci-release " + (tmp / "trusted.pub").read_text())
+        for key, good in (("trusted", True), ("other", False)):
+            with self.subTest(key=key):
+                sig = Path(str(archive) + ".sig")
+                sig.unlink(missing_ok=True)
+                subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(tmp / key), "-n", "htpc-suite", str(archive)], check=True)
+
+                def fake_download(url, dest, *args, **kw):
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(sig if url.endswith(".sig") else archive, dest)
+
+                with (
+                    mock.patch.object(core, "SHARE", tmp),
+                    mock.patch.object(core, "RELEASE_SIGNERS", signers),
+                    mock.patch.object(core, "download", fake_download),
+                ):
+                    if good:
+                        new = core.fetch_build(str(tmp / "source"))
+                        self.assertEqual(json.loads((new / "BUILD.json").read_text())["commit"], "abc")
+                    else:
+                        with self.assertRaises(core.SuiteError):
+                            core.fetch_build(str(tmp / "source"))
 
     def test_backups_keep_each_saves_newest_few_however_old(self):
         import save_sync
@@ -4620,6 +4704,7 @@ class PhoneMedia(unittest.TestCase):
                 self.assertEqual(play.melonds_phone_mic(Path(d, "none.toml")), {})
 
     # Cemu's setting can be missing, empty or self closing, and each one comes back as it was
+    @unittest.skipUnless(sys.platform == "win32", "play.py runs the phone stream on Windows")
     def test_the_patched_cemu_takes_the_phones_microphone_while_it_streams(self):
         import emulator_settings as es
         import play
