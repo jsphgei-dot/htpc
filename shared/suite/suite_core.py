@@ -675,7 +675,8 @@ COMPONENTS = [
         "Keeps the TV from dimming or turning off while the controller is the only thing in use",
         "System",
         Spec("kde-config", files=SCREEN_ON_VALUES, reload=("systemctl", "--user", "restart", "plasma-powerdevil.service")),
-        note="Linux only. Applies while the laptop is plugged in.",
+        Spec("screen-timeout"),
+        note="Applies while the laptop is plugged in",
     ),
     Component(
         "power-saving",
@@ -3924,6 +3925,54 @@ class KdeConfig(Kind):
         cls._write(c, [(file, groups, key, before.get("\t".join((file, *groups, key)))) for file, groups, key, value in c.spec.files])
 
 
+# Keeps the display from dimming and turning off while plugged in, on every power plan, since Set power state changes plans.
+# Each plan's own timeouts come back when switched off
+class ScreenTimeout(Kind):
+    @staticmethod
+    def state(c):
+        import power_saving as ps
+
+        plan = ps.scheme_get()
+        return bool(plan) and all(ps.display_timeout(plan, s) in (0, None) for s in (ps.DISPLAY_OFF, ps.DISPLAY_DIM))
+
+    @staticmethod
+    def enable(c, params):
+        import power_saving as ps
+
+        ledger = read_json(LEDGER)
+        before = ledger.setdefault("screen-timeout", {}).setdefault(c.key, {})
+        found = [(plan, s, ps.display_timeout(plan, s)) for plan, _ in ps.schemes() for s in (ps.DISPLAY_OFF, ps.DISPLAY_DIM)]
+        for plan, setting, seconds in found:
+            if seconds is not None:
+                before.setdefault(f"{plan}\t{setting}", seconds)
+        write_json(LEDGER, ledger)
+        try:
+            for plan, setting, seconds in found:
+                if seconds:
+                    ps.set_display_timeout(plan, setting, 0)
+        except OSError as e:
+            raise SuiteError(str(e))
+        finally:
+            ps.reapply_scheme()
+
+    @staticmethod
+    def disable(c):
+        import power_saving as ps
+
+        ledger = read_json(LEDGER)
+        before = ledger.get("screen-timeout", {}).pop(c.key, {})
+        for where, seconds in before.items():
+            plan, setting = where.split("\t")
+            # A plan deleted since then has nothing to put back, and a timeout someone chose since then stays
+            if ps.display_timeout(plan, setting) == 0:
+                try:
+                    ps.set_display_timeout(plan, setting, seconds)
+                except OSError as e:
+                    raise SuiteError(str(e))
+        ps.reapply_scheme()
+        write_json(LEDGER, ledger)
+
+
 # The PS2 BIOS has to come from your own console, so a dump kept on the shared ROM folder is used where there is one
 def ps2_bios():
     import rom_links
@@ -3971,6 +4020,7 @@ KINDS = {
     "registry": Registry,
     "remote-play-off": RemotePlayOff,
     "kde-config": KdeConfig,
+    "screen-timeout": ScreenTimeout,
     "emulator-settings": EmulatorSettings,
     "user-files": UserFiles,
     "emudeck-hook": EmuDeckHook,

@@ -54,7 +54,7 @@ Platforms: **L** Linux, **W** Windows.
 | Xbox Game Bar off | `game-bar-off` | W | Xbox button goes to Steam | `docs/windows.md` |
 | Steam Remote Play off | `remote-play-off` | L W | Steam never streams a game from another PC | `docs/boot-to-couch.md` |
 | Set power state | `power-saving` | L W | A power state of the PC's own (its power profiles on Linux, its power plans or power modes on Windows) all the time, or one each while gaming (optionally Steam store games too), while watching (Switchfin, or an app marked media) and while idle, following what Steam runs. Any Steam app or shortcut can be marked game, media or neither | `docs/boot-to-couch.md` |
-| Screen stays on | `screen-on` | L | TV doesn't dim while only the controller is used (KDE) | `docs/boot-to-couch.md` |
+| Screen stays on | `screen-on` | L W | TV doesn't dim or turn off while only the controller is used, plugged in (KDE on Linux, every power plan on Windows) | `docs/boot-to-couch.md` |
 | Automatic sign in | `autologin` | L | Desktop sign in at startup (Plasma sign in screen, SDDM, LightDM; GDM untested) | `docs/boot-to-couch.md` |
 | Developer Mode | `developer-mode` | W | Lets the suite make links without admin rights | `docs/windows.md` |
 | USB wake | `usb-wake` | L | USB devices wake the PC from sleep | `docs/boot-to-couch.md` |
@@ -99,7 +99,7 @@ The [roadmap](ROADMAP.md) lists what's planned, including:
 
 ## Limits worth knowing
 
-* The window parts (`window-rules`, `phone-screen`, `screen-on`) need KDE Plasma on Linux. The phone screen on Windows needs a second screen or the virtual screen under Sunshine, or it shows the PC's only screen.
+* The window parts (`window-rules`, `phone-screen`) and `screen-on` need KDE Plasma on Linux. The phone screen on Windows needs a second screen or the virtual screen under Sunshine, or it shows the PC's only screen.
 * Steam Input only gives a game its layout when the emulator starts within about 11 to 15 s of the launch, and only to the focused window.
 * Updates only install when someone starts one (tray, HTPC Settings or the Steam update shortcut), so PCs drift apart on versions.
 * Save sync copies each emulator's save paths as they are, so two PCs with different save folder layouts (RetroArch core folders) don't see each other's saves.

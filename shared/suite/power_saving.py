@@ -224,6 +224,12 @@ def markable_apps():
     return sorted(((i, n, suite.get(i, STEAM)) for i, n in found.items()), key=lambda a: a[1].lower())
 
 
+# Windows' names for a power plan's display settings: turning the display off and dimming it
+DISPLAY_GROUP = "7516b95f-f776-4464-8c53-06167f40cc99"
+DISPLAY_OFF = "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e"
+DISPLAY_DIM = "17aaa29b-8b43-4b94-aafe-35f64daaf1ee"
+
+
 # The state wanted for what is running, as the setting holds it, or "" to leave the PC's own state
 def wanted(prefs, now):
     if prefs["always"]:
@@ -306,6 +312,33 @@ def plan_names():
         text = name.raw[: length.value].decode("utf-16-le", errors="replace").rstrip("\0")
         plans.append((str(uuid.UUID(bytes_le=bytes(g.bytes))), text))
     return plans
+
+
+# A display timeout of a power plan while plugged in, in seconds, or None when this PC has no such setting. 0 is never
+def display_timeout(plan, setting):
+    import ctypes
+
+    value = ctypes.c_ulong(0)
+    where = [ctypes.byref(_guid(g)) for g in (plan, DISPLAY_GROUP, setting)]
+    return None if ctypes.windll.powrprof.PowerReadACValueIndex(None, *where, ctypes.byref(value)) else value.value
+
+
+def set_display_timeout(plan, setting, seconds):
+    import ctypes
+
+    where = [ctypes.byref(_guid(g)) for g in (plan, DISPLAY_GROUP, setting)]
+    code = ctypes.windll.powrprof.PowerWriteACValueIndex(None, *where, seconds)
+    if code:
+        raise OSError(f"Windows refused the display timeout with error {code}")
+
+
+# Windows uses changed timeouts once the plan in use is set again
+def reapply_scheme():
+    import ctypes
+
+    plan = scheme_get()
+    if plan:
+        ctypes.windll.powrprof.PowerSetActiveScheme(None, ctypes.byref(_guid(plan)))
 
 
 def has_saver_scheme():

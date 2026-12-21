@@ -172,7 +172,7 @@ if not core.WINDOWS:
 
     @check("SCR-01", "screen-on")
     def screen_stays_on():
-        need(core.is_enabled(core.BY_KEY["screen-on"]), "KDE dims or turns off the screen when idle")
+        need(core.is_enabled(core.BY_KEY["screen-on"]), "the screen dims or turns off when idle")
 
     @check("USB-02", "usb-wake")
     def usb_wake_unit_not_failed():

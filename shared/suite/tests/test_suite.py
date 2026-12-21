@@ -95,7 +95,6 @@ ONE_PLATFORM = {
     "rom-keep": "The Windows stand in for rom-stream until that is ported",
     "window-rules": "play.py places the emulator windows on Windows",
     "motion": "To port: controller gyro. The phone's motion already works on both",
-    "screen-on": "To port: keeping the TV from dimming while only a controller is used",
     "autologin": "To port: automatic sign in",
     "usb-wake": "Windows has controller-wake for this",
     "vigembus": "A Windows driver that only the automated controller tests use",
@@ -4411,6 +4410,63 @@ class ScreenOn(unittest.TestCase):
             suite_core.KdeConfig.disable(c)
             self.assertEqual(suite_core.KdeConfig.read(*values[0][:3]), "true")
             self.assertIsNone(suite_core.KdeConfig.read(*values[1][:3]))
+
+
+class ScreenOnWindows(unittest.TestCase):
+    def run_part(self, times, act):
+        import power_saving
+        import suite_core
+
+        c = suite_core.Component("t", "T", "", "System", None, suite_core.Spec("screen-timeout"))
+        ledger = Path(tempfile.mkdtemp()) / "ledger.json"
+        with (
+            mock.patch.object(suite_core, "LEDGER", ledger),
+            mock.patch.object(power_saving, "schemes", lambda: [("a", "Balanced"), ("b", "Power saver")]),
+            mock.patch.object(power_saving, "scheme_get", lambda: "a"),
+            mock.patch.object(power_saving, "display_timeout", lambda plan, s: times.get((plan, s))),
+            mock.patch.object(power_saving, "set_display_timeout", lambda plan, s, v: times.update({(plan, s): v})),
+            mock.patch.object(power_saving, "reapply_scheme"),
+        ):
+            act(suite_core.ScreenTimeout, c)
+
+    def test_every_plan_stays_on_and_gets_its_timeouts_back(self):
+        import power_saving as ps
+
+        # Plan b is set to never already and has no dim setting
+        first = {("a", ps.DISPLAY_OFF): 600, ("a", ps.DISPLAY_DIM): 300, ("b", ps.DISPLAY_OFF): 0}
+        times = dict(first)
+
+        def act(kind, c):
+            self.assertFalse(kind.state(c))
+            kind.enable(c, {})
+            # A second time keeps the first timeouts
+            kind.enable(c, {})
+            self.assertTrue(kind.state(c))
+            self.assertEqual(set(times.values()), {0})
+            kind.disable(c)
+
+        self.run_part(times, act)
+        self.assertEqual(times, first)
+
+    def test_a_timeout_chosen_since_then_stays(self):
+        import power_saving as ps
+
+        times = {("a", ps.DISPLAY_OFF): 600}
+
+        def act(kind, c):
+            kind.enable(c, {})
+            times[("a", ps.DISPLAY_OFF)] = 1800
+            self.assertFalse(kind.state(c))
+            kind.disable(c)
+
+        self.run_part(times, act)
+        self.assertEqual(times, {("a", ps.DISPLAY_OFF): 1800})
+
+    @unittest.skipUnless(sys.platform == "win32", "reads this PC's power plan")
+    def test_windows_gives_the_timeout_of_the_plan_in_use(self):
+        import power_saving as ps
+
+        self.assertIsInstance(ps.display_timeout(ps.scheme_get(), ps.DISPLAY_OFF), int)
 
 
 # BUG-7: listing the parts crashed on any PC without KDE Plasma
