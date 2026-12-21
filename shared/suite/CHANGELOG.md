@@ -50,6 +50,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Changed
 
+* Hints are a short phrase now. Settings that need more have a ? button that shows the rest.
 * **The Wii U GamePad fills its screen.** The GamePad screen is 16:9, so a Wii U game now gets a 1920x1080 virtual screen or the laptop screen at its full resolution, instead of 1024x768 with black bars on every side. DS and 3DS games keep 1024x768.
 * **Faster over a slow network.** Requests to the shared folder and SteamGridDB now overlap instead of waiting in line. On a test PC, save sync's look at the share before and after each game went from 33 seconds to about 1, turning the game streaming cache on relinked 141 games in 7 seconds instead of about 90, and Steam art downloads four games at a time, waiting when SteamGridDB asks it to slow down.
 * **The suite no longer needs EmuDeck on Linux.** The EmuDeck and EmuDeck couch fixes rows are gone. The suite now makes the `~/Emulation` folders itself and downloads the RetroArch cores and console bezels its games use, and the couch fixes (controller layouts, save sync and the phone bottom screen) run with every game from a Steam shortcut. An update takes away the hook an older suite added to EmuDeck's settings. EmuDeck itself stays installed for anyone who uses it.

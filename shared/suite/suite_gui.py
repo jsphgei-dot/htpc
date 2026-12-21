@@ -639,6 +639,22 @@ def tip(text):
     return "\n".join(textwrap.fill(line, TIP_CHARS) for line in text.splitlines())
 
 
+# A control with a ? button beside it that shows its longer explanation
+def with_details(control, title, details):
+    holder = QWidget()
+    line = QHBoxLayout(holder)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.setSpacing(4)
+    line.addWidget(control)
+    more = QPushButton("?")
+    more.setObjectName(f"{control.objectName()}-details")
+    more.setAccessibleName(f"More about {title}")
+    more.setToolTip("Shows more about this setting")
+    more.clicked.connect(lambda: QMessageBox.information(holder, title, details))
+    line.addWidget(more)
+    return holder
+
+
 def add_captions(layout, c):
     for text, style in ((c.description, ""), (c.full_note, "; font-style: italic")):
         if text:
@@ -731,13 +747,17 @@ class ScriptRow(QWidget):
         if c.key == "phone-screen":
             pair = QPushButton("Pair a phone")
             pair.setObjectName(f"{c.key}-pair")
-            pair.setToolTip(tip("In Moonlight HTPC on the phone, select this PC. Then select this and enter the PIN it shows."))
+            pair.setToolTip(tip("Pairs a phone with a PIN"))
             pair.clicked.connect(self.pair_phone)
-            self.extras.append(pair)
+            self.extras.append(
+                with_details(
+                    pair, "Pair a phone", "In Moonlight HTPC on the phone, select this PC. Then select Pair a phone here and enter the PIN it shows."
+                )
+            )
             code = QCheckBox("Show the pairing QR code when a game starts")
             code.setObjectName(f"{c.key}-code")
             code.setChecked(not core.NO_PAIR_CODE.exists())
-            code.setToolTip(tip("A game that streams to the phone shows a QR code that pairs a new phone. Clear it once your phones are paired."))
+            code.setToolTip(tip("Shows a QR code for a new phone when a game starts"))
             code.toggled.connect(self.show_pair_code)
             self.extras.append(code)
             self.paired = Probe()
@@ -746,31 +766,35 @@ class ScriptRow(QWidget):
             lower = QCheckBox("Lower laptop screen to 1024x768")
             lower.setObjectName(f"{c.key}-lower")
             lower.setChecked(not core.FULL_PANEL.exists())
-            lower.setToolTip(
-                tip(
+            lower.setToolTip(tip("Sends the phone a smaller picture"))
+            lower.toggled.connect(self.lower_panel)
+            self.extras.append(
+                with_details(
+                    lower,
+                    "Lower laptop screen",
                     "While the laptop screen shows the bottom screen, it switches to 1024x768 so the bottom screen fills "
                     "the picture sent to the phone, with less to send over the network. "
-                    "Clear it to keep the laptop screen at full resolution."
+                    "Clear it to keep the laptop screen at full resolution.",
                 )
             )
-            lower.toggled.connect(self.lower_panel)
-            self.extras.append(lower)
         if c.key == "phone-screen":
             both = QCheckBox("Show both screens on the phone")
             both.setObjectName(f"{c.key}-both")
             both.setChecked(core.BOTH_SCREENS.exists())
-            both.setToolTip(
-                tip(
+            both.setToolTip(tip("DS and 3DS games show both screens in portrait"))
+            both.toggled.connect(self.both_screens)
+            self.extras.append(
+                with_details(
+                    both,
+                    "Show both screens",
                     "DS and 3DS games show both screens on the phone in portrait, for games played by touch. Hold the phone "
                     "upright in Moonlight HTPC. Clear it to show the bottom screen alone in landscape. Wii U games always "
-                    "show the GamePad screen." + (" It needs the virtual screen under Sunshine." if core.WINDOWS else "")
+                    "show the GamePad screen." + (" It needs the virtual screen under Sunshine." if core.WINDOWS else ""),
                 )
             )
-            both.toggled.connect(self.both_screens)
-            self.extras.append(both)
             games = QPushButton("Choose screens for each game")
             games.setObjectName(f"{c.key}-games")
-            games.setToolTip(tip("Choose both screens or the bottom screen for single games, over Show both screens"))
+            games.setToolTip(tip("Sets the phone's screens for single games"))
             games.clicked.connect(self.choose_phone_games)
             self.extras.append(games)
         if c.key == "phone-screen":
@@ -779,36 +803,40 @@ class ScriptRow(QWidget):
             self.hotspot = QCheckBox("Use a WiFi network for the phone")
             self.hotspot.setObjectName(f"{c.key}-hotspot")
             self.hotspot.setChecked(phone_hotspot.wanted() and phone_hotspot.ready())
-            self.hotspot.setToolTip(
-                tip(
+            self.hotspot.setToolTip(tip("Streams to the phone over this PC's own WiFi"))
+            self.hotspot.clicked.connect(self.phone_hotspot)
+            self.extras.append(
+                with_details(
+                    self.hotspot,
+                    "WiFi network for the phone",
                     "While a game shows its bottom screen on the phone, this PC runs its own WiFi network for it once the "
                     "game is downloaded, so the stream doesn't go through the router. Moonlight HTPC joins it by itself "
                     "when you select this PC, and a paired phone needs no new QR code."
-                    + (" Turning it on asks for administrator permission once." if core.WINDOWS else " Turning it on asks for your password once.")
+                    + (" Turning it on asks for administrator permission once." if core.WINDOWS else " Turning it on asks for your password once."),
                 )
             )
-            self.hotspot.clicked.connect(self.phone_hotspot)
-            self.extras.append(self.hotspot)
             self.hotspot_done = Probe()
             self.hotspot_done.finished.connect(self.phone_hotspot_done)
             page = QPushButton("Open Sunshine page")
             page.setObjectName(f"{c.key}-page")
-            page.setToolTip(
-                tip(
+            page.setToolTip(tip("Opens Sunshine's settings and paired phones"))
+            page.clicked.connect(self.open_sunshine_page)
+            self.extras.append(
+                with_details(
+                    page,
+                    "Sunshine page",
                     "Opens the page of the suite's own Sunshine, for its settings and paired phones. Its sign in is the "
                     "suite's own, and the password is copied for you. With no game open, Sunshine runs for "
-                    f"{core.SUNSHINE_PAGE_MINUTES} minutes for the page."
+                    f"{core.SUNSHINE_PAGE_MINUTES} minutes for the page.",
                 )
             )
-            page.clicked.connect(self.open_sunshine_page)
-            self.extras.append(page)
             self.page_ready = Probe()
             self.page_ready.finished.connect(self.sunshine_page_ready)
         self.sgdb = None
         if core.SGDB_KEY in c.spec.params:
             self.sgdb = QPushButton()
             self.sgdb.setObjectName(f"{c.key}-sgdb")
-            self.sgdb.setToolTip(tip("Saves a SteamGridDB API key so the shortcuts get their art, including the small icons"))
+            self.sgdb.setToolTip(tip("Lets the shortcuts get their art"))
             self.sgdb.clicked.connect(self.change_sgdb_key)
             self.extras.append(self.sgdb)
         # The window connects this, since the sync runs in the background and can open the save chooser
@@ -816,34 +844,30 @@ class ScriptRow(QWidget):
         if c.key == "save-sync":
             self.sync_now = QPushButton("Sync all saves")
             self.sync_now.setObjectName(f"{c.key}-now")
-            self.sync_now.setToolTip(tip("Syncs every save on this PC with the shared folder now, then asks about any conflicts"))
+            self.sync_now.setToolTip(tip("Syncs every save now"))
             self.extras.append(self.sync_now)
             self.show_log = QPushButton("Show sync log")
             self.show_log.setObjectName(f"{c.key}-log")
-            self.show_log.setToolTip(tip("Follows what save sync sends, brings in and runs into, as it happens"))
+            self.show_log.setToolTip(tip("Shows save sync as it happens"))
             self.show_log.clicked.connect(lambda: SyncLog.open(self))
             self.extras.append(self.show_log)
         self.fill_art = None
         if c.key == "steam-games":
             self.fill_art = QPushButton("Fill in missing art")
             self.fill_art.setObjectName(f"{c.key}-art")
-            self.fill_art.setToolTip(
-                tip("Downloads SteamGridDB art for games that have none. Steam closes for a moment, then reopens in Big Picture")
-            )
+            self.fill_art.setToolTip(tip("Downloads art for games that have none. Steam restarts."))
             self.extras.append(self.fill_art)
             import steam_games
 
             auto = QCheckBox("Find new games automatically")
             auto.setObjectName(f"{c.key}-auto")
             auto.setChecked(not steam_games.NO_AUTO_SCAN.exists())
-            auto.setToolTip(tip("Looks for new games on the shared folder every 15 minutes. Clear it to look only when you select Manual scan."))
+            auto.setToolTip(tip("Looks for new games every 15 minutes"))
             auto.toggled.connect(self.auto_scan)
             # The window connects this since the scan runs in the background and fills the add games button
             self.scan = QPushButton("Manual scan")
             self.scan.setObjectName(f"{c.key}-scan")
-            self.scan.setToolTip(
-                tip("Lists the games without a Steam shortcut so you can choose which to add, and fills in shortcuts that have no art")
-            )
+            self.scan.setToolTip(tip("Lists games that have no Steam shortcut"))
             self.extras += [auto, self.scan]
         if c.key == "emulator-settings":
             import bezels
@@ -852,7 +876,7 @@ class ScriptRow(QWidget):
             self.bezels_on = QCheckBox("Show console bezels")
             self.bezels_on.setObjectName(f"{c.key}-bezels")
             self.bezels_on.setChecked(prefs["on"])
-            self.bezels_on.setToolTip(tip("Shows console art on the black bars in NES, SNES and N64 games. Clear it if the art gets in the way."))
+            self.bezels_on.setToolTip(tip("Fills the black bars in NES, SNES and N64 games with console art"))
             self.bezel_region = WheelSafeComboBox()
             self.bezel_region.setObjectName(f"{c.key}-region")
             self.bezel_region.setAccessibleName("Console region")
@@ -860,7 +884,7 @@ class ScriptRow(QWidget):
                 self.bezel_region.addItem(name, key)
             self.bezel_region.setCurrentIndex(self.bezel_region.findData(prefs["region"]))
             self.bezel_region.setEnabled(prefs["on"])
-            self.bezel_region.setToolTip(tip("Which region's consoles the art shows. The N64 has the same art in both. Applies from the next game."))
+            self.bezel_region.setToolTip(tip("Which region's consoles the art shows"))
             self.bezels_done = Probe()
             self.bezels_done.finished.connect(self.bezels_changed)
             self.bezels_on.toggled.connect(self.change_bezels)
@@ -875,7 +899,7 @@ class ScriptRow(QWidget):
             self.power_always = QCheckBox("All the time")
             self.power_always.setObjectName(f"{c.key}-always")
             self.power_always.setChecked(prefs["always"])
-            self.power_always.setToolTip(tip("Holds one state whatever is running, instead of one each for gaming, watching and idle."))
+            self.power_always.setToolTip(tip("Uses one power state whatever is running"))
             self.power_states = {}
             for key in ("always", *power_saving.ACTIVITIES):
                 box = WheelSafeComboBox()
@@ -895,7 +919,7 @@ class ScriptRow(QWidget):
             self.power_steam = QCheckBox("Include Steam games")
             self.power_steam.setObjectName(f"{c.key}-steam-games")
             self.power_steam.setChecked(prefs["steam_games"])
-            self.power_steam.setToolTip(tip("Counts games from the Steam store and shortcuts HTPC Suite didn't add as gaming too, instead of idle."))
+            self.power_steam.setToolTip(tip("Counts other Steam games as gaming too"))
             self.power_always.toggled.connect(self.change_power_saving)
             self.power_steam.toggled.connect(self.change_power_saving)
             self.extras += [self.power_always, self.power_states["always"]]
@@ -913,7 +937,7 @@ class ScriptRow(QWidget):
             self.show_power_choices()
             self.power_apps = QPushButton("Choose apps")
             self.power_apps.setObjectName(f"{c.key}-apps")
-            self.power_apps.setToolTip(tip("Mark any app or game in Steam as a game, media or neither, such as a media app you added yourself."))
+            self.power_apps.setToolTip(tip("Marks Steam apps as games, media or neither"))
             self.power_apps.clicked.connect(self.choose_power_apps)
             self.extras.append(self.power_apps)
         if c.key == "rom-stream":
@@ -925,17 +949,12 @@ class ScriptRow(QWidget):
             limit.setAccessibleName("Cache limit in GB")
             limit.setValue(rom_stream.limit_gb())
             limit.setKeyboardTracking(False)
-            limit.setToolTip(
-                tip(
-                    "Saved as soon as you change it. The game cache uses the new limit within a few seconds "
-                    "and removes the games you played longest ago until the rest fit."
-                )
-            )
+            limit.setToolTip(tip("Space for streamed games. The ones played longest ago go first."))
             limit.valueChanged.connect(rom_stream.set_limit_gb)
             self.extras.append(limit)
             choose = QPushButton("Choose games to keep")
             choose.setObjectName(f"{c.key}-choose")
-            choose.setToolTip(tip("Select games that stay on this PC so they play without the network"))
+            choose.setToolTip(tip("Keeps games on this PC to play without the network"))
             choose.clicked.connect(lambda: KeepGames(self).exec())
             self.extras.append(choose)
             clear = QPushButton("Clear cache")
@@ -1193,23 +1212,19 @@ class ProgramRow(QWidget):
         if c.key == "sunshine":
             self.virtual = QCheckBox("Use a virtual screen when this PC has one screen")
             self.virtual.setObjectName(f"{c.key}-virtual-screen")
-            self.virtual.setToolTip(
-                tip(
-                    "Gives the bottom screen of a DS, 3DS or Wii U game a screen of its own that only the phone shows, while the "
-                    "game runs. "
-                    + (
-                        "It installs a display driver, so Windows asks for administrator rights when you turn it on or off. "
-                        "Without it, the phone shows this PC's screen."
-                        if core.WINDOWS
-                        else "Clear it to keep the bottom screen in the game's own window."
-                    )
-                )
+            self.virtual.setToolTip(tip("Gives the phone a screen of its own"))
+            details = "Gives the bottom screen of a DS, 3DS or Wii U game a screen of its own that only the phone shows, while the game runs. " + (
+                "It installs a display driver, so Windows asks for administrator rights when you turn it on or off. "
+                "Without it, the phone shows this PC's screen."
+                if core.WINDOWS
+                else "Clear it to keep the bottom screen in the game's own window."
             )
             self.virtual.clicked.connect(self.virtual_screen)
             self.virtual_done = Probe()
             self.virtual_done.finished.connect(self.virtual_screen_done)
-            self.extras.append(self.virtual)
-            text.addWidget(self.virtual)
+            holder = with_details(self.virtual, "Virtual screen", details)
+            self.extras.append(holder)
+            text.addWidget(holder)
             self.show_virtual_screen()
         layout.addWidget(self.button)
         layout.addWidget(self.trash)
@@ -1282,12 +1297,12 @@ class Window(QWidget):
         self.status.setWordWrap(True)
         self.add_games = QPushButton()
         self.add_games.setObjectName("add-new-games")
-        self.add_games.setToolTip(tip("Steam closes for a moment while the shortcuts are added, then reopens in Big Picture"))
+        self.add_games.setToolTip(tip("Steam restarts while the shortcuts are added"))
         self.add_games.clicked.connect(self.add_new_games)
         self.add_games.hide()
         self.remove_games = QPushButton()
         self.remove_games.setObjectName("remove-missing-games")
-        self.remove_games.setToolTip(tip("Lists games no longer in the shared folder. Nothing is removed until you confirm it"))
+        self.remove_games.setToolTip(tip("Lists games no longer in the shared folder"))
         self.remove_games.clicked.connect(self.pick_removals)
         self.remove_games.hide()
         self.removals_seen = 0
@@ -1306,22 +1321,17 @@ class Window(QWidget):
         self.notified = set()
         self.update_all = QPushButton()
         self.update_all.setObjectName("update-all")
-        self.update_all.setToolTip(tip("Steam might close for a moment if its game shortcuts need to point to the updated programs"))
+        self.update_all.setToolTip(tip("Steam might restart to update its shortcuts"))
         self.update_all.clicked.connect(lambda: self.update_parts(sorted(self.behind)))
         self.update_all.hide()
         self.update_suite = QPushButton()
         self.update_suite.setObjectName("update-suite")
-        self.update_suite.setToolTip(tip("Gets the newest HTPC Suite and reinstalls it, then restarts the tray app"))
+        self.update_suite.setToolTip(tip("Reinstalls the newest HTPC Suite"))
         self.update_suite.clicked.connect(self.run_suite_update)
         self.update_suite.hide()
         restart = QPushButton("Restart services")
         restart.setObjectName("restart-services")
-        restart.setToolTip(
-            tip(
-                "Restarts the background services of the parts that are on and reconnects the shared "
-                "ROM folder if its mount gave up. The game cache restarts once no game is open."
-            )
-        )
+        restart.setToolTip(tip("Restarts the background services and reconnects the share"))
         restart.clicked.connect(self.restart_services)
         restart.setVisible(not core.WINDOWS)
         check = QPushButton("Check for updates")
@@ -1329,22 +1339,17 @@ class Window(QWidget):
         check.clicked.connect(lambda: self.check_updates())
         where = QPushButton("Where things are")
         where.setObjectName("where-things-are")
-        where.setToolTip(tip("Lists the folders and logs the suite uses, with a button to open each one"))
+        where.setToolTip(tip("Shows the folders and logs the suite uses"))
         where.clicked.connect(lambda: SuitePaths.open(self))
         whats_new = QPushButton("What's new")
         whats_new.setObjectName("whats-new")
-        whats_new.setToolTip(tip("Shows what changed in each update of the suite"))
+        whats_new.setToolTip(tip("Shows what changed in each update"))
         whats_new.clicked.connect(lambda: Changelog.open(self))
         self.channel = WheelSafeComboBox()
         self.channel.setObjectName("update-channel")
         self.channel.addItems([name.capitalize() for name in core.CHANNELS])
         self.channel.setCurrentIndex(list(core.CHANNELS).index(core.update_channel()))
-        self.channel.setToolTip(
-            tip(
-                "Stable gets tested releases. Nightly gets every change on the nightly branch and might break. "
-                "After moving back to Stable, this PC keeps its build until Stable catches up."
-            )
-        )
+        self.channel.setToolTip(tip("Stable gets tested releases. Nightly gets every change and might break."))
         self.channel.activated.connect(self.change_channel)
         self.released = {}
         self.channels_checked = Probe()
@@ -1353,9 +1358,7 @@ class Window(QWidget):
         self.pause = QCheckBox("Pause update checks")
         self.pause.setObjectName("pause-updates")
         self.pause.setChecked(core.updates_paused())
-        self.pause.setToolTip(
-            tip("Stops HTPC Suite from looking for updates by itself and telling you about them. Check for updates still looks when you select it.")
-        )
+        self.pause.setToolTip(tip("Stops automatic update checks"))
         self.pause.clicked.connect(self.pause_updates)
         quit_button = QPushButton("Close HTPC Suite")
         quit_button.clicked.connect(self.quit)

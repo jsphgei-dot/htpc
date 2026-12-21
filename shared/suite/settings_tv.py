@@ -444,10 +444,10 @@ class Shell(QWidget):
 
         self.notice = parts.status
         self.notice.setObjectName("notice")
-        updates = self.button("Update now", "Closes these settings and installs every update that's ready, with a window that shows how it goes")
+        updates = self.button("Update now", "Installs every update that's ready")
         updates.clicked.connect(self.run_updates)
         find = parts.findChild(QPushButton, "check-updates")
-        find.setToolTip(suite_gui.tip("Looks for new versions of HTPC Suite and its programs. What it finds shows at the top of the page"))
+        find.setToolTip(suite_gui.tip("Looks for new versions of the suite and its programs"))
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         parts.probe.finished.connect(self.summarize)
@@ -536,10 +536,10 @@ class Shell(QWidget):
         size.addItems(list(TEXT_SIZES))
         size.setCurrentText(prefs["text_size"])
         size.activated.connect(lambda _index: self.restyle("text_size", size.currentText()))
-        widgets = [self.labeled("Text size", size, "Makes every word in HTPC Settings bigger so it reads from across the room")]
+        widgets = [self.labeled("Text size", size, "Makes every word bigger")]
         for key, name, hint in (
-            ("contrast", "High contrast", "Shows white text on black with a yellow highlight on the selected setting"),
-            ("reduce_motion", "Reduce motion", "Moves the highlight and changes pages straight away, without sliding or fading"),
+            ("contrast", "High contrast", "White text on black with a yellow highlight"),
+            ("reduce_motion", "Reduce motion", "Changes pages without sliding or fading"),
             ("sounds", "Sound effects", "Plays a short sound when you move, select or go back"),
         ):
             box = QCheckBox(name)

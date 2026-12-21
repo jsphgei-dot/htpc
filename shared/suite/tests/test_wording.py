@@ -29,6 +29,8 @@ LABELS = {"Quit", "Exit", "Login", "Autologin"}
 # Names other things depend on: the installed Windows task, and a command to type
 KEPT = ("L3R3 Quit", "gh auth login")
 VERSION_HEADING = re.compile(r"Version \d+\.\d+\.\d+")
+# A hint is a phrase or a short sentence, and a ? button beside the control holds anything longer
+HINT_CHARS = 80
 
 
 def problems(text):
@@ -94,6 +96,20 @@ class Wording(unittest.TestCase):
             for n, l in enumerate(lines, 1)
             if l.startswith("## ") and not VERSION_HEADING.fullmatch(l[3:])
         ]
+        self.assertEqual(found, [], "\n" + "\n".join(found))
+
+    def test_hints_stay_short(self):
+        found = []
+        for name in ("suite_gui.py", "settings_tv.py"):
+            for node in ast.walk(ast.parse((HERE / name).read_text(encoding="utf-8"))):
+                if not isinstance(node, ast.Call) or not node.args:
+                    continue
+                called = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                at = {"tip": 0, "button": 1, "labeled": 2}.get(called)
+                if at is not None and len(node.args) > at and isinstance(node.args[at], ast.Constant):
+                    text = node.args[at].value
+                    if isinstance(text, str) and len(text) > HINT_CHARS:
+                        found.append(f"{name}:{node.lineno}: {text}")
         self.assertEqual(found, [], "\n" + "\n".join(found))
 
     def test_the_rules_catch_what_they_should(self):
