@@ -158,6 +158,17 @@ SGDB_KEY = Param(
 )
 
 
+WINLOGON = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+AUTOLOGIN_PASSWORD = Param(
+    "password",
+    "Your Windows password",
+    secret=True,
+    required=False,
+    example="The password you sign in with, which for a Microsoft account is that account's password, not your PIN. Leave it "
+    "empty if the account has none.",
+)
+
+
 # Settings style files are placed once, judged by ownership and put back straight away when switched off
 @dataclass(frozen=True)
 class Spec:
@@ -545,7 +556,8 @@ COMPONENTS = [
     Component(
         "rom-keep",
         "Keep games on this PC",
-        "Copies the games you select from the shared folder to this PC, so they play without the network. The rest still play from the shared folder.",
+        "Copies the games you play or select from the shared folder to this PC, so they play without the network. "
+        "The least recently played copies make room when the limit is reached.",
         "Games",
         None,
         Spec("rom-keep"),
@@ -700,7 +712,15 @@ COMPONENTS = [
         "Signs you in to the desktop at startup",
         "System",
         Spec("autologin", "/etc/plasmalogin.conf"),
-        note="Works with the Plasma sign in screen, SDDM and LightDM. GNOME's GDM is new and untested",
+        Spec("autologin-windows", WINLOGON, params=(AUTOLOGIN_PASSWORD,)),
+        note="Anyone who can turn on this PC gets into your account, so use it only on a PC that stays at home. "
+        + (
+            "Windows keeps the password as a protected system secret, the way its own automatic sign in does. Works with "
+            "local, Microsoft and domain accounts, and turns off Windows Hello only sign in while it's on. Work or school "
+            "accounts can't sign in automatically. Hold Shift while Windows starts to sign in as someone else."
+            if WINDOWS
+            else "Works with the Plasma sign in screen, SDDM and LightDM. GNOME's GDM is new and untested"
+        ),
     ),
     Component(
         "developer-mode",
@@ -2111,7 +2131,9 @@ def through_elevator(args, stdin=None):
 
 def elevate(args, stdin=None):
     if WINDOWS:
-        arglist = ",".join(f"'{a}'" for a in ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f'"{HELPER}"', *args])
+        # Start-Process joins its arguments with spaces, so one with a space is quoted, and PowerShell doubles a quote mark
+        words = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(HELPER), *args]
+        arglist = ",".join("'{}'".format((f'"{a}"' if " " in a else a).replace("'", "''")) for a in words)
         script = f"try {{ $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop -ArgumentList {arglist} }} catch {{ [Console]::Error.WriteLine($_); exit 1 }}; exit $p.ExitCode"
         return check(["powershell", "-NoProfile", "-Command", script], "the elevated helper")
     graphical = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
@@ -2979,6 +3001,124 @@ class DeveloperMode(Elevated):
     @staticmethod
     def state(c):
         return Registry.read(c.spec.target, "AllowDevelopmentWithoutDevLicense", "HKEY_LOCAL_MACHINE") == 1
+
+
+# Who Windows signs in at startup: a Microsoft account by its email, a domain account in its domain, a local one on this PC
+def sign_in_account():
+    import ctypes
+    from ctypes import wintypes as w
+
+    size = w.ULONG(512)
+    name = ctypes.create_unicode_buffer(size.value)
+    # NameSamCompatible, like PC\\sam or DOMAIN\\sam
+    if not ctypes.WinDLL("secur32").GetUserNameExW(2, name, ctypes.byref(size)):
+        raise SuiteError("couldn't read the name of this Windows account")
+    return sign_in_name(name.value, microsoft_account)
+
+
+# The user name and domain Winlogon wants for an account named like PC\\sam, given how to find a linked Microsoft account
+def sign_in_name(sam, email_of):
+    domain, user = sam.split("\\", 1)
+    if domain.lower() == "azuread":
+        raise SuiteError("Windows can't sign in to a work or school account automatically, so Automatic sign in needs a local or Microsoft account")
+    email = email_of(user)
+    # Winlogon takes an email sign in name with no domain
+    return (email, "") if email else (user, domain)
+
+
+# The email of the Microsoft account a local account is linked to, or None
+def microsoft_account(user):
+    import ctypes
+
+    class UserInfo24(ctypes.Structure):
+        _fields_ = [
+            ("internet_identity", ctypes.c_int),
+            ("flags", ctypes.c_ulong),
+            ("provider", ctypes.c_wchar_p),
+            ("principal", ctypes.c_wchar_p),
+            ("sid", ctypes.c_void_p),
+        ]
+
+    netapi = ctypes.WinDLL("netapi32")
+    info = ctypes.POINTER(UserInfo24)()
+    if netapi.NetUserGetInfo(None, user, 24, ctypes.byref(info)) != 0:
+        return None
+    try:
+        return info.contents.principal if info.contents.internet_identity else None
+    finally:
+        netapi.NetApiBufferFree(info)
+
+
+WRONG_PASSWORD = 1326
+# A blank password, which Windows refuses for this check but not for signing in
+BLANK_PASSWORD = 1327
+
+
+# Checks the password before Windows is told to use it, so a typo can't leave the PC stuck at the sign in screen
+def check_sign_in(user, domain, password):
+    import ctypes
+    from ctypes import wintypes as w
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    token = w.HANDLE()
+    # LOGON32_LOGON_INTERACTIVE with the default provider
+    if advapi.LogonUserW(user, domain or None, password, 2, 0, ctypes.byref(token)):
+        ctypes.windll.kernel32.CloseHandle(token)
+        return
+    error = ctypes.get_last_error()
+    if error == WRONG_PASSWORD:
+        raise SuiteError("that password didn't work for this account, so try again. A Microsoft account needs its password, not your PIN")
+    if error not in (BLANK_PASSWORD,):
+        print(f"Windows couldn't check the password (error {error}), so it's saved as typed")
+
+
+# Encrypts text so only this Windows account can read it back, for the elevated helper
+def protect_for_me(text):
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", w.DWORD), ("data", ctypes.POINTER(ctypes.c_char))]
+
+    raw = text.encode("utf-8")
+    source, out = Blob(len(raw), ctypes.cast(ctypes.create_string_buffer(raw, len(raw)), ctypes.POINTER(ctypes.c_char))), Blob()
+    # CRYPTPROTECT_UI_FORBIDDEN
+    if not ctypes.windll.crypt32.CryptProtectData(ctypes.byref(source), None, None, None, None, 0x1, ctypes.byref(out)):
+        raise SuiteError("couldn't protect the password for the elevated helper")
+    try:
+        return ctypes.string_at(out.data, out.size)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out.data)
+
+
+# Winlogon signs the account in at startup with the password kept as an LSA secret, as Windows' own setting does
+class AutologinWindows(Kind):
+    @staticmethod
+    def state(c):
+        if str(Registry.read(c.spec.target, "AutoAdminLogon", "HKEY_LOCAL_MACHINE")) != "1":
+            return False
+        try:
+            user, _ = sign_in_account()
+        except SuiteError:
+            return False
+        return str(Registry.read(c.spec.target, "DefaultUserName", "HKEY_LOCAL_MACHINE") or "").lower() == user.lower()
+
+    @staticmethod
+    def enable(c, params):
+        user, domain = sign_in_account()
+        password = params.get("password") or ""
+        check_sign_in(user, domain, password)
+        SHARE.mkdir(parents=True, exist_ok=True)
+        secret = SHARE / f"autologin-{os.getpid()}.bin"
+        try:
+            secret.write_bytes(protect_for_me(json.dumps({"user": user, "domain": domain, "password": password})))
+            elevate(["enable", c.key, str(secret)])
+        finally:
+            secret.unlink(missing_ok=True)
+
+    @staticmethod
+    def disable(c):
+        elevate(["disable", c.key])
 
 
 def _read_text(path):
@@ -4032,6 +4172,7 @@ KINDS = {
     "system-unit": SystemUnit,
     "system-file": SystemFile,
     "autologin": Autologin,
+    "autologin-windows": AutologinWindows,
     "rom-share-mount": RomShareMount,
     "kwin-rules": KwinRules,
     "elevated": Elevated,

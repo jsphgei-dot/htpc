@@ -91,11 +91,10 @@ LINUX_ONLY = {}
 ONE_PLATFORM = {
     "emudeck": "Windows uses the suite's own copies of the emulators, so it needs no EmuDeck",
     "emudeck-couch": "play.py does this for every game on Windows",
-    "rom-stream": "To port: Windows has rom-keep, which copies chosen games but doesn't stream them",
+    "rom-stream": "To port: Windows has rom-keep, which copies played and chosen games whole but doesn't stream them",
     "rom-keep": "The Windows stand in for rom-stream until that is ported",
     "window-rules": "play.py places the emulator windows on Windows",
     "motion": "To port: controller gyro. The phone's motion already works on both",
-    "autologin": "To port: automatic sign in",
     "usb-wake": "Windows has controller-wake for this",
     "vigembus": "A Windows driver that only the automated controller tests use",
     "game-bar-off": "Only Windows has Xbox Game Bar",
@@ -2749,7 +2748,8 @@ class WindowsComponents(unittest.TestCase):
         keys = set(core.BY_KEY)
         self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
         self.assertTrue({"steam", "developer-mode", "vigembus"} <= keys)
-        self.assertFalse({"autologin", "usb-wake", "emudeck-couch", "window-rules", "emudeck"} & keys)
+        self.assertFalse({"usb-wake", "emudeck-couch", "window-rules", "emudeck"} & keys)
+        self.assertEqual(core.BY_KEY["autologin"].spec.kind, "autologin-windows")
         # The phone bottom screen there is a switch on the suite's Sunshine, which play.py starts for each game
         self.assertEqual(core.BY_KEY["sunshine"].spec.kind, "sunshine")
         self.assertEqual(core.BY_KEY["phone-screen"].spec.kind, "phone-screen-windows")
@@ -4035,6 +4035,7 @@ class RomKeep(unittest.TestCase):
             mock.patch.object(rom_keep, "PARTIAL", self.kept / ".partial"),
             mock.patch.object(rom_keep, "ON", self.tmp / "on"),
             mock.patch.object(rom_keep, "LOCK", self.tmp / "lock"),
+            mock.patch.object(rom_keep, "PLAYED", self.tmp / "played.json"),
             mock.patch.object(rom_stream, "SOURCE", self.share),
             mock.patch.object(rom_stream, "CHOSEN", self.tmp / "chosen.json"),
             mock.patch.object(rom_stream, "SETTINGS", self.tmp / "settings.json"),
@@ -4144,6 +4145,144 @@ class PhoneMedia(unittest.TestCase):
             )
             ini.write_text(chosen, encoding="utf-8")
             self.assertEqual(scope["phone_media"](ini), {})
+
+    # Linux copies a game while it plays, so Windows copies each game started from the share and keeps the newest that fit
+    def test_played_games_are_kept_and_the_least_recently_played_make_room(self):
+        for name in "ABC":
+            touch(self.share / f"GC ROMs/{name}.iso", "four")
+        self.rs.set_limit_gb(2)
+        games = {f"GC ROMs/{n}.iso" for n in "ABC"}
+
+        def play(name):
+            with mock.patch.object(self.rs, "stream_game", return_value=f"GC ROMs/{name}.iso"):
+                self.assertEqual(self.rk.played(["melonDS.exe", "game"]), f"GC ROMs/{name}.iso")
+            self.rk.fetch()
+            self.rk.drop()
+
+        # Four bytes on the test share stand for 1 GB
+        with mock.patch.object(self.rk, "size_of", lambda files: sum(f[1] for f in files) << 28):
+            play("A")
+            play("B")
+            self.assertEqual(self.rk.ready(), {"GC ROMs/A.iso", "GC ROMs/B.iso"})
+            play("C")
+            self.assertEqual(self.rk.ready(), {"GC ROMs/B.iso", "GC ROMs/C.iso"})
+            self.assertFalse((self.kept / "GC ROMs/A.iso").exists())
+            # A picked game is never pushed out by played ones
+            self.rs.set_chosen(["GC ROMs/C.iso"])
+            play("A")
+            play("B")
+            self.assertEqual(self.rk.ready(), {"GC ROMs/C.iso", "GC ROMs/B.iso"})
+            self.assertEqual({p.relative_to(self.kept).as_posix() for p in self.kept.glob("GC ROMs/*")}, games - {"GC ROMs/A.iso"})
+        (self.tmp / "on").unlink()
+        self.assertIsNone(self.rk.played(["melonDS.exe", "game"]))
+
+    def test_starting_a_game_from_the_share_starts_its_copy(self):
+        import play
+
+        session = mock.Mock()
+        with (
+            mock.patch.object(self.rk, "played", return_value="GC ROMs/A.iso"),
+            mock.patch.object(self.rk, "ready", return_value=set()),
+            mock.patch.object(play.subprocess, "run") as run,
+        ):
+            play.keep_played(["game"], session)
+            self.assertEqual(run.call_args.args[0], ["schtasks", "/Run", "/TN", "HTPC ROM links"])
+            run.reset_mock()
+            self.rk.ready.return_value = {"GC ROMs/A.iso"}
+            play.keep_played(["game"], session)
+            run.assert_not_called()
+
+
+@unittest.skipUnless(sys.platform == "win32", "Winlogon automatic sign in")
+class AutologinWindows(unittest.TestCase):
+    def setUp(self):
+        import suite_core
+
+        self.core = suite_core
+        self.c = suite_core.BY_KEY["autologin"]
+
+    def test_each_kind_of_account_gets_the_name_winlogon_wants(self):
+        name = self.core.sign_in_name
+        self.assertEqual(name("PC\\sam", lambda user: None), ("sam", "PC"))
+        self.assertEqual(name("CORP\\sam", lambda user: None), ("sam", "CORP"))
+        self.assertEqual(name("PC\\sam", lambda user: "sam@example.com"), ("sam@example.com", ""))
+        with self.assertRaisesRegex(self.core.SuiteError, "work or school"):
+            name("AzureAD\\SamSmith", lambda user: None)
+        # This PC's own account is found, whichever kind it is
+        user, domain = self.core.sign_in_account()
+        self.assertTrue(user)
+
+    def test_it_is_on_only_for_this_account(self):
+        values = {"AutoAdminLogon": "1", "DefaultUserName": "SAM@example.com"}
+        with (
+            mock.patch.object(self.core.Registry, "read", side_effect=lambda path, name, hive: values.get(name)),
+            mock.patch.object(self.core, "sign_in_account", return_value=("sam@example.com", "")),
+        ):
+            self.assertTrue(self.core.AutologinWindows.state(self.c))
+            values["DefaultUserName"] = "someone"
+            self.assertFalse(self.core.AutologinWindows.state(self.c))
+            values.update(DefaultUserName="sam@example.com", AutoAdminLogon="0")
+            self.assertFalse(self.core.AutologinWindows.state(self.c))
+
+    def test_the_password_is_checked_then_handed_over_sealed_for_this_account_only(self):
+        import ctypes
+        from ctypes import wintypes as w
+
+        seen = []
+
+        def elevate(args):
+            sealed = Path(args[2]).read_bytes()
+
+            class Blob(ctypes.Structure):
+                _fields_ = [("size", w.DWORD), ("data", ctypes.POINTER(ctypes.c_char))]
+
+            source, out = Blob(len(sealed), ctypes.cast(ctypes.create_string_buffer(sealed, len(sealed)), ctypes.POINTER(ctypes.c_char))), Blob()
+            self.assertTrue(ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(source), None, None, None, None, 0x1, ctypes.byref(out)))
+            seen.append((args[:2], json.loads(ctypes.string_at(out.data, out.size)), Path(args[2])))
+            ctypes.windll.kernel32.LocalFree(out.data)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(self.core, "SHARE", Path(tmp)):
+            with (
+                mock.patch.object(self.core, "sign_in_account", return_value=("sam@example.com", "")),
+                mock.patch.object(self.core, "elevate", side_effect=elevate),
+            ):
+                with mock.patch.object(self.core, "check_sign_in", side_effect=self.core.SuiteError("that password didn't work")):
+                    with self.assertRaises(self.core.SuiteError):
+                        self.core.AutologinWindows.enable(self.c, {"password": "typo"})
+                self.assertEqual(seen, [])
+                with mock.patch.object(self.core, "check_sign_in") as checked:
+                    self.core.AutologinWindows.enable(self.c, {"password": "it's right"})
+                checked.assert_called_once_with("sam@example.com", "", "it's right")
+            self.assertEqual(seen[0][:2], (["enable", "autologin"], {"user": "sam@example.com", "domain": "", "password": "it's right"}))
+            self.assertFalse(seen[0][2].exists())
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_a_wrong_password_stops_it_and_a_blank_one_is_allowed(self):
+        with self.assertRaisesRegex(self.core.SuiteError, "didn't work"):
+            self.core.check_sign_in("htpc-no-such-user-for-tests", "", "wrong")
+
+    # A path with a space or a quote mark reaches the helper as one argument
+    def test_the_helper_gets_paths_with_spaces_and_quote_marks_whole(self):
+        with mock.patch.object(self.core, "check") as check:
+            self.core.elevate(["enable", "autologin", "C:\\Users\\Jo O'Neil\\secret.bin"])
+        script = check.call_args.args[0][-1]
+        self.assertIn("""'"C:\\Users\\Jo O''Neil\\secret.bin"'""", script)
+
+    def test_the_helper_keeps_the_password_as_an_lsa_secret_and_its_code_compiles(self):
+        helper = (HERE.parents[1] / "windows/suite/htpc-suite-helper.ps1").read_text(encoding="utf-8")
+        self.assertIn("'autologin')][string]$Component", helper)
+        self.assertIn("[HtpcLsaSecret]::Store('DefaultPassword', [string]$account.password)", helper)
+        self.assertIn("Set-ItemProperty $winlogon AutoAdminLogon '0'", helper)
+        self.assertNotIn("Set-ItemProperty $winlogon DefaultPassword", helper)
+        code = re.search(r"@'\n(.*?)\n'@", helper, re.S)[1]
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "$input | Out-String | % { Add-Type -TypeDefinition $_ }; [bool]('HtpcLsaSecret' -as [type])"],
+            input=code,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(out.stdout.strip(), "True", out.stderr)
 
 
 @unittest.skipUnless(sys.platform == "win32", "play.py places Windows emulator windows")

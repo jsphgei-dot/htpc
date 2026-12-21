@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Keeps the games picked in HTPC Suite on this Windows PC: each is copied from the shared folder into a local folder laid out
-# like the share, and the ROM links point at the copy once it's whole, so those games play without the network
-# Windows has no FUSE for the game streaming cache, so a game is copied when it's picked rather than while it plays
+# Keeps the games picked in HTPC Suite and the ones played lately on this Windows PC: each is copied from the shared folder
+# into a local folder laid out like the share, and the ROM links point at the copy once it's whole
+# Windows has no FUSE for the game streaming cache, so a played game is copied whole beside the share instead of through it
 # The ROM link task runs fetch, then relinks, then drop, so a link never points at a copy that isn't there
 # Usage: rom_keep.py [status]
 import json
@@ -22,6 +22,9 @@ RECORD = KEPT / ".htpc-kept.json"
 # Copies are built here and moved into place whole, so a link never meets half a game
 PARTIAL = KEPT / ".partial"
 LOCK = SHARE / "rom-keep.lock"
+# When each game was last started, newest first, so the least recently played copies make room
+PLAYED = SHARE / "rom-keep-played.json"
+PLAYED_MAX = 50
 STATUS_SECONDS = 2
 
 
@@ -33,12 +36,41 @@ def record():
     return read_json(RECORD)
 
 
+def played_games():
+    return read_json(PLAYED).get("games", [])
+
+
+# Notes the game a launch line plays as the most recent one and returns it, or None when it isn't on the share
+def played(args):
+    if not ON.exists():
+        return None
+    rel = rom_stream.stream_game(args)
+    if rel:
+        write_json(PLAYED, {"games": [rel] + [g for g in played_games() if g != rel][: PLAYED_MAX - 1]})
+    return rel
+
+
+# Picked games first, then the rest by how recently they were played
+def priority():
+    picked = rom_stream.chosen()
+    return picked + [rel for rel in played_games() if rel not in picked]
+
+
+# The copies that fit the limit in priority order, so a newly played game pushes out the least recently played ones
+def keeping(have):
+    limit, used, keep = rom_stream.limit_gb() << 30, 0, set()
+    for rel in priority():
+        if rel in have and used + size_of(have[rel]) <= limit:
+            used += size_of(have[rel])
+            keep.add(rel)
+    return keep
+
+
 # The games whose copies are whole and still wanted, which the ROM links point at
 def ready():
     if not ON.exists():
         return set()
-    wanted = set(rom_stream.chosen())
-    return {rel for rel in record() if rel in wanted and (KEPT / rel).exists()}
+    return {rel for rel in keeping(record()) if (KEPT / rel).exists()}
 
 
 def size_of(files):
@@ -113,7 +145,8 @@ def copy_game(rel, files, copying):
     os.replace(building, target)
 
 
-# Copies every picked game that isn't whole here yet or changed on the share, within the limit and the free space
+# Copies every picked or recently played game that isn't whole here yet or changed on the share, within the limit and the
+# free space. Copies pushed out of the limit are deleted by drop once their links point back at the share
 def fetch():
     if not ON.exists():
         return
@@ -124,20 +157,24 @@ def fetch():
         have = record()
         wanted = rom_stream.chosen()
         limit = rom_stream.limit_gb() << 30
-        used = sum(size_of(have[rel]) for rel in wanted if rel in have)
+        used = 0
         copying = {}
-        for rel in wanted:
+        for rel in priority():
             try:
                 files = rom_stream.files_of(rom_stream.SOURCE, rel)
             except OSError as e:
                 print(f"{rel} isn't reachable on the share, so it stays as it is: {e}", file=sys.stderr)
+                if rel in have and used + size_of(have[rel]) <= limit:
+                    used += size_of(have[rel])
                 continue
             files = [list(f) for f in files]
-            if have.get(rel) == files and (KEPT / rel).exists():
-                continue
             size = size_of(files)
-            if used - size_of(have.get(rel, [])) + size > limit:
-                log(f"left {rel} on the share since it doesn't fit the {limit >> 30} GB limit")
+            if used + size > limit:
+                if rel in wanted:
+                    log(f"left {rel} on the share since it doesn't fit the {limit >> 30} GB limit")
+                continue
+            used += size
+            if have.get(rel) == files and (KEPT / rel).exists():
                 continue
             KEPT.mkdir(parents=True, exist_ok=True)
             if shutil.disk_usage(KEPT).free - size < rom_stream.RESERVE:
@@ -154,7 +191,6 @@ def fetch():
                 print(f"couldn't copy {rel}: {e}", file=sys.stderr)
                 copying.pop(rel, None)
                 continue
-            used += size - size_of(have.get(rel, []))
             have[rel] = files
             write_json(RECORD, have)
             copying.pop(rel, None)
@@ -165,13 +201,14 @@ def fetch():
         write_status()
 
 
-# Deletes copies that are no longer wanted, after the links have moved back to the share, and any half built copy
+# Deletes copies that are no longer wanted or no longer fit, after the links have moved back to the share, and any half
+# built copy
 def drop():
     with Locked() as mine:
         if not mine:
             return
         have = record()
-        wanted = set(rom_stream.chosen()) if ON.exists() else set()
+        wanted = keeping(have) if ON.exists() else set()
         for rel in sorted(set(have) - wanted):
             try:
                 remove(KEPT / rel)

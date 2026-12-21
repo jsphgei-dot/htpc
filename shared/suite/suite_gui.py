@@ -2402,7 +2402,7 @@ class KeepGames(QDialog):
             f"{rom_stream.limit_gb()} GB cache limit, and recently played games share the rest."
             if not core.WINDOWS
             else f"Select the games that stay on this PC so they play without the network. They're copied as soon as "
-            f"you save, up to {rom_stream.limit_gb()} GB together, and the rest play from the shared folder."
+            f"you save and count toward the {rom_stream.limit_gb()} GB limit, and recently played games share the rest."
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)

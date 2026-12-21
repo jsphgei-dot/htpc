@@ -419,6 +419,22 @@ def gone_link(game):
     return found[0] if found else None
 
 
+# A game played from the share starts copying to this PC with Keep games on this PC on. Task Scheduler runs the copy, so
+# it keeps going when Steam ends the game's processes
+def keep_played(args, session):
+    try:
+        import rom_keep
+
+        rel = rom_keep.played(args)
+        if rel and rel not in rom_keep.ready():
+            subprocess.run(
+                ["schtasks", "/Run", "/TN", "HTPC ROM links"], check=False, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW
+            )
+            session.note(f"{rel} plays from the shared folder and is being copied to this PC")
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        session.note(f"couldn't start copying the game to this PC: {e}")
+
+
 def run(exe, args, session):
     game = missing_game(args)
     link = gone_link(game) if game else None
@@ -443,7 +459,9 @@ def run(exe, args, session):
             ],
         )
         return 1
+    keep_played(args, session)
     unsplit()
+    laptop_panel.put_back()
     flags, files, match = emulators(exe)
     # Asked for before the save sync, so both take their time at once
     count = len(screens.screens()) if match is not None else 0
