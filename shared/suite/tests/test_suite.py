@@ -6745,7 +6745,7 @@ class SettingsTv(unittest.TestCase):
         parts.add_games, parts.remove_games, parts.save_conflicts = tv.QPushButton("Add"), tv.QPushButton("Remove"), tv.QPushButton("Saves")
         parts.update_all, parts.update_suite = tv.QPushButton(), tv.QPushButton()
         parts.probe, parts.states = suite_gui.Probe(), {}
-        parts.channel = tv.QComboBox()
+        parts.channel, parts.pause = tv.QComboBox(), tv.QCheckBox("Pause")
         parts.rows = {c.key: tv.QCheckBox(c.name) for c in core.AVAILABLE}
         for name in ("check-updates", "whats-new", "where-things-are", "restart-services"):
             tv.QPushButton(name, parts).setObjectName(name)
@@ -7604,6 +7604,59 @@ class Parity(unittest.TestCase):
         stale = sorted(f for f in LINUX_ONLY if PARITY.get(f) != {"linux"})
         self.assertEqual(stale, [], "LINUX_ONLY names features that are unmarked or already have a Windows test")
         self.assertTrue(all(LINUX_ONLY.values()), "every LINUX_ONLY entry needs its reason")
+
+
+class PausedUpdates(unittest.TestCase):
+    def setUp(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_core
+        import suite_gui
+
+        self.core, self.gui = suite_core, suite_gui
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        patcher = mock.patch.object(suite_core, "UPDATES_PAUSED", tmp / "updates-paused")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    # What one look finds, with the thread run in place
+    def look(self, check_suite, before=()):
+        window = mock.Mock(probing=False, behind=set(before))
+        with (
+            mock.patch.object(self.gui.threading, "Thread", lambda target, daemon: mock.Mock(start=target)),
+            mock.patch.object(self.core, "all_states", return_value={}),
+            mock.patch.object(self.core, "outdated", return_value={"cemu"}) as outdated,
+            mock.patch.object(self.core, "suite_behind", return_value=3),
+            mock.patch.object(self.core, "add_ons_behind", return_value=({}, [])),
+        ):
+            self.gui.Window.refresh(window, check_suite)
+        return window.probe.finished.emit.call_args.args[0], outdated.called
+
+    def test_the_timer_looks_only_while_checks_are_on(self):
+        for paused in (False, True):
+            self.core.pause_updates(paused)
+            window = mock.Mock()
+            self.gui.Window.timed_check(window)
+            self.assertEqual(window.refresh.called, not paused)
+
+    def test_only_a_check_by_hand_finds_updates_while_paused(self):
+        self.assertEqual(self.look(False)[0]["behind"], {"cemu"})
+        self.core.pause_updates(True)
+        self.assertEqual((self.look(False)[0]["behind"], self.look(False)[1]), (set(), False))
+        found = self.look(True)[0]
+        self.assertEqual((found["behind"], found["suite"]), ({"cemu"}, 3))
+        # What that check found stays until it's installed
+        self.assertEqual(self.look(False, {"cemu", "melonds"})[0]["behind"], {"cemu"})
+
+    def test_pausing_clears_what_was_found_and_turning_it_off_looks_again(self):
+        window = mock.Mock(behind={"cemu"}, suite_behind=2, add_ons_behind={"a": "b"})
+        self.gui.Window.pause_updates(window, True)
+        self.assertTrue(self.core.updates_paused())
+        self.assertEqual((window.behind, window.suite_behind, window.add_ons_behind), (set(), 0, {}))
+        window.check_updates.assert_not_called()
+        self.gui.Window.pause_updates(window, False)
+        self.assertFalse(self.core.updates_paused())
+        window.check_updates.assert_called_once()
 
 
 class FakeDist:

@@ -1305,6 +1305,13 @@ class Window(QWidget):
             )
         )
         self.channel.activated.connect(self.change_channel)
+        self.pause = QCheckBox("Pause update checks")
+        self.pause.setObjectName("pause-updates")
+        self.pause.setChecked(core.updates_paused())
+        self.pause.setToolTip(
+            tip("Stops HTPC Suite from looking for updates by itself and telling you about them. Check for updates still looks when you select it.")
+        )
+        self.pause.clicked.connect(self.pause_updates)
         quit_button = QPushButton("Close HTPC Suite")
         quit_button.clicked.connect(self.quit)
 
@@ -1338,8 +1345,12 @@ class Window(QWidget):
         layout.addWidget(self.remove_games)
         layout.addWidget(self.save_conflicts)
         layout.addWidget(self.status)
-        # Two rows, so the bar fits a window as narrow as the parts above it
-        for left, right in (((restart, check, where), ()), ((whats_new, QLabel("Update channel"), self.channel), (quit_button,))):
+        # Three rows, so the bar fits a window as narrow as the parts above it
+        for left, right in (
+            ((restart, check, where), ()),
+            ((whats_new, QLabel("Update channel"), self.channel), ()),
+            ((self.pause,), (quit_button,)),
+        ):
             buttons = QHBoxLayout()
             for w in left:
                 buttons.addWidget(w)
@@ -1399,9 +1410,9 @@ class Window(QWidget):
         self.game_timer.start(GAME_CHECK_MS)
         self.check_pending()
         self.update_timer = QTimer(self)
-        self.update_timer.timeout.connect(lambda: self.refresh(check_suite=True))
+        self.update_timer.timeout.connect(self.timed_check)
         self.update_timer.start(UPDATE_CHECK_MS)
-        QTimer.singleShot(FIRST_UPDATE_CHECK_MS, lambda: self.refresh(check_suite=True))
+        QTimer.singleShot(FIRST_UPDATE_CHECK_MS, self.timed_check)
 
     # Keeps the status to its last few lines with the whole text in its tooltip when cut
     def show_status(self, text):
@@ -1759,7 +1770,9 @@ class Window(QWidget):
             result = {"check_suite": check_suite}
             try:
                 result["states"] = core.all_states()
-                result["behind"] = core.outdated()
+                # While checks are paused, only updates that a check by hand found stay listed until they are installed
+                look = check_suite or not core.updates_paused()
+                result["behind"] = core.outdated() if look else core.outdated() & self.behind if self.behind else set()
                 if check_suite:
                     try:
                         result["suite"] = core.suite_behind()
@@ -1808,6 +1821,21 @@ class Window(QWidget):
         core.set_update_channel(list(core.CHANNELS)[index])
         self.check_updates()
 
+    def timed_check(self):
+        if not core.updates_paused():
+            self.refresh(check_suite=True)
+
+    # Pausing also takes away what was already found, and turning checks back on looks right away
+    def pause_updates(self, on):
+        core.pause_updates(on)
+        if on:
+            self.suite_behind, self.add_ons_behind, self.behind = 0, {}, set()
+            self.update_suite.hide()
+            self.show_status("Update checks are paused")
+            self.refresh()
+        else:
+            self.check_updates()
+
     def check_updates(self):
         self.show_window(refresh=False)
         self.show_status("Checking for updates...")
@@ -1823,6 +1851,8 @@ class Window(QWidget):
                 if c.key not in self.busy:
                     self.show_state(c, self.states[c.key])
             self.show_checklist()
+            # The tray app and HTPC Settings share the choice
+            self.pause.setChecked(core.updates_paused())
             names = [core.BY_KEY[k].name for k in sorted(self.behind)]
             self.update_all.setText(f"Update {len(names)} part{'s' if len(names) != 1 else ''}: {', '.join(names)}")
             self.update_all.setEnabled(not self.updating())

@@ -462,7 +462,9 @@ class Shell(QWidget):
         self.add_page("Status", status)
         for group in core.GROUPS:
             self.add_page(group, [parts.rows[c.key] for c in core.AVAILABLE if c.group == group])
-        self.add_page("Updates", [updates, find, self.labeled("Update channel", parts.channel), parts.findChild(QPushButton, "whats-new")])
+        self.add_page(
+            "Updates", [updates, find, self.labeled("Update channel", parts.channel), parts.pause, parts.findChild(QPushButton, "whats-new")]
+        )
         self.add_page("Accessibility", self.accessibility())
         self.add_page("About", [parts.findChild(QPushButton, "where-things-are")])
         self.side.addStretch()
@@ -552,7 +554,8 @@ class Shell(QWidget):
         on = [c.name for c in core.AVAILABLE if states.get(c.key)]
         lines = [f"{len(on)} of {len(core.AVAILABLE)} parts are on."]
         found = read_json(core.SHARE / "updates.json").get("found") or []
-        lines.append(f"Updates are ready for {', '.join(found)}. Go to Updates to install them." if found else "Everything is up to date.")
+        none = "Update checks are paused." if core.updates_paused() else "Everything is up to date."
+        lines.append(f"Updates are ready for {', '.join(found)}. Go to Updates to install them." if found else none)
         self.summary.setText("\n".join(lines))
 
     def restyle(self, key, value):

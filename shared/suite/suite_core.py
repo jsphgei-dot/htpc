@@ -4227,6 +4227,8 @@ CHANNELS = {"stable": "stable", "nightly": "nightly"}
 # Versions before 0.5.1 followed main, so a checkout still there moves to its channel too
 CHANNEL_BRANCHES = {*CHANNELS.values(), "main"}
 CHANNEL_FILE = SHARE / "update-channel"
+# While this file is there, the suite looks for updates only when someone asks it to
+UPDATES_PAUSED = SHARE / "updates-paused"
 
 
 def update_channel():
@@ -4242,6 +4244,17 @@ def set_update_channel(name):
         raise SuiteError(f"{name} isn't an update channel. Use {' or '.join(CHANNELS)}")
     CHANNEL_FILE.parent.mkdir(parents=True, exist_ok=True)
     CHANNEL_FILE.write_text(name + "\n", encoding="utf-8")
+
+
+def updates_paused():
+    return UPDATES_PAUSED.exists()
+
+
+def pause_updates(on):
+    if on:
+        UPDATES_PAUSED.touch()
+    else:
+        UPDATES_PAUSED.unlink(missing_ok=True)
 
 
 # The branch this checkout has to move to for its channel. A feature branch is someone's work, so it stays where it is
