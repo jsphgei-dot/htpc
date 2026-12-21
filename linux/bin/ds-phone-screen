@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Watches for an emulator's bottom screen window, puts it fullscreen on the bottom screen (the laptop panel or the
-# virtual screen at 1920,0) and streams that screen to Moonlight on the phone with the suite's Sunshine. Sunshine runs
+# virtual screen, right of the TV) and streams that screen to Moonlight on the phone with the suite's Sunshine. Sunshine runs
 # for one game at a time and stops when its window closes; with no game open this only waits.
 sunshine_dir="$HOME/.local/share/htpc-suite/sunshine"
 app="$sunshine_dir/app/AppRun"
@@ -15,14 +15,22 @@ find_bottom() {
     # melonDS: the second window (bottom screen only) is tagged [w2] in its title
     { x search --name 'Secondary Window'; x search --name '^GamePad View'; x search --name '^\[w2\].*melonDS'; } | head -1
 }
-# The enabled output at 1920,0, which ds-bottom-screen made the bottom screen (eDP-1, or the virtual screen), and its
+# Where the bottom screen starts on the desktop, which ds-bottom-screen writes down when it isn't 1920
+beside() { cat ~/.config/ds-bottom-screen/beside 2>/dev/null || echo 1920; }
+# Where an output starts for X11 programs such as xdotool. With a display scale KWin can count in real pixels for them, so
+# it differs from the desktop's own place. Prints nothing without xrandr
+x_start() {  # $1 = the output's name
+    DISPLAY=:0 XAUTHORITY="$auth" xrandr --query 2>/dev/null | awk -v name="$1" '
+        $1 == name && match($0, /[0-9]+x[0-9]+\+[0-9]+\+[0-9]+/) {split(substr($0, RSTART, RLENGTH), at, "+"); print at[2]; exit}'
+}
+# The enabled output at that place, which ds-bottom-screen made the bottom screen (eDP-1, or the virtual screen), and its
 # size, such as eDP-1 768x1024
 bottom_output() {
-    kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '
+    kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk -v place="$(beside),0" '
         /^Output:/ { name = $3; on = 0 }
         # kscreen lists a virtual screen as "disable unsupported", since it cannot be turned off
         /^\t(enabled|disable unsupported)$/ { on = 1 }
-        /^\tGeometry: 1920,0 / && on { print name, $3; exit }'
+        /^\tGeometry: / && $2 == place && on { print name, $3; exit }'
 }
 # A tap makes KWin call the tapped screen the active one, where the start menu and new windows open. This makes the main
 # screen active again, which KWin calls Screen 0
@@ -50,19 +58,22 @@ while true; do
     if [ -z "$wid" ]; then sleep 2; continue; fi
     # fullscreen on the bottom screen; window rules only catch titles set at startup. Azahar puts its secondary window
     # back where it last was just after showing it, so repeat until the move holds
+    read -r output size <<< "$(bottom_output)"
+    start=$(x_start "$output")
+    start=${start:-$(beside)}
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         x windowstate --remove FULLSCREEN "$wid"
         sleep 0.5
-        x windowmove "$wid" 1920 0
+        x windowmove "$wid" "$start" 0
         sleep 0.5
         x windowstate --add FULLSCREEN "$wid"
         sleep 1
         eval "$(x getwindowgeometry --shell "$wid")"
-        [ "${X:-}" = 1920 ] && [ "${Y:-}" = 0 ] && break
+        [ "${X:-}" = "$start" ] && [ "${Y:-}" = 0 ] && break
     done
     read -r output size <<< "$(bottom_output)"
     if [ ! -x "$app" ] || [ ! -f "$conf_dir/sunshine.conf" ] || [ -z "$output" ]; then
-        echo "not streaming window $wid: $([ -x "$app" ] || echo 'Sunshine is not installed, ')${output:-no screen at 1920,0}"
+        echo "not streaming window $wid: $([ -x "$app" ] || echo 'Sunshine is not installed, ')${output:-no screen at $(beside),0}"
         while x getwindowname "$wid" >/dev/null; do sleep 2; done
         continue
     fi

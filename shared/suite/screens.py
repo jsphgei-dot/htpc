@@ -137,6 +137,13 @@ kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
 
 
+# Measures and places everything in this process in real pixels. Otherwise Windows gives sizes divided by the display scale,
+# so a 1920x1080 TV at 150% is 1280x720, and places on a screen with another scale come out wrong
+def real_pixels():
+    user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+    return bool(user32.SetProcessDpiAwarenessContext(PER_MONITOR_AWARE))
+
+
 # The Windows name of the screen at a rect from screens(), such as \\.\DISPLAY2, which Sunshine's output_name takes
 def device_name(rect):
     found = []

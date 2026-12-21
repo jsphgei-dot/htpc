@@ -742,8 +742,7 @@ class ScriptRow(QWidget):
             self.extras.append(code)
             self.paired = Probe()
             self.paired.finished.connect(self.phone_paired)
-        # The laptop screen setting is Linux only for now (TODO.md, phone screen on Windows)
-        if c.key == "phone-screen" and not core.WINDOWS:
+        if c.key == "phone-screen":
             lower = QCheckBox("Lower laptop screen to 1024x768")
             lower.setObjectName(f"{c.key}-lower")
             lower.setChecked(not core.FULL_PANEL.exists())
@@ -1039,6 +1038,7 @@ class ScriptRow(QWidget):
         if on:
             core.FULL_PANEL.unlink(missing_ok=True)
         else:
+            core.PHONE_SETTINGS.mkdir(parents=True, exist_ok=True)
             core.FULL_PANEL.touch()
 
     def both_screens(self, on):

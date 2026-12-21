@@ -99,7 +99,7 @@ The [roadmap](ROADMAP.md) lists what's planned, including:
 
 ## Limits worth knowing
 
-* The window parts (`window-rules`, `phone-screen`) and `screen-on` need KDE Plasma on Linux. The phone screen on Windows needs a second screen or the virtual screen under Sunshine, or it shows the PC's only screen.
+* The window parts (`window-rules`, `phone-screen`) and `screen-on` need KDE Plasma on Linux. The phone screen on Windows uses the laptop screen beside a TV, a second screen, or the virtual screen under Sunshine. Without any of them it shows the PC's only screen.
 * Steam Input only gives a game its layout when the emulator starts within about 11 to 15 s of the launch, and only to the focused window.
 * Updates only install when someone starts one (tray, HTPC Settings or the Steam update shortcut), so PCs drift apart on versions.
 * Save sync copies each emulator's save paths as they are, so two PCs with different save folder layouts (RetroArch core folders) don't see each other's saves.

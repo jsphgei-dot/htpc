@@ -9,7 +9,7 @@
 #              default. Games in the touch list (touch-games.txt on the game share) show both screens
 #   prep       run by the EmuDeck launchers before a game starts, with the launcher's PID, name and arguments (its
 #              ROM picks the game's choice). If the switch is on, gives the bottom
-#              screen a screen of its own at 1920,0: the laptop panel at 1024x768 to the right of the TV,
+#              screen a screen of its own right of the TV: the laptop panel at 1024x768 to the right of the TV,
 #              or a 1024x768 virtual screen when there is no separate screen (no TV, lid closed or no
 #              panel). The panel keeps its full resolution when the full-panel flag file is there.
 #              Then splits the emulator so the bottom screen gets its own window there, and
@@ -35,6 +35,9 @@ lowered=~/.config/ds-bottom-screen/panel-lowered
 state=~/.config/ds-bottom-screen/azahar-layout
 turned=~/.config/ds-bottom-screen/panel-turned
 current=~/.config/ds-bottom-screen/current-game
+# Where the bottom screen starts while it isn't at 1920, for ds-phone-screen and restore
+beside_file=~/.config/ds-bottom-screen/beside
+beside=$(cat "$beside_file" 2>/dev/null || echo 1920)
 virtual=dsbottom
 
 # Couch games run on the suite's settings profile when there is one
@@ -160,8 +163,44 @@ unmirror_args() {
     for o in $(tv_outputs); do echo "output.$o.mirror.none"; done
 }
 
-# True once the bottom screen ($1, eDP-1 or the virtual screen) is at 1920,0 with every TV at 0,0 and no screen
-# mirrors another. The window rules force the bottom screen window full screen at 1920,0, and with no screen there KWin
+# How wide the TV is on the desktop, which is its resolution divided by its display scale: 1920 for 1080p at 100% or 4K at
+# 200%, and 1280 for 1080p at 150%. With no TV it's the laptop panel's width. kscreen-doctor -o on stdin
+main_width() {
+    awk '
+        /^Output:/ {name = $3; on = 0}
+        /^[[:space:]]+enabled$/ {on = 1}
+        /Geometry:/ && on && name !~ /^Virtual-/ {
+            split($3, size, "x")
+            if (name == "eDP-1") panel = size[1]
+            else if (size[1] > tv) tv = size[1]
+        }
+        END {print (tv ? tv : panel ? panel : 1920) + 0}'
+}
+
+# Measures the TV and moves the start of the bottom screen, and the window rules that send its window there, to its edge.
+# True when that changed
+measure() {
+    local width
+    width=$(timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | main_width)
+    [ "$width" != "$beside" ] || return 1
+    move_rules "$beside" "$width"
+    beside=$width
+    if [ "$beside" = 1920 ]; then rm -f "$beside_file"; else mkdir -p "${beside_file%/*}" && echo "$beside" > "$beside_file"; fi
+}
+
+# Moves the suite's bottom screen window rules from one start to another. A rule someone placed elsewhere stays
+move_rules() {  # $1 = from, $2 = to
+    local rule changed=""
+    command -v kwriteconfig6 >/dev/null || return 0
+    for rule in melonds-bottom-screen azahar-bottom-screen cemu-gamepad-screen; do
+        [ "$(kreadconfig6 --file kwinrulesrc --group "$rule" --key position)" = "$1,0" ] || continue
+        kwriteconfig6 --file kwinrulesrc --group "$rule" --key position "$2,0" && changed=1
+    done
+    [ -z "$changed" ] || timeout 5 busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure >/dev/null 2>&1
+}
+
+# True once the bottom screen ($1, eDP-1 or the virtual screen) is at the TV's edge with every TV at 0,0 and no screen
+# mirrors another. The window rules force the bottom screen window full screen there, and with no screen there KWin
 # kept failing to make it full screen. A new virtual screen made KWin move the TV to 1920,0 under it
 split_ok() {  # $1 = the bottom screen's output
     local i out
@@ -175,18 +214,18 @@ split_ok() {  # $1 = the bottom screen's output
     return 1
 }
 split_layout_ok() {  # $1 = the bottom screen's output, kscreen-doctor -o on stdin
-    awk -v bottom="$1" '
+    awk -v bottom="$1" -v beside="${beside:-1920}" '
         /^Output:/ {name = $3; names[name] = 1}
         /^[[:space:]]+enabled$/ {on[name] = 1}
         /Geometry:/ {at[name] = $2}
         END {
-            ok = at[bottom] == "1920,0" && (bottom != "eDP-1" || on[bottom])
+            ok = at[bottom] == beside ",0" && (bottom != "eDP-1" || on[bottom])
             for (n in names) if (n != bottom && n != "eDP-1" && n !~ /^Virtual-/ && on[n] && at[n] != "0,0") ok = 0
             exit !ok
         }'
 }
 
-# Every TV at 0,0, so the bottom screen at 1920,0 sits beside it rather than on it
+# Every TV at 0,0, so the bottom screen at its edge sits beside it rather than on it
 # Puts every TV at 0,0 and keeps the first one the primary screen that holds the taskbar and popups
 # With no TV the laptop panel stays primary so the taskbar never moves to the virtual bottom screen
 tv_home_args() {
@@ -235,9 +274,12 @@ virtual_on() {  # $1 = size, 1024x768 or 768x1024 for both screens
         if timeout 10 env QT_QPA_PLATFORM=wayland kscreen-doctor -o 2>/dev/null | grep -q "Virtual-$virtual"; then
             # Extend rather than mirror the panel so windows and XWayland can use it
             mapfile -t home < <(tv_home_args)
-            kscreen output."Virtual-$virtual".mirror.none "${home[@]}" output."Virtual-$virtual".position.1920,0
+            measure
+            kscreen output."Virtual-$virtual".mirror.none "${home[@]}" output."Virtual-$virtual".position."$beside",0
+            # A TV that was mirrored can have another width now
+            if measure; then kscreen output."Virtual-$virtual".position."$beside",0; fi
             split_ok "Virtual-$virtual" && return 0
-            log "the virtual screen didn't end up at 1920,0 beside the TV"
+            log "the virtual screen didn't end up at $beside,0 beside the TV"
             break
         fi
         sleep 0.5
@@ -331,19 +373,22 @@ prep)
     elif [ -z "$both" ] && tv_connected && panel_free; then
         split_layouts panel
         mapfile -t unmirror < <(unmirror_args; tv_home_args)
+        measure
         if [ -f "$full_panel" ]; then
-            kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.position.1920,0
+            kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.position."$beside",0
         else
-            kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.mode.1024x768@60 output.eDP-1.position.1920,0 \
+            kscreen output.eDP-1.enable "${unmirror[@]}" output.eDP-1.mode.1024x768@60 output.eDP-1.position."$beside",0 \
                 && touch "$lowered"
         fi
+        # A TV that was mirrored can have another width now
+        if measure; then kscreen output.eDP-1.position."$beside",0; fi
         if split_ok eDP-1; then
             log "bottom screen on the laptop panel"
             start_guard "$launcher_pid"
             systemctl --user start ds-phone-screen.service
         else
             # The game keeps its normal layout rather than a bottom screen window with no screen to go to
-            log "the laptop panel didn't become a screen of its own at 1920,0 beside the TV, so the game uses its normal layout"
+            log "the laptop panel didn't become a screen of its own at $beside,0 beside the TV, so the game uses its normal layout"
             "$0" restore
         fi
     elif virtual_on "$([ -n "$both" ] && echo 768x1024 || echo 1024x768)"; then
@@ -385,6 +430,10 @@ restore)
     fi
     normal_layouts
     virtual_off
+    if [ -f "$beside_file" ]; then
+        move_rules "$(cat "$beside_file")" 1920
+        rm -f "$beside_file"
+    fi
     rm -f "$current"
     # Done, so the guard stops waiting. Last, so a restore cut short still leaves the guard to finish it, and never from
     # the guard itself, which would stop this restore

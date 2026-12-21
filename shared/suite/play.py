@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emulator_settings as es  # noqa: E402
+import laptop_panel  # noqa: E402
 import save_sync  # noqa: E402
 import screens  # noqa: E402
 import steam_input_check as sic  # noqa: E402
@@ -18,6 +19,8 @@ import virtual_screen  # noqa: E402
 from suite_common import SHARE, read_json, write_json  # noqa: E402
 
 STATE = SHARE / "play-split.json"
+# The Lower laptop screen to 1024x768 checkbox, cleared
+FULL_PANEL = virtual_screen.core.FULL_PANEL
 # The save folders each emulator plays from, so only those sync before a game. Steam only counts an emulator as part of the
 # game when it starts soon after Steam starts play.py (11 s did, 30 s didn't), and Steam Input gives an emulator it doesn't
 # count its Desktop configuration, so the pad does nothing in it
@@ -465,15 +468,18 @@ def run(exe, args, session):
     flags, files, match = emulators(exe)
     # Asked for before the save sync, so both take their time at once
     count = len(screens.screens()) if match is not None else 0
-    virtual = virtual_screen.start(session.note, lambda: virtual_size(exe, args, count == 1)) if count and phone_on() else None
+    phone = bool(count and phone_on())
+    panel = phone and laptop_panel.free()
+    virtual = virtual_screen.start(session.note, lambda: virtual_size(exe, args, count == 1 and not panel)) if phone else None
     try:
-        return play(exe, args, session, flags, files, match, virtual)
+        return play(exe, args, session, flags, files, match, virtual, panel)
     finally:
+        laptop_panel.put_back()
         if virtual:
             virtual.close()
 
 
-def play(exe, args, session, flags, files, match, virtual):
+def play(exe, args, session, flags, files, match, virtual, panel=False):
     started, report = time.monotonic(), []
     sync_saves(lambda: report.append(save_sync.before_game(os.getpid(), SAVE_SETS.get(Path(exe).name.lower()))))
     session.sync_seconds = time.monotonic() - started if save_sync.ON.exists() else None
@@ -486,13 +492,21 @@ def play(exe, args, session, flags, files, match, virtual):
     # The phone's screen is the virtual one even beside a second real one
     beside = screens.named_rect(virtual.name) if virtual and virtual.wait() else None
     shown = screens.screens()
-    if beside:
-        shown = [shown[0], beside]
+    # Beside a TV the laptop screen is the bottom screen, unless the phone shows both
+    lit = laptop_panel.show(FULL_PANEL.exists(), session.note) if panel and not beside else None
+    if lit:
+        shown = screens.screens()
+    if beside or lit:
+        shown = [shown[0], beside or lit]
     both = bool(beside and virtual.size == virtual_screen.TALL)
     two = match is not None and len(shown) > 1
     session.note(
         f"screens {shown}"
-        + (f", {'both screens' if both else 'bottom screen'} split onto the {'virtual' if beside else 'second'} one" if two else "")
+        + (
+            f", {'both screens' if both else 'bottom screen'} split onto the {'virtual' if beside else 'laptop' if lit else 'second'} one"
+            if two
+            else ""
+        )
     )
     if beside:
         files = hybrid(exe, files, both)
@@ -512,7 +526,7 @@ def play(exe, args, session, flags, files, match, virtual):
         stop = threading.Event()
         phone = None
         if two:
-            bar = MENU_BAR.get(Path(exe).name.lower(), 0) if beside else 0
+            bar = MENU_BAR.get(Path(exe).name.lower(), 0) if beside or lit else 0
             threading.Thread(target=place, args=({proc.pid}, match, shown[1], stop, bar), daemon=True).start()
         rect = phone_rect(match, shown)
         if rect:
@@ -530,11 +544,13 @@ def play(exe, args, session, flags, files, match, virtual):
             phone.join(15)
     finally:
         unsplit()
+        laptop_panel.put_back()
         after_game(session, SAVE_SETS.get(Path(exe).name.lower()))
     return code
 
 
 def main(argv):
+    screens.real_pixels()
     exe, args = argv[0], argv[1:]
     session = sic.Session(exe, args, probe=sic.Probe())
     session.start()

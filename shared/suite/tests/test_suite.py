@@ -57,6 +57,8 @@ def setUpModule():
     _saved_tmp = (tempfile.tempdir, os.environ.get("TMPDIR"))
     _test_tmp = tempfile.TemporaryDirectory(prefix="htpc-tests-", ignore_cleanup_errors=True)
     tempfile.tempdir = os.environ["TMPDIR"] = _test_tmp.name
+    if sys.platform == "win32":
+        laptop_panel.MARKER = Path(_test_tmp.name) / "laptop-panel"
 
 
 def tearDownModule():
@@ -80,6 +82,17 @@ urllib.request.urlopen = _no_network
 # Tests never reach the display driver, so no screen comes and goes on the PC running them
 virtual_screen.PIPE = str(HERE / "no-such-pipe")
 
+
+def _no_screen_changes(*args):
+    raise AssertionError("unit tests never change this PC's screens, so mock user32")
+
+
+if sys.platform == "win32":
+    import laptop_panel
+    import screens as real_screens
+
+    real_screens.user32.SetDisplayConfig = _no_screen_changes
+
 # Platform parity. A test that covers a fix or guard on one platform is marked @parity("<feature>", "linux") and the
 # test of the same guard on the other platform @parity("<feature>", "windows"). Parity fails while a Linux feature has
 # no Windows test, unless LINUX_ONLY names it with the reason it can't apply there.
@@ -100,9 +113,7 @@ ONE_PLATFORM = {
     "game-bar-off": "Only Windows has Xbox Game Bar",
     "developer-mode": "Only Windows needs it to make links",
 }
-ONE_PLATFORM_OPTIONS = {
-    "phone-screen-lower": "To port: the laptop panel as the bottom screen beside the TV",
-}
+ONE_PLATFORM_OPTIONS = {}
 
 
 def parity(feature, platform):
@@ -1001,19 +1012,89 @@ class PhoneScreen(unittest.TestCase):
         script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
         fn = re.search(r"^split_layout_ok\(\) \{.*?^\}", script, re.M | re.S)[0]
 
-        def ok(bottom, screens):
+        def ok(bottom, screens, beside="1920"):
             listing = "".join(
                 f"Output: {n} {name} id\n" + ("\tenabled\n" if on else "\tdisabled\n") + f"\tGeometry: {at} 1x1\n"
                 for n, (name, on, at) in enumerate(screens, 1)
             )
-            return subprocess.run(["bash", "-c", f'{fn}\nsplit_layout_ok "$1"', "t", bottom], input=listing, text=True).returncode == 0
+            return (
+                subprocess.run(["bash", "-c", f'{fn}\nbeside=$2\nsplit_layout_ok "$1"', "t", bottom, beside], input=listing, text=True).returncode
+                == 0
+            )
 
+        # A 1080p TV at 150% is 1280 wide, so the bottom screen belongs at 1280 and not past a gap
+        scaled = [("HDMI-A-1", True, "0,0"), ("eDP-1", True, "1280,0")]
+        self.assertFalse(ok("eDP-1", scaled))
+        self.assertTrue(ok("eDP-1", scaled, "1280"))
         # A new virtual screen moved the TV under it at 1920,0
         self.assertFalse(ok("Virtual-dsbottom", [("Virtual-dsbottom", False, "1920,0"), ("HDMI-A-1", True, "1920,0"), ("eDP-1", False, "0,0")]))
         self.assertTrue(ok("Virtual-dsbottom", [("Virtual-dsbottom", False, "1920,0"), ("HDMI-A-1", True, "0,0"), ("eDP-1", False, "0,0")]))
         self.assertTrue(ok("eDP-1", [("HDMI-A-1", True, "0,0"), ("eDP-1", True, "1920,0")]))
         self.assertFalse(ok("eDP-1", [("HDMI-A-1", True, "0,0"), ("eDP-1", False, "1920,0")]))
         self.assertFalse(ok("eDP-1", [("HDMI-A-1", True, "1920,0"), ("eDP-1", True, "1920,0")]))
+
+    # The bottom screen was always at 1920, which left a gap beside a scaled TV and covered part of a 4K one at 100%
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash") and shutil.which("awk"), "the bottom screen script is Linux only")
+    def test_the_bottom_screen_starts_at_the_tvs_edge_at_any_scale(self):
+        script = (HERE.parents[1] / "linux/bin/ds-bottom-screen").read_text(encoding="utf-8")
+        fns = "\n".join(re.search(rf"^{f}\(\) \{{.*?^\}}", script, re.M | re.S)[0] for f in ("main_width", "measure", "move_rules"))
+
+        def listing(*screens):
+            return "".join(f"Output: 1 {n} id\n\t{'enabled' if on else 'disabled'}\n\tGeometry: 0,0 {size}\n" for n, on, size in screens)
+
+        def width(*screens):
+            return subprocess.run(["bash", "-c", f"{fns}\nmain_width"], input=listing(*screens), capture_output=True, text=True).stdout.strip()
+
+        panel = ("eDP-1", True, "1536x864")
+        self.assertEqual(width(("HDMI-A-1", True, "1920x1080"), panel), "1920")
+        self.assertEqual(width(("HDMI-A-1", True, "1280x720"), panel), "1280")
+        self.assertEqual(width(panel, ("HDMI-A-1", True, "3840x2160"), ("DP-1", False, "5120x1440"), ("Virtual-dsbottom", True, "9000x1")), "3840")
+        self.assertEqual(width(("HDMI-A-1", False, "1280x720"), panel), "1536")
+        self.assertEqual(width(), "1920")
+        # The window rules follow for the game, one moved by hand stays, and all are back at 1920 after it
+        tools = self.tmp / "bin"
+        tools.mkdir(parents=True)
+        rules = self.tmp / "rules"
+        rules.mkdir()
+        for name, at in (("melonds-bottom-screen", "1920,0"), ("azahar-bottom-screen", "1920,0"), ("cemu-gamepad-screen", "50,0")):
+            (rules / name).write_text(at)
+        for name, body in (
+            ("kscreen-doctor", f"cat {self.tmp}/screens"),
+            ("kreadconfig6", f'cat {rules}/"$4"'),
+            ("kwriteconfig6", f'printf %s "$7" > {rules}/"$4"'),
+            ("busctl", f"echo reconfigured >> {self.tmp}/calls"),
+        ):
+            (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+            (tools / name).chmod(0o755)
+        (self.tmp / "screens").write_text(listing(("HDMI-A-1", True, "1280x720")))
+        note = self.tmp / "notes/beside"
+        run = f"{fns}\nbeside=1920; beside_file={note}\nmeasure && echo moved; measure || echo same; cat {note}; move_rules 1280 1920"
+        env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
+        during = subprocess.run(["bash", "-c", run.rsplit("; ", 1)[0]], env=env, capture_output=True, text=True).stdout.split()
+        self.assertEqual(during, ["moved", "same", "1280"])
+        self.assertEqual(
+            [(rules / n).read_text() for n in ("melonds-bottom-screen", "azahar-bottom-screen", "cemu-gamepad-screen")], ["1280,0", "1280,0", "50,0"]
+        )
+        subprocess.run(["bash", "-c", f"{fns}\nmove_rules 1280 1920"], env=env, check=True)
+        self.assertEqual((rules / "melonds-bottom-screen").read_text(), "1920,0")
+        self.assertEqual((self.tmp / "calls").read_text().split(), ["reconfigured"] * 2)
+
+    # At a scale KWin counts X11 windows' places in real pixels, so the desktop's own place put the window on the TV
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash") and shutil.which("awk"), "the phone screen script is Linux only")
+    def test_the_window_moves_to_where_x11_says_the_bottom_screen_is(self):
+        script = (HERE.parents[1] / "linux/bin/ds-phone-screen").read_text(encoding="utf-8")
+        fn = re.search(r"^x_start\(\) \{.*?^\}", script, re.M | re.S)[0]
+        tools = self.tmp / "bin"
+        tools.mkdir(parents=True)
+        shown = "HDMI-1 connected primary 3840x2160+0+0 (normal)\neDP-1 connected 1024x768+3840+0 (normal)\nDP-1 disconnected\n"
+        (tools / "xrandr").write_text(f"#!/bin/sh\nprintf '{shown}'\n")
+        (tools / "xrandr").chmod(0o755)
+        env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
+
+        def start(name):
+            return subprocess.run(["bash", "-c", f'auth=\n{fn}\nx_start "$1"', "t", name], env=env, capture_output=True, text=True).stdout.strip()
+
+        self.assertEqual((start("eDP-1"), start("HDMI-1"), start("DP-1"), start("gone")), ("3840", "0", "", ""))
 
     @unittest.skipUnless(sys.platform != "win32" and shutil.which("bash"), "the bottom screen script is Linux only")
     def test_the_gamepad_window_turns_on_in_the_profile_cemu_reads(self):
@@ -3521,6 +3602,7 @@ class RiskyProcedures(unittest.TestCase):
     def test_the_phone_screen_finds_a_virtual_screen_and_skips_a_disabled_one(self):
         script = (HERE.parents[1] / "linux/bin/ds-phone-screen").read_text(encoding="utf-8")
         fn = re.search(r"^bottom_output\(\) \{.*?^\}", script, re.M | re.S)[0]
+        self.assertIn("|| echo 1920; }", re.search(r"^beside\(\).*$", script, re.M)[0])
         # kscreen-doctor -o as Plasma prints it, a virtual screen saying "disable unsupported" instead of enabled
         listing = (
             "Output: 1 Virtual-dsbottom 9e48\n\tdisable unsupported\n\tconnected\n\tGeometry: 1920,0 768x1024\n"
@@ -3528,12 +3610,14 @@ class RiskyProcedures(unittest.TestCase):
             "Output: 3 eDP-1 98fa\n\tdisabled\n\tGeometry: 1920,0 1920x1080\n"
         )
 
-        def bottom(text):
-            run = f'kscreen-doctor() {{ printf "%s" "$LISTING"; }}\n{fn}\nbottom_output'
+        def bottom(text, beside=1920):
+            run = f'kscreen-doctor() {{ printf "%s" "$LISTING"; }}\nbeside() {{ echo {beside}; }}\n{fn}\nbottom_output'
             env = {**os.environ, "LISTING": text}
             return subprocess.run(["bash", "-c", run], env=env, capture_output=True, text=True).stdout.strip()
 
         self.assertEqual(bottom(listing), "Virtual-dsbottom 768x1024")
+        # Beside a 1080p TV at 150%
+        self.assertEqual(bottom(listing.replace("1920,0 768", "1280,0 768"), 1280), "Virtual-dsbottom 768x1024")
         self.assertEqual(bottom(listing.split("Output: 2")[0].replace("disable unsupported", "disabled")), "")
 
     @unittest.skipUnless(sys.platform != "win32", "the phone screen script is Linux only")
@@ -4097,55 +4181,6 @@ class RomKeep(unittest.TestCase):
         self.assertEqual(self.rk.ready(), set())
         self.assertIn("doesn't fit", (self.tmp / "log").read_text())
 
-
-class ReadLink(unittest.TestCase):
-    def test_windows_link_prefixes_come_off(self):
-        import suite_common
-
-        for raw, plain in (
-            ("\\\\?\\C:\\Users\\x\\roms-share\\GC ROMs\\a.iso", "C:\\Users\\x\\roms-share\\GC ROMs\\a.iso"),
-            ("\\\\?\\UNC\\100.64.0.1\\ROMs", "\\\\100.64.0.1\\ROMs"),
-            ("/home/x/Emulation/roms-share/a.iso", "/home/x/Emulation/roms-share/a.iso"),
-        ):
-            with mock.patch.object(suite_common.os, "readlink", return_value=raw):
-                self.assertEqual(suite_common.read_link("link"), plain)
-
-
-class PhoneMedia(unittest.TestCase):
-    def test_windows_azahar_gets_the_phones_cameras_and_microphone_unless_the_owner_chose_others(self):
-        import emulator_settings as es
-
-        source = (HERE / "play.py").read_text(encoding="utf-8")
-        scope = {"es": es}
-        exec(re.search(r"^PHONE_CAMERAS = .*?^    return wanted\n", source, re.M | re.S)[0], scope)
-        with tempfile.TemporaryDirectory() as d:
-            ini = Path(d, "qt-config.ini")
-            self.assertEqual(len(scope["phone_media"](ini)), 8)
-            start = (
-                "[Audio]\ninput_type=@Variant(\\0\\0)\ninput_type\\default=true\n[Camera]\ncamera_inner_name=blank\ncamera_inner_name\\default=true\n"
-                '[Controls]\nprofiles\\1\\motion_device="engine:motion_emu,sensitivity:0.01"\nprofiles\\1\\motion_device\\default=false\n'
-            )
-            ini.write_text(start, encoding="utf-8")
-            record = {}
-            es.patch_file(ini, "qt", scope["phone_media"](ini), record)
-            text = ini.read_text(encoding="utf-8")
-            for line in (
-                "input_type=6",
-                "camera_inner_name=phone",
-                "camera_inner_config=front",
-                "camera_outer_left_config=back",
-                "profiles\\1\\motion_device=engine:cemuhookudp",
-            ):
-                self.assertIn(line + "\n", text)
-            es.restore_file(ini, record[str(ini)])
-            self.assertEqual(ini.read_text(encoding="utf-8"), start)
-            chosen = (
-                '[Audio]\ninput_type=3\ninput_type\\default=false\n[Controls]\nprofiles\\1\\motion_device="engine:cemuhookudp,pad:1"\n[Camera]\n'
-                + "".join(f"camera_{c}_name=qt\n" for c in scope["PHONE_CAMERAS"])
-            )
-            ini.write_text(chosen, encoding="utf-8")
-            self.assertEqual(scope["phone_media"](ini), {})
-
     # Linux copies a game while it plays, so Windows copies each game started from the share and keeps the newest that fit
     def test_played_games_are_kept_and_the_least_recently_played_make_room(self):
         for name in "ABC":
@@ -4285,6 +4320,55 @@ class AutologinWindows(unittest.TestCase):
         self.assertEqual(out.stdout.strip(), "True", out.stderr)
 
 
+class ReadLink(unittest.TestCase):
+    def test_windows_link_prefixes_come_off(self):
+        import suite_common
+
+        for raw, plain in (
+            ("\\\\?\\C:\\Users\\x\\roms-share\\GC ROMs\\a.iso", "C:\\Users\\x\\roms-share\\GC ROMs\\a.iso"),
+            ("\\\\?\\UNC\\100.64.0.1\\ROMs", "\\\\100.64.0.1\\ROMs"),
+            ("/home/x/Emulation/roms-share/a.iso", "/home/x/Emulation/roms-share/a.iso"),
+        ):
+            with mock.patch.object(suite_common.os, "readlink", return_value=raw):
+                self.assertEqual(suite_common.read_link("link"), plain)
+
+
+class PhoneMedia(unittest.TestCase):
+    def test_windows_azahar_gets_the_phones_cameras_and_microphone_unless_the_owner_chose_others(self):
+        import emulator_settings as es
+
+        source = (HERE / "play.py").read_text(encoding="utf-8")
+        scope = {"es": es}
+        exec(re.search(r"^PHONE_CAMERAS = .*?^    return wanted\n", source, re.M | re.S)[0], scope)
+        with tempfile.TemporaryDirectory() as d:
+            ini = Path(d, "qt-config.ini")
+            self.assertEqual(len(scope["phone_media"](ini)), 8)
+            start = (
+                "[Audio]\ninput_type=@Variant(\\0\\0)\ninput_type\\default=true\n[Camera]\ncamera_inner_name=blank\ncamera_inner_name\\default=true\n"
+                '[Controls]\nprofiles\\1\\motion_device="engine:motion_emu,sensitivity:0.01"\nprofiles\\1\\motion_device\\default=false\n'
+            )
+            ini.write_text(start, encoding="utf-8")
+            record = {}
+            es.patch_file(ini, "qt", scope["phone_media"](ini), record)
+            text = ini.read_text(encoding="utf-8")
+            for line in (
+                "input_type=6",
+                "camera_inner_name=phone",
+                "camera_inner_config=front",
+                "camera_outer_left_config=back",
+                "profiles\\1\\motion_device=engine:cemuhookudp",
+            ):
+                self.assertIn(line + "\n", text)
+            es.restore_file(ini, record[str(ini)])
+            self.assertEqual(ini.read_text(encoding="utf-8"), start)
+            chosen = (
+                '[Audio]\ninput_type=3\ninput_type\\default=false\n[Controls]\nprofiles\\1\\motion_device="engine:cemuhookudp,pad:1"\n[Camera]\n'
+                + "".join(f"camera_{c}_name=qt\n" for c in scope["PHONE_CAMERAS"])
+            )
+            ini.write_text(chosen, encoding="utf-8")
+            self.assertEqual(scope["phone_media"](ini), {})
+
+
 @unittest.skipUnless(sys.platform == "win32", "play.py places Windows emulator windows")
 class GameWindows(unittest.TestCase):
     # With Phone bottom screen on, the suite's Sunshine streams the second screen while the game runs, the pairing code
@@ -4359,6 +4443,7 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(play, "phone_stream", __name__="phone_stream") as stream,
                 mock.patch.object(play.screens, "screens", return_value=shown),
                 mock.patch.object(play.virtual_screen, "start", return_value=None),
+                mock.patch.object(play.laptop_panel, "free", return_value=False),
                 mock.patch.object(play.screens, "tie_to_me"),
                 mock.patch.object(play.sic, "take_test_delay", return_value=0),
                 mock.patch.object(play.subprocess, "Popen", return_value=proc),
@@ -4389,6 +4474,7 @@ class GameWindows(unittest.TestCase):
                 mock.patch.object(play, "sync_saves"),
                 mock.patch.object(play, "after_game"),
                 mock.patch.object(play.virtual_screen, "start", return_value=None),
+                mock.patch.object(play.laptop_panel, "free", return_value=False),
                 mock.patch.object(play, "phone_on", return_value=True) as phone,
                 mock.patch.object(play, "phone_stream", __name__="phone_stream"),
                 mock.patch.object(play.screens, "screens", return_value=[(0, 0, 1280, 800)]),
@@ -6743,7 +6829,7 @@ class InstallLists(unittest.TestCase):
             self.assertEqual(self.needs(entry) - listed - self.WINDOWS_ONLY, set(), entry)
 
     # Only Windows code paths import these, so Linux leaves them out
-    WINDOWS_ONLY = {"screens.py", "play.py", "emulator_settings.py"}
+    WINDOWS_ONLY = {"screens.py", "play.py", "emulator_settings.py", "laptop_panel.py"}
 
     def test_the_update_shortcut_and_its_summary(self):
         import steam_update
@@ -8144,6 +8230,8 @@ class VirtualScreen(unittest.TestCase):
             mock.patch.object(play, "split") as split,
             mock.patch.object(play, "phone_stream", __name__="phone_stream") as stream,
             mock.patch.object(play.virtual_screen, "start", return_value=virtual),
+            mock.patch.object(play.laptop_panel, "free", return_value=True),
+            mock.patch.object(play.laptop_panel, "show") as panel,
             mock.patch.object(play.screens, "screens", return_value=[main, second, tall]),
             mock.patch.object(play.screens, "device_name", side_effect=lambda r: "DISPLAY9" if r == tall else "other"),
             mock.patch.object(play.screens, "tie_to_me"),
@@ -8155,6 +8243,19 @@ class VirtualScreen(unittest.TestCase):
         self.assertEqual(stream.call_args.args[1], tall)
         self.assertEqual(split.call_args.args[1][0][2], {("Layout", "secondary_display_layout"): "5"})
         virtual.close.assert_called_once()
+        # Both screens on the phone leave the laptop screen alone
+        panel.assert_not_called()
+
+    # A TV at 150% scale was measured as 1280x720, in a process of its own since the choice lasts as long as the process
+    @unittest.skipUnless(sys.platform == "win32", "screens.py is Windows only")
+    def test_screens_are_measured_in_real_pixels(self):
+        code = (
+            "import screens; screens.real_pixels(); shown = screens.screens(); "
+            "print(shown[0][2:] == screens.output_rect(screens.device_name(shown[0]))[2:] if shown else True)"
+        )
+        out = subprocess.run([sys.executable, "-c", code], cwd=HERE, capture_output=True, text=True, timeout=30)
+        self.assertEqual((out.stdout.strip(), out.stderr), ("True", ""))
+        self.assertIn("    screens.real_pixels()\n    exe, args", (HERE / "play.py").read_text(encoding="utf-8"))
 
     # Windows 11's outline let the desktop show around the phone's picture
     @unittest.skipUnless(sys.platform == "win32", "play.py is Windows only")
@@ -8236,6 +8337,177 @@ class VirtualScreen(unittest.TestCase):
         self.assertEqual([p.source.id for p in paths], [1, 9])
         self.assertEqual([(m.sourceMode.x, m.sourceMode.width, m.sourceMode.height) for m in modes], [(0, 1920, 1080), (1920, 768, 1024)])
         self.assertEqual((paths[1].source.modeInfoIdx, paths[1].target.modeInfoIdx), (1, 0xFFFFFFFF))
+
+
+# The laptop's own screen (id 100, built in) and a TV (id 200, HDMI), as Windows lists them
+@unittest.skipUnless(sys.platform == "win32", "Windows screens")
+class LaptopPanel(unittest.TestCase):
+    PANEL, TV = 0x80000000, 5
+
+    def setUp(self):
+        import laptop_panel
+        import screens
+
+        self.lp, self.screens = laptop_panel, screens
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.user32 = mock.Mock()
+        self.user32.SetDisplayConfig.return_value = 0
+        self.lid_open = True
+        self.start_guard = laptop_panel.start_guard
+        for target, name, value in (
+            (self.lp, "MARKER", self.tmp / "laptop-panel"),
+            (self.lp, "start_guard", mock.Mock()),
+            (self.lp, "native", mock.Mock(return_value=(1920, 1200))),
+            (self.lp, "WAIT", 0.3),
+            (screens, "user32", self.user32),
+            (screens, "display_config", lambda flags: self.config(flags)),
+            (screens, "path_name", lambda p: rf"\\.\DISPLAY{p.source.id + 1}"),
+            (screens, "screens", lambda: [(0, 0, 1920, 1080), (1920, 0, 1024, 768)]),
+            (screens, "named_rect", lambda name: (1920, 0, 1024, 768)),
+        ):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def path(self, source, tech, at=None):
+        p = self.screens.PATH_INFO(flags=1)
+        p.source.id, p.source.modeInfoIdx = source, self.screens.NO_MODE if at is None else at
+        p.target.id, p.target.modeInfoIdx = 100 if tech == self.PANEL else 200, self.screens.NO_MODE
+        p.target.outputTechnology, p.target.targetAvailable = tech, self.lid_open or tech != self.PANEL
+        return p
+
+    def place(self, source, x, y, width=1920, height=1080):
+        mode = self.screens.MODE_INFO(infoType=1, id=source)
+        mode.sourceMode = self.screens.SOURCE_MODE(width, height, 4, x, y)
+        return mode
+
+    # active is a list of (source, connection, x, y)
+    def config(self, flags):
+        if flags == self.screens.QDC_ALL_PATHS:
+            return [self.path(s, t) for t in (self.TV, self.PANEL) for s in (0, 1)], []
+        order = sorted({(s, x, y) for s, _, x, y in self.active})
+        return [self.path(s, t, order.index((s, x, y))) for s, t, x, y in self.active], [self.place(*o) for o in order]
+
+    # Where each screen was put, by its connection, and the notes
+    def show(self, active, full=False):
+        self.active, notes = active, []
+        rect = self.lp.show(full, notes.append)
+        placed = {}
+        if self.user32.SetDisplayConfig.called:
+            count, paths, total, modes, flags = self.user32.SetDisplayConfig.call_args_list[0].args
+            self.assertEqual((count, total), (len(paths), len(modes)))
+            # Applied without saving, so Windows still has the layout to go back to
+            self.assertEqual(flags, 0xA0)
+            for p in paths:
+                m = modes[p.source.modeInfoIdx].sourceMode
+                placed[p.target.outputTechnology] = (p.source.id, m.x, m.y, m.width, m.height)
+        return rect, placed, notes
+
+    def test_it_turns_on_beside_a_tv_and_the_screens_come_back(self):
+        rect, placed, notes = self.show([(0, self.TV, 0, 0)])
+        self.assertEqual((rect, notes), ((1920, 0, 1024, 768), []))
+        self.assertEqual(placed, {self.TV: (0, 0, 0, 1920, 1080), self.PANEL: (1, 1920, 0, 1024, 768)})
+        self.lp.start_guard.assert_called_once_with(os.getpid())
+        self.lp.put_back()
+        self.lp.put_back()
+        self.assertEqual([c.args for c in self.user32.SetDisplayConfig.call_args_list[1:]], [(0, None, 0, None, 0x8F)])
+
+    def test_a_mirrored_laptop_gets_a_picture_of_its_own(self):
+        _, placed, _ = self.show([(0, self.PANEL, 0, 0), (0, self.TV, 0, 0)])
+        self.assertEqual(placed, {self.TV: (0, 0, 0, 1920, 1080), self.PANEL: (1, 1920, 0, 1024, 768)})
+
+    def test_the_tv_becomes_the_main_screen(self):
+        _, placed, _ = self.show([(0, self.PANEL, 0, 0), (1, self.TV, 1920, -120)], full=True)
+        self.assertEqual(placed, {self.TV: (1, 0, 0, 1920, 1080), self.PANEL: (0, 1920, 0, 1920, 1200)})
+
+    def test_it_stays_off_without_a_tv_or_with_the_lid_closed(self):
+        self.active = [(0, self.PANEL, 0, 0)]
+        self.assertFalse(self.lp.free())
+        self.active = [(0, self.TV, 0, 0)]
+        self.assertTrue(self.lp.free())
+        # A virtual screen is no TV
+        self.active = [(0, self.PANEL, 0, 0), (1, 17, 1920, 0)]
+        self.assertFalse(self.lp.free())
+        self.lid_open = False
+        self.active = [(0, self.TV, 0, 0)]
+        self.assertFalse(self.lp.free())
+        self.assertIsNone(self.show(self.active)[0])
+        self.user32.SetDisplayConfig.assert_not_called()
+
+    def test_a_refused_size_falls_back_and_a_refused_screen_is_undone(self):
+        self.user32.SetDisplayConfig.side_effect = [87, 0]
+        self.assertTrue(self.show([(0, self.TV, 0, 0)])[0])
+        sizes = [c.args[3][1].sourceMode.width for c in self.user32.SetDisplayConfig.call_args_list]
+        self.assertEqual(sizes, [1024, 1920])
+        self.user32.SetDisplayConfig.reset_mock()
+        self.user32.SetDisplayConfig.side_effect = [87, 87, 0]
+        rect, _, notes = self.show([(0, self.TV, 0, 0)])
+        self.assertIsNone(rect)
+        self.assertIn("Windows refused the change (87)", notes[0])
+        self.assertEqual(self.user32.SetDisplayConfig.call_args.args, (0, None, 0, None, 0x8F))
+        self.assertFalse(self.lp.MARKER.exists())
+
+    # Steam can end the launcher before it puts the screens back, and a newer game's screens aren't the old guard's
+    def test_the_guard_puts_back_only_its_own_games_screens(self):
+        done = subprocess.Popen([sys.executable, "-c", ""])
+        done.wait()
+        import play
+
+        with mock.patch.object(self.lp, "put_back") as back, mock.patch.object(play, "unsplit") as unsplit:
+            self.lp.guard(done.pid)
+            self.lp.MARKER.write_text("1")
+            self.lp.guard(done.pid)
+            back.assert_not_called()
+            self.lp.MARKER.write_text(str(done.pid))
+            self.lp.guard(done.pid)
+            back.assert_called_once()
+            unsplit.assert_called_once()
+
+    # Steam ended the guard along with the launcher, which left the laptop screen on
+    def test_windows_starts_the_guard_and_not_the_game(self):
+        with mock.patch.object(self.lp.subprocess, "Popen") as popen:
+            self.start_guard(42)
+        command = popen.call_args.args[0]
+        self.assertEqual(command[0], "powershell")
+        self.assertIn("Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments ", command[-1])
+        self.assertIn("laptop_panel.py", command[-1])
+        self.assertIn("guard 42'", command[-1])
+
+    def test_windows_answers_with_the_sizes_it_expects(self):
+        self.assertEqual(ctypes.sizeof(self.lp.PREFERRED_MODE), 80)
+
+    # A game beside a TV: the top screen alone on the TV, the bottom one on the laptop and the phone
+    def test_a_game_uses_it(self):
+        import play
+
+        main, lit = (0, 0, 1920, 1080), (1920, 0, 1024, 768)
+        proc, asked = mock.Mock(pid=7, _handle=0), []
+        proc.wait.return_value = 0
+        with (
+            mock.patch.object(play, "missing_game", return_value=None),
+            mock.patch.object(play, "sync_saves"),
+            mock.patch.object(play, "after_game"),
+            mock.patch.object(play, "unsplit"),
+            mock.patch.object(play, "phone_on", return_value=True),
+            mock.patch.object(play, "split") as split,
+            mock.patch.object(play, "phone_stream", __name__="phone_stream") as stream,
+            mock.patch.object(play.virtual_screen, "start", side_effect=lambda note, choose: asked.append(choose())),
+            mock.patch.object(play, "virtual_size", side_effect=lambda exe, args, alone: alone),
+            mock.patch.object(play.laptop_panel, "free", return_value=True),
+            mock.patch.object(play.laptop_panel, "show", return_value=lit),
+            mock.patch.object(play.laptop_panel, "put_back") as back,
+            mock.patch.object(play.screens, "screens", return_value=[main]),
+            mock.patch.object(play.screens, "tie_to_me"),
+            mock.patch.object(play.sic, "take_test_delay", return_value=0),
+            mock.patch.object(play.subprocess, "Popen", return_value=proc),
+            mock.patch.multiple(play, place=mock.Mock(), settle=mock.Mock(), take_focus=mock.Mock(), refocus=mock.Mock(), watch=mock.Mock()),
+        ):
+            play.run("azahar.exe", ["Game.3ds"], mock.Mock())
+        self.assertEqual(asked, [False])
+        self.assertEqual(stream.call_args.args[1], lit)
+        self.assertEqual(split.call_args.args[1][0][2], {("Layout", "layout_option"): "4"})
+        self.assertGreaterEqual(back.call_count, 2)
 
 
 class PausedUpdates(unittest.TestCase):

@@ -8,6 +8,8 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### New
 
+* **Automatic sign in on Windows.** It works with local, Microsoft and domain accounts. The password is checked first and kept as a protected Windows secret, and Windows Hello only sign in is turned off while it's on.
+* **Played games are kept on Windows.** With **Keep games on this PC** on, a game you start from the shared folder is copied to this PC while it plays, like the Linux game streaming cache. The least recently played copies make room when the cache limit is reached, and games you choose are never removed.
 * **Turning off the shared ROM folder setup asks first.** Turning off Shared ROM folder, ROM library links, Steam game shortcuts or Game streaming cache now says what stops working and waits for you to confirm, with **Keep it on** selected.
 * **Turn off the pairing QR code.** **Show the pairing QR code when a game starts**, under Phone bottom screen, stops the popup once your phones are paired. **Pair a phone** still works.
 * **Sunshine has its own row under Programs.** It installs and removes the suite's own Sunshine apart from Phone bottom screen, which turns it on when needed. Turning Phone bottom screen off leaves Sunshine installed, and on Windows it now turns the phone screen off without removing Sunshine.
@@ -28,6 +30,8 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Phone bottom screen on Windows.** On a PC with a second screen, a DS, 3DS or Wii U game streams the bottom screen from that screen to Moonlight HTPC on the phone, touch included, with the same QR code to pair and **Open Sunshine page**. Tilting the phone moves 3DS and Wii U games that use motion.
 * **Phone screen on a Windows PC with one screen.** A DS, 3DS or Wii U game now shows the QR code with no second screen connected. The bottom screen goes on a virtual screen that only the phone shows, as on Linux, and goes away with the game. Without the virtual screen, the phone shows the PC's own screen, touch included. 3DS games can use the phone's motion, cameras and microphone either way.
 * **Both screens on the phone on Windows.** **Show both screens on the phone**, **Choose screens for each game** and the touch games list work on Windows too. They need the virtual screen.
+* **The laptop screen beside a TV on Windows.** With a TV connected and the lid open, a DS, 3DS or Wii U game shows its bottom screen on the laptop, and the phone shows it too. The laptop screen turns on for the game and your screens go back to how they were afterward. **Lower laptop screen to 1024x768** works on Windows now.
+* **Any display scale for DS, 3DS and Wii U games.** The bottom screen now sits right beside the TV at every resolution and scale, such as 1080p at 150% or 4K at 100%.
 * **Screen stays on works on Windows.** The TV no longer dims or turns off while the controller is the only thing in use and the PC is plugged in. Turning it off brings back the timeouts you had.
 * **Turn the virtual screen on or off.** **Use a virtual screen when this PC has one screen**, under Sunshine, is on by default on Linux and Windows. On Windows it installs a display driver made for the suite, so Windows asks for administrator rights once, and turning it off removes the driver.
 * **See when a part was turned on or off.** **Where things are** opens a log of each change, with the time, the window it came from and any error.
@@ -51,6 +55,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * Installs and updates add outside packages only for the parts that use them. Windows no longer installs the virtual test controller's Python package unless **Virtual test controller** is on, and a new Linux install no longer adds cifs-utils, FUSE, xdotool and jq up front: each part installs its own tools when it's turned on.
 
 ### Fixed
+* **The suite's emulators no longer start with your settings on Windows.** Like Azahar, a new install of Dolphin, melonDS, PCSX2, Cemu or RetroArch brings the saves, system files and cheats from the copy you already have, but not its settings or controller setups. Copies set up by an older version have those settings removed once and start from the suite's own, with every save kept.
 - Shared ROM folder stays on when new details fail on Windows. Entering details that the server refuses no longer removes a share that was working.
 - A console collection in Steam that lost its games, as when Steam Cloud brings down an empty copy from another PC, gets them back. The suite fills it again the next time it runs with Steam closed, and while Steam is open the suite window and the Status page of HTPC Settings show **Put the games back in their Steam collections**. Games you took out yourself stay out.
 - After a game moves on the shared folder, Remove links clears the old link for good. Before, a link scan running at the same time could bring the removed game back, and the suite window kept asking.

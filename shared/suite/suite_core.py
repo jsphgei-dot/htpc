@@ -561,8 +561,8 @@ COMPONENTS = [
         "Games",
         None,
         Spec("rom-keep"),
-        note="Windows only. A selected game is copied straight away, which needs the network for a while, and is copied again "
-        "if it changes on the shared folder. Copies go in ~/Emulation/roms-kept.",
+        note="Windows only. A game is copied when you start it or select it, which needs the network for a while, and is "
+        "copied again if it changes on the shared folder. Copies go in ~/Emulation/roms-kept.",
     ),
     Component(
         "save-sync",
