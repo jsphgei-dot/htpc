@@ -463,6 +463,11 @@ system = "gc"
 rom = "Melee.iso"
 appid = 2
 """)
+        accounts = lambda: [self.tmp / "userdata/123"]
+        for name, value in (("accounts", accounts), ("RECORD", self.tmp / "steam-record.json")):
+            patch = mock.patch.object(steam_games, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def test_new_links_are_pinned_once(self):
         added = steam_games.add_new_games(str(self.manifest))
@@ -2460,6 +2465,7 @@ class SteamGames(unittest.TestCase):
 
     def test_sync_fills_emptied_collections_only_with_steam_closed(self):
         with (
+            mock.patch.object(steam_games, "accounts", return_value=[Path("123")]),
             mock.patch.object(steam_games, "add_new_games", return_value=[]),
             mock.patch.object(steam_games, "pending", return_value=[]),
             mock.patch.object(steam_games, "new_accounts", return_value=[]),
