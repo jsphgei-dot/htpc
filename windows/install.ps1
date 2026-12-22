@@ -459,6 +459,8 @@ function Install-Suite {
 
     Say 'Staging the opt in parts'
     foreach ($f in @($SuitePy) + 'CHANGELOG.md', 'release-signers', 'release-pins', 'touch-games.txt') { Copy-Item -LiteralPath (Join-Path $Repo "shared\suite\$f") -Destination $Share -Force }
+    # Removes the files of the old .cia installer
+    Remove-Item -LiteralPath (Join-Path $Share 'title_install.py'), (Join-Path $Share 'title-install.pid') -Force -ErrorAction SilentlyContinue
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'suite\htpc-suite-helper.ps1') -Destination $Share -Force
     New-Item -ItemType Directory -Force -Path (Join-Path $Files 'config'), (Join-Path $Files 'l3r3-quit'), (Join-Path $Files 'controller-wake'), (Join-Path $Files 'virtual-screen') | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-virtual-screen.ps1') -Destination (Join-Path $Files 'virtual-screen') -Force

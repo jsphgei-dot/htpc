@@ -1330,6 +1330,11 @@ class Window(QWidget):
         self.remove_games.clicked.connect(self.pick_removals)
         self.remove_games.hide()
         self.removals_seen = 0
+        self.bad_files = QPushButton()
+        self.bad_files.setObjectName("game-file-problems")
+        self.bad_files.setToolTip(tip("Shows which game files can't be added to Steam and why"))
+        self.bad_files.clicked.connect(self.show_bad_files)
+        self.bad_files.hide()
         self.save_conflicts = QPushButton()
         self.save_conflicts.setObjectName("save-conflicts")
         self.save_conflicts.clicked.connect(self.choose_saves)
@@ -1415,6 +1420,7 @@ class Window(QWidget):
         layout.addWidget(self.update_all)
         layout.addWidget(self.add_games)
         layout.addWidget(self.remove_games)
+        layout.addWidget(self.bad_files)
         layout.addWidget(self.save_conflicts)
         layout.addWidget(self.status)
         # Three rows, so the bar fits a window as narrow as the parts above it
@@ -1503,6 +1509,7 @@ class Window(QWidget):
                 failed = "couldn't" in result.lower() or "could not" in result.lower()
                 self.tray.showMessage(APP_NAME, result, QSystemTrayIcon.MessageIcon.Warning if failed else app_icon())
         self.check_removals()
+        self.check_bad_files()
         if "shortcuts" in self.busy:
             return
         import steam_games
@@ -1735,6 +1742,31 @@ class Window(QWidget):
         self.removals_seen = len(links)
         self.remove_games.setVisible(bool(links) and "removals" not in self.busy)
 
+    # Game files that can't get a shortcut keep a button until they're replaced, and the tray warns once about each
+    def check_bad_files(self):
+        import game_list
+        import steam_games
+
+        files = game_list.problems()
+        n = len(files)
+        self.bad_files.setText(f"{n} game file{'s' if n != 1 else ''} can't be added to Steam")
+        self.bad_files.setVisible(bool(files))
+        warned = steam_games.read_json(steam_games.WARNED).get("files", [])
+        new = [os.path.basename(f) for f in files if f not in warned]
+        if new and not self.tray.isVisible():
+            return
+        if new:
+            names = ", ".join(new[:3]) + (" and more" if len(new) > 3 else "")
+            self.tray.showMessage(APP_NAME, f"Can't be added to Steam: {names}. Open HTPC Suite to see why.", QSystemTrayIcon.MessageIcon.Warning)
+        if sorted(files) != warned:
+            steam_games.write_json(steam_games.WARNED, {"files": sorted(files)})
+
+    def show_bad_files(self):
+        import game_list
+
+        fix = "Replace each one with a working copy or delete it, and then select Update shared game list."
+        self.show_status("\n".join([*game_list.problem_lines(), fix]))
+
     def pick_removals(self):
         picker = RemoveGames(self, rom_links.removals())
         links = picker.checked() if picker.exec() == QDialog.DialogCode.Accepted else []
@@ -1811,6 +1843,7 @@ class Window(QWidget):
         text = self.all_output(proc)
         proc.deleteLater()
         self.show_status(text if code == 0 else text or f"Couldn't update the shared game list: {proc.errorString()}")
+        self.check_bad_files()
 
     # Offers the games without a Steam shortcut and adds only the ones picked, with their art
     def pick_games(self):
@@ -1847,7 +1880,7 @@ class Window(QWidget):
             shared = game_list.local()
         except (OSError, ValueError) as e:
             return f"Couldn't check which games have no Steam shortcut: {e}"
-        lines = steam_games.skipped_lines(rows)
+        lines = steam_games.skipped_lines(rows) + game_list.problem_lines(shared)
         if shared and (days := game_list.age_days(shared)) >= game_list.OLD_DAYS:
             lines.append(f"The shared game list is {days:.0f} days old. Select Update shared game list to refresh it.")
         return "\n".join(lines)

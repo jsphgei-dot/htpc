@@ -198,6 +198,16 @@ def installers(conf):
     return sorted({rel for rule in rules.values() for rel, _, _ in rom_links.candidates(conf["share"], rule)})
 
 
+UNREADABLE = "the file can't be read"
+ENCRYPTED = "encrypted, and Azahar only runs decrypted games"
+EXCLUDED = "left out in the link settings"
+# What is wrong with a game file that can never get a shortcut as it is. The other files left out are left out on purpose
+FAULTS = {
+    UNREADABLE: "the file is damaged or isn't a game",
+    ENCRYPTED: "it's encrypted, and Azahar only runs decrypted games",
+}
+
+
 # Games the link settings leave out by name, such as Wii games in a Wii U wrapper
 def excluded(conf):
     out = set()
@@ -323,13 +333,13 @@ def build(conf, manifests, shared):
             keep(dict(entry), file=rel, **info)
             continue
         if not title:
-            why = "the file can't be read"
+            why = UNREADABLE
         elif not title.startswith("00040000"):
             why = "an update or add-on for another game"
         elif int(title[8:], 16) >> 8 >= RETAIL_3DS:
             why = "a homebrew tool"
         elif locked:
-            why = "encrypted, and Azahar only runs decrypted games"
+            why = ENCRYPTED
         elif entry or title in playable:
             why = "a second copy of a listed game"
         else:
@@ -344,7 +354,7 @@ def build(conf, manifests, shared):
             continue
         other[rel] = {"file": rel, "why": why, **info}
     used = {g["file"] for g in games.values()} | set(other)
-    other |= {rel: {"file": rel, "why": "left out in the link settings"} for rel in excluded(conf) if rel not in used}
+    other |= {rel: {"file": rel, "why": EXCLUDED} for rel in excluded(conf) if rel not in used}
     # A game whose file is gone keeps its ID, names and art for the day it comes back
     merged = {a for g in games.values() for a in g.get("aliases", [])}
     for e in entries:
@@ -532,8 +542,10 @@ def _scan(conf, share, path, place, started, out, dry_run, accept_missing):
     new["left_out"] = left_out(conf, new)
     new["updated"] = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
     new["by"] = socket.gethostname()
+    names = {k: set(g.get("aliases", [])) for k, g in old.get("games", {}).items()}
+    merged = [g["title"] for k, g in new["games"].items() if set(g.get("aliases", [])) - names.get(k, set())]
     report = {"games": len(now), "new": sorted(new["games"][k]["title"] for k in now - active), "lost": lost, "clashes": clashes}
-    report |= {"merged": sorted(g["title"] for g in new["games"].values() if g.get("aliases")), "other": new["other"], "left_out": new["left_out"]}
+    report |= {"merged": sorted(merged), "other": new["other"], "left_out": new["left_out"]}
     if not dry_run:
         replace_json(path, new)
     report["saves"] = {}
@@ -570,6 +582,16 @@ def load(share=None):
 def local():
     data = read_json(COPY)
     return data if data.get("version") == VERSION else {}
+
+
+# The game files that can't get a Steam shortcut until someone replaces them, each with what is wrong with it
+def problems(data=None):
+    other = (local() if data is None else data).get("other", {})
+    return {rel: FAULTS[o["why"]] for rel, o in sorted(other.items()) if o.get("why") in FAULTS}
+
+
+def problem_lines(data=None):
+    return [f"{PurePosixPath(rel).name} can't be added to Steam: {why}" for rel, why in problems(data).items()]
 
 
 # The games that are on the share, each with its ID

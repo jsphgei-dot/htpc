@@ -50,6 +50,8 @@ SHIPPED = SHARE / "files/config/steam-games.toml"
 KEY_FILE = CONFIG / "steamgriddb.key"
 RECORD = SHARE / "steam-games.json"
 PENDING = SHARE / "steam-games-pending.json"
+# The files that can't get a shortcut the tray already warned about
+WARNED = SHARE / "steam-games-warned.json"
 # The games someone chose to leave out of Steam on this PC, by account and appid
 LEFT_OUT = CONFIG / "steam-games-left-out.json"
 # Why a game has no shortcut, by the short word the code uses
@@ -1389,12 +1391,15 @@ def grouped_games(account):
 
 # Says which games got no shortcut and why, so none is ever left out in silence
 def say_skipped(manifest, skipped):
+    import game_list
+
     try:
         rows = [(t, why) for t, _, why in results(manifest) if why and why not in QUIET] if skipped else []
     except (OSError, ValueError) as e:
         print(f"Couldn't check which games have no shortcut: {e}")
         return
-    print(*skipped_lines(rows), sep="\n", end="\n" if rows else "")
+    lines = skipped_lines(rows) + game_list.problem_lines()
+    print(*lines, sep="\n", end="\n" if lines else "")
 
 
 def skipped_lines(rows):
@@ -1879,7 +1884,9 @@ def search(term):
 
 # Prints the count of each console's games in Steam and every game that isn't there with its reason
 def show_results(manifest):
-    rows = results(manifest)
+    import game_list
+
+    rows, broken = results(manifest), game_list.problem_lines()
     for system in dict.fromkeys(s for _, s, _ in rows):
         here = [(t, why) for t, s, why in rows if s == system and why != "absent"]
         if here:
@@ -1887,7 +1894,8 @@ def show_results(manifest):
             for title, why in here:
                 if why:
                     print(f"  {title}: {WHY[why]}")
-    return 1 if any(why and why not in QUIET for _, _, why in rows) else 0
+    print(*broken, sep="\n", end="\n" if broken else "")
+    return 1 if broken or any(why and why not in QUIET for _, _, why in rows) else 0
 
 
 def main():

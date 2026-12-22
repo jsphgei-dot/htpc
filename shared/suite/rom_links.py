@@ -49,11 +49,13 @@ def load(path):
     conf.setdefault("skip", [])
     conf.setdefault("renames", {})
     # The shared game list names each game's link, so every PC and its saves use the same name
-    conf["names"] = {}
+    conf["names"], conf["not_games"] = {}, {}
     if Path(path) == Path(DEFAULT_CONFIG):
         import game_list
 
-        shared = game_list.active(game_list.local())
+        data = game_list.local()
+        shared = game_list.active(data)
+        conf["not_games"] = {rel: o.get("why") for rel, o in data.get("other", {}).items()}
         conf["names"] = {g["file"]: g["rom"] for g in shared if not game_list.is_cia(g)}
         conf["cias"] = [g for g in shared if game_list.is_cia(g)]
     if conf.get("guess", True):
@@ -319,8 +321,18 @@ def full_plan(conf, have, folders=None):
     return want
 
 
+# Why the shared game list says the file behind a link isn't a game to link, or None
+def not_a_game(conf, target):
+    for base in (conf["share"], conf.get("via"), expand(STREAM), conf.get("kept_dir")):
+        if base and target.startswith(base + os.sep):
+            return conf.get("not_games", {}).get(os.path.relpath(target, base).replace(os.sep, "/"))
+    return None
+
+
 # Adds and repoints links. A link whose game is gone is only noted, since only a person can confirm it should go
 def apply(conf, dry_run=False):
+    import game_list
+
     have, folders = existing(conf), set()
     try:
         want = full_plan(conf, have, folders)
@@ -330,9 +342,11 @@ def apply(conf, dry_run=False):
     # A game that is linked under another name now doesn't need its old link
     moved = {t for link, t in want.items() if link not in have}
     renamed = sorted(link for link, t in have.items() if link not in want and t in moved)
-    gone = sorted(link for link in have if link not in want and link not in renamed)
-    for link in renamed:
-        print(f"unlink {link}, which has a new name")
+    # An encrypted or damaged file never was a playable game, so its link needs no review
+    broken = sorted(link for link, t in have.items() if link not in want and not_a_game(conf, t) in game_list.FAULTS)
+    gone = sorted(link for link in have if link not in want and link not in renamed and link not in broken)
+    for link in {*renamed, *broken}:
+        print(f"unlink {link}, " + ("which has a new name" if link in renamed else "since its file can't be played"))
         if not dry_run:
             os.remove(link)
     made = 0
@@ -442,7 +456,7 @@ def remove_links(conf, links):
     want = full_plan(conf, have)
     done = []
     for link in links:
-        if link not in have or link in want or os.path.exists(link):
+        if link not in have or link in want or os.path.exists(link) and not not_a_game(conf, have[link]):
             print(f"kept {link} since its game is there")
             continue
         folder = backup_game(link, have[link])

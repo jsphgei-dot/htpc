@@ -20,6 +20,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 * **Missing games are named.** After writing shortcuts, HTPC Suite counts the ones that are really in Steam and names every game without one, with the reason. Before, it reported how many it planned to write. **Manual scan** shows the same.
 * **You decide about games deleted in Steam.** HTPC Suite asks once whether to put them back or leave them out on this PC, instead of reporting them as missing again and again.
+* **Game files that can't be added are pointed out.** When the shared folder has a game file that can't get a Steam shortcut, such as an encrypted `.cia`, HTPC Suite warns once and keeps a button in its window that names the file and what's wrong with it.
 * **Azahar keeps its debug symbols.** The suite's Azahar is a larger download, so when it crashes, the crash report names the function and line in Azahar's code instead of only an address.
 * **Sound on the phone.** The phone bottom screen's stream now carries the game's sound. Turn on **Play sound on this phone** in Moonlight HTPC's settings to hear or record it there. The TV keeps playing it while **Play audio on PC** is on.
 * **Decky Loader is removed.** An update now uninstalls Decky Loader with its plugins and settings, and turns off the Steam remote debugging it needed. HTPC Settings, opened from Steam, does what the suite's panel did.

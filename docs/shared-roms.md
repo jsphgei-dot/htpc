@@ -144,6 +144,7 @@ htpc-game-list status           # how old the list is and what it holds
 * **Only one PC writes it at a time**, and the version before is kept as `games.json.bak`.
 * **When the share is away**, a PC uses its own copy of the list, saved each time it reads the shared one. A list older than 2 days is mentioned in the output of `htpc-rom-links` and after a **Manual scan**.
 * **Not on the list:** updates, add-ons and homebrew in the 3DS folder, a `.cia` of a game that is also there as a `.cci` or `.3ds` file, encrypted `.cia` files, which Azahar can't run, and games the `exclude` lines in `rom-links.toml` leave out. The scan names each one it left out.
+* **Files that need attention:** an encrypted or damaged game file can't get a Steam shortcut, so every PC warns about it once and shows a button in HTPC Suite with the reason until it's replaced or deleted. `htpc-steam-games check` lists it too.
 
 The same scan fills every Steam account's save index from the saves already on the share, so a game's saves are found before its first start on a PC. It only adds to an index. It never changes a save.
 

@@ -222,6 +222,59 @@ class SharedList(Case):
             again = self.scan()
         self.assertEqual((again["new"], again["lost"], self.shared()["games"]), ([], [], before["games"]))
 
+    def test_only_a_game_file_that_cannot_be_played_is_a_problem(self):
+        locked = put(self.share / "3DS ROMs/Bros.cia", cia("00040000000BE000").replace(b"NCCH", b"\x91\x02\x33\x04"))
+        put(self.share / "3DS ROMs/broken.cia", b"nothing")
+        put(self.share / "3DS ROMs/kart update.cia", cia("0004000E00030800"))
+        put(self.share / "3DS ROMs/tool.cia", cia("0004000004391700"))
+        self.scan()
+        self.follow()
+        self.assertEqual(
+            game_list.problem_lines(),
+            [
+                "Bros.cia can't be added to Steam: it's encrypted, and Azahar only runs decrypted games",
+                "broken.cia can't be added to Steam: the file is damaged or isn't a game",
+            ],
+        )
+        self.apply()
+        self.assertIn("Bros.cia can't be added to Steam", self.said)
+        self.assertEqual(self.quiet(steam_games.show_results, str(self.manifest)), 1)
+        self.assertIn("broken.cia can't be added to Steam", self.said)
+        locked.unlink()
+        (self.share / "3DS ROMs/broken.cia").unlink()
+        self.scan()
+        self.assertEqual(game_list.problems(), {})
+
+    def test_a_link_to_a_file_that_cannot_be_played_goes_and_one_left_out_can_be_removed(self):
+        put(self.share / "3DS ROMs/Bros.cia", cia("00040000000BE000").replace(b"NCCH", b"\x91\x02\x33\x04"))
+        game = put(self.share / "3DS ROMs/Kart.cci", cci("0004000000030800"))
+        self.scan()
+        self.follow()
+        conf = rom_links.load(self.rules)
+        kart = next(link for link, t in rom_links.existing(conf).items() if t == str(game))
+        bros = self.roms / "n3ds/Bros.app"
+        os.symlink(self.share / "3DS ROMs/Bros.cia", bros)
+        self.quiet(rom_links.apply, conf, dry_run=True)
+        self.assertTrue(os.path.lexists(bros))
+        self.quiet(rom_links.apply, conf)
+        self.assertFalse(os.path.lexists(bros))
+        self.assertTrue(os.path.lexists(kart))
+        # A listed game stays, and a file someone left out can go once they confirm it
+        self.assertEqual(self.quiet(rom_links.remove_links, conf, [kart]), [])
+        conf["skip"], conf["not_games"] = ["3DS ROMs/Kart.cci"], {"3DS ROMs/Kart.cci": game_list.EXCLUDED}
+        self.quiet(rom_links.apply, conf)
+        self.assertTrue(os.path.lexists(kart))
+        with mock.patch.object(rom_links, "backup_game", return_value="backup"):
+            self.assertEqual(self.quiet(rom_links.remove_links, conf, [kart]), [kart])
+
+    def test_a_merged_file_is_only_reported_once(self):
+        self.scan()
+        data = self.shared()
+        gid, game = next((k, g) for k, g in data["games"].items() if g["active"])
+        data["games"][gid] = {**game, "aliases": [99]}
+        (self.share / "HTPC Suite/games.json").write_text(json.dumps(data))
+        self.assertEqual(self.scan()["merged"], [])
+
     def test_a_replaced_file_keeps_its_games_id_and_art_on_every_pc(self):
         put(self.share / "NDS ROMs/Yoshi (USA).nds")
         self.manifest.write_text(

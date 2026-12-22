@@ -456,6 +456,7 @@ class Shell(QWidget):
             parts.checklist,
             parts.add_games,
             parts.remove_games,
+            parts.bad_files,
             parts.save_conflicts,
             parts.findChild(QPushButton, "restart-services"),
         ]

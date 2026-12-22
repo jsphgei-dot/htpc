@@ -8311,6 +8311,7 @@ class SettingsTv(unittest.TestCase):
         parts = tv.QWidget()
         parts.status, parts.checklist = tv.QLabel(), tv.QLabel()
         parts.add_games, parts.remove_games, parts.save_conflicts = tv.QPushButton("Add"), tv.QPushButton("Remove"), tv.QPushButton("Saves")
+        parts.bad_files = tv.QPushButton("Files")
         parts.update_all, parts.update_suite = tv.QPushButton(), tv.QPushButton()
         parts.probe, parts.states = suite_gui.Probe(), {}
         parts.channel, parts.pause = tv.QComboBox(), tv.QCheckBox("Pause")
