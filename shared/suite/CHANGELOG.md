@@ -13,12 +13,13 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Changed
 
-* **Azahar keeps its debug symbols.** The suite's Azahar (`2127.1.1-htpc6`) is a larger download, so when it crashes, the crash report names the function and line in Azahar's code instead of only an address.
+* **Azahar keeps its debug symbols.** The suite's Azahar (`2127.1.1-htpc7`) is a larger download, so when it crashes, the crash report names the function and line in Azahar's code instead of only an address.
 * **Sound on the phone.** The phone bottom screen's stream now carries the game's sound. Turn on **Play sound on this phone** in Moonlight HTPC's settings to hear or record it there. The TV keeps playing it while **Play audio on PC** is on.
 * **Decky Loader is removed.** An update now uninstalls Decky Loader with its plugins and settings, and turns off the Steam remote debugging it needed. HTPC Settings, opened from Steam, does what the suite's panel did.
 
 ### Fixed
 
+* **Azahar no longer crashes as it starts.** Azahar sometimes closed within a second of starting a 3DS game, with `malloc(): unaligned fastbin chunk detected`. Two of its threads read the list of connected controllers at the same moment, and the SDL in its runtime frees that list each time it's read. Azahar `2127.1.1-htpc7` reads it from one thread only.
 * **A game's save comes down before it starts.** The check before a game now reads the shared folder about 7 times faster and checks the newest saves first, so a save made on another PC moments ago reaches this one in time. Before, a far shared folder could use up the check's time before it got to the game's save.
 * **Only the game's own saves are checked before it starts.** Each Steam account keeps an index of each game's save files on the shared folder, learned when the game closes, so the check before a game you've played since this update reads only its saves.
 * **L3+R3 closes games with a Switch controller on Windows.** Once Steam or the motion server switched a Switch Pro Controller or Joy-Con to its full reports, the L3+R3 helper no longer saw the sticks pressed.
