@@ -14,7 +14,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Tailscale at startup.** On Linux, a new checkbox under **System** connects Tailscale whenever the PC starts, so a shared folder reached through it is there after a restart. It's optional and off until you turn it on.
 * **Save this PC's setup.** `htpc-suite --save-profile` writes the parts you have on, their details and your choices as a setup profile, so a reinstall or a new PC sets itself up the same way. The shared folder's password isn't readable once it's saved, so you add it to `credentials.toml` yourself.
 * **Shared game list.** All your PCs now follow one list of games on the shared folder, with the same titles and art. **Update shared game list**, under **Steam game shortcuts**, finds every game and save there in about 10 seconds. Run it on one PC after you add, replace or delete games.
-* **3DS installer games.** Games that are only `.cia` files on the shared folder are now installed into Azahar in the background and added to Steam. Before, you had to install each one yourself.
+* **3DS installer games.** Games that are only `.cia` files on the shared folder are now installed into Azahar in the background and added to Steam. Before, you had to install each one yourself. Encrypted files are named and left out, since Azahar can't install them.
 
 ### Changed
 

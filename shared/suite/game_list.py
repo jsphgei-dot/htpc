@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rom_links
 import save_sync
+import share_priority
 import steam_games
 import vdf
 from suite_common import SHARE, each, expand, read_json, write_json
@@ -301,7 +302,9 @@ def build(conf, manifests, shared):
     for rel, info in zip(cias, facts[len(linked) :]):
         title = (info["codes"] or {}).get("title", "").lower()
         entry = by_title.get(title)
-        if entry and str(entry["id"]) not in games and title not in playable:
+        # Only a decrypted program shows its extra data IDs
+        locked = "extdata" not in (info["codes"] or {})
+        if entry and str(entry["id"]) not in games and title not in playable and not locked:
             keep(dict(entry), file=rel, install=True, **info)
             continue
         if not title:
@@ -310,6 +313,8 @@ def build(conf, manifests, shared):
             why = "an update or add-on for another game"
         elif int(title[8:], 16) >> 8 >= RETAIL_3DS:
             why = "a homebrew tool"
+        elif locked:
+            why = "encrypted, and Azahar only installs decrypted games"
         elif entry or title in playable:
             why = "a second copy of a listed game"
         else:
@@ -480,11 +485,12 @@ def scan(folder=None, dry_run=False, out=None, accept_missing=False):
         raise OSError(f"{share} isn't connected or is empty, so nothing was changed")
     place = Path(out) if out else share / FOLDER
     path = place / NAME
-    if not dry_run:
+    with share_priority.Job(share_priority.PLAYING, "the search for games"):
+        if dry_run:
+            return _scan(conf, share, path, place, started, out, True, accept_missing)
         place.mkdir(parents=True, exist_ok=True)
         with save_sync.IndexLock(path):
             return _scan(conf, share, path, place, started, out, False, accept_missing)
-    return _scan(conf, share, path, place, started, out, True, accept_missing)
 
 
 def _scan(conf, share, path, place, started, out, dry_run, accept_missing):
@@ -498,7 +504,9 @@ def _scan(conf, share, path, place, started, out, dry_run, accept_missing):
     saves = dict(zip(accounts, saves))
     active = {k for k, g in old.get("games", {}).items() if g["active"]}
     now = {k for k, g in new["games"].items() if g["active"]}
-    lost = sorted(old["games"][k]["title"] for k in active - now if k not in {str(a) for g in new["games"].values() for a in g.get("aliases", [])})
+    still = {str(a) for g in new["games"].values() for a in g.get("aliases", [])}
+    still |= {k for k in active - now if old["games"][k].get("file") in new["other"]}
+    lost = sorted(old["games"][k]["title"] for k in active - now - still)
     if len(lost) > max(LOST_MOST, LOST_PART * len(active)) and not accept_missing:
         raise OSError(
             f"{len(lost)} of {len(active)} games are gone from the share, so the old list was kept. Run it again with --accept-missing if that's right"

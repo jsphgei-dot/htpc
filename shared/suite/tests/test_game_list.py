@@ -202,6 +202,7 @@ class SharedList(Case):
         put(self.share / "3DS ROMs/00040000000BD000 Bros™ (CTR-N-TB7E) (v0.0.0) (U).piratelegit.cia", cia("00040000000BD000"))
         put(self.share / "3DS ROMs/kart.cia", cia("0004000000030800"))
         put(self.share / "3DS ROMs/tool.cia", cia("0004000004391700"))
+        put(self.share / "3DS ROMs/locked.cia", cia("00040000000BE000").replace(b"NCCH", b"\x91\x02\x33\x04"))
         put(self.share / "PS2 ROMs/SSX (USA).iso", ps2("SLUS_203.26"))
         report = self.scan()
         games = {g["title"]: g for g in self.shared()["games"].values()}
@@ -215,6 +216,7 @@ class SharedList(Case):
             "kart update.cia": "an update or add-on for another game",
             "kart.cia": "a second copy of a listed game",
             "tool.cia": "a homebrew tool",
+            "locked.cia": "encrypted, and Azahar only installs decrypted games",
         }
         self.assertEqual(why, others)
         before = self.shared()
@@ -260,6 +262,25 @@ class SharedList(Case):
         self.scan()
         self.follow()
         self.assertEqual(sorted(p.name for p in (self.roms / "nds").iterdir()), ["Yoshi.nds"])
+
+    def test_an_installer_that_is_no_longer_taken_is_not_called_gone(self):
+        put(self.share / "3DS ROMs/blue.cia", cia("0004000000171100"))
+        self.scan()
+        put(self.share / "3DS ROMs/blue.cia", cia("0004000000171100").replace(b"NCCH", b"\x91\x02\x33\x04") + bytes(64))
+        report = self.scan()
+        self.assertEqual((report["lost"], list(report["other"])), ([], ["3DS ROMs/blue.cia"]))
+
+    def test_background_copies_make_way_for_a_scan(self):
+        slowed, real = [], game_list.build
+
+        def build(*args):
+            with share_priority.Job(share_priority.KEEP, "a copy") as copy:
+                slowed.append(copy.outranked())
+            return real(*args)
+
+        with mock.patch.object(game_list, "build", build):
+            self.scan()
+        self.assertEqual(slowed, ["the search for games"])
 
     def test_the_first_scan_takes_art_picked_on_this_pc(self):
         shipped = self.manifest.read_text().replace("sgdb = 5\nart = { tall = 6 }\n", "")

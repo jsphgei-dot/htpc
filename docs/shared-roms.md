@@ -143,7 +143,7 @@ htpc-game-list status           # how old the list is and what it holds
 * **When many games are gone at once**, the scan stops and keeps the old list, since that usually means a drive isn't connected. `--accept-missing` confirms that you deleted them.
 * **Only one PC writes it at a time**, and the version before is kept as `games.json.bak`.
 * **When the share is away**, a PC uses its own copy of the list, saved each time it reads the shared one. A list older than 2 days is mentioned in the output of `htpc-rom-links` and after a **Manual scan**.
-* **Not on the list:** updates, add-ons and homebrew in the 3DS folder, and a `.cia` of a game that is also there as a `.cci` or `.3ds` file. The scan names each one it left out.
+* **Not on the list:** updates, add-ons and homebrew in the 3DS folder, a `.cia` of a game that is also there as a `.cci` or `.3ds` file, and encrypted `.cia` files, which Azahar can't install. The scan names each one it left out.
 
 The same scan fills every Steam account's save index from the saves already on the share, so a game's saves are found before its first start on a PC. It only adds to an index. It never changes a save.
 
