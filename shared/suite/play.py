@@ -573,6 +573,9 @@ def play(exe, args, session, flags, files, match, virtual, panel=False):
         + (f"took {session.sync_seconds:.1f}s" if session.sync_seconds is not None else "is off")
         + (f", stopped at its {save_sync.GAME_DEADLINE}s limit so Steam still attaches, and the rest syncs after the game" if late else "")
     )
+    if report and report[0] and report[0].get("hold"):
+        session.note("the game's saves aren't on this PC yet, so it doesn't start")
+        return 1
     # The phone's screen is the virtual one even beside a second real one
     beside = screens.named_rect(virtual.name) if virtual and virtual.wait() else None
     shown = screens.screens()

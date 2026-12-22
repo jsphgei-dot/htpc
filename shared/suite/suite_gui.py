@@ -196,6 +196,7 @@ class Banner(QWidget):
         super().__init__(None, flags if core.WINDOWS else flags | Qt.WindowType.X11BypassWindowManagerHint)
         self.session = event.get("session")
         self.link = event.get("remove_link")
+        self.play_anyway = event.get("play_anyway")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setStyleSheet(
@@ -225,6 +226,13 @@ class Banner(QWidget):
                 choices.addWidget(button)
             layout.addLayout(choices)
             wording = "Press X to remove the link, or any other button to keep it" if self.pads.found() else "Select an option"
+        elif self.play_anyway:
+            anyway = QPushButton("Play anyway")
+            anyway.setObjectName("play-anyway")
+            anyway.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            anyway.clicked.connect(self.allow_play)
+            layout.addWidget(anyway)
+            wording = "Press X to play anyway, or any other button to close" if self.pads.found() else "Select Play anyway, or here to close"
         else:
             wording = "Press any button to continue" if self.pads.found() else "Select to close"
         hint = QLabel(wording)
@@ -247,8 +255,14 @@ class Banner(QWidget):
             return
         if self.link and self.pads.x_pressed:
             self.remove_link()
+        elif self.play_anyway and self.pads.x_pressed:
+            self.allow_play()
         else:
             self.close()
+
+    def allow_play(self):
+        save_sync.allow_play()
+        self.close()
 
     # Runs apart from the banner, which closes at once. It checks again that the game is gone and backs it up first
     def remove_link(self):
@@ -1449,6 +1463,7 @@ class Window(QWidget):
         self.pending_timer = QTimer(self)
         self.pending_timer.timeout.connect(self.check_pending)
         self.pending_timer.start(PENDING_CHECK_MS)
+        self.saves_on, self.saves_tried = None, 0.0
         self.save_timer = QTimer(self)
         self.save_timer.timeout.connect(self.sync_saves)
         self.save_timer.start(SAVE_SYNC_MS)
@@ -1535,6 +1550,18 @@ class Window(QWidget):
         self.key_rejected_seen = rejected
         self.check_conflicts()
 
+    # Save sync's first sync starts as soon as it's on, however it was turned on, and tries again every minute until
+    # it's done, since the share can still be out of reach right after a start
+    def start_first_sync(self):
+        try:
+            on = save_sync.ON.stat().st_mtime
+        except OSError:
+            on = None
+        if on != self.saves_on or time.monotonic() - self.saves_tried > PENDING_CHECK_MS / 1000:
+            self.saves_on, self.saves_tried = on, time.monotonic()
+            if on and not save_sync.status().get("first_done", True):
+                self.sync_saves()
+
     # The background sync skips itself while a game runs, so this only ever starts it
     def sync_saves(self):
         if "saves" in self.busy or not save_sync.ON.exists():
@@ -1549,11 +1576,31 @@ class Window(QWidget):
         if self.busy.get(key) is proc:
             del self.busy[key]
             proc.deleteLater()
+        # A first sync that stepped aside for a game goes on after it
+        if key != "saves" and not save_sync.status().get("first_done", True):
+            self.sync_saves()
         self.check_conflicts()
+
+    # Gets the saves of a game that waits for them (see save_sync.hold)
+    def fetch_saves(self):
+        request = save_sync.read_json(save_sync.FETCH_REQUEST)
+        try:
+            save_sync.FETCH_REQUEST.unlink()
+        except OSError:
+            return
+        if not request.get("only"):
+            return
+        proc = QProcess(self)
+        self.busy["saves-fetch"] = proc
+        proc.finished.connect(lambda *_: self.saves_synced(proc, "saves-fetch"))
+        proc.errorOccurred.connect(lambda *_: self.saves_synced(proc, "saves-fetch"))
+        proc.start(PYTHON, [SAVE_SYNC, "fetch", ",".join(request["only"]), request.get("name", "")])
 
     # Takes the save sync a game hands over as it closes (see save_sync.hand_off_after_game), or the one a force closed
     # game never handed over, and shows Steam Input issues
     def check_game(self):
+        self.start_first_sync()
+        self.fetch_saves()
         request = save_sync.read_json(save_sync.AFTER_GAME_REQUEST)
         try:
             save_sync.AFTER_GAME_REQUEST.unlink()

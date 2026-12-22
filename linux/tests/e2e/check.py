@@ -821,8 +821,40 @@ def drive_window():
         "1 brought in" in win.status.text() and chosen and win.rows["save-sync"].sync_now.isEnabled(),
         "Sync all saves reports the sync and opens the save chooser for conflicts",
     )
-    suite_gui.SAVE_SYNC, save_sync.playing, save_sync.emulator_running, save_sync.status = saved
     del win.choose_saves
+
+    # Turning save sync on starts the first sync by itself, and a game waiting for its saves has them fetched
+    ran = HOME / "save-sync-ran"
+    write(fake, f"import sys\nopen({str(ran)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
+    was_on, state = save_sync.ON.exists(), {"conflicts": {}, "first_done": False}
+    save_sync.status = lambda: state
+    save_sync.ON.parent.mkdir(parents=True, exist_ok=True)
+    save_sync.ON.touch()
+    win.saves_on = None
+    win.check_game()
+    settle()
+    check(ran.exists() and ran.read_text() == "background\n", "turning save sync on starts the first sync")
+    win.check_game()
+    settle()
+    soon = ran.read_text()
+    win.saves_tried -= 61
+    win.check_game()
+    settle()
+    check(soon == "background\n" and ran.read_text() == "background\n" * 2, "a first sync that isn't done tries again after a minute")
+    state["first_done"] = True
+    save_sync.write_json(save_sync.FETCH_REQUEST, {"only": ["melonds"], "name": "Kart"})
+    win.check_game()
+    settle()
+    check(
+        ran.read_text().endswith("fetch melonds Kart\n") and not save_sync.FETCH_REQUEST.exists(), "the tray app fetches the saves a game waits for"
+    )
+    banner = suite_gui.Banner({"title": "Saves", "detail": "Not here yet", "steps": [], "play_anyway": True})
+    banner.findChild(suite_gui.QPushButton, "play-anyway").click()
+    check(save_sync.play_anyway(), "Play anyway on the message lets the next start through")
+    save_sync.PLAY_ANYWAY.unlink(missing_ok=True)
+    if not was_on:
+        save_sync.ON.unlink()
+    suite_gui.SAVE_SYNC, save_sync.playing, save_sync.emulator_running, save_sync.status = saved
 
     row = win.rows["switchfin"]
     check(row.button.text() == "Install" and row.button.isEnabled() and not row.trash.isVisibleTo(win), "Switchfin offers an install button")
@@ -873,6 +905,7 @@ def phase_after_reboot():
         check(system_state(key) == want, f"{key} still {onoff(want)} after reboot")
     check(flatpak_installed("fun.dragonfly.switchfin") and flatpak_installed("org.DolphinEmu.dolphin-emu"), "programs still installed after reboot")
     check(not unit_active("usb-wake.service"), "usb-wake did not run at boot")
+    check(unit_active("tailscaled.service"), "Tailscale started with the PC")
     check(unit_state("rom-links.timer", user=True) == "enabled" and unit_active("rom-links.timer", user=True), "ROM link timer running after reboot")
 
     start_display()
@@ -905,7 +938,6 @@ def phase_update(old_app):
     check(quit_py.read_bytes() == (SRC / "bin/l3r3-quit.py").read_bytes(), "update refreshes l3r3-quit")
     check(TV.read_text() == tv_script(), "update refreshes the switched on add-on")
     check("changed in Cemu" in CEMU_PROFILE.read_text(), "update keeps changes made inside an emulator")
-    check(unit_active("tailscaled.service"), "Tailscale started with the PC")
     check(f'share = "{FAKE_SHARE}"' in (CONFIG / "rom-links.toml").read_text(), "update keeps an edited ROM link config")
     check(not STEAM_AUTOSTART.exists(), "update leaves a switched off script off")
     check(Path(f"{STEAM_AUTOSTART}{BAK}").read_text() == MY_STEAM, "update keeps the backup of an existing file")
@@ -980,6 +1012,7 @@ def phase_uninstall():
     check(not Path("/usr/local/libexec/htpc-suite-helper").exists(), "helper removed")
     check(run("sudo", "test", "-e", "/etc/polkit-1/rules.d/49-htpc-suite.rules").returncode != 0, "polkit rule removed")
     check(not Path("/etc/systemd/system/usb-wake.service").exists(), "system units removed")
+    check(unit_state("tailscaled.service") == "disabled", "a Tailscale startup the suite turned on is off again")
     check(not Path("/etc/udev/rules.d/99-controller-wakeup.rules").exists(), "udev rules removed")
     check(login_config_untouched(), "original login config restored")
     check(not Path(f"{PLASMA_LOGIN}{BAK}").exists(), "login config backup cleaned up")
@@ -1012,7 +1045,6 @@ def phase_uninstall():
 
 phase = {
     "install": phase_install,
-    check(unit_state("tailscaled.service") == "disabled", "a Tailscale startup the suite turned on is off again")
     "cli": phase_cli,
     "gui": phase_gui,
     "after-reboot": phase_after_reboot,

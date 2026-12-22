@@ -6461,6 +6461,9 @@ class SaveSync(unittest.TestCase):
             mock.patch.object(save_sync, "LOG", self.tmp / "log"),
             # Choosing a save takes the sync lock, which must never be the installed suite's
             mock.patch.object(save_sync, "LOCK", self.tmp / "save-sync.lock"),
+            mock.patch.object(save_sync, "WAITING", self.tmp / "waiting"),
+            mock.patch.object(save_sync, "SYNC", self.tmp / "sync"),
+            mock.patch.object(save_sync, "_yields", False),
         ]
         for p in self.patches:
             p.start()
@@ -8564,6 +8567,141 @@ class Requirements(unittest.TestCase):
         self.assertIn("--require-hashes -r shared/requirements.txt", ci)
 
 
+# A new PC, where a game may start before its saves came from the share
+class FirstPlay(unittest.TestCase):
+    def setUp(self):
+        import save_sync
+        import steam_input_check
+
+        self.ss = save_sync
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.remote = self.tmp / "share/Saves"
+        self.events = self.tmp / "events.jsonl"
+        sets = [("retroarch", self.tmp / "ra", ["*.srm"], []), ("melonds", self.tmp / "ds", ["*.sav"], [])]
+        paths = {
+            "SHARE": "",
+            "ON": "on",
+            "SYNC": "sync",
+            "PLAYING": "playing",
+            "LOCK": "lock",
+            "WAITING": "waiting",
+            "LOG": "log",
+            "BACKUPS": "backups",
+        }
+        paths |= {"LAST_GAME": "last", "FETCH_REQUEST": "fetch", "PLAY_ANYWAY": "anyway"}
+        patches = [mock.patch.object(save_sync, k, self.tmp / v) for k, v in paths.items()]
+        patches += [
+            mock.patch.object(save_sync, "REMOTE", self.remote),
+            mock.patch.object(save_sync, "_deadline", None),
+            mock.patch.object(save_sync, "_yields", False),
+            mock.patch.object(save_sync, "HAND_OFF_WAIT", 0.3),
+            mock.patch.object(save_sync, "own_unit", return_value=True),
+            mock.patch.object(save_sync, "save_sets", return_value=sets),
+            mock.patch.object(save_sync, "steam_users", return_value={}),
+            mock.patch.object(save_sync, "steam_account", return_value="100"),
+            mock.patch.object(save_sync, "convert_cards"),
+            mock.patch.object(save_sync, "gather_retroarch_saves"),
+            mock.patch.object(save_sync, "emulator_running", return_value=False),
+            mock.patch.object(save_sync.subprocess, "run"),
+            mock.patch.object(save_sync.share_priority, "Job", return_value=contextlib.nullcontext()),
+            mock.patch.object(steam_input_check, "EVENTS", self.events),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.reach = mock.patch.object(save_sync, "reachable", return_value=True).start()
+        self.addCleanup(mock.patch.stopall)
+        (self.tmp / "on").touch()
+        touch(self.remote / "100/melonds/Kart.sav", "shared")
+
+    def titles(self):
+        return [json.loads(line)["title"] for line in self.events.read_text().splitlines()] if self.events.exists() else []
+
+    def play(self):
+        return self.ss.before_game(os.getpid(), ["melonds"], "Kart.nds")
+
+    def test_a_first_game_gets_its_saves_before_it_starts(self):
+        self.assertNotIn("hold", self.play())
+        self.assertEqual((self.tmp / "ds/Kart.sav").read_text(), "shared")
+        self.assertTrue((self.tmp / "playing").exists())
+        self.assertFalse((self.tmp / "waiting").exists())
+        self.assertEqual(self.titles(), [])
+
+    def test_a_first_game_is_held_when_its_saves_come_too_late(self):
+        with mock.patch.object(self.ss, "GAME_DEADLINE", -1):
+            self.assertTrue(self.play()["hold"])
+        self.assertFalse((self.tmp / "playing").exists())
+        self.assertEqual(self.titles(), ["Getting your saves for Kart"])
+        self.ss.own_unit.assert_called_once_with("fetch", "melonds", "Kart")
+        self.ss.fetch(["melonds"], "Kart")
+        self.assertEqual((self.tmp / "ds/Kart.sav").read_text(), "shared")
+        self.assertEqual(self.titles()[-1], "Your saves for Kart are here")
+        # Checked once in full, a later game that runs out of time starts as before
+        with mock.patch.object(self.ss, "GAME_DEADLINE", -1):
+            self.assertNotIn("hold", self.play())
+
+    def test_one_large_save_does_not_start_a_first_game_late(self):
+        import threading
+
+        go = threading.Event()
+        with (
+            mock.patch.object(self.ss, "GAME_DEADLINE", -0.7),
+            mock.patch.object(self.ss, "run_locked", side_effect=lambda **kw: go.wait(20)),
+        ):
+            self.ss.write_owner("100")
+            started = time.monotonic()
+            self.assertTrue(self.play()["hold"])
+            self.assertLess(time.monotonic() - started, 10)
+        go.set()
+
+    def test_a_first_game_without_the_share_starts_only_when_chosen(self):
+        self.reach.return_value = False
+        self.assertTrue(self.play()["hold"])
+        self.assertTrue(json.loads(self.events.read_text())["play_anyway"])
+        self.ss.own_unit.assert_not_called()
+        self.ss.allow_play()
+        self.assertNotIn("hold", self.play())
+        old = time.time() - self.ss.PLAY_ANYWAY_SECONDS - 5
+        os.utime(self.tmp / "anyway", (old, old))
+        self.assertTrue(self.play()["hold"])
+
+    def test_a_pc_that_synced_before_the_list_was_kept_is_never_held(self):
+        self.ss.write_owner("100")
+        self.ss.write_json(self.ss.account_dir("100") / "state.json", {"last_sync": 1.0})
+        self.reach.return_value = False
+        self.assertNotIn("hold", self.play())
+
+    def test_a_full_sync_steps_aside_for_a_waiting_game_and_goes_on_later(self):
+        self.ss.write_json(self.tmp / "waiting", {"pid": os.getppid(), "since": time.time()})
+        with mock.patch.object(self.ss, "pid_alive", return_value=True):
+            self.assertTrue(self.ss.background()["late"])
+        self.assertFalse((self.tmp / "lock").exists())
+        self.assertFalse(self.ss.status()["first_done"])
+        # A game that went away without its turn holds nothing back
+        with mock.patch.object(self.ss, "pid_alive", return_value=False):
+            self.assertEqual(self.ss.background()["pulled"], ["melonds/Kart.sav"])
+        self.assertTrue(self.ss.status()["first_done"])
+
+    @unittest.skipUnless(sys.platform == "win32", "play.py loads on Windows only")
+    def test_the_windows_launcher_does_not_start_a_held_game(self):
+        import play
+
+        session = mock.Mock()
+        with (
+            mock.patch.object(self.ss, "before_game", return_value={"hold": True, "late": True}) as before,
+            mock.patch.object(play.screens, "screens", side_effect=AssertionError("went on to start the game")),
+        ):
+            self.assertEqual(play.play("melonDS.exe", ["Kart.nds"], session, [], [], None, None), 1)
+        before.assert_called_once()
+
+    def test_the_command_tells_the_launcher_to_stop(self):
+        with mock.patch.object(self.ss, "before_game", return_value={"hold": True}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.ss.main(["before-game", "1", "melonds", "Kart.nds"]), self.ss.HOLD_EXIT)
+        for name in ("htpc-emu", "htpc-couch.sh"):
+            self.assertIn(f"[ $? = {self.ss.HOLD_EXIT} ]", (Path(__file__).resolve().parents[3] / "linux/bin" / name).read_text())
+
+
 class AfterGameHandOff(unittest.TestCase):
     def setUp(self):
         import save_sync
@@ -8574,6 +8712,9 @@ class AfterGameHandOff(unittest.TestCase):
             mock.patch.object(save_sync, "ON", self.tmp / "on"),
             mock.patch.object(save_sync, "PLAYING", self.tmp / "playing"),
             mock.patch.object(save_sync, "AFTER_GAME_REQUEST", self.tmp / "request"),
+            mock.patch.object(save_sync, "WAITING", self.tmp / "waiting"),
+            mock.patch.object(save_sync, "SYNC", self.tmp / "sync"),
+            mock.patch.object(save_sync, "_yields", False),
         ]
         for p in self.patches:
             p.start()

@@ -54,6 +54,8 @@ if [ "${BASH_SUBSHELL:-0}" = 0 ] && [ -z "${SAVE_SYNC_HOOKED:-}" ] && [ -x "$HOM
     && [ -e "$HOME/.local/share/htpc-suite/save-sync-on" ]; then
     export SAVE_SYNC_HOOKED=1
     "$HOME/.local/bin/htpc-save-sync" before-game "$$" "${htpc_save_sets:-}" "$htpc_game" >/dev/null 2>&1
+    # The game's saves aren't on this PC yet, and a message says so
+    [ $? = 75 ] && exit 1
     htpc_save_sync=1
     trap htpc_couch_exit EXIT
     trap 'exit 143' TERM HUP INT

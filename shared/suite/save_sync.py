@@ -3,7 +3,8 @@
 # Games always play from local saves, sync pulls before a game and pushes after it, and the tray app retries in the background
 # The emulators hold the saves of the Steam account logged in, and the other accounts' saves wait in a stash on this machine
 # Only save files are synced, never save states or installed games, and a file is never deleted by a sync
-# Usage: save_sync.py before-game [PID [SET,SET [GAME]]] | after-game [SET,SET] | hand-off [SET,SET] | background | sync | status | resolve KEY here|shared | resolve-all here|shared
+# Usage: save_sync.py before-game [PID [SET,SET [GAME]]] | after-game [SET,SET] | hand-off [SET,SET] | fetch SET,SET NAME | background | sync | status | resolve KEY here|shared | resolve-all here|shared
+import contextlib
 import datetime
 import filecmp
 import hashlib
@@ -28,6 +29,8 @@ ON = SHARE / "save-sync-on"
 SYNC = SHARE / "save-sync"
 PLAYING = SHARE / "save-sync.playing"
 LOCK = SHARE / "save-sync.lock"
+# The game or fetch a full sync steps aside for
+WAITING = SHARE / "save-sync.waiting"
 LOG = SHARE / "save-sync.log"
 BACKUPS = SHARE / "save-backups"
 TMP = ".htpc-sync-tmp"
@@ -348,6 +351,7 @@ def digest(path, cache, key, st=None):
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
+            check_deadline()
             h.update(chunk)
     cache[key] = [st.st_size, st.st_mtime_ns, h.hexdigest()]
     return h.hexdigest()
@@ -441,6 +445,8 @@ def load_state(acct):
         state.setdefault(k, {})
     state.setdefault("stat", {}).setdefault("local", {})
     state["stat"].setdefault("remote", {})
+    # The sets that were checked in full on this PC, or * for all of them. A PC from before this was kept has them all
+    state.setdefault("synced", ["*"] if state.get("last_sync") else [])
     return state
 
 
@@ -500,11 +506,33 @@ class Deadline(Exception):
 
 
 _deadline = None
+# Set for a sync that steps aside while a game waits for its saves
+_yields = False
 
 
 def check_deadline():
     if _deadline is not None and time.monotonic() > _deadline:
         raise Deadline()
+    if _yields and game_waiting():
+        raise Deadline()
+
+
+# Whether another process waits for a game's saves. One that died or took over a minute no longer counts
+def game_waiting():
+    info = read_json(WAITING)
+    pid = info.get("pid", 0)
+    return bool(pid) and pid != os.getpid() and time.time() - info.get("since", 0) < 60 and pid_alive(pid)
+
+
+# Asks a running full sync to step aside until this process has its saves
+@contextlib.contextmanager
+def first_in_line():
+    write_json(WAITING, {"pid": os.getpid(), "since": time.time()})
+    try:
+        yield
+    finally:
+        if read_json(WAITING).get("pid") == os.getpid():
+            WAITING.unlink(missing_ok=True)
 
 
 # The named files that exist under root, with their sizes and times, looked up at once
@@ -655,7 +683,7 @@ def gather_retroarch_saves(report):
 
 
 # The logged in account syncs the emulator folders, and every stashed account syncs its stash
-def sync_account(acct, sets, online, report, label="", files=None):
+def sync_account(acct, sets, online, report, label="", files=None, full=True):
     state = load_state(acct)
     known = set(state["conflicts"])
 
@@ -681,7 +709,11 @@ def sync_account(acct, sets, online, report, label="", files=None):
         listed = [None] * len(sets) if files else each(lambda s: shared_saves(acct, s[0]), sets)
         for (name, root, include, exclude), shared in zip(sets, listed):
             sync_set(acct, state, name, Path(root), include, exclude, when, report, label, shared, files and files.get(name, []))
+            if not files and "*" not in state["synced"] and name not in state["synced"]:
+                state["synced"].append(name)
             save()
+        if full:
+            state["synced"] = ["*"]
         state["pending"] = False
         state["last_sync"] = time.time()
     except Deadline:
@@ -741,7 +773,7 @@ def sync(timeout=15, only=None, game=None, since=None):
         log(f"checking the {sum(map(len, files.values()))} saves of {game} only")
     # Read before the sync brings in anything, so a save that came from another PC isn't counted as this game's
     changed = changed_since(sets, since) if online and game and since is not None else None
-    sync_account(active, sets, online, report, files=files)
+    sync_account(active, sets, online, report, files=files, full=not only)
     if changed:
         learn_game(active, game, changed)
     others = [] if only else sorted(d.parent.name for d in (SYNC / "accounts").glob("*/stash") if d.parent.name != active)
@@ -792,7 +824,7 @@ def locked(wait):
                 continue
         if time.time() >= end:
             return False
-        time.sleep(0.5)
+        time.sleep(0.1)
 
 
 def run_locked(wait, timeout, only=None, game=None, since=None):
@@ -962,29 +994,155 @@ GAME_SHARE_TIMEOUT = 3
 GAME_DEADLINE = 8
 
 
+# With "hold" in the report the game must not start, since its saves aren't on this PC yet
 def before_game(pid, only=None, game=None):
-    global _deadline
+    global _deadline, _yields
     if not ON.exists():
         return None
-    _deadline = time.monotonic() + GAME_DEADLINE
+    _deadline, _yields = time.monotonic() + GAME_DEADLINE, False
     if game:
         write_json(LAST_GAME, {"game": game_key(game), "since": time.time(), "only": sorted(only or [])})
     else:
         LAST_GAME.unlink(missing_ok=True)
     result = []
     run = lambda: run_locked(wait=GAME_LOCK_WAIT, timeout=GAME_SHARE_TIMEOUT, only=only, game=game)
-    t = threading.Thread(target=lambda: result.append(run()), daemon=True)
-    t.start()
-    t.join(GAME_WAIT)
+    with first_in_line():
+        t = threading.Thread(target=lambda: result.append(run()), daemon=True)
+        t.start()
+        t.join(GAME_DEADLINE + 1)
+        # One large save can outlast the deadline. A first game is held back then, and any other waits for it
+        if t.is_alive() and not saves_missing(None, only):
+            t.join(GAME_WAIT - GAME_DEADLINE - 1)
+    report = result[0] if result else None
+    if saves_missing(report, only) and not play_anyway():
+        LAST_GAME.unlink(missing_ok=True)
+        hold(only, game, bool(report and report.get("offline")))
+        return {**(report or {}), "hold": True}
     write_json(PLAYING, {"pid": pid, "since": time.time(), "only": list(only or [])})
-    return result[0] if result else None
+    return report
+
+
+# First play ---------------------------------------------------------------------------------------------------------
+
+# On a new PC a game started before its saves arrive would begin from nothing, and its new save would then conflict with
+# the shared one. So until an emulator's saves were checked in full once, a game that can't get them in time waits
+FETCH_REQUEST = SHARE / "save-sync.fetch"
+PLAY_ANYWAY = SHARE / "save-sync.play-anyway"
+PLAY_ANYWAY_SECONDS = 600
+# What before-game exits with when the launcher must not start the game
+HOLD_EXIT = 75
+
+
+def saves_missing(report, only):
+    acct = read_owner()
+    if not only or not acct or (report and not report.get("late") and not report.get("offline")):
+        return False
+    synced = load_state(acct)["synced"]
+    return "*" not in synced and not set(only) <= set(synced)
+
+
+# Whether someone chose to play without the shared saves a moment ago
+def play_anyway():
+    try:
+        return time.time() - PLAY_ANYWAY.stat().st_mtime < PLAY_ANYWAY_SECONDS
+    except OSError:
+        return False
+
+
+def allow_play():
+    PLAY_ANYWAY.parent.mkdir(parents=True, exist_ok=True)
+    PLAY_ANYWAY.touch()
+
+
+# Shows a message over Steam through the tray app
+def tell(title, detail, steps, **extra):
+    import steam_input_check
+
+    steam_input_check.append(
+        steam_input_check.EVENTS, json.dumps({"time": time.time(), "session": None, "title": title, "detail": detail, "steps": steps, **extra})
+    )
+
+
+def tell_offline(name):
+    tell(
+        f"The saves for {name} aren't on this PC yet",
+        "The shared folder with your saves can't be reached right now.",
+        [
+            "Check that the PC sharing the folder is on, then start the game again.",
+            "Or play anyway. The game then starts without your earlier saves.",
+        ],
+        play_anyway=True,
+    )
+
+
+# Says why the game doesn't open, and hands the fetching of its saves on, since Steam shows the game as running until
+# its launcher ends
+def hold(only, game, offline):
+    name = Path(str(game).replace("\\", "/")).stem if game else "this game"
+    if offline:
+        log(f"{name} didn't start, since its saves aren't here yet and the share can't be reached")
+        tell_offline(name)
+        if not WINDOWS and shutil.which("systemctl"):
+            # Brings back a share mount that gave up, so the next try can reach it
+            subprocess.run(["systemctl", "start", "--no-block", "--no-ask-password", "htpc-share-heal.service"], capture_output=True)
+        return
+    log(f"{name} didn't start, since its saves aren't here yet. Getting them first")
+    tell(
+        f"Getting your saves for {name}",
+        "This is the first time on this PC, so they're still on their way.",
+        ["Wait for the message that they're here, then start the game again."],
+    )
+    write_json(FETCH_REQUEST, {"only": list(only), "name": name})
+    if taken(FETCH_REQUEST, HAND_OFF_WAIT):
+        return
+    if not own_unit("fetch", ",".join(only), name):
+        fetch(only, name)
+
+
+# Brings in the saves of the emulator whose game waits, ahead of a full sync, and says when they're here
+def fetch(only, name):
+    global _deadline, _yields
+    _deadline, _yields = None, True
+    if not ON.exists() or playing() or emulator_running():
+        return None
+    with first_in_line():
+        report = run_locked(wait=60, timeout=15, only=only)
+    if report and report["offline"]:
+        tell_offline(name)
+    elif not saves_missing(report, only):
+        tell(f"Your saves for {name} are here", "Start the game again to play.", [])
+    return report
+
+
+# Waits for the tray app to take a request, which it does by deleting it
+def taken(request, wait):
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if not request.exists():
+            return True
+        time.sleep(0.25)
+    try:
+        request.unlink()
+    except FileNotFoundError:
+        return True
+    return False
+
+
+# Runs a command of this program as its own user unit, since Steam's launcher keeps the game playing while anything it
+# started is still running
+def own_unit(*args):
+    if WINDOWS or not shutil.which("systemd-run"):
+        return False
+    unit = ["systemd-run", "--user", "--collect", "--quiet", "--", sys.executable, os.path.abspath(__file__), *args]
+    return subprocess.run(unit, capture_output=True).returncode == 0
 
 
 # Only the saves of the emulator that just closed, so the lock is free again in seconds for the next game. The full sync
 # took 47 to 105 s on 4 November 2026, and a game started meanwhile waited for it. The tray's timer syncs the rest
 def after_game(only=None):
-    global _deadline
-    _deadline = None  # play.py runs this itself when the tray doesn't, and the deadline before the game is long past
+    global _deadline, _yields
+    # play.py runs this itself when the tray doesn't, and the deadline before the game is long past
+    _deadline, _yields = None, True
     PLAYING.unlink(missing_ok=True)
     # The game this PC started, when it ran the same emulator, so its saves join the index
     last = read_json(LAST_GAME)
@@ -1007,16 +1165,7 @@ def hand_off_after_game(only=None, wait=HAND_OFF_WAIT):
     if not ON.exists():
         return True
     write_json(AFTER_GAME_REQUEST, {"pid": os.getpid(), "since": time.time(), "only": list(only or [])})
-    end = time.monotonic() + wait
-    while time.monotonic() < end:
-        if not AFTER_GAME_REQUEST.exists():
-            return True
-        time.sleep(0.25)
-    try:
-        AFTER_GAME_REQUEST.unlink()
-    except FileNotFoundError:
-        return True
-    return False
+    return taken(AFTER_GAME_REQUEST, wait)
 
 
 # Steam's Exit game kills the launcher before it hands off its sync, so the tray takes it once the launcher and its
@@ -1030,6 +1179,8 @@ def ended_game():
 
 
 def background():
+    global _yields
+    _yields = True
     if not ON.exists() or playing() or emulator_running():
         return None
     return run_locked(wait=0, timeout=30)
@@ -1114,37 +1265,30 @@ def status():
         "account_name": name,
         "pending": state.get("pending", False),
         "last_sync": state.get("last_sync"),
+        "first_done": "*" in state.get("synced", []),
         "conflicts": state["conflicts"],
     }
 
 
 def main(argv):
+    global _yields
     cmd = argv[0] if argv else "sync"
     if cmd == "before-game":
         only = argv[2].split(",") if len(argv) > 2 and argv[2] else None
         report = before_game(int(argv[1]) if len(argv) > 1 else os.getppid(), only, argv[3] if len(argv) > 3 and argv[3] else None)
+        if report and report.get("hold"):
+            print(json.dumps(report))
+            return HOLD_EXIT
+    elif cmd == "fetch":
+        report = fetch(argv[1].split(","), argv[2])
     elif cmd == "after-game":
         report = after_game(argv[1].split(",") if len(argv) > 1 and argv[1] else None)
     elif cmd == "hand-off":
         only = argv[1].split(",") if len(argv) > 1 and argv[1] else None
         if hand_off_after_game(only):
             return 0
-        # No tray took it. Run it as its own user unit, since Steam's launcher keeps the game playing while anything it
-        # started is still running
-        if shutil.which("systemd-run"):
-            unit = [
-                "systemd-run",
-                "--user",
-                "--collect",
-                "--quiet",
-                "--",
-                sys.executable,
-                os.path.abspath(__file__),
-                "after-game",
-                ",".join(only or []),
-            ]
-            if subprocess.run(unit, capture_output=True).returncode == 0:
-                return 0
+        if own_unit("after-game", ",".join(only or [])):
+            return 0
         report = after_game(only)
     elif cmd == "background":
         report = background()
@@ -1160,6 +1304,7 @@ def main(argv):
                 "errors": ["Close the game first, since its saves are open while it runs"],
             }
         else:
+            _yields = True
             report = run_locked(wait=60, timeout=30)
     elif cmd == "convert-cards":
         report = {"errors": []}
