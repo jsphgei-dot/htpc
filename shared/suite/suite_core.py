@@ -1466,6 +1466,13 @@ def install_patched_azahar():
     AZAHAR_INSTALLED.write_text(tag + "\n", encoding="utf-8")
 
 
+# The release of the patched Azahar on this PC, such as 2127.1.1-htpc8, or "" without one
+def azahar_release():
+    if WINDOWS:
+        return Release.installed(next(c for c in COMPONENTS if c.key == "azahar"))
+    return _read_text(AZAHAR_INSTALLED).strip()
+
+
 FLATPAK_LOCK = SHARE / "flatpak.lock"
 # Printed while a program waits for another one and once its turn comes, and read by the window
 TURN_WAITING = "Waiting for another program to finish"
@@ -2256,12 +2263,12 @@ class Release(Kind):
         cls.enable(c, {})
 
 
-# Turning the ROM links off also takes out the games they had installed into Azahar
+# Turning the ROM links off also takes out the games an earlier version had installed into Azahar
 def remove_titles(c):
     if getattr(c, "key", "") == "rom-links":
-        import title_install
+        import rom_links
 
-        title_install.remove()
+        rom_links.drop_installs(force=True)
 
 
 class UserUnit(Kind):

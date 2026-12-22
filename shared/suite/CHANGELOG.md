@@ -14,13 +14,13 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Tailscale at startup.** On Linux, a new checkbox under **System** connects Tailscale whenever the PC starts, so a shared folder reached through it is there after a restart. It's optional and off until you turn it on.
 * **Save this PC's setup.** `htpc-suite --save-profile` writes the parts you have on, their details and your choices as a setup profile, so a reinstall or a new PC sets itself up the same way. The shared folder's password isn't readable once it's saved, so you add it to `credentials.toml` yourself.
 * **Shared game list.** All your PCs now follow one list of games on the shared folder, with the same titles and art. **Update shared game list**, under **Steam game shortcuts**, finds every game and save there in about 10 seconds. Run it on one PC after you add, replace or delete games.
-* **3DS installer games.** Games that are only `.cia` files on the shared folder are now installed into Azahar in the background and added to Steam. Before, you had to install each one yourself. Encrypted files are named and left out, since Azahar can't install them.
+* **3DS games in `.cia` files.** Games that are only `.cia` files on the shared folder now start straight from it and are added to Steam, with nothing to install. Before, you had to install each one in Azahar yourself. Encrypted files are named and left out, since Azahar can't run them. Updates and DLC still have to be installed.
 
 ### Changed
 
 * **Missing games are named.** After writing shortcuts, HTPC Suite counts the ones that are really in Steam and names every game without one, with the reason. Before, it reported how many it planned to write. **Manual scan** shows the same.
 * **You decide about games deleted in Steam.** HTPC Suite asks once whether to put them back or leave them out on this PC, instead of reporting them as missing again and again.
-* **Azahar keeps its debug symbols.** The suite's Azahar (`2127.1.1-htpc7`) is a larger download, so when it crashes, the crash report names the function and line in Azahar's code instead of only an address.
+* **Azahar keeps its debug symbols.** The suite's Azahar is a larger download, so when it crashes, the crash report names the function and line in Azahar's code instead of only an address.
 * **Sound on the phone.** The phone bottom screen's stream now carries the game's sound. Turn on **Play sound on this phone** in Moonlight HTPC's settings to hear or record it there. The TV keeps playing it while **Play audio on PC** is on.
 * **Decky Loader is removed.** An update now uninstalls Decky Loader with its plugins and settings, and turns off the Steam remote debugging it needed. HTPC Settings, opened from Steam, does what the suite's panel did.
 * **Supported Linux systems.** The guide and the docs now list Bazzite and Fedora with KDE Plasma only. The `htpc-suite.deb` package is still published.

@@ -104,7 +104,7 @@ Bracketed tags like `[Game] [0005000010145c00]` are dropped from folder names au
 | `Wii U ROMs` (`[Game]` folders only) | `wiiu/roms` | Cemu |
 | `Switch ROMs` (empty) | `switch` | none set up |
 
-Wii U updates and DLC (`[Update]`, `[DLC]` folders) are installed from inside Cemu rather than linked. vWii titles (Skyward Sword, Kirby's Epic Yarn) and the Super Mario Maker data title are left out because Cemu can't run them. 3DS `.cia` files need installing in Azahar first, so they aren't linked either. Once installed, a game the [Steam games manifest](steam-games.md) names with a `title_id` is linked to its installed copy on each run, even while the share is away.
+Wii U updates and DLC (`[Update]`, `[DLC]` folders) are installed from inside Cemu rather than linked. vWii titles (Skyward Sword, Kirby's Epic Yarn) and the Super Mario Maker data title are left out because Cemu can't run them. 3DS games in `.cia` files are linked from [the shared game list](#3ds-games-that-are-cia-files). One that is installed in Azahar is linked to its installed copy on each run, even while the share is away.
 
 New games get Steam shortcuts on their own when **Steam game shortcuts** is on, see [Steam game shortcuts](steam-games.md#new-games).
 
@@ -138,20 +138,20 @@ htpc-game-list scan --dry-run   # only show what would change
 htpc-game-list status           # how old the list is and what it holds
 ```
 
-* **A replaced file is still the same game.** Its title, art, play time and saves carry over, and no second copy of it shows up in Steam. The scan matches a new file with an old game by its title, and a 3DS installer by its title ID.
+* **A replaced file is still the same game.** Its title, art, play time and saves carry over, and no second copy of it shows up in Steam. The scan matches a new file with an old game by its title, and a `.cia` by its title ID.
 * **A deleted game** stays on the list as inactive, so it comes back as it was if you add it again. PCs stop expecting it.
 * **When many games are gone at once**, the scan stops and keeps the old list, since that usually means a drive isn't connected. `--accept-missing` confirms that you deleted them.
 * **Only one PC writes it at a time**, and the version before is kept as `games.json.bak`.
 * **When the share is away**, a PC uses its own copy of the list, saved each time it reads the shared one. A list older than 2 days is mentioned in the output of `htpc-rom-links` and after a **Manual scan**.
-* **Not on the list:** updates, add-ons and homebrew in the 3DS folder, a `.cia` of a game that is also there as a `.cci` or `.3ds` file, and encrypted `.cia` files, which Azahar can't install. The scan names each one it left out.
+* **Not on the list:** updates, add-ons and homebrew in the 3DS folder, a `.cia` of a game that is also there as a `.cci` or `.3ds` file, encrypted `.cia` files, which Azahar can't run, and games the `exclude` lines in `rom-links.toml` leave out. The scan names each one it left out.
 
 The same scan fills every Steam account's save index from the saves already on the share, so a game's saves are found before its first start on a PC. It only adds to an index. It never changes a save.
 
-### 3DS games that are only installers
+### 3DS games that are `.cia` files
 
-A `.cia` file can't be started from the share. It has to be installed into Azahar first. After the links are made, the suite does that in the background for each `.cia` game on the list, the smallest first, then adds its link and Steam shortcut. Each installer is copied to this PC first, behind saves and game downloads, and deleted after the install. Installs wait while a game is open and leave at least 10 GB free. An installer Azahar turns down 3 times is left alone until its file is replaced. They work with the suite's Azahar or your own.
+The suite's Azahar opens a decrypted `.cia` straight from the share, like a `.cci`, so nothing has to be installed and the game can stream, be kept and be removed like any other. The scan puts each one on the list, and `htpc-rom-links` links it and adds its Steam shortcut. This needs the suite's Azahar from `2127.1.1-htpc8` on. Your own Azahar would ask to install the file, so without the suite's these games get no link, and `htpc-steam-games check` says why.
 
-`htpc-game-list` only lists them. `python3 title_install.py --list` in the suite's folder shows the ones still waiting. Turning **ROM library links** off takes the games it installed out of Azahar again. Their saves stay.
+A game that is already installed in Azahar on a PC keeps using that copy. Updates and DLC in `.cia` files still have to be installed in Azahar.
 
 ## Save sync
 

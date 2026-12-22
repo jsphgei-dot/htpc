@@ -1,4 +1,4 @@
-# The shared game list, the save index it fills, the .cia installs and what becomes of every game's Steam shortcut
+# The shared game list, the save index it fills, the .cia links and what becomes of every game's Steam shortcut
 import contextlib
 import io
 import json
@@ -17,7 +17,7 @@ import save_sync  # noqa: E402
 import share_priority  # noqa: E402
 import steam_games  # noqa: E402
 import suite_common  # noqa: E402
-import title_install  # noqa: E402
+import suite_core  # noqa: E402
 import vdf  # noqa: E402
 
 GROUPS = "config/cloudstorage/cloud-storage-namespace-1.json"
@@ -111,7 +111,7 @@ class Case(unittest.TestCase):
             f'\n[[game]]\ntitle = "Pokemon Blue"\nsystem = "n3ds"\nrom = "Pokemon Blue.app"\ntitle_id = "0004000000171100"\nappid = {POKEMON}\n'
             f'\n[[game]]\ntitle = "Yoshi"\nsystem = "nds"\nrom = "Yoshi.nds"\nappid = {YOSHI}\nsgdb = 37\n',
         )
-        self.running, self.accounts = False, [self.account]
+        self.running, self.accounts, self.azahar = False, [self.account], "2127.1.1-htpc8"
         for module, name, value in (
             (steam_games, "MANIFEST", self.manifest),
             (steam_games, "SHIPPED", put(self.tmp / "none.toml", "game = []\n")),
@@ -133,10 +133,8 @@ class Case(unittest.TestCase):
             (rom_links, "STREAM_ON", self.tmp / "stream-on"),
             (rom_links, "azahar_sdmc", lambda: str(self.sdmc)),
             (game_list, "COPY", self.tmp / "shared-games.json"),
-            (title_install, "RECORD", self.tmp / "titles.json"),
-            (title_install, "SHARE", self.tmp),
-            (title_install, "FAILED", self.tmp / "titles-not-installed.json"),
-            (title_install, "INSTALLERS", self.tmp / "title-installers"),
+            (rom_links, "SHARE", self.tmp),
+            (suite_core, "azahar_release", lambda: self.azahar),
             (share_priority, "JOBS", self.tmp / "share-jobs"),
         ):
             patch = mock.patch.object(module, name, value)
@@ -208,7 +206,7 @@ class SharedList(Case):
         games = {g["title"]: g for g in self.shared()["games"].values()}
         self.assertEqual({t for t, g in games.items() if g["active"]}, {"Mario", "Kart", "Pokemon Blue", "SSX", "The Note Writer", "Bros"})
         self.assertEqual((games["Bros"]["rom"], games["Bros"]["title_id"]), ("Bros.app", "00040000000bd000"))
-        self.assertEqual((games["Pokemon Blue"]["install"], games["Pokemon Blue"]["codes"]["extdata"]), (True, ["00001711"]))
+        self.assertEqual((games["Pokemon Blue"]["file"], games["Pokemon Blue"]["codes"]["extdata"]), ("3DS ROMs/blue.cia", ["00001711"]))
         self.assertEqual(games["SSX"]["codes"], {"disc": "SLUS-20326"})
         self.assertFalse(games["Yoshi"]["active"])
         why = {Path(f).name: o["why"] for f, o in report["other"].items()}
@@ -216,7 +214,7 @@ class SharedList(Case):
             "kart update.cia": "an update or add-on for another game",
             "kart.cia": "a second copy of a listed game",
             "tool.cia": "a homebrew tool",
-            "locked.cia": "encrypted, and Azahar only installs decrypted games",
+            "locked.cia": "encrypted, and Azahar only runs decrypted games",
         }
         self.assertEqual(why, others)
         before = self.shared()
@@ -262,6 +260,15 @@ class SharedList(Case):
         self.scan()
         self.follow()
         self.assertEqual(sorted(p.name for p in (self.roms / "nds").iterdir()), ["Yoshi.nds"])
+
+    def test_a_game_the_link_settings_leave_out_is_named(self):
+        rule = '[[rule]]\nfolder = "Wii U ROMs"\nsystem = "wiiu"\ndirs = "title.tmd"\nmatch = ["*[[]Game]*"]\nexclude = ["Epic Yarn *"]\n'
+        self.rules.write_text(self.rules.read_text() + rule)
+        for name in ("Pikmin 3 [Game]", "Epic Yarn [Game]", "Pikmin 3 [Update]"):
+            put(self.share / "Wii U ROMs" / name / "title.tmd")
+        report = self.scan()
+        self.assertIn("Pikmin 3", {g["title"] for g in self.shared()["games"].values()})
+        self.assertEqual({f: o["why"] for f, o in report["other"].items()}, {"Wii U ROMs/Epic Yarn [Game]": "left out in the link settings"})
 
     def test_an_installer_that_is_no_longer_taken_is_not_called_gone(self):
         put(self.share / "3DS ROMs/blue.cia", cia("0004000000171100"))
@@ -385,6 +392,8 @@ class SaveIndex(Case):
 class Shortcuts(Case):
     def setUp(self):
         super().setUp()
+        # Without the suite's Azahar the .cia game stays missing
+        self.azahar = ""
         put(self.share / "GBA ROMs/Zelda.gba")
         put(self.share / "3DS ROMs/blue.cia", cia("0004000000171100"))
         self.scan()
@@ -392,7 +401,7 @@ class Shortcuts(Case):
 
     def test_every_game_without_a_shortcut_is_named_with_its_reason(self):
         self.apply()
-        self.assertEqual(self.results(), {"Mario": "", "Zelda": "", "Pokemon Blue": "install", "Yoshi": "absent"})
+        self.assertEqual(self.results(), {"Mario": "", "Zelda": "", "Pokemon Blue": "azahar", "Yoshi": "absent"})
         self.assertIn("Pokemon Blue", self.said)
         self.assertNotIn("Yoshi", self.said)
         self.assertEqual(self.quiet(steam_games.show_results, self.manifest), 1)
@@ -532,105 +541,81 @@ class Shortcuts(Case):
         self.assertIn("isn't connected", self.said)
 
 
-class TitleInstall(Case):
+class CiaGames(Case):
     def setUp(self):
         super().setUp()
         self.tid = "0004000000171100"
-        put(self.share / "3DS ROMs/blue.cia", cia(self.tid))
-        self.scan()
-        self.follow()
-        self.content = Path(title_install.folder(self.sdmc, self.tid)) / "content"
+        self.cia = put(self.share / "3DS ROMs/blue.cia", cia(self.tid))
+        self.link_path = self.roms / "n3ds/Pokemon Blue.app"
+        self.content = self.sdmc.joinpath(*rom_links.TITLES, self.tid[:8], self.tid[8:], "content")
 
-    # Stands in for Azahar, writing the title the way it does, or only part of it
-    def azahar(self, size=4, code=0):
-        def run(cmd, **_kwargs):
-            put(self.content / "00000000.tmd", tmd(self.tid, [4]))
-            put(self.content / "00000000.app", b"x" * size)
-            return mock.Mock(returncode=code, stdout="", stderr="it broke" if code else "")
+    def install(self):
+        put(self.content / "00000000.tmd", tmd(self.tid, [4]))
+        return put(self.content / "00000000.app", b"game")
 
-        return run
-
-    def install(self, **kwargs):
-        with (
-            mock.patch.object(title_install, "command", return_value=["azahar"]),
-            mock.patch.object(title_install, "azahar", return_value=("--user", ["stable"])),
-            mock.patch.object(title_install.subprocess, "run", self.azahar(**kwargs)),
-            mock.patch.object(save_sync, "emulator_running", return_value=False),
-            mock.patch.object(title_install, "SPARE", 0),
-        ):
-            return self.quiet(title_install.run, str(self.share))
-
-    def test_a_cia_game_is_installed_linked_and_added_to_steam(self):
-        self.apply()
-        self.assertEqual([g["title"] for g in title_install.waiting(self.sdmc)], ["Pokemon Blue"])
-        self.assertEqual(self.install(), 0)
-        self.assertEqual((title_install.waiting(self.sdmc), self.names()), ([], ["Mario", "Pokemon Blue"]))
-        self.assertEqual(self.results()["Pokemon Blue"], "")
-
-    def test_an_install_that_stopped_halfway_is_tried_again(self):
-        self.assertEqual(self.install(size=2), 1)
-        self.assertIn("Couldn't install Pokemon Blue", self.said)
-        self.assertEqual(len(title_install.waiting(self.sdmc)), 1)
-        self.assertEqual(self.install(), 0)
-
-    def test_a_game_the_suite_does_not_know_is_installed_and_added_too(self):
-        self.tid = "0004000000051700"
-        put(self.share / "3DS ROMs/note.cia", cia(self.tid, name="Note"))
-        (self.share / "3DS ROMs/blue.cia").unlink()
+    def test_a_cia_game_is_linked_to_the_share_and_added_to_steam(self):
         self.scan()
         self.follow()
         self.apply()
-        self.content = Path(title_install.folder(self.sdmc, self.tid)) / "content"
-        self.assertEqual(self.install(), 0)
-        self.assertEqual(self.names(), ["Mario", "Note"])
+        self.assertEqual(Path(rom_links.read_link(self.link_path)), self.cia)
+        self.assertEqual((self.names(), self.results()["Pokemon Blue"]), (["Mario", "Pokemon Blue"], ""))
+        # A second scan reads the share, not the links
+        self.assertEqual(self.scan()["new"], [])
 
-    def test_an_installer_that_never_works_is_given_up_until_it_is_replaced(self):
-        for _ in range(title_install.TRIES):
-            self.assertEqual(self.install(size=2), 1)
-        self.assertEqual(title_install.waiting(self.sdmc), [])
-        put(self.share / "3DS ROMs/blue.cia", cia(self.tid) + bytes(64))
+    def test_a_game_the_suite_does_not_know_is_added_too(self):
+        put(self.share / "3DS ROMs/note.cia", cia("0004000000051700", name="Note"))
         self.scan()
-        self.assertEqual(len(title_install.waiting(self.sdmc)), 1)
-
-    def test_nothing_is_copied_without_an_azahar(self):
-        with mock.patch.object(title_install, "azahar", return_value=None), mock.patch.object(title_install, "fetch") as fetch:
-            self.assertEqual(self.quiet(title_install.run, str(self.share)), 0)
-        fetch.assert_not_called()
-
-    @unittest.skipIf(sys.platform == "win32", "Flatpak is Linux only")
-    def test_someones_own_azahar_is_used_without_the_suites(self):
-        def flatpak(cmd, **_kwargs):
-            return mock.Mock(stdout="org.azahar_emu.Azahar\tstable\n" if "--user" in cmd else "")
-
-        with mock.patch.object(title_install.subprocess, "run", flatpak):
-            self.assertEqual(title_install.azahar(), ("--user", ["stable"]))
-
-    def test_it_waits_for_an_open_game_and_needs_free_space(self):
-        with mock.patch.object(save_sync, "emulator_running", return_value=True), mock.patch.object(title_install, "install") as install:
-            self.assertEqual(self.quiet(title_install.run, str(self.share)), 0)
-        install.assert_not_called()
-        with mock.patch.object(title_install, "SPARE", 1 << 60):
-            game = title_install.waiting(self.sdmc)[0]
-            self.assertIn("free space", title_install.fetch(str(self.share), str(self.sdmc), game)[1])
-
-    def test_a_copy_that_stopped_halfway_goes_on_and_is_deleted_after_the_install(self):
-        source, seen = self.share / "3DS ROMs/blue.cia", []
-        game = title_install.waiting(self.sdmc)[0]
-        part = put(title_install.INSTALLERS / f"{self.tid}-{source.stat().st_size}-{int(source.stat().st_mtime)}.cia", source.read_bytes()[:100])
-        put(title_install.INSTALLERS / "0004000000000000-1-1.cia")
-        with mock.patch.object(title_install, "SPARE", 0), mock.patch.object(share_priority.Job, "took", lambda job, size: seen.append(size)):
-            self.assertEqual(title_install.fetch(str(self.share), str(self.sdmc), game), (part, ""))
-        self.assertEqual((part.read_bytes(), sum(seen)), (source.read_bytes(), source.stat().st_size - 100))
-        self.install()
-        self.assertEqual(list(title_install.INSTALLERS.iterdir()), [])
-
-    def test_turning_the_links_off_takes_it_out_and_keeps_its_saves(self):
+        self.follow()
         self.apply()
+        self.assertEqual(self.names(), ["Mario", "Note", "Pokemon Blue"])
+
+    def test_an_azahar_that_cannot_open_it_gets_no_link(self):
+        for self.azahar in ("", "2127.1.1-htpc7", "2126.9-htpc12"):
+            self.assertFalse(rom_links.runs_cia())
+        self.scan()
+        self.follow()
+        self.apply()
+        self.assertEqual((os.path.lexists(self.link_path), self.results()["Pokemon Blue"]), (False, "azahar"))
+        for self.azahar in ("2127.1.1-htpc10", "2128-htpc1"):
+            self.assertTrue(rom_links.runs_cia())
+
+    def test_an_installed_copy_is_used_until_it_is_gone(self):
+        app = self.install()
+        self.scan()
+        self.follow()
+        self.quiet(rom_links.link_titles, self.manifest)
+        self.link()
+        self.assertEqual(Path(rom_links.read_link(self.link_path)), app)
+        app.unlink()
+        self.quiet(rom_links.drop_title_links)
+        self.link()
+        self.assertEqual(Path(rom_links.read_link(self.link_path)), self.cia)
         self.install()
-        save = put(self.content.parent / "data/00000001/save.bin")
-        with mock.patch.object(title_install.subprocess, "run"):
-            self.quiet(title_install.remove)
-        self.assertEqual((self.content.exists(), save.exists(), os.path.lexists(self.roms / "n3ds/Pokemon Blue.app")), (False, True, False))
+        self.quiet(rom_links.link_titles, self.manifest)
+        self.assertEqual(Path(rom_links.read_link(self.link_path)), app)
+
+    def test_a_link_to_the_share_stays_while_the_share_is_away(self):
+        self.scan()
+        self.follow()
+        self.cia.rename(self.tmp / "away.cia")
+        self.quiet(rom_links.drop_title_links)
+        self.assertTrue(os.path.lexists(self.link_path))
+
+    def test_games_an_earlier_version_installed_are_taken_out_and_keep_their_saves(self):
+        app, save = self.install(), put(self.content.parent / "data/00000001/save.bin")
+        tickets = self.sdmc.parent / "nand/dbs/ticket.db"
+        ticket, other = put(tickets / f"{self.tid}.0000000000000000.tik"), put(tickets / "0004000000030800.0000000000000000.tik")
+        record = put(self.tmp / "installed-titles.json", json.dumps({self.tid: {"title": "Pokemon Blue", "sdmc": str(self.sdmc)}}))
+        self.scan()
+        self.quiet(rom_links.link_titles, self.manifest)
+        with mock.patch.object(rom_links.subprocess, "run"), mock.patch.object(save_sync, "emulator_running", return_value=True) as playing:
+            self.quiet(rom_links.drop_installs)
+            self.assertTrue(app.exists())
+            playing.return_value = False
+            self.quiet(rom_links.drop_installs)
+        self.assertEqual([p.exists() for p in (app, ticket, record, save, other)], [False, False, False, True, True])
+        self.follow()
+        self.assertEqual(Path(rom_links.read_link(self.link_path)), self.cia)
 
 
 if __name__ == "__main__":

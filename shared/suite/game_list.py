@@ -187,10 +187,25 @@ def linked_games(conf, manifest):
     return out
 
 
-# Every .cia on the share, which has to be installed into Azahar before it can run
+# True for a listed 3DS game that is a .cia file, which only the suite's Azahar opens
+def is_cia(game):
+    return game.get("file", "").lower().endswith(".cia")
+
+
+# Every .cia on the share
 def installers(conf):
     rules = {r["folder"]: {**r, "match": ["*.cia"]} for r in conf["rule"] if r["system"] == "n3ds"}
     return sorted({rel for rule in rules.values() for rel, _, _ in rom_links.candidates(conf["share"], rule)})
+
+
+# Games the link settings leave out by name, such as Wii games in a Wii U wrapper
+def excluded(conf):
+    out = set()
+    for rule in conf["rule"]:
+        if rule.get("exclude") and rule["exclude"] is not rom_links.GUESS_EXCLUDE:
+            every = {rel for rel, _, _ in rom_links.candidates(conf["share"], {**rule, "exclude": []})}
+            out |= every - {rel for rel, _, _ in rom_links.candidates(conf["share"], rule)}
+    return sorted(out)
 
 
 # The title stored in an installer's icon, or one made from its file name
@@ -305,16 +320,16 @@ def build(conf, manifests, shared):
         # Only a decrypted program shows its extra data IDs
         locked = "extdata" not in (info["codes"] or {})
         if entry and str(entry["id"]) not in games and title not in playable and not locked:
-            keep(dict(entry), file=rel, install=True, **info)
+            keep(dict(entry), file=rel, **info)
             continue
         if not title:
-            why = "the installer can't be read"
+            why = "the file can't be read"
         elif not title.startswith("00040000"):
             why = "an update or add-on for another game"
         elif int(title[8:], 16) >> 8 >= RETAIL_3DS:
             why = "a homebrew tool"
         elif locked:
-            why = "encrypted, and Azahar only installs decrypted games"
+            why = "encrypted, and Azahar only runs decrypted games"
         elif entry or title in playable:
             why = "a second copy of a listed game"
         else:
@@ -325,9 +340,11 @@ def build(conf, manifests, shared):
             taken.add(name.lower())
             taken_ids.add(entry["id"])
             by_title[title] = entry
-            keep(dict(entry), file=rel, install=True, **info)
+            keep(dict(entry), file=rel, **info)
             continue
         other[rel] = {"file": rel, "why": why, **info}
+    used = {g["file"] for g in games.values()} | set(other)
+    other |= {rel: {"file": rel, "why": "left out in the link settings"} for rel in excluded(conf) if rel not in used}
     # A game whose file is gone keeps its ID, names and art for the day it comes back
     merged = {a for g in games.values() for a in g.get("aliases", [])}
     for e in entries:
@@ -474,7 +491,7 @@ def config(folder):
         conf["rule"] = [r for r in conf["rule"] if r.get("exclude") is not rom_links.GUESS_EXCLUDE]
         conf["rule"] += rom_links.guessed_rules(share, conf["rule"], conf.get("ignore", []))
     # A game someone unlinked on this PC alone is still on the share
-    return {**conf, "share": share, "via": share, "names": {}, "kept": set(), "kept_dir": "", "skip": []}
+    return {**conf, "share": share, "via": share, "names": {}, "kept": set(), "kept_dir": "", "skip": [], "cias": []}
 
 
 def scan(folder=None, dry_run=False, out=None, accept_missing=False):

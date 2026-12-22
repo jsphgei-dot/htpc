@@ -56,7 +56,7 @@ LEFT_OUT = CONFIG / "steam-games-left-out.json"
 WHY = {
     "program": "its emulator isn't installed on this PC",
     "console": "this PC has no way to start this console's games",
-    "install": "it still has to be installed into Azahar",
+    "azahar": "it's a .cia file, which needs the newest Azahar from HTPC Suite",
     "unlinked": "it's on the shared folder but isn't linked on this PC",
     "offline": "the shared folder isn't connected",
     "gone": "its file is gone from the shared folder",
@@ -1328,6 +1328,7 @@ def put_back(manifest, titles=None):
 # Every game on this PC's list and what became of it, as title, system and "" or a word from WHY
 def results(manifest=MANIFEST):
     import game_list
+    import rom_links
 
     m = load_manifest(manifest)
     skipped, record = {}, read_json(RECORD)
@@ -1347,8 +1348,10 @@ def results(manifest=MANIFEST):
         why = skipped.get(appid, "")
         if why in ("unlinked", "gone") and shared and g["appid"] not in listed:
             why = "absent"
-        elif why in ("unlinked", "gone") and (g.get("title_id") or listed.get(g["appid"], {}).get("install")):
-            why = "install" if g["appid"] in listed else "absent"
+        elif why in ("unlinked", "gone") and game_list.is_cia(listed.get(g["appid"], {})) and not rom_links.runs_cia():
+            why = "azahar"
+        elif why in ("unlinked", "gone") and g.get("title_id") and g["appid"] not in listed:
+            why = "absent"
         elif why == "unlinked":
             why = "offline" if not online else "unlinked" if shared else "absent"
         elif not why:

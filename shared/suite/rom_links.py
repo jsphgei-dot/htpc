@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import time
 import tomllib
@@ -52,7 +53,9 @@ def load(path):
     if Path(path) == Path(DEFAULT_CONFIG):
         import game_list
 
-        conf["names"] = {g["file"]: g["rom"] for g in game_list.active(game_list.local()) if not g.get("install")}
+        shared = game_list.active(game_list.local())
+        conf["names"] = {g["file"]: g["rom"] for g in shared if not game_list.is_cia(g)}
+        conf["cias"] = [g for g in shared if game_list.is_cia(g)]
     if conf.get("guess", True):
         conf["rule"] = conf["rule"] + guessed_rules(conf["share"], conf["rule"], conf.get("ignore", []))
     return conf
@@ -256,7 +259,36 @@ def plan(conf, have=None, folders=None):
             links[link] = target
             if is_dir and folders is not None:
                 folders.add(link)
+    return links | {link: target for link, target in cia_links(conf).items() if link not in links}
+
+
+# Links for the 3DS games the shared list only has as .cia files, except the ones installed in Azahar, which link_titles links
+def cia_links(conf):
+    games = [g for g in conf.get("cias", []) if g["file"] not in conf["skip"]]
+    if not games or not runs_cia():
+        return {}
+    sdmc, links = azahar_sdmc(), {}
+    for g in games:
+        path = os.path.join(conf["share"], *g["file"].split("/"))
+        tid = g["title_id"].lower()
+        if not os.path.isfile(path) or sdmc and title_content(os.path.join(sdmc, *TITLES, tid[:8], tid[8:])):
+            continue
+        name = conf["renames"].get(g["file"]) or g["rom"]
+        local = "/".join(g["file"].split("/")[:2]) in conf.get("kept", ())
+        base = conf["kept_dir"] if local else conf.get("via", conf["share"])
+        links[os.path.join(conf["roms"], g["system"], name)] = os.path.join(base, *g["file"].split("/"))
     return links
+
+
+# The first release of the suite's Azahar that opens a .cia by itself, as its version and build
+CIA_AZAHAR = (2127, 1, 1, 8)
+
+
+# True when the Azahar this PC starts games with opens a .cia. Someone's own Azahar still asks to install it
+def runs_cia():
+    import suite_core
+
+    return tuple(int(n) for n in re.findall(r"\d+", suite_core.azahar_release())) >= CIA_AZAHAR
 
 
 # Maps every symlink under the roms folder that points into the share or its streaming mirror to its target
@@ -509,8 +541,8 @@ def link_titles(manifest=None, sdmc=None, dry_run=False):
         old = read_link(link) if os.path.islink(link) else ""
         if not content or os.path.normcase(old) == os.path.normcase(content):
             continue
-        # A link the owner made to anything other than an installed title is theirs, as is any real file
-        if os.path.lexists(link) and not os.path.normcase(old).startswith(titles):
+        # A link the owner made to anything other than an installed title or its .cia is theirs, as is any real file
+        if os.path.lexists(link) and not os.path.normcase(old).startswith(titles) and not old.lower().endswith(".cia"):
             print(f"  left alone since it is not an installed title link: {link}", file=sys.stderr)
             continue
         print(f"link {link}")
@@ -533,8 +565,30 @@ def drop_title_links():
     m = steam_games.load_manifest(steam_games.MANIFEST)
     for g in m["game"]:
         link = steam_games.rom_path(m, g)
-        if g.get("title_id") and os.path.islink(link) and not os.path.exists(link):
+        if g.get("title_id") and os.path.islink(link) and not os.path.exists(link) and not read_link(link).lower().endswith(".cia"):
             os.remove(link)
+
+
+# Takes out the games an earlier version installed into Azahar from their .cia files, with their tickets. Saves stay
+def drop_installs(force=False):
+    import save_sync
+
+    record = SHARE / "installed-titles.json"
+    games = read_json(record)
+    if not games or not force and (not runs_cia() or save_sync.emulator_running()):
+        return
+    if sys.platform != "win32":
+        subprocess.run(["systemctl", "--user", "stop", "htpc-title-install"], capture_output=True)
+    for tid, info in games.items():
+        sdmc = Path(info["sdmc"])
+        shutil.rmtree(sdmc.joinpath(*TITLES, tid[:8].lower(), tid[8:].lower(), "content"), ignore_errors=True)
+        for ticket in (sdmc.parent / "nand/dbs/ticket.db").glob(f"{tid.upper()}.*.tik"):
+            ticket.unlink(missing_ok=True)
+    drop_title_links()
+    print(f"Took {len(games)} installed games out of Azahar, and their saves stay")
+    shutil.rmtree(SHARE / "title-installers", ignore_errors=True)
+    for old in (SHARE / "titles-not-installed.json", SHARE / "title-install.pid", record):
+        old.unlink(missing_ok=True)
 
 
 def main():
@@ -568,6 +622,9 @@ def main():
     # Installed games don't need the share, so they are linked even while it is away
     if not args.capture and not args.roms:
         try:
+            if not args.dry_run:
+                drop_installs()
+                drop_title_links()
             made = link_titles(dry_run=args.dry_run)
             # They are already in the manifest, so the new game scan never sees them. Marked pending, their shortcuts go in
             # the same way a new game's do: straight away with Steam closed, or from the tray app's button
@@ -593,9 +650,6 @@ def main():
                 copy_ps2_bios(conf["share"])
             if not args.scan:
                 sync_steam()
-                import title_install
-
-                title_install.start(conf["share"])
     return 0
 
 
