@@ -8765,6 +8765,7 @@ class AfterGameHandOff(unittest.TestCase):
         done = subprocess.CompletedProcess([], 0)
         with (
             mock.patch.object(self.ss, "hand_off_after_game", return_value=False),
+            mock.patch.object(self.ss, "WINDOWS", False),
             mock.patch.object(self.ss.shutil, "which", return_value="/usr/bin/systemd-run"),
             mock.patch.object(self.ss, "after_game") as here,
             mock.patch.object(self.ss.subprocess, "run", return_value=done) as run,
