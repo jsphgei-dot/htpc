@@ -6,7 +6,7 @@ What the HTPC suite can do today, in one place, with a link to the doc for each.
 
 ## What the suite is
 
-One app, **HTPC Suite**, that sets up a PC as a couch gaming machine run from Steam Big Picture with a controller. It runs on Linux (Bazzite, Fedora, Linux Mint; KDE Plasma for the window parts) and Windows. Every feature is a part with a tick box in the suite window (the tray app), grouped Programs, Games and System. The same parts can be switched on and off from the installer's command line. Each part records what it changed, so switching it off or uninstalling puts things back. A **Set up this PC** checklist at the top of the window links the first parts to turn on until they all are. Uninstalling stops before removing anything if a part can't be put back, and copies save and settings backups to Documents first.
+One app, **HTPC Suite**, that sets up a PC as a couch gaming machine run from Steam Big Picture with a controller. It runs on Linux (Bazzite, Fedora; KDE Plasma for the window parts) and Windows. Every feature is a part with a tick box in the suite window (the tray app), grouped Programs, Games and System. The same parts can be switched on and off from the installer's command line. Each part records what it changed, so switching it off or uninstalling puts things back. A **Set up this PC** checklist at the top of the window links the first parts to turn on until they all are. Uninstalling stops before removing anything if a part can't be put back, and copies save and settings backups to Documents first.
 
 ## Parts
 

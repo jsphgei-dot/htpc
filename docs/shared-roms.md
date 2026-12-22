@@ -152,7 +152,7 @@ Only real saves sync, read from each emulator's own settings: melonDS `.sav` fil
 
 On the PC that has the games, run the share setup script. It works without HTPC Suite installed.
 
-* **Linux** (Bazzite, Fedora, Mint): download [`linux/share-setup.sh`](../linux/share-setup.sh) and run `bash share-setup.sh`. It asks for your password.
+* **Linux** (Bazzite, Fedora): download [`linux/share-setup.sh`](../linux/share-setup.sh) and run `bash share-setup.sh`. It asks for your password.
 * **Windows** (10 or 11): download [`windows/share-setup.ps1`](../windows/share-setup.ps1) and run `powershell -ExecutionPolicy Bypass -File share-setup.ps1`. Windows asks for permission.
 
 It asks for the folder that holds your games (or pass it as the first argument), then:

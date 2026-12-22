@@ -4,7 +4,7 @@
 # Saved as share-uninstall.sh it only undoes the share
 set -euo pipefail
 if ! command -v python3 >/dev/null; then
-  echo "share-setup needs python3, which Bazzite, Fedora and Mint include" >&2
+  echo "share-setup needs python3, which Bazzite and Fedora include" >&2
   exit 1
 fi
 if [ "$(id -u)" -ne 0 ]; then

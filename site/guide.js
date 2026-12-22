@@ -12,7 +12,6 @@ var guidePages = [
   { href: 'tailscale.html', title: 'Connect your homes with Tailscale', section: 'Set up HTPC clients' },
   { href: 'install-bazzite.html', title: 'Install HTPC Suite on Bazzite', section: 'Set up HTPC clients' },
   { href: 'install-fedora.html', title: 'Install HTPC Suite on Fedora', section: 'Set up HTPC clients' },
-  { href: 'install-mint.html', title: 'Install HTPC Suite on Linux Mint', section: 'Set up HTPC clients' },
   { href: 'install-windows.html', title: 'Install HTPC Suite on Windows', section: 'Set up HTPC clients' },
   { href: 'connect-share.html', title: 'Connect to your games', section: 'Set up HTPC clients' },
   { href: 'phone-android.html', title: 'Phone screen on Android', section: 'Phone screen' },

@@ -31,7 +31,7 @@ SNI_LOG = Path("/tmp/sni-items")
 TITLE = "^HTPC Suite$"
 BAK = ".htpc-suite.bak"
 STEAM_AUTOSTART = HOME / ".config/autostart/steam.desktop"
-# Plasma's login screen has one config the suite backs up, while LightDM (Mint) and SDDM get a drop in of the suite's
+# Plasma's login screen has one config the suite backs up, while LightDM and SDDM get a drop in of the suite's
 # own next to the distribution's config, which stays untouched
 PLASMA_LOGIN = Path("/etc/plasmalogin.conf")
 if PLASMA_LOGIN.exists():

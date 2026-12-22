@@ -4,7 +4,7 @@ Description=Serve shared ROM folder games through a local copy while they play
 [Service]
 Type=simple
 ExecStart=%h/.local/bin/htpc-rom-stream
-# FUSE 3 systems like Mint only have fusermount3
+# Some FUSE 3 systems only have fusermount3
 ExecStopPost=-/bin/sh -c 'fusermount3 -uz "$1" 2>/dev/null || fusermount -uz "$1"' unmount %h/Emulation/roms-stream
 Restart=always
 RestartSec=2

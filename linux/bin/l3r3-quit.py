@@ -2,7 +2,7 @@
 """
 Watches every connected gamepad for a held L3+R3 combo and closes the currently
 focused window (same action as pressing Alt+F4): through KWin on KDE, and with
-an Alt+F4 key press through xdotool on other X11 desktops like Cinnamon. Opens devices
+an Alt+F4 key press through xdotool on other X11 desktops. Opens devices
 WITHOUT grabbing them, so it never interferes with SDL/game input - this only
 listens in parallel. Auto-detects any device with L3/R3 (BTN_THUMBL/BTN_THUMBR)
 capability and periodically rescans, so newly connected controllers are picked
@@ -24,7 +24,7 @@ RESCAN_INTERVAL = 5  # seconds
 
 
 # KDE closes the focused window through KWin's own shortcut, asked with qdbus or with busctl where qdbus is missing,
-# and other X11 desktops like Cinnamon get Alt+F4 sent with xdotool
+# and other X11 desktops get Alt+F4 sent with xdotool
 KWIN_CLOSE = (
     ["qdbus", "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component.invokeShortcut", "Window Close"],
     ["busctl", "--user", "call", "org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component", "invokeShortcut", "s", "Window Close"],

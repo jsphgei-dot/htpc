@@ -12,7 +12,7 @@ The goal: from power off or suspend to a controller driven Big Picture screen, w
 ## OS
 
 * **Bazzite**, KDE Plasma variant, is the main target. It's an image based OS: the system is replaced as a whole on update, and the suite adds **no layered packages**. Everything extra comes from Flatpak, Homebrew or the suite's own folders. Tailscale comes from Homebrew.
-* Plain Fedora with KDE Plasma and Linux Mint 22 with Cinnamon work too. See the [requirements](../README.md#requirements).
+* Plain Fedora with KDE Plasma works too. See the [requirements](../README.md#requirements).
 
 ## Wake from suspend
 

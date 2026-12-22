@@ -275,7 +275,7 @@ install_packages() {
     fi
 }
 
-# Steam comes from RPM Fusion on Fedora and from the distribution on Linux Mint, and an image based system has it built in
+# Steam comes from RPM Fusion on Fedora and from the distribution on Debian based systems, and an image based system has it built in
 steam_package() {
     if [ "$1" = enable ]; then
         if ! command -v rpm-ostree >/dev/null && command -v dnf >/dev/null; then

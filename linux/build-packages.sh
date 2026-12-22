@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the rpm and deb packages that put the installer on Fedora and Linux Mint
+# Builds the rpm and deb packages that put the installer on Fedora and Debian based systems
 # Usage: linux/build-packages.sh [--out DIR] with rpmbuild and dpkg-deb installed
 set -euo pipefail
 

@@ -375,7 +375,7 @@ COMPONENTS = [
         winget("Valve.Steam"),
         note=""
         if WINDOWS
-        else "Comes with Bazzite. Fedora gets it from RPM Fusion and Linux Mint from its own packages. "
+        else "Comes with Bazzite. Fedora gets it from RPM Fusion. "
         "Flatpak Steam can't see emulators outside its sandbox, so your controller layouts don't reach them. "
         "Update replaces it with native Steam and moves your games and account over.",
         tools=(("/usr/lib/udev/rules.d/60-steam-input.rules", "steam-devices"),),
@@ -651,7 +651,7 @@ COMPONENTS = [
         "System",
         Spec("user-unit", "l3r3-quit.service"),
         Spec("task", "L3R3 Quit", stamp=("l3r3-quit/l3r3-quit", "{localappdata}/Programs/l3r3-quit/source.sha256")),
-        # Alt+F4 on X11 desktops other than KDE, like Cinnamon
+        # Alt+F4 on X11 desktops other than KDE
         tools=(("xdotool", "xdotool"),),
     ),
     Component(

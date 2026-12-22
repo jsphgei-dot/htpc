@@ -9,7 +9,7 @@ image=htpc-suite-e2e
 name=htpc-suite-e2e
 
 trap 'podman rm -f "$name" >/dev/null 2>&1 || true' EXIT
-# DISTRO=mint runs the same checks on Linux Mint 22 instead of plain Fedora
+# DISTRO picks another Containerfile in this folder instead of plain Fedora
 distro=${DISTRO:-fedora}
 containerfile=$here/Containerfile
 [ "$distro" = fedora ] || containerfile=$here/Containerfile.$distro

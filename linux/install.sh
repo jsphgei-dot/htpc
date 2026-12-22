@@ -107,7 +107,7 @@ restore() {
 
 created() { ! kept "$1" && ! sudo test -e "$1$BACKUP"; }
 
-# Installs what the suite itself needs from the distribution's packages on plain Fedora (dnf) and Linux Mint (apt):
+# Installs what the suite itself needs from the distribution's packages on plain Fedora (dnf) and Debian based systems (apt):
 # only what Qt needs on apt, and python3-evdev once the Python in use turns out to lack evdev. Each
 # part's own tools (cifs-utils, fuse3, xdotool and the rest, its tools in suite_core.py) are installed when that part
 # is turned on, so a PC never gets a package for a part it doesn't use
@@ -654,7 +654,7 @@ install_suite() {
         elif command -v grubby >/dev/null; then
             sudo grubby --update-kernel=ALL --args="bluetooth.disable_ertm=1 pcie_pme=nomsi pcie_port_pm=off"
         elif command -v update-grub >/dev/null && [ -f /etc/default/grub ]; then
-            # Debian and Mint keep the kernel arguments in /etc/default/grub, so each one missing is added there
+            # Debian based systems keep the kernel arguments in /etc/default/grub, so each one missing is added there
             local arg
             for arg in bluetooth.disable_ertm=1 pcie_pme=nomsi pcie_port_pm=off; do
                 grep -q "^GRUB_CMDLINE_LINUX_DEFAULT=.*$arg" /etc/default/grub ||

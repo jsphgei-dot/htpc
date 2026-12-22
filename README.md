@@ -1,6 +1,6 @@
 # HTPC Suite
 
-Turn a PC into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with a wired controller's Home button), land in Steam Big Picture, and launch emulated games and media apps without touching a keyboard or mouse. It runs on Bazzite, plain Fedora (KDE) and Linux Mint 22 (Cinnamon), and on [Windows](docs/windows.md).
+Turn a PC into a couch gaming and media machine you run entirely from a controller: power it on (or wake it with a wired controller's Home button), land in Steam Big Picture, and launch emulated games and media apps without touching a keyboard or mouse. It runs on Bazzite and plain Fedora (KDE), and on [Windows](docs/windows.md).
 
 [![Tests](https://github.com/jsphgei-dot/htpc-suite/actions/workflows/tests.yml/badge.svg?branch=nightly)](https://github.com/jsphgei-dot/htpc-suite/actions/workflows/tests.yml)
 [![Stable release](https://img.shields.io/github/v/tag/jsphgei-dot/htpc-suite?filter=v*&sort=semver&label=stable)](https://github.com/jsphgei-dot/htpc-suite/tags)
@@ -30,7 +30,7 @@ Turn a PC into a couch gaming and media machine you run entirely from a controll
 The [setup guide](https://jsphgei-dot.github.io/htpc-suite/) asks how your PCs are set up and walks you through sharing your games, installing the suite on each PC and pairing your phone, step by step.
 
 * **Windows:** download [`htpc-suite-setup.exe`](https://github.com/jsphgei-dot/htpc-suite/releases/download/nightly-build/htpc-suite-setup.exe) and open it. It needs no administrator rights, and HTPC Suite then shows in Settings under Apps, where it uninstalls. [`setup.ps1`](https://jsphgei-dot.github.io/htpc-suite/setup.ps1), run from a normal PowerShell with `powershell -ExecutionPolicy Bypass -File setup.ps1`, does the same without the Apps entry.
-* **Fedora and Linux Mint:** add the HTPC Suite repository with the two commands on the guide's [Fedora](https://jsphgei-dot.github.io/htpc-suite/install-fedora.html) or [Linux Mint](https://jsphgei-dot.github.io/htpc-suite/install-mint.html) page, then `sudo dnf install htpc-suite` or `sudo apt install htpc-suite`, and open **HTPC Suite setup** from the app menu. Updates then come through the package manager.
+* **Fedora:** add the HTPC Suite repository with the two commands on the guide's [Fedora](https://jsphgei-dot.github.io/htpc-suite/install-fedora.html) page, then `sudo dnf install htpc-suite`, and open **HTPC Suite setup** from the app menu. Updates then come through the package manager.
 * **Bazzite and other Linux:** download [`htpc-suite-setup.run`](https://jsphgei-dot.github.io/htpc-suite/htpc-suite-setup.run), make it executable and open it. From a checkout, `linux/install.sh` does the same.
 
 Each installs the HTPC Suite tray app for your user and opens its window.
@@ -40,11 +40,11 @@ Parts that need details, like the shared folder's login, ask for them in a small
 ## Requirements
 
 **Linux**
-* Bazzite (the main target), plain Fedora with KDE Plasma, or Linux Mint 22 with Cinnamon, plus Flatpak with Flathub. Steam comes with Bazzite, and the suite's Programs list installs it on Fedora (from RPM Fusion) and Mint
+* Bazzite (the main target) or plain Fedora with KDE Plasma, plus Flatpak with Flathub. Steam comes with Bazzite, and the suite's Programs list installs it on Fedora (from RPM Fusion)
 * Python 3.11 or newer to run the installer. On Linux (x86_64) the suite then runs on its own Python 3.14 with PySide6 and evdev, which the installer downloads (about 120 MB, 365 MB installed) so an OS update can't break the tray app. Where that download fails, it uses the system Python and a PySide6 environment as before
-* `sudo` for the one time system setup. On plain Fedora and Mint the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE, and on Mint the Python environment tools and the X libraries Qt needs) with `dnf` or `apt`
-* git, which Bazzite, Fedora and Mint already have. The installer keeps the suite's own copy of this repo in `~/.local/share/htpc-suite/source` and updates from it, so no GitHub account is needed
-* Automatic sign in works with the Plasma sign in screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 close closes windows through KWin on KDE and with an Alt+F4 key press on Cinnamon. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
+* `sudo` for the one time system setup. On plain Fedora the installer adds what Bazzite already ships (cifs-utils, python3-evdev, xdotool, jq, FUSE) with `dnf`
+* git, which Bazzite and Fedora already have. The installer keeps the suite's own copy of this repo in `~/.local/share/htpc-suite/source` and updates from it, so no GitHub account is needed
+* Automatic sign in works with the Plasma sign in screen, SDDM and LightDM. Support for GNOME's GDM is new and untested. L3 + R3 close closes windows through KWin on KDE and with an Alt+F4 key press on other X11 desktops. Emulator window rules and the phone bottom screen's virtual screen are KDE Plasma only
 
 **Windows**
 * Windows 10 or 11 with winget and Windows PowerShell 5.1
@@ -114,7 +114,7 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 
 | Project | Part | Platform |
 |---|---|---|
-| [Steam](https://store.steampowered.com) | Steam | Linux (Fedora, Mint), Windows. Bazzite already has it |
+| [Steam](https://store.steampowered.com) | Steam | Linux (Fedora), Windows. Bazzite already has it |
 | [RetroArch](https://github.com/libretro/RetroArch), [Dolphin](https://github.com/dolphin-emu/dolphin), [PCSX2](https://github.com/PCSX2/pcsx2) | One part each | Linux (Flatpak), Windows (winget, Dolphin's beta release) |
 | [melonDS](https://github.com/melonDS-emu/melonDS) | melonDS | Linux (Flatpak), Windows (a patched build, [melonds-htpc](https://github.com/jsphgei-dot/melonds-htpc)) |
 | [Cemu](https://github.com/cemu-project/Cemu) | Cemu | Linux (Flatpak), Windows (a patched build, [cemu-htpc](https://github.com/jsphgei-dot/cemu-htpc)) |
@@ -125,7 +125,7 @@ HTPC Suite installs only what a part you switch on needs, and nothing until you 
 | [WinFsp](https://winfsp.dev) | Game streaming cache | Windows |
 | [Sunshine](https://github.com/LizardByte/Sunshine) (our patched fork, [sunshine-htpc](https://github.com/jsphgei-dot/sunshine-htpc)), krfb's virtual screen | Phone bottom screen | Linux |
 | [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Virtual test controller | Windows |
-| [python-evdev](https://github.com/gvalkov/python-evdev) | The installer, for L3 + R3 close and controller input | Linux (Fedora, Mint). Bazzite already has it |
+| [python-evdev](https://github.com/gvalkov/python-evdev) | The installer, for L3 + R3 close and controller input | Linux (Fedora). Bazzite already has it |
 | [python-build-standalone](https://github.com/astral-sh/python-build-standalone), [PySide6](https://doc.qt.io/qtforpython-6/), [evdev-binary](https://pypi.org/project/evdev-binary/) | The suite's own Python, always installed | Linux (x86_64) |
 
 *Used by the suite, but you set these up yourself:*

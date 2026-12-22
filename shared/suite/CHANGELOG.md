@@ -19,6 +19,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Azahar keeps its debug symbols.** The suite's Azahar (`2127.1.1-htpc7`) is a larger download, so when it crashes, the crash report names the function and line in Azahar's code instead of only an address.
 * **Sound on the phone.** The phone bottom screen's stream now carries the game's sound. Turn on **Play sound on this phone** in Moonlight HTPC's settings to hear or record it there. The TV keeps playing it while **Play audio on PC** is on.
 * **Decky Loader is removed.** An update now uninstalls Decky Loader with its plugins and settings, and turns off the Steam remote debugging it needed. HTPC Settings, opened from Steam, does what the suite's panel did.
+* **Supported Linux systems.** The guide and the docs now list Bazzite and Fedora with KDE Plasma only. The `htpc-suite.deb` package is still published.
 
 ### Fixed
 
