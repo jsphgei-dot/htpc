@@ -10,6 +10,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 * **Saves go to the shared folder first.** Save sync now goes ahead of game copies on the shared folder, and a game you just started copies ahead of the games chosen in **Choose games to keep**. Between two copies of the same kind, the newest goes first. A copy that has to wait keeps going slowly and speeds up again as soon as the other one ends, so a game copy no longer holds a save back for minutes after you close the game.
 * **A starting game goes first on the shared folder.** For its first minute, a game you start slows the copies already running, so it doesn't wait behind the copy of the game you played before.
+* **Tailscale at startup.** On Linux, a new checkbox under **System** connects Tailscale whenever the PC starts, so a shared folder reached through it is there after a restart. It's optional and off until you turn it on.
 * **Save this PC's setup.** `htpc-suite --save-profile` writes the parts you have on, their details and your choices as a setup profile, so a reinstall or a new PC sets itself up the same way. The shared folder's password isn't readable once it's saved, so you add it to `credentials.toml` yourself.
 
 ### Changed

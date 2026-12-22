@@ -292,7 +292,7 @@ def main():
             print(f"Couldn't update HTPC Suite: {e}", file=sys.stderr)
             return 1
         return 0
-    enable = [c.key for c in core.AVAILABLE] if args.all else args.enable
+    enable = core.every_part() if args.all else args.enable
     if enable or args.disable:
         codes = [cli_switch(keys, on, args.params_stdin, args.confirmed) for keys, on in ((enable, True), (args.disable, False)) if keys]
         return max(codes)

@@ -32,6 +32,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 | **Couch settings that leave your desktop alone**<br>Emulators launched from Steam use their own settings. | Now | Linux, Windows | A separate settings profile for each emulator, set with `XDG_CONFIG_HOME` inside its Flatpak sandbox (built on Linux for every emulator but Cemu, waiting for its live run)<br>Windows: each emulator's portable or user folder option | Phases out writing the suite's settings into your own emulator configs<br>Switching it off deletes the profile instead of restoring old values |
 | **Consistent saves on every PC**<br>One game's save keeps one name everywhere. | Now | Linux, Windows | One save name on the share for each game, whatever folder layout a PC uses<br>The same save layout set on every PC | Save sync stops copying each emulator's save paths as they are |
 | **Saves ready for the first game**<br>On a newly set up PC, a game's saves are there the first time it starts. | Next | Linux, Windows | The first sync starts as soon as save sync turns on<br>A game that's starting gets its own saves before the full sync goes on | No more need for **Sync all saves** before the first game |
+| **Tailscale at startup**<br>A shared folder reached through Tailscale is there after a restart. | Now, on Nightly | Linux | An optional checkbox under System, off until you turn it on | No more missing games until Tailscale is started by hand |
 
 ## Controls and screens
 

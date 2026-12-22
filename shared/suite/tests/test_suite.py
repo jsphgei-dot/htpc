@@ -112,6 +112,7 @@ LINUX_ONLY = {}
 ONE_PLATFORM = {
     "window-rules": "play.py places the emulator windows on Windows",
     "usb-wake": "Windows has controller-wake for this",
+    "tailscale-startup": "Tailscale's installer makes its Windows service start with the PC",
     "vigembus": "A Windows driver that only the automated controller tests use",
     "game-bar-off": "Only Windows has Xbox Game Bar",
     "developer-mode": "Only Windows needs it to make links",
@@ -1585,6 +1586,44 @@ class FlatpakOverrides(unittest.TestCase):
             out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
             self.assertEqual((out.returncode, int((tmp / "n").read_text())), (rc, tries), out.stderr)
         self.assertIn("another program is still installing", out.stderr)
+
+    @unittest.skipIf(sys.platform == "win32", "The root helper is Linux only")
+    def test_the_helper_turns_tailscale_on_and_remembers_only_its_own_change(self):
+        text = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text()
+        code = "".join(
+            f"{name}() {{" + text.split(f"\n{name}() {{", 1)[1].split("\n}\n", 1)[0] + "\n}\n" for name in ("disown_path", "tailscale_startup")
+        )
+        code += "".join(line + "\n" for line in text.splitlines() if line.startswith(("owned() {", "own() {")))
+        fake = """systemctl() {
+            case "$1" in
+                cat) [ "$HAS" = 1 ] ;;
+                is-enabled) [ "$WAS" = 1 ] ;;
+                *) echo "$*" ;;
+            esac
+        }"""
+        owned = Path(tempfile.mkdtemp()) / "owned"
+
+        def helper(action, has=1, was=0):
+            script = f"set -euo pipefail\nOWNED={owned}\nHAS={has}\nWAS={was}\n{fake}\n{code}\ntailscale_startup {action}"
+            return subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+
+        out = helper("enable", has=0)
+        self.assertEqual((out.returncode, out.stdout, owned.exists()), (1, "", False))
+        self.assertIn("isn't installed", out.stderr)
+        self.assertEqual(helper("enable", was=1).stdout, "enable --now tailscaled.service\n")
+        self.assertFalse(owned.exists())
+        self.assertEqual(helper("enable").returncode, 0)
+        self.assertEqual(owned.read_text(), "tailscaled.service\n")
+        self.assertEqual(helper("disable", was=1).stdout, "disable tailscaled.service\n")
+        self.assertEqual(owned.read_text(), "")
+
+    @unittest.skipIf(sys.platform == "win32", "Tailscale at startup is Linux only")
+    def test_everything_leaves_out_tailscale_where_it_is_not_installed(self):
+        import suite_core
+
+        for found, want in ((None, False), ("/usr/bin/tailscale", True)):
+            with mock.patch.object(suite_core.shutil, "which", return_value=found):
+                self.assertEqual("tailscale-startup" in suite_core.every_part(), want)
 
     @unittest.skipIf(sys.platform == "win32", "The emulators are flatpaks only on Linux")
     def test_changes_to_the_suites_installation_take_turns(self):
@@ -3142,7 +3181,7 @@ class WindowsComponents(unittest.TestCase):
         keys = set(core.BY_KEY)
         self.assertTrue({"retroarch", "dolphin", "rom-share", "rom-links", "steam-games", "l3r3-quit", "steam-autostart"} <= keys)
         self.assertTrue({"steam", "developer-mode", "vigembus"} <= keys)
-        self.assertFalse({"usb-wake", "window-rules"} & keys)
+        self.assertFalse({"usb-wake", "window-rules", "tailscale-startup"} & keys)
         self.assertEqual(core.BY_KEY["autologin"].spec.kind, "autologin-windows")
         # The phone bottom screen there is a switch on the suite's Sunshine, which play.py starts for each game
         self.assertEqual(core.BY_KEY["sunshine"].spec.kind, "sunshine")

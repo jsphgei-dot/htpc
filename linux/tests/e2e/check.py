@@ -525,6 +525,21 @@ def login_config_kept_aside():
     return Path(f"{PLASMA_LOGIN}{BAK}").read_text().startswith("# distro default")
 
 
+# The container has no Tailscale, so a stand in service shows what the switch does to it
+def check_tailscale():
+    out = installer("--enable", "tailscale-startup", "--confirmed")
+    check(out.returncode != 0 and "isn't installed" in out.stdout + out.stderr, "Tailscale at startup says when Tailscale isn't installed")
+    unit = "[Service]\nExecStart=/usr/bin/sleep infinity\n[Install]\nWantedBy=multi-user.target\n"
+    subprocess.run(["sudo", "tee", "/etc/systemd/system/tailscaled.service"], input=unit, text=True, stdout=subprocess.DEVNULL, check=True)
+    run("sudo", "systemctl", "daemon-reload")
+    name = "tailscaled.service"
+    out = installer("--enable", "tailscale-startup", "--confirmed")
+    check(out.returncode == 0 and unit_state(name) == "enabled" and unit_active(name), "Tailscale at startup turns its service on")
+    out = installer("--disable", "tailscale-startup", "--confirmed")
+    check(out.returncode == 0 and unit_state(name) == "disabled" and unit_active(name), "turning it off leaves the running Tailscale connected")
+    check(installer("--enable", "tailscale-startup", "--confirmed").returncode == 0, "Tailscale at startup turns on again")
+
+
 def phase_cli():
     start_api()
     out = run("bash", str(SRC / "install.sh"), "--list")
@@ -573,6 +588,8 @@ def phase_cli():
     )
     installer("--enable", "emulator-settings", "--confirmed")
     check(system_state("emulator-settings"), "emulator settings back on")
+
+    check_tailscale()
 
     out = installer("--rom-share", "//fileserver/ROMs", stdin="tester\nsecret\n")
     check(out.returncode == 0, "installer sets up the shared folder from a share path")
@@ -888,6 +905,7 @@ def phase_update(old_app):
     check(quit_py.read_bytes() == (SRC / "bin/l3r3-quit.py").read_bytes(), "update refreshes l3r3-quit")
     check(TV.read_text() == tv_script(), "update refreshes the switched on add-on")
     check("changed in Cemu" in CEMU_PROFILE.read_text(), "update keeps changes made inside an emulator")
+    check(unit_active("tailscaled.service"), "Tailscale started with the PC")
     check(f'share = "{FAKE_SHARE}"' in (CONFIG / "rom-links.toml").read_text(), "update keeps an edited ROM link config")
     check(not STEAM_AUTOSTART.exists(), "update leaves a switched off script off")
     check(Path(f"{STEAM_AUTOSTART}{BAK}").read_text() == MY_STEAM, "update keeps the backup of an existing file")
@@ -994,6 +1012,7 @@ def phase_uninstall():
 
 phase = {
     "install": phase_install,
+    check(unit_state("tailscaled.service") == "disabled", "a Tailscale startup the suite turned on is off again")
     "cli": phase_cli,
     "gui": phase_gui,
     "after-reboot": phase_after_reboot,

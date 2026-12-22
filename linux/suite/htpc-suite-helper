@@ -527,6 +527,21 @@ heal_share() {
     fi
 }
 
+# Only a tailscaled the suite turned on is turned off again by an uninstall. Off leaves the running one connected
+tailscale_startup() {
+    if [ "$1" = disable ]; then
+        systemctl disable tailscaled.service
+        disown_path tailscaled.service
+        return
+    fi
+    if ! systemctl cat tailscaled.service >/dev/null 2>&1; then
+        echo "Tailscale isn't installed on this PC. Install it and sign in, then turn this on" >&2
+        exit 1
+    fi
+    if ! systemctl is-enabled --quiet tailscaled.service; then own tailscaled.service; fi
+    systemctl enable --now tailscaled.service
+}
+
 disable_rom_share() {
     rom_share_paths
     local name
@@ -583,6 +598,7 @@ case "${1:-}" in
             rom-share) if [ "$1" = enable ]; then enable_rom_share; else disable_rom_share; fi ;;
             steam) steam_package "$1" ;;
             flatpak-installation) flatpak_installation "$1" ;;
+            tailscale-startup) tailscale_startup "$1" ;;
             *) echo "unknown component: ${2:-}" >&2; exit 2 ;;
         esac
         ;;
@@ -645,6 +661,7 @@ case "${1:-}" in
         done < <(managed)
         (remove_decky) || true
         (phone_hotspot disable) || true
+        if owned tailscaled.service; then systemctl disable tailscaled.service || true; fi
         rm -f "$OWNED"
         purge_rom_share
         rm -f "$ANY_COMMAND"

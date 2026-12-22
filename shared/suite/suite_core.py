@@ -747,6 +747,14 @@ COMPONENTS = [
         Spec("elevated", CONTROLLERS),
         note=BIOS_NOTE,
     ),
+    Component(
+        "tailscale-startup",
+        "Tailscale at startup",
+        "Connects Tailscale whenever this PC starts, so a shared folder reached through it is there for your first game",
+        "System",
+        Spec("system-unit", "tailscaled.service"),
+        note="Optional. Needs Tailscale installed and signed in.",
+    ),
 ]
 
 AVAILABLE = [c for c in COMPONENTS if c.spec]
@@ -979,6 +987,11 @@ def missing_tools(c):
     if WINDOWS:
         return []
     return [pkg for tool, pkg in c.tools if not has_tool(tool)]
+
+
+# Turning everything on leaves out Tailscale at startup on a PC without Tailscale
+def every_part():
+    return [c.key for c in AVAILABLE if c.key != "tailscale-startup" or shutil.which("tailscale")]
 
 
 def install_tools(c):

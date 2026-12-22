@@ -179,6 +179,11 @@ if not core.WINDOWS:
         state = run(["systemctl", "is-failed", "usb-wake.service"]).stdout.strip()
         need(state != "failed", "usb-wake.service failed")
 
+    @check("TSC-01", "tailscale-startup")
+    def tailscale_runs():
+        state = run(["systemctl", "is-active", "tailscaled.service"]).stdout.strip()
+        need(state == "active", f"tailscaled.service is {state}")
+
     @check("SAU-01", "steam-autostart")
     def steam_starts_at_sign_in():
         entry = core.HOME / ".config/autostart/steam.desktop"

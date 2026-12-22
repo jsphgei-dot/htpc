@@ -55,6 +55,7 @@ Platforms: **L** Linux, **W** Windows.
 | Automatic sign in | `autologin` | L W | Desktop sign in at startup (Plasma sign in screen, SDDM, LightDM; GDM untested). On Windows, local, Microsoft and domain accounts, with the password as an LSA secret | `docs/boot-to-couch.md` |
 | Developer Mode | `developer-mode` | W | Lets the suite make links without admin rights | `docs/windows.md` |
 | USB wake | `usb-wake` | L | USB devices wake the PC from sleep | `docs/boot-to-couch.md` |
+| Tailscale at startup | `tailscale-startup` | L | Optional. Tailscale connects whenever the PC starts. Tailscale's own installer already does this on Windows | `docs/shared-roms.md` |
 | Controller wake rule | `controller-wake` | W | The wired controller wakes the PC from sleep | `docs/windows.md` |
 
 ## Tools and other capabilities
