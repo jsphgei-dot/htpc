@@ -27,6 +27,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Azahar is the patched build from the start.** On Linux, turning on Azahar installed the plain build, and the suite's patched one only came with the next suite update.
 * **Azahar uninstalls again.** On Linux, Flatpak refused to uninstall Azahar once the plain and patched copies were both there, which also stopped the whole suite from uninstalling. The uninstall runs the version you have, so update the suite before removing it.
 * **Parts wait for other installs.** When another program is installing system packages, a part that needs some waits for up to 10 minutes instead of failing at once. The same goes for a Windows program that winget can't install yet because another installation is running.
+* **Every console's games reach Steam.** Turning on **Steam game shortcuts** now also adds the linked games the suite's own list doesn't know, and when you install an emulator after that, its console's games are added like new games are.
 * **A busy shared folder no longer stops a game from starting.** When the shared folder is too busy to answer within 8 seconds, the game starts anyway instead of saying the game file can't be reached.
 
 ## Version 0.7.0

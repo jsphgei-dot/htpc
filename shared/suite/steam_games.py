@@ -1389,13 +1389,31 @@ def unfinished():
     return sorted(read_json(RECORD).get("unfinished", {}))
 
 
+# Titles of runnable games whose console has no shortcut on record yet for an account the suite set up
+def late_games(manifest):
+    record = read_json(RECORD).get("shortcuts", {})
+    if not any(record.values()):
+        return []
+    m = load_manifest(manifest)
+    system = {local_id(g["appid"]): g["system"] for g in m["game"]}
+    want = {appid: w["fields"]["appname"] for appid, w in wanted(m).items() if appid in system}
+    out = set()
+    for account in accounts():
+        mine = record.get(account.name)
+        if mine:
+            had = {system.get(int(appid)) for appid in mine}
+            out.update(name for appid, name in want.items() if system[appid] not in had)
+    return sorted(out)
+
+
 # Adds new linked games to the manifest and writes their shortcuts now when Steam is closed, along with any new Steam account
 # With Steam open they wait in PENDING for the tray app's button since writing means closing Steam
 def sync(manifest, art=True, scan=None):
     if scan is None:
         scan = not NO_AUTO_SCAN.exists()
     added = add_new_games(manifest) if scan else []
-    waiting = pending() + [t for t in added if t not in pending()]
+    late = late_games(manifest) if scan else []
+    waiting = list(dict.fromkeys([*pending(), *added, *late]))
     fresh, redo, lost = new_accounts(), unfinished(), drifted()
     if not waiting and not fresh and not redo and not lost:
         print("no new games")

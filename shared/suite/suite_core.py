@@ -2967,6 +2967,24 @@ def provision_plan(profile=PROVISION, credentials=CREDENTIALS):
     return plan.get("channel"), steps
 
 
+# Runs a whole pass of the ROM links and waits for it to end, when that part is on
+def finish_rom_links():
+    c = BY_KEY.get("rom-links")
+    if not c or not is_enabled(c):
+        return
+    if WINDOWS:
+        cmd = [sys.executable, str(Path(__file__).with_name("rom_links.py")), "--scan"]
+    else:
+        # systemd joins a pass that is already running
+        cmd = ["systemctl", "--user", "start", "rom-links.service"]
+    try:
+        out = run(cmd, timeout=600)
+    except subprocess.TimeoutExpired:
+        raise SuiteError("linking the games on the shared folder took too long, so no shortcuts were written. Try again")
+    if out.returncode != 0:
+        print("Couldn't link every game on the shared folder first, so some games may get their shortcuts later")
+
+
 class SteamGames(Kind):
     @staticmethod
     def state(c):
@@ -2984,8 +3002,11 @@ class SteamGames(Kind):
         if params.get(SGDB_KEY.name, "").strip():
             save_secret(steam_games.KEY_FILE, params[SGDB_KEY.name])
         try:
+            finish_rom_links()
+            if not steam_games.NO_AUTO_SCAN.exists():
+                steam_games.add_new_games(str(steam_games.MANIFEST))
             steam_games.apply(str(steam_games.MANIFEST))
-        except RuntimeError as e:
+        except (RuntimeError, OSError) as e:
             raise SuiteError(str(e))
 
     @staticmethod

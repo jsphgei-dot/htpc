@@ -487,6 +487,62 @@ appid = 2
             steam_games.sync(str(self.manifest))
             apply.assert_called_once()
 
+    def test_games_of_an_emulator_installed_later_wait_for_their_shortcuts(self):
+        self.manifest.write_text(
+            self.manifest.read_text()
+            + """
+[[game]]
+title = "Luigi's Mansion GC"
+system = "gc"
+rom = "Luigi's Mansion (USA).rvz"
+appid = 3
+"""
+        )
+        melee, luigi, app = (steam_games.local_id(n) for n in (2, 3, 1))
+        fields = lambda name: {"fields": {"appname": name}}  # noqa: E731
+        want = {melee: fields("Melee"), luigi: fields("Luigi"), app: fields("App")}
+        record = self.tmp / "record.json"
+        off = self.tmp / "no-auto-scan"
+        with (
+            mock.patch.object(steam_games, "RECORD", record),
+            mock.patch.object(steam_games, "PENDING", self.tmp / "pending.json"),
+            mock.patch.object(steam_games, "NO_AUTO_SCAN", off),
+            mock.patch.object(steam_games, "accounts", return_value=[self.tmp / "userdata/1", self.tmp / "userdata/2"]),
+            mock.patch.object(steam_games, "wanted", return_value=want),
+            mock.patch.object(steam_games, "steam_running", return_value=True),
+        ):
+            self.assertEqual(steam_games.late_games(str(self.manifest)), [])
+            # Account 1 has no GameCube game on record, and account 2 has no record
+            record.write_text(json.dumps({"shortcuts": {"1": {str(app): {"how": "added"}}, "2": {}}}))
+            self.assertEqual(steam_games.late_games(str(self.manifest)), ["Luigi", "Melee"])
+            touch(off)
+            self.assertEqual(steam_games.sync(str(self.manifest)), [])
+            off.unlink()
+            with mock.patch.object(steam_games, "new_accounts", return_value=[]):
+                self.assertEqual(steam_games.sync(str(self.manifest)), ["Luigi", "Melee"])
+            self.assertEqual(steam_games.pending(), ["Luigi", "Melee"])
+            # One GameCube game on record counts the whole console as set up
+            record.write_text(json.dumps({"shortcuts": {"1": {str(melee): {"how": "added"}}}}))
+            self.assertEqual(steam_games.late_games(str(self.manifest)), [])
+
+    def test_turning_the_shortcuts_on_pins_new_games_first(self):
+        import suite_core
+
+        off = self.tmp / "no-auto-scan"
+        pinned = lambda: [g["rom"] for g in steam_games.load_manifest(self.manifest)["game"]]  # noqa: E731
+        seen = []
+        with (
+            mock.patch.object(steam_games, "MANIFEST", self.manifest),
+            mock.patch.object(steam_games, "NO_AUTO_SCAN", off),
+            mock.patch.object(steam_games, "apply", side_effect=lambda *_a, **_k: seen.append(pinned())),
+            mock.patch.object(suite_core, "finish_rom_links", side_effect=lambda: seen.append("links")),
+        ):
+            touch(off)
+            suite_core.SteamGames.enable(None, {})
+            off.unlink()
+            suite_core.SteamGames.enable(None, {})
+        self.assertEqual(seen, ["links", ["Melee.iso"], "links", ["Melee.iso", "Luigi's Mansion (USA).rvz"]])
+
     def test_automatic_detection_off_finds_nothing_by_itself(self):
         off = self.tmp / "no-auto-scan"
         touch(off)
