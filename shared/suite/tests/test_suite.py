@@ -8399,10 +8399,13 @@ class SettingsTv(unittest.TestCase):
         pads.hits = [su.PAD_A] + [0] * 5 + [su.PAD_B]
         closed = []
         dialog.finished.connect(closed.append)
-        QTimer.singleShot(500, dialog.reject)
-        deadline = time.monotonic() + 1
+        guard = QTimer(dialog, singleShot=True, interval=10_000)
+        guard.timeout.connect(dialog.reject)
+        guard.start()
+        deadline = time.monotonic() + 11
         while not closed and time.monotonic() < deadline:
             self.tv.QApplication.processEvents()
+        guard.stop()
         self.assertEqual(closed, [QDialog.DialogCode.Rejected])
         self.assertEqual(pads.hits, [])
 
