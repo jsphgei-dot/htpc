@@ -417,6 +417,24 @@ class SuiteParts(suite_gui.Window):
     def check_game(self):
         pass
 
+    # Opened from Steam, this window closes and the command runs once Steam sees it gone, then Big Picture comes back
+    def leave_to_steam(self, argv, stdin=""):
+        import steam_games
+
+        if not steam_games.in_update_shortcut():
+            return False
+        if self.busy:
+            self.show_status("Wait for the other changes to finish, then try again. HTPC Settings closes for this one.")
+            return True
+        try:
+            core.run_when_steam_is_free(argv, stdin)
+        except OSError as e:
+            self.show_status(f"Couldn't start the change: {e}")
+            return True
+        self.show_status("HTPC Settings closes while Steam restarts...")
+        QApplication.quit()
+        return True
+
     def show_window(self, refresh=True):
         if refresh:
             self.refresh()

@@ -2294,10 +2294,19 @@ ELEVATOR_LOCK = SHARE / "elevator.lock"
 ASKPASS = HOME / ".local/bin/htpc-suite-askpass"
 
 
-def as_root(args):
+def as_root(args, note=None):
     if ASKPASS.exists():
-        return ["env", f"SUDO_ASKPASS={ASKPASS}", "sudo", "-A", *args]
+        return ["env", f"SUDO_ASKPASS={ASKPASS}", *([f"HTPC_SUITE_ASKPASS_NOTE={note}"] if note else []), "sudo", "-A", *args]
     return ["pkexec", *args]
+
+
+# Sudo gives up after three wrong passwords. The password window notes each answer, so this tells that from a cancel
+def out_of_tries(note):
+    try:
+        answers = Path(note).read_text().split()
+    except OSError:
+        return False
+    return bool(answers) and len(answers) % 3 == 0 and answers[-1] == "answered"
 
 
 def ask_elevator(args, stdin=None):
@@ -2334,16 +2343,22 @@ def through_elevator(args, stdin=None):
             return ask_elevator(args, stdin)
         except OSError:
             pass
-        starter = subprocess.Popen(
-            as_root([HELPER, "serve"]),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            start_new_session=True,
-        )
-        ready = starter.stdout.readline().strip() == "ready"
-        starter.stdout.close()
+        with tempfile.TemporaryDirectory(prefix="htpc-suite-askpass-") as folder:
+            note = Path(folder) / "answers"
+            while True:
+                starter = subprocess.Popen(
+                    as_root([HELPER, "serve"], note),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    start_new_session=True,
+                )
+                ready = starter.stdout.readline().strip() == "ready"
+                starter.stdout.close()
+                if ready or not out_of_tries(note):
+                    break
+                starter.wait()
         if not ready:
             # A helper from before the elevator doesn't know serve, so the action runs through pkexec on its own
             if starter.wait() == 2:
@@ -4849,6 +4864,8 @@ def repoint_steam():
     return []
 
 
+# Parts whose switch closes Steam for a moment
+CLOSES_STEAM = ("steam-games", "remote-play-off")
 REPOINT_PID = SHARE / "steam-repoint.pid"
 REPOINT_WAIT = 15 * 60
 
@@ -4896,6 +4913,42 @@ def repoint_when_steam_is_free(wait=None):
         return 1 if problems else 0
     finally:
         REPOINT_PID.unlink(missing_ok=True)
+
+
+# Hands a command that closes Steam to a process outside Steam's session, for HTPC Settings, which Steam runs as a game
+def run_when_steam_is_free(argv, stdin=""):
+    fd, job = tempfile.mkstemp(prefix="steam-job-", suffix=".json", dir=SHARE)
+    with open(fd, "w", encoding="utf-8") as f:
+        json.dump({"argv": argv, "stdin": stdin}, f)
+    python = Path(sys.executable).with_name("pythonw.exe") if WINDOWS else Path(sys.executable)
+    restart.start_outside_job([str(python), str(Path(__file__).with_name("htpc_suite.py")), "--steam-job", job], str(SHARE))
+
+
+# Runs that command once Steam has no game open, and says so when it couldn't
+def finish_steam_job(job, wait=None):
+    import save_sync
+    import steam_games
+
+    os.environ.pop("SteamGameId", None)
+    data = read_json(Path(job))
+    Path(job).unlink(missing_ok=True)
+    if not data.get("argv"):
+        return 1
+    end = time.monotonic() + (REPOINT_WAIT if wait is None else wait)
+    while steam_games.game_running():
+        if time.monotonic() >= end:
+            error = "A game stayed open, so nothing was changed"
+            break
+        time.sleep(1)
+    else:
+        time.sleep(restart.STEAM_SETTLE)
+        done = run([sys.executable, *data["argv"]], input=data["stdin"])
+        lines = ((done.stdout or "") + (done.stderr or "")).strip().splitlines()
+        error = "" if done.returncode == 0 else lines[-1] if lines else f"exit code {done.returncode}"
+    _repoint_note(f"Couldn't finish the change from HTPC Settings: {error}" if error else "Finished the change from HTPC Settings")
+    if error:
+        save_sync.tell("The change from HTPC Settings didn't finish", error, ["Open HTPC Settings and try again."])
+    return 1 if error else 0
 
 
 # The installer notes the git checkout and commit it installed from so the suite can tell when it is behind

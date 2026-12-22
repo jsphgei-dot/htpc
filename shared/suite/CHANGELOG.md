@@ -28,6 +28,9 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 
+* **The password window keeps asking.** On Linux, three wrong passwords closed the window and the change failed. It now asks again until the password is right or you cancel. The first **Cancel** or B clears what you typed, and the second closes the window, so one stray press no longer stops an install.
+* **HTPC Settings no longer counts itself as an open game.** Adding games, downloading art, and turning **Steam game shortcuts** or **Steam Remote Play off** on or off from HTPC Settings failed with "a game is open" when Steam had started it. HTPC Settings now closes, the change runs, and Steam comes back in Big Picture.
+* **Steam stays open after an update from HTPC Settings.** On Linux, the Steam that the update started again could close right away.
 * **No more missing games in Steam.** Games no longer stay without a shortcut because the shared folder was away during setup, no one had signed in to Steam yet, their emulator came later, Flatpak didn't answer, or the write was cut off. They're added as soon as that's solved.
 * **Collections stay complete.** Games keep their place in their Steam collection while their emulator is missing.
 * **A replaced game file doesn't make a second game.** It keeps the game's title, art, play time and saves.

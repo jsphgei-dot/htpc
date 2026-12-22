@@ -1912,9 +1912,13 @@ class Window(QWidget):
     def fill_in_art(self):
         self.write_shortcuts("Filling in missing game art...", "Missing game art filled in", "Couldn't fill in the missing game art")
 
+    # HTPC Settings hands these commands on, since Steam can't close while it runs this window
+    def leave_to_steam(self, argv, stdin=""):
+        return False
+
     # Writes every shortcut and fetches any missing art, which closes Steam for a moment
     def write_shortcuts(self, heading, done, failed, args=("apply",)):
-        if "shortcuts" in self.busy:
+        if "shortcuts" in self.busy or self.leave_to_steam([STEAM_GAMES, *args]):
             return
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
@@ -2243,6 +2247,11 @@ class Window(QWidget):
             if params is None:
                 self.show_state(c, self.states.get(c.key, False))
                 return
+        flag = "--enable" if enable else "--disable"
+        command = [CLI, flag, c.key, "--params-stdin", "--confirmed"]
+        if c.key in core.CLOSES_STEAM and self.leave_to_steam(command, json.dumps(params or {})):
+            self.show_state(c, self.states.get(c.key, False))
+            return
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy[c.key] = proc
@@ -2256,8 +2265,7 @@ class Window(QWidget):
                 proc.readyReadStandardOutput.connect(lambda: turn(enable, core.waits_for_turn(proc.output.decode(errors="replace"))))
             proc.finished.connect(lambda code, _status: self.done(c, enable, proc, code))
             proc.errorOccurred.connect(lambda _err: self.done(c, enable, proc, -1))
-            flag = "--enable" if enable else "--disable"
-            proc.start(PYTHON, ["-u", CLI, flag, c.key, "--params-stdin", "--confirmed"])
+            proc.start(PYTHON, ["-u", *command])
             proc.write(json.dumps(params or {}).encode())
             proc.closeWriteChannel()
         except Exception as e:  # noqa: BLE001 whatever stops the step from starting is shown and the switch freed

@@ -596,7 +596,17 @@ install_suite() {
         local code=0
         if [ -x "$BIN/htpc-suite-askpass" ]; then
             # Sudo exits 1 for a canceled or wrong password as well as a failed step, so the password is checked first
-            SUDO_ASKPASS="$BIN/htpc-suite-askpass" sudo -A -v || exit "$EXIT_NO_PASSWORD"
+            # Three wrong passwords end sudo, so it starts again until the password is right or the window is canceled
+            local note answers
+            note=$(mktemp)
+            until HTPC_SUITE_ASKPASS_NOTE="$note" SUDO_ASKPASS="$BIN/htpc-suite-askpass" sudo -A -v; do
+                answers=$(wc -l < "$note")
+                if [ "$answers" = 0 ] || [ $((answers % 3)) != 0 ] || [ "$(tail -n 1 "$note")" != answered ]; then
+                    rm -f "$note"
+                    exit "$EXIT_NO_PASSWORD"
+                fi
+            done
+            rm -f "$note"
             SUDO_ASKPASS="$BIN/htpc-suite-askpass" sudo -A env HOME="$HOME" USER="$USER" bash "$here/install.sh" --system-files || exit $?
         else
             pkexec env HOME="$HOME" USER="$USER" bash "$here/install.sh" --system-files || code=$?

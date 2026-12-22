@@ -479,6 +479,14 @@ def game_running():
     return False
 
 
+# Whether HTPC Settings is the only thing Steam has running, since its shortcut looks like a game to Steam
+def only_settings_open():
+    import power_saving
+    import save_sync
+
+    return power_saving.running_ids() == {local_id(UPDATE_APPID)} and not save_sync.emulator_running()
+
+
 # Closes Steam for the write and starts it again in Big Picture if it was running, never while a game is open
 # The reason finishes the line saying why Steam is closing
 class SteamClosed:
@@ -494,6 +502,8 @@ class SteamClosed:
     def close(self):
         running = steam_running()
         if running and game_running():
+            if only_settings_open():
+                raise RuntimeError("HTPC Settings is open in Steam, so nothing more was changed. Close HTPC Settings and try again")
             raise RuntimeError("a game is open, so Steam was left running and nothing more was changed. Close the game and try again")
         self.was_running |= running
         if running:

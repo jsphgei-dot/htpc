@@ -2333,6 +2333,22 @@ class SteamGames(unittest.TestCase):
                     self.fail("wrote with a game open")
         run.assert_not_called()
 
+    def test_an_open_settings_window_is_named_instead_of_a_game(self):
+        import power_saving
+        import save_sync
+
+        settings = steam_games.local_id(steam_games.UPDATE_APPID)
+        for ids, words in (({settings}, "HTPC Settings is open"), ({settings, 5}, "a game is open")):
+            with (
+                self.subTest(ids=ids),
+                mock.patch.object(steam_games, "steam_running", return_value=True),
+                mock.patch.object(steam_games, "game_running", return_value=True),
+                mock.patch.object(power_saving, "running_ids", return_value=ids),
+                mock.patch.object(save_sync, "emulator_running", return_value=False),
+                self.assertRaisesRegex(RuntimeError, words),
+            ):
+                steam_games.SteamClosed().close()
+
     def test_shipped_layout_is_placed_once_and_taken_back(self):
         tmp = Path(tempfile.mkdtemp())
         account = tmp / "userdata/123"
@@ -3473,6 +3489,30 @@ class WindowsComponents(unittest.TestCase):
             self.assertNotIn("SteamGameId", os.environ)
         repoint.assert_called_once_with()
         self.assertFalse((tmp / "repoint.pid").exists())
+
+    def test_a_change_from_settings_runs_once_settings_has_closed(self):
+        import save_sync
+
+        core = self.load_as("win32")
+        for code, told in ((0, False), (1, True)):
+            tmp = Path(tempfile.mkdtemp())
+            with (
+                self.subTest(code=code),
+                mock.patch.object(core, "SHARE", tmp),
+                mock.patch.object(core.restart, "start_outside_job") as start,
+                mock.patch.object(steam_games, "game_running", side_effect=[True, False]),
+                mock.patch.object(core.time, "sleep"),
+                mock.patch.object(core, "run", return_value=mock.Mock(returncode=code, stdout="why\n", stderr="")) as run,
+                mock.patch.object(save_sync, "tell") as tell,
+                mock.patch.dict(os.environ, {"SteamGameId": "1"}),
+            ):
+                core.run_when_steam_is_free(["steam_games.py", "apply"], "{}")
+                job = start.call_args.args[0][-1]
+                self.assertEqual(core.finish_steam_job(job), code)
+                self.assertNotIn("SteamGameId", os.environ)
+                run.assert_called_once_with([sys.executable, "steam_games.py", "apply"], input="{}")
+                self.assertEqual(tell.called, told)
+                self.assertFalse(Path(job).exists())
 
     def test_a_second_waiting_repoint_leaves_it_to_the_first(self):
         core = self.load_as("win32")
@@ -8299,6 +8339,44 @@ class SettingsTv(unittest.TestCase):
         pad.act("enter")
         self.assertEqual(pad.result(), self.tv.QDialog.DialogCode.Accepted)
 
+    def test_cancel_clears_a_typed_password_before_it_closes_the_window(self):
+        pad = self.password_pad()
+        pad.finished.connect(closed := mock.Mock())
+        pad.act("select")
+        pad.act("back")
+        self.assertEqual(pad.field.text(), "")
+        self.assertIn("cleared", pad.note.text())
+        closed.assert_not_called()
+        pad.act("back")
+        closed.assert_called_once()
+
+    def test_a_retry_shows_only_after_an_earlier_answer(self):
+        import password_pad
+
+        note = Path(tempfile.mkdtemp()) / "answers"
+        with mock.patch.dict(os.environ, {"HTPC_SUITE_ASKPASS_NOTE": str(note)}):
+            self.assertEqual(password_pad.answers_note(), note)
+        self.assertTrue(password_pad.first_try(note))
+        touch(note, "")
+        self.assertTrue(password_pad.first_try(note))
+        password_pad.add_answer(note, "answered")
+        self.assertFalse(password_pad.first_try(note))
+        self.assertEqual(note.read_text(), "answered\n")
+
+    def test_settings_opened_from_steam_closes_and_leaves_the_write_for_after(self):
+        import suite_core as core
+
+        for inside, busy, handed, quits in ((False, {}, False, False), (True, {}, True, True), (True, {"cemu": 1}, True, False)):
+            parts = mock.Mock(busy=busy)
+            with (
+                self.subTest(inside=inside, busy=busy),
+                mock.patch.object(steam_games, "in_update_shortcut", return_value=inside),
+                mock.patch.object(core, "run_when_steam_is_free") as later,
+                mock.patch.object(self.tv.QApplication, "quit") as close,
+            ):
+                self.assertEqual(self.tv.SuiteParts.leave_to_steam(parts, ["x.py", "apply"], "{}"), handed)
+                self.assertEqual((later.called, close.called), (quits, quits))
+
     def test_a_pad_press_that_steam_also_sends_as_a_key_counts_once(self):
         import password_pad
 
@@ -9282,7 +9360,37 @@ class ElevatorClient(unittest.TestCase):
             mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper)),
         ):
             core.through_elevator(["enable", "usb-wake"])
-        self.assertEqual(self.started, [["env", f"SUDO_ASKPASS={tmp / 'askpass'}", "sudo", "-A", core.HELPER, "serve"]])
+        ((env, ask, note, *rest),) = self.started
+        self.assertEqual((env, ask, rest), ("env", f"SUDO_ASKPASS={tmp / 'askpass'}", ["sudo", "-A", core.HELPER, "serve"]))
+        self.assertTrue(note.startswith("HTPC_SUITE_ASKPASS_NOTE="))
+
+    # The answers sudo's password window notes in each round, and how many rounds follow
+    def test_three_wrong_passwords_ask_again_and_a_cancel_stops(self):
+        core = self.core
+        for rounds in (
+            [["answered"] * 3, ["answered"] * 3, ["canceled"]],
+            [["answered", "canceled"]],
+            [["answered"]],
+            [[]],
+        ):
+            tmp, sock, helper = self.setup_paths()
+            (tmp / "askpass").touch()
+            left = list(rounds)
+
+            def start(cmd, **kw):
+                with open(cmd[2].split("=", 1)[1], "a") as f:
+                    f.writelines(a + "\n" for a in left.pop(0))
+                return mock.Mock(stdout=io.StringIO(""), wait=mock.Mock(return_value=1))
+
+            with (
+                self.subTest(rounds=rounds),
+                mock.patch.object(core, "ELEVATOR", str(sock)),
+                mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"),
+                mock.patch.object(core.subprocess, "Popen", side_effect=start),
+            ):
+                with self.assertRaises(core.SuiteError):
+                    core.through_elevator(["enable", "usb-wake"])
+                self.assertEqual(left, [])
 
     def test_one_password_covers_every_action(self):
         core = self.core
@@ -10184,7 +10292,18 @@ class OutsideSteamsJob(unittest.TestCase):
                 suite_common.start_outside_job(["/bin/tray", "--hidden"], "/x", {"A": "1"})
             self.assertEqual(
                 popen.call_args.args[0],
-                ["systemd-run", "--user", "--collect", "--quiet", "--working-directory=/x", "--setenv=A=1", "--", "/bin/tray", "--hidden"],
+                [
+                    "systemd-run",
+                    "--user",
+                    "--collect",
+                    "--quiet",
+                    "--property=KillMode=process",
+                    "--working-directory=/x",
+                    "--setenv=A=1",
+                    "--",
+                    "/bin/tray",
+                    "--hidden",
+                ],
             )
             self.assertIsNone(popen.call_args.kwargs["env"])
             with mock.patch.dict(os.environ, {}, clear=True):

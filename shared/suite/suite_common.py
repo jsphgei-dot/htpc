@@ -149,6 +149,8 @@ def start_outside_job(command, cwd=None, env=None):
                 "--user",
                 "--collect",
                 "--quiet",
+                # A Steam the command opens again outlives the command
+                "--property=KillMode=process",
                 *where,
                 *(f"--setenv={k}={v}" for k, v in (env or {}).items()),
                 "--",

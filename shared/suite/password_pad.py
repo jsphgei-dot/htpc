@@ -54,10 +54,13 @@ TEXT = "#ffffff"
 # A key press Steam's desktop layout makes from a pad button within this many seconds of it is the same press
 SAME_PRESS_S = 0.2
 RETRY_NOTE = "That password didn't work. Try again."
+CLEARED_NOTE = "The password is cleared. Cancel again to close this window."
 
 
-# Sudo asks again after a wrong password by starting this program again, so a note per sudo process says it is a retry
-def first_try():
+# Where the answers so far are noted: the caller's own file, or one per sudo process
+def answers_note():
+    if os.environ.get("HTPC_SUITE_ASKPASS_NOTE"):
+        return Path(os.environ["HTPC_SUITE_ASKPASS_NOTE"])
     folder = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
     for old in folder.glob("htpc-suite-askpass-*"):
         try:
@@ -65,14 +68,24 @@ def first_try():
                 old.unlink()
         except OSError:
             pass
-    note = folder / f"htpc-suite-askpass-{os.getppid()}"
-    if note.exists():
-        return False
+    return folder / f"htpc-suite-askpass-{os.getppid()}"
+
+
+# Sudo starts this program again after a wrong password, so an earlier answer means this is a retry
+def first_try(note):
     try:
-        note.touch()
+        return not note.read_text().strip()
+    except OSError:
+        return True
+
+
+# Notes only that a password was given or the window was canceled, never the password
+def add_answer(note, answer):
+    try:
+        with open(note, "a", encoding="utf-8") as f:
+            f.write(answer + "\n")
     except OSError:
         pass
-    return True
 
 
 # One key drawn the way Steam draws it, with its shifted character above and its pad button in a badge
@@ -317,6 +330,9 @@ class PasswordPad(QDialog):
             show = self.rows[-1][0]
             show.name = "Hide" if hidden else "Show"
             show.update()
+        elif name == "Cancel" and self.field.text():
+            self.field.clear()
+            self.note.setText(CLEARED_NOTE)
         elif name == "Cancel":
             self.look.sounds.play("back")
             self.reject()
@@ -394,10 +410,13 @@ def main():
     app.setApplicationName("HTPC Suite password")
     app.setDesktopFileName("htpc-suite")
     look = settings_tv.Look(app)
-    pad = PasswordPad(look, not first_try())
+    note = answers_note()
+    pad = PasswordPad(look, not first_try(note))
     pad.showFullScreen()
     if pad.exec() != QDialog.DialogCode.Accepted:
+        add_answer(note, "canceled")
         return 1
+    add_answer(note, "answered")
     sys.stdout.write(pad.field.text() + "\n")
     sys.stdout.flush()
     return 0

@@ -217,6 +217,7 @@ def main():
     parser.add_argument("--patched-azahar", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--refresh-files", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--repoint-steam", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--steam-job", metavar="FILE", help=argparse.SUPPRESS)
     parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key from stdin and save it")
     parser.add_argument("--reset", action="store_true", help="undo everything HTPC Suite changed")
     parser.add_argument("--hidden", action="store_true", help="start in the system tray")
@@ -259,6 +260,8 @@ def main():
         return 0
     if args.repoint_steam:
         return core.repoint_when_steam_is_free()
+    if args.steam_job:
+        return core.finish_steam_job(args.steam_job)
     if args.save_sgdb_key:
         core.save_secret(core.SGDB_KEY.unless_exists, sys.stdin.read())
         return 0
