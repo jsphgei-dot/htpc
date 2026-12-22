@@ -25,9 +25,6 @@ declare -A COMMANDS=([htpc-suite]=htpc_suite.py [htpc-rom-links]=rom_links.py [h
 BACKUP=.htpc-suite.bak
 # The distrobox an older suite made for the phone bottom screen over VNC, removed on uninstall
 VNC_BOX=vnc-box
-# Flathub Azahar with the suite patches, built and released from its own private repo
-AZAHAR_REPO=jsphgei-dot/azahar-htpc
-AZAHAR_APP=org.azahar_emu.Azahar
 # The suite's own Python, so an OS update that moves the system Python to a new version can't take PySide6 or evdev away
 # Changing the version, the build or shared/requirements.txt installs a new runtime next to the old one
 RUNTIMES=$SHARE/runtime
@@ -299,33 +296,9 @@ helper() {
     fi
 }
 
-# Puts the latest patched Azahar release in place of Flathub Azahar once the Azahar part has installed it
+# Puts the pinned patched Azahar in place of Flathub Azahar when the suite has Azahar installed
 install_azahar_release() {
-    # Only the suite's own copy, never one the owner installed. Flatpak asks for a password for any bundle install into
-    # a system wide installation, so the root helper installs it
-    flatpak list --installation=htpc-suite --app --columns=application 2>/dev/null | grep -qxF "$AZAHAR_APP" || return 0
-    local tag dir
-    # The release this suite version uses. The helper installs it only when the suite's Azahar key signed it
-    tag=$(awk '$1 == "azahar" { print $2 }' "$shared/suite/release-pins" 2>/dev/null)
-    # The record alone isn't enough, since an older suite's patched build was in the user installation
-    if [ -n "$tag" ] && [ "$tag" = "$(cat "$SHARE/azahar-release" 2>/dev/null)" ] &&
-        flatpak info --installation=htpc-suite "$AZAHAR_APP" master >/dev/null 2>&1; then
-        say "Patched Azahar $tag is up to date"
-        return 0
-    fi
-    dir=$(mktemp -d)
-    # The repo is public, so no GitHub sign in is needed. The signature, not the download, is what's trusted
-    local url=https://github.com/$AZAHAR_REPO/releases/download/$tag/azahar-htpc.flatpak
-    if [ -n "$tag" ] && say "Installing patched Azahar $tag" &&
-        curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 --speed-limit 10000 --speed-time 60 \
-            -o "$dir/azahar-htpc.flatpak" "$url" &&
-        curl -fsSL --proto '=https' --retry 3 --connect-timeout 20 -o "$dir/azahar-htpc.flatpak.sig" "$url.sig" &&
-        helper flatpak-bundle "$dir/azahar-htpc.flatpak" "$dir/azahar-htpc.flatpak.sig" >/dev/null; then
-        echo "$tag" > "$SHARE/azahar-release"
-    else
-        warn "could not get the patched Azahar release, keeping the current Azahar"
-    fi
-    rm -rf "$dir"
+    if [ "$from_tray" = 1 ]; then "$BIN/htpc-suite" --patched-azahar; else suite --patched-azahar; fi
 }
 
 # Lets each add-on in the suite's add-ons folder bring in its files, and adds its Steam shortcuts to the suite's list

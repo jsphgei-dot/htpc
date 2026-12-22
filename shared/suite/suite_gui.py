@@ -1267,6 +1267,11 @@ class ProgramRow(QWidget):
         self.button.setEnabled((behind or not installed) and not busy)
         self.trash.setVisible(installed and not busy)
 
+    # A program waits while another one installs, and its button says so until its turn comes
+    def show_turn(self, enable, waiting):
+        doing, waits = ("Installing...", "Waiting to install...") if enable else ("Uninstalling...", "Waiting to uninstall...")
+        self.button.setText(waits if waiting else doing)
+
 
 # Brings results from the background check back to the window's thread
 class Probe(QObject):
@@ -2103,6 +2108,9 @@ class Window(QWidget):
             self.show_state(c, enable)
             verbs = ("Installing", "Uninstalling") if c.program else ("Turning on", "Turning off")
             self.follow(proc, f"{verbs[0] if enable else verbs[1]} {c.name}...")
+            if c.program:
+                turn = self.rows[c.key].show_turn
+                proc.readyReadStandardOutput.connect(lambda: turn(enable, core.waits_for_turn(proc.output.decode(errors="replace"))))
             proc.finished.connect(lambda code, _status: self.done(c, enable, proc, code))
             proc.errorOccurred.connect(lambda _err: self.done(c, enable, proc, -1))
             flag = "--enable" if enable else "--disable"
@@ -2118,7 +2126,7 @@ class Window(QWidget):
         if self.busy.get(c.key) is not proc:
             return
         del self.busy[c.key]
-        output = self.all_output(proc)
+        output = core.without_turns(self.all_output(proc))
         # The command checks the new state itself and fails when it did not stick, so its exit code is enough here
         if code == 0:
             self.show_status(output or c.name)

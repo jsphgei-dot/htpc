@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import urllib.error
@@ -1001,7 +1002,7 @@ def remove_own_needs(c):
     if not WINDOWS:
         own = installed_flatpaks(SUITE_FLATPAK)
         for app in set(c.needs) & own:
-            check(["flatpak", "uninstall", SUITE_FLATPAK, "-y", "--noninteractive", app], f"uninstalling {app}")
+            change_suite_flatpak("uninstall", app, f"uninstalling {app}")
         drop_empty_installation()
         return
     for app in c.needs:
@@ -1419,27 +1420,103 @@ def release_legacy(c):
     ledger = read_json(LEDGER)
     if c.key not in ledger.get("flatpak-legacy", []):
         return
-    run(["flatpak", "uninstall", "--user", "-y", "--noninteractive", c.spec.target])
+    run(["flatpak", "uninstall", "--user", "-y", "--noninteractive", *flatpak_copies(c.spec.target, "--user")])
     run(["flatpak", "override", "--user", "--reset", c.spec.target])
     ledger["flatpak-legacy"].remove(c.key)
     write_json(LEDGER, ledger)
 
 
+AZAHAR_APP = "org.azahar_emu.Azahar"
+AZAHAR_RELEASES = "https://github.com/jsphgei-dot/azahar-htpc/releases/download"
+AZAHAR_INSTALLED = SHARE / "azahar-release"
+
+
+# Installs the pinned patched Azahar next to the suite's Flathub copy. The root helper checks its signature
+def install_patched_azahar():
+    if WINDOWS or AZAHAR_APP not in installed_flatpaks(SUITE_FLATPAK):
+        return
+    tag = release_pin("azahar")
+    patched = run(["flatpak", "info", SUITE_FLATPAK, AZAHAR_APP, "master"]).returncode == 0
+    if not tag or patched and _read_text(AZAHAR_INSTALLED).strip() == tag:
+        return
+    print(f"Installing patched Azahar {tag}")
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle = Path(tmp) / "azahar-htpc.flatpak"
+        try:
+            for path in (bundle, bundle.with_name(bundle.name + ".sig")):
+                download(f"{AZAHAR_RELEASES}/{tag}/{path.name}", path)
+            with flatpak_turn():
+                elevate(["flatpak-bundle", str(bundle), f"{bundle}.sig"])
+        except (SuiteError, OSError) as e:
+            print(f"Couldn't install the patched Azahar, so Azahar stays as it is: {e}")
+            return
+    AZAHAR_INSTALLED.write_text(tag + "\n", encoding="utf-8")
+
+
+FLATPAK_LOCK = SHARE / "flatpak.lock"
+# Printed while a program waits for another one and once its turn comes, and read by the window
+TURN_WAITING = "Waiting for another program to finish"
+TURN_STARTED = "The other program is done, so this one starts now"
+
+
+# Holds a lock across processes, so only one of them changes the suite's Flatpak installation at a time
+@contextlib.contextmanager
+def flatpak_turn():
+    if WINDOWS:
+        yield
+        return
+    import fcntl
+
+    FLATPAK_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(FLATPAK_LOCK, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(TURN_WAITING, flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            print(TURN_STARTED, flush=True)
+        yield
+
+
+# Whether a command's output so far ends with it waiting for its turn
+def waits_for_turn(output):
+    return output.strip().endswith(TURN_WAITING)
+
+
+def without_turns(output):
+    return "\n".join(l for l in output.splitlines() if l not in (TURN_WAITING, TURN_STARTED))
+
+
+# Every installed copy of an app by its branch, since Flatpak won't uninstall by name while there are two of them
+def flatpak_copies(app, scope):
+    rows = [line.split() for line in run(["flatpak", "list", scope, "--app", "--columns=application,branch"]).stdout.splitlines()]
+    return [f"{app}//{row[1]}" for row in rows if len(row) == 2 and row[0] == app] or [app]
+
+
+# Updates or uninstalls one app in the suite's installation
+def change_suite_flatpak(verb, app, what):
+    with flatpak_turn():
+        check(["flatpak", verb, SUITE_FLATPAK, "-y", "--noninteractive", *flatpak_copies(app, SUITE_FLATPAK)], what)
+
+
 # The installation goes with the last program in it, runtimes and all
 def drop_empty_installation():
-    if SUITE_FLATPAK_CONF.exists() and not installed_flatpaks(SUITE_FLATPAK):
-        elevate(["disable", "flatpak-installation"])
+    with flatpak_turn():
+        if SUITE_FLATPAK_CONF.exists() and not installed_flatpaks(SUITE_FLATPAK):
+            elevate(["disable", "flatpak-installation"])
 
 
 class Flatpak(Package):
     @staticmethod
     def install(app, name, scope="--user"):
         if scope == SUITE_FLATPAK:
-            # The root helper adds Flathub to the installation when it makes it
-            if not SUITE_FLATPAK_CONF.exists():
-                elevate(["enable", "flatpak-installation"])
-        else:
-            check(["flatpak", "remote-add", scope, "--if-not-exists", "flathub", FLATHUB], "adding Flathub")
+            with flatpak_turn():
+                # The root helper adds Flathub to the installation when it makes it
+                if not SUITE_FLATPAK_CONF.exists():
+                    elevate(["enable", "flatpak-installation"])
+                check(["flatpak", "install", scope, "-y", "--noninteractive", "flathub", app], f"installing {name}")
+            return
+        check(["flatpak", "remote-add", scope, "--if-not-exists", "flathub", FLATHUB], "adding Flathub")
         check(["flatpak", "install", scope, "-y", "--noninteractive", "flathub", app], f"installing {name}")
 
     # A part counts as on while an older suite's copy is all there is, so the next update gives it its own copy
@@ -1457,6 +1534,8 @@ class Flatpak(Package):
         release_legacy(c)
         if s.target == "org.libretro.RetroArch":
             emulation_files()
+        if s.target == AZAHAR_APP:
+            install_patched_azahar()
 
     # An installed program counts as behind while it has an update, its access settings changed or it is still an older
     # suite's copy
@@ -1477,13 +1556,13 @@ class Flatpak(Package):
             cls.enable(c, {})
             return
         if c.spec.target in flatpak_updates():
-            check(["flatpak", "update", SUITE_FLATPAK, "-y", "--noninteractive", c.spec.target], f"updating {c.name}")
+            change_suite_flatpak("update", c.spec.target, f"updating {c.name}")
         write_access(c.spec)
 
     @staticmethod
     def disable(c):
         if c.spec.target in installed_flatpaks(SUITE_FLATPAK):
-            check(["flatpak", "uninstall", SUITE_FLATPAK, "-y", "--noninteractive", c.spec.target], f"uninstalling {c.name}")
+            change_suite_flatpak("uninstall", c.spec.target, f"uninstalling {c.name}")
         release_legacy(c)
         access_file(c.spec).unlink(missing_ok=True)
         drop_empty_installation()
@@ -1491,11 +1570,34 @@ class Flatpak(Package):
 
 class Winget(Package):
     # winget install exits with these when the program is already there and current, which is what was asked for
-    ALREADY = {-1978335189, -1978335135}  # 0x8A15002B no newer version, 0x8A150061 already installed
+    ALREADY = {0x8A15002B, 0x8A150061}  # no newer version, already installed
+    BUSY = {0x8A150102}  # another installation is in progress
+    WAIT = 600
+
+    # Runs a winget change, trying again while Windows is busy with another installation
+    @classmethod
+    def change(cls, cmd, what, ok=()):
+        end = time.monotonic() + cls.WAIT
+        waited = False
+        while True:
+            out = run(cmd)
+            # Windows gives the code as an unsigned number and some shells as a negative one
+            code = out.returncode & 0xFFFFFFFF
+            if code not in cls.BUSY or time.monotonic() >= end:
+                break
+            if not waited:
+                print(TURN_WAITING, flush=True)
+                waited = True
+            time.sleep(3)
+        if waited and code not in cls.BUSY:
+            print(TURN_STARTED, flush=True)
+        if code and code not in ok:
+            lines = (out.stderr or out.stdout).strip().splitlines()
+            raise SuiteError(f"{what} failed: {lines[-1] if lines else f'exit {out.returncode}'}")
 
     @classmethod
     def install(cls, app, name):
-        check(
+        cls.change(
             [
                 "winget",
                 "install",
@@ -1517,7 +1619,7 @@ class Winget(Package):
 
     @staticmethod
     def disable(c):
-        check(["winget", "uninstall", "--id", c.spec.target, "-e", "--silent", "--disable-interactivity"], f"uninstalling {c.name}")
+        Winget.change(["winget", "uninstall", "--id", c.spec.target, "-e", "--silent", "--disable-interactivity"], f"uninstalling {c.name}")
 
     @staticmethod
     def outdated(components):
@@ -1526,7 +1628,7 @@ class Winget(Package):
 
     @staticmethod
     def update(c):
-        check(
+        Winget.change(
             [
                 "winget",
                 "upgrade",
@@ -2075,7 +2177,7 @@ class Release(Kind):
     def release_winget(cls, c):
         app = c.spec.legacy_winget
         if app and not existed_before(c) and winget_listed(app):
-            check(["winget", "uninstall", "--id", app, "-e", "--silent", "--disable-interactivity"], f"removing the older {c.name}")
+            Winget.change(["winget", "uninstall", "--id", app, "-e", "--silent", "--disable-interactivity"], f"removing the older {c.name}")
 
     # Named for the suite, so it never replaces or removes a Start menu entry the owner's own copy has
     @staticmethod
@@ -4550,7 +4652,7 @@ def update_needs(c, newer=None):
     if not WINDOWS:
         newer = newer_packages() if newer is None else newer
         for app in set(c.needs) & newer:
-            check(["flatpak", "update", SUITE_FLATPAK, "-y", "--noninteractive", app], f"updating {app}")
+            change_suite_flatpak("update", app, f"updating {app}")
         return
     newer = newer_packages() if newer is None else newer
     for app in c.needs:
@@ -4559,7 +4661,7 @@ def update_needs(c, newer=None):
                 Release.update(OWN_NEEDS[app])
             continue
         if app in newer:
-            check(
+            Winget.change(
                 [
                     "winget",
                     "upgrade",

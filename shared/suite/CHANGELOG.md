@@ -23,6 +23,10 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **A game's save comes down before it starts.** The check before a game now reads the shared folder about 7 times faster and checks the newest saves first, so a save made on another PC moments ago reaches this one in time. Before, a far shared folder could use up the check's time before it got to the game's save.
 * **Only the game's own saves are checked before it starts.** Each Steam account keeps an index of each game's save files on the shared folder, learned when the game closes, so the check before a game you've played since this update reads only its saves.
 * **L3+R3 closes games with a Switch controller on Windows.** Once Steam or the motion server switched a Switch Pro Controller or Joy-Con to its full reports, the L3+R3 helper no longer saw the sticks pressed.
+* **Turning on several emulators at once works.** Programs now install one after another. Installing them all at the same moment could break a runtime that two of them share, which made melonDS and Azahar fail to install on Linux. A program waiting its turn says **Waiting to install...** on its button.
+* **Azahar is the patched build from the start.** On Linux, turning on Azahar installed the plain build, and the suite's patched one only came with the next suite update.
+* **Azahar uninstalls again.** On Linux, Flatpak refused to uninstall Azahar once the plain and patched copies were both there, which also stopped the whole suite from uninstalling. The uninstall runs the version you have, so update the suite before removing it.
+* **Parts wait for other installs.** When another program is installing system packages, a part that needs some waits for up to 10 minutes instead of failing at once. The same goes for a Windows program that winget can't install yet because another installation is running.
 * **A busy shared folder no longer stops a game from starting.** When the shared folder is too busy to answer within 8 seconds, the game starts anyway instead of saying the game file can't be reached.
 
 ## Version 0.7.0

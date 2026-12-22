@@ -1,6 +1,7 @@
 # Unit tests for the shared suite code that run on Linux or Windows with python -m unittest
 import contextlib
 import ctypes
+import dataclasses
 import hashlib
 import importlib
 import importlib.util
@@ -1359,6 +1360,7 @@ class FlatpakOverrides(unittest.TestCase):
         return (
             mock.patch.object(suite_core, "LEDGER", tmp / "ledger.json"),
             mock.patch.object(suite_core, "FLATPAK_ACCESS", tmp / "access"),
+            mock.patch.object(suite_core, "FLATPAK_LOCK", tmp / "flatpak.lock"),
             mock.patch.object(suite_core, "SUITE_FLATPAK_CONF", tmp / ("htpc-suite.conf" if conf else "none.conf")),
             mock.patch.object(suite_core.shutil, "which", return_value="flatpak"),
             mock.patch.object(suite_core, "run", side_effect=run),
@@ -1413,6 +1415,161 @@ class FlatpakOverrides(unittest.TestCase):
         self.assertFalse(any("--user" in c for c in calls if c[1] in ("install", "uninstall", "override")))
         # The installation is made for the first program and goes with the last
         self.assertEqual(elevate.call_args_list[0], mock.call(["enable", "flatpak-installation"]))
+
+    @unittest.skipIf(sys.platform == "win32", "The emulators are flatpaks only on Linux")
+    def test_turning_on_azahar_brings_the_patched_build(self):
+        import suite_core
+
+        tmp = Path(tempfile.mkdtemp())
+        touch(tmp / "pins", "azahar 1.0-htpc1\n")
+        installs = {suite_core.SUITE_FLATPAK: {suite_core.AZAHAR_APP}}
+        fake, _ = self.fake(installs)
+        run = lambda cmd, **kw: mock.Mock(returncode=1) if cmd[1] == "info" else fake(cmd, **kw)  # noqa: E731
+        fetched = []
+        with contextlib.ExitStack() as stack:
+            for p in self.patched(tmp, run):
+                stack.enter_context(p)
+            stack.enter_context(mock.patch.object(suite_core, "RELEASE_PINS", tmp / "pins"))
+            stack.enter_context(mock.patch.object(suite_core, "AZAHAR_INSTALLED", tmp / "azahar-release"))
+            stack.enter_context(mock.patch.object(suite_core, "download", side_effect=lambda url, dest: fetched.append(url)))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            suite_core.elevate.side_effect = suite_core.SuiteError("not signed")
+            suite_core.Flatpak.enable(suite_core.BY_KEY["azahar"], {})
+            self.assertFalse((tmp / "azahar-release").exists())
+            suite_core.elevate.side_effect = None
+            suite_core.Flatpak.enable(suite_core.BY_KEY["azahar"], {})
+            self.assertEqual(suite_core.elevate.call_args.args[0][0], "flatpak-bundle")
+        self.assertEqual((tmp / "azahar-release").read_text(), "1.0-htpc1\n")
+        self.assertTrue(all("/1.0-htpc1/azahar-htpc.flatpak" in url for url in fetched))
+
+    @unittest.skipIf(sys.platform == "win32", "The root helper is Linux only")
+    def test_the_helper_waits_for_another_package_install(self):
+        text = (HERE.parents[1] / "linux/suite/htpc-suite-helper").read_text()
+        code = "when_packages_free() {" + text.split("when_packages_free() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        tmp = Path(tempfile.mkdtemp())
+        busy = """n=$(cat "$1"); echo $((n+1)) > "$1"; [ $n -ge 2 ] && exit 0; echo "can't create transaction lock on .rpm.lock" >&2; exit 1"""
+        touch(tmp / "dnf", busy)
+        for wait, tries, rc in ((60, 3, 0), (0, 1, 1)):
+            (tmp / "n").write_text("0")
+            script = f"set -euo pipefail\nPACKAGE_WAIT={wait}\nsleep() {{ :; }}\n{code}\nwhen_packages_free sh {tmp}/dnf {tmp}/n"
+            out = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+            self.assertEqual((out.returncode, int((tmp / "n").read_text())), (rc, tries), out.stderr)
+        self.assertIn("another program is still installing", out.stderr)
+
+    @unittest.skipIf(sys.platform == "win32", "The emulators are flatpaks only on Linux")
+    def test_changes_to_the_suites_installation_take_turns(self):
+        import suite_core
+
+        tmp = Path(tempfile.mkdtemp())
+        fake, _ = self.fake({suite_core.SUITE_FLATPAK: {"info.cemu.Cemu"}})
+        busy, most, guard = 0, 0, threading.Lock()
+
+        def run(cmd, **kw):
+            nonlocal busy, most
+            if cmd[1] not in ("install", "update", "uninstall"):
+                return fake(cmd, **kw)
+            with guard:
+                busy += 1
+                most = max(most, busy)
+            time.sleep(0.05)
+            with guard:
+                busy -= 1
+            return fake(cmd, **kw)
+
+        jobs = [(suite_core.Flatpak.install, (app, app, suite_core.SUITE_FLATPAK)) for app in ("org.a.A", "org.b.B", "org.c.C")]
+        jobs.append((suite_core.change_suite_flatpak, ("uninstall", "info.cemu.Cemu", "uninstalling Cemu")))
+        with contextlib.ExitStack() as stack:
+            for p in self.patched(tmp, run):
+                stack.enter_context(p)
+            threads = [threading.Thread(target=work, args=args) for work, args in jobs]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(suite_core.installed_flatpaks(suite_core.SUITE_FLATPAK), {"org.a.A", "org.b.B", "org.c.C"})
+        self.assertEqual(most, 1)
+
+    @unittest.skipIf(sys.platform == "win32", "The emulators are flatpaks only on Linux")
+    def test_uninstalling_azahar_names_its_plain_and_patched_copy(self):
+        import suite_core
+
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        app, removed = suite_core.AZAHAR_APP, []
+
+        def run(cmd, **kw):
+            if cmd[1] == "list":
+                return mock.Mock(returncode=0, stdout=f"{app}\tmaster\n{app}\tstable\ninfo.cemu.Cemu\tstable\n")
+            removed.append(cmd[cmd.index("--noninteractive") + 1 :])
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(suite_core, "run", side_effect=run), mock.patch.object(suite_core, "FLATPAK_LOCK", tmp / "flatpak.lock"):
+            suite_core.change_suite_flatpak("uninstall", app, "uninstalling Azahar")
+            suite_core.change_suite_flatpak("uninstall", "org.a.A", "uninstalling A")
+        self.assertEqual(removed, [[f"{app}//master", f"{app}//stable"], ["org.a.A"]])
+
+    @unittest.skipIf(sys.platform == "win32", "The emulators are flatpaks only on Linux")
+    def test_a_program_waiting_for_its_turn_says_so_on_its_button(self):
+        import fcntl
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import suite_core as core
+        import suite_gui as gui
+
+        app = gui.QApplication.instance() or gui.QApplication([])
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        cli = tmp / "cli.py"
+        cli.write_text(
+            f"import sys, time; sys.path.insert(0, {str(Path(core.__file__).parent)!r})\n"
+            f"import suite_core as core; core.FLATPAK_LOCK = core.Path({str(tmp / 'flatpak.lock')!r})\n"
+            "with core.flatpak_turn():\n    time.sleep(0.5)\nprint('The program is ready')\n"
+        )
+
+        class Window(gui.QWidget):
+            toggle, follow, done, show_state = gui.Window.toggle, gui.Window.follow, gui.Window.done, gui.Window.show_state
+            all_output = staticmethod(gui.Window.all_output)
+            refresh = mock.Mock()
+
+        c = next(c for c in core.COMPONENTS if c.key == "cemu")
+        for enable, waiting, doing, after in (
+            (True, "Waiting to install...", "Installing...", "Installed"),
+            (False, "Waiting to uninstall...", "Uninstalling...", "Install"),
+        ):
+            window = Window()
+            window.busy, window.behind, window.tray_actions, window.states = {}, set(), {}, {c.key: not enable}
+            window.show_status = mock.Mock()
+            row = gui.ProgramRow(c, None)
+            window.rows = {c.key: row}
+            seen = []
+
+            def see(done, app=app, row=row, seen=seen):
+                end = time.monotonic() + 20
+                while not done() and time.monotonic() < end:
+                    app.processEvents()
+                    if not seen or seen[-1] != row.button.text():
+                        seen.append(row.button.text())
+                    time.sleep(0.01)
+
+            with (
+                open(tmp / "flatpak.lock", "w") as lock,
+                mock.patch.object(gui, "CLI", str(cli)),
+                mock.patch.object(core, "existing_change", return_value=None),
+                mock.patch.object(core, "needed_first", return_value=None),
+                mock.patch.object(gui, "confirm", return_value=True),
+            ):
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                window.toggle(c, enable, {})
+                see(lambda row=row, waiting=waiting: row.button.text() == waiting)
+                self.assertFalse(row.button.isEnabled())
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                see(lambda window=window: not window.busy)
+            seen.append(row.button.text())
+            self.assertEqual([t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]], [doing, waiting, doing, after])
+            window.show_status.assert_called_with("The program is ready")
+            row.deleteLater()
+            window.deleteLater()
+        app.sendPostedEvents(None, gui.QEvent.Type.DeferredDelete)
 
     @unittest.skipIf(sys.platform == "win32", "htpc-emu is Linux only")
     def test_htpc_emu_starts_the_suites_copy_with_its_access(self):
@@ -6021,7 +6178,8 @@ class Updates(unittest.TestCase):
 
     def test_stable_is_the_default_channel(self):
         core = self.core
-        with mock.patch.object(core, "CHANNEL_FILE", Path(tempfile.mkdtemp()) / "missing"):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with mock.patch.object(core, "CHANNEL_FILE", tmp / "missing"), mock.patch.object(core, "SOURCE", tmp / "source.json"):
             self.assertEqual(core.update_channel(), "stable")
             with self.assertRaises(core.SuiteError):
                 core.set_update_channel("beta")
@@ -9758,6 +9916,25 @@ class UpdateReporting(unittest.TestCase):
             with self.assertRaises(core.SuiteError):
                 core.Winget.install("Example.Browser", "Browser")
 
+    def test_winget_waits_while_windows_is_busy_with_another_installation(self):
+        core = self.load_as("win32")
+        busy, done = (mock.Mock(returncode=code, stdout="Another installation is already in progress", stderr="") for code in (0x8A150102, 0))
+        for codes, fails in (([busy, busy, done], False), ([mock.Mock(returncode=0x8A15002B, stdout="", stderr="")], False), ([busy] * 9, True)):
+            clock = iter(range(0, 9000, 100))
+            with (
+                mock.patch.object(core, "run", side_effect=codes) as run,
+                mock.patch.object(core.time, "sleep"),
+                mock.patch.object(core.time, "monotonic", side_effect=lambda clock=clock: next(clock)),
+                contextlib.redirect_stdout(io.StringIO()) as shown,
+            ):
+                if fails:
+                    self.assertRaises(core.SuiteError, core.Winget.install, "Example.Browser", "Browser")
+                else:
+                    core.Winget.install("Example.Browser", "Browser")
+            waited = [core.TURN_WAITING] if len(codes) > 1 else []
+            self.assertEqual(shown.getvalue().splitlines(), waited + [core.TURN_STARTED] * bool(waited and not fails))
+            self.assertEqual(run.call_count, 6 if fails else len(codes))
+
     def test_part_failures_reach_the_restarted_tray(self):
         core = self.load_as("linux")
         tmp = Path(tempfile.mkdtemp())
@@ -10104,7 +10281,7 @@ class SeparablePrograms(unittest.TestCase):
         calls = []
         with (
             mock.patch.object(self.core, "winget_listed", return_value=True),
-            mock.patch.object(self.core, "check", side_effect=lambda cmd, what, **kw: calls.append(cmd)),
+            mock.patch.object(self.core.Winget, "change", side_effect=lambda cmd, what, **kw: calls.append(cmd)),
         ):
             with mock.patch.object(self.core, "existed_before", return_value=True):
                 self.core.Release.release_winget(c)

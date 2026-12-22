@@ -237,16 +237,38 @@ install_azahar_bundle() {
     rm -rf "$work"
 }
 
+# Runs a package command, trying again for up to PACKAGE_WAIT seconds while another install holds the package lock
+PACKAGE_WAIT=${PACKAGE_WAIT:-600}
+when_packages_free() {
+    local log end=$((SECONDS + PACKAGE_WAIT)) rc
+    log=$(mktemp)
+    while :; do
+        rc=0
+        "$@" >"$log" 2>&1 || rc=$?
+        if [ "$rc" = 0 ] || ! grep -qE "rpm\.lock|transaction lock|Could not get lock|Unable to (lock|acquire)" "$log"; then
+            break
+        fi
+        if [ "$SECONDS" -ge "$end" ]; then
+            echo "another program is still installing packages, so finish or close it and try again" >>"$log"
+            break
+        fi
+        sleep 3
+    done
+    if [ "$rc" = 0 ]; then cat "$log"; else cat "$log" >&2; fi
+    rm -f "$log"
+    return "$rc"
+}
+
 # Installs distribution packages with dnf or apt since an image based system has to bring them in its image
 install_packages() {
     if command -v rpm-ostree >/dev/null; then
         echo "this system is image based, so $* has to come with the image" >&2
         exit 1
     elif command -v dnf >/dev/null; then
-        dnf install -y "$@"
+        when_packages_free dnf install -y "$@"
     elif command -v apt-get >/dev/null; then
-        apt-get update
-        DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+        when_packages_free apt-get update
+        when_packages_free env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
     else
         echo "no dnf or apt to install $* with" >&2
         exit 1
@@ -257,7 +279,7 @@ install_packages() {
 steam_package() {
     if [ "$1" = enable ]; then
         if ! command -v rpm-ostree >/dev/null && command -v dnf >/dev/null; then
-            rpm -q rpmfusion-nonfree-release >/dev/null 2>&1 || dnf install -y \
+            rpm -q rpmfusion-nonfree-release >/dev/null 2>&1 || when_packages_free dnf install -y \
                 "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"
             install_packages steam
         elif ! command -v rpm-ostree >/dev/null && command -v apt-get >/dev/null; then
@@ -270,9 +292,9 @@ steam_package() {
         echo "this system is image based, so Steam has to come with the image" >&2
         exit 1
     elif command -v dnf >/dev/null; then
-        dnf remove -y steam
+        when_packages_free dnf remove -y steam
     elif command -v apt-get >/dev/null; then
-        apt-get remove -y steam-installer
+        when_packages_free apt-get remove -y steam-installer
     else
         echo "no dnf or apt to install Steam with" >&2
         exit 1

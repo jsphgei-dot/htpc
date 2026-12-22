@@ -188,6 +188,7 @@ def main():
         help="turn on the parts in ~/.config/htpc-suite/provision.toml with the details there and in credentials.toml",
     )
     parser.add_argument("--params-stdin", action="store_true", help="read details like the share's user name and password as JSON from stdin")
+    parser.add_argument("--patched-azahar", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--refresh-files", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--repoint-steam", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--save-sgdb-key", action="store_true", help="read a SteamGridDB API key from stdin and save it")
@@ -217,6 +218,9 @@ def main():
         import suite_gui
 
         return suite_gui.pair_code_main()
+    if args.patched_azahar:
+        core.install_patched_azahar()
+        return 0
     if args.refresh_files:
         core.retire_vnc()
         core.retire_emudeck_hook()
