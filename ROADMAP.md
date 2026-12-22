@@ -1,6 +1,6 @@
 # HTPC Suite Roadmap
 
-Updated 17 December 2026
+Updated 22 December 2026
 
 These are current plans, not promises. Items may change, move or be dropped, and nothing here has a delivery date. For planned items, the technologies listed are the current design and may change.
 
@@ -20,6 +20,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 | **Local game folders**<br>Games on the PC's own drives join the library. | Next | Linux, Windows | A list of local library folders in `rom-links.toml`<br>A folder picker in the suite window | Library links scan local folders with the same rules as the share<br>Local games link straight to disk, never through the streaming cache |
 | **Set up a PC as the share**<br>Make one PC the shared game folder, from the suite window. | Next | Linux, Windows | Linux: a Samba share, `smbpasswd` login, firewall `samba` service and SELinux label<br>Windows: `New-SmbShare` and an account with read access<br>Shows the address and login other PCs need | Replaces setting up the network share by hand |
 | **Saves first on the share**<br>Save sync never waits behind a game copy. | Now | Linux, Windows | One priority order for everything that reads from the share: save sync, then the game just started, then games picked to keep<br>The newest job first within one priority | Copies no longer share the network equally, so a large game copy can't hold a save back for minutes |
+| **Game download progress**<br>An optional thin line in a corner of the screen while a game downloads. | Next | Linux, Windows | The size of the game, the amount downloaded and the speed, live<br>A checkbox to turn it on or off | Nothing |
 | **One player per game per account**<br>Stop two PCs playing the same game on one Steam account at once. | Later (paused) | Linux, Windows | A lock file for each game on the share, renewed every minute while playing<br>A Steam toast when a game is in use elsewhere | Save sync checks the lock before each game |
 | **Choose your game shortcuts**<br>Pick which games get Steam shortcuts. | Shipped 9 Nov | Linux, Windows | A manual scan that lists games to pick from<br>A switch for automatic game detection | Detection no longer has to add every game it finds |
 
@@ -30,6 +31,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 | **A suite that leaves your PC as it was**<br>Installing the suite never changes the rest of the PC for good. | Now, on Nightly | Linux, Windows | The suite's own copies of the emulators next to any you already have<br>Windows: portable builds under the suite's folder<br>Linux: the suite's own `htpc-suite` Flatpak installation and emulator settings profiles<br>A clean PC test that installs, uses and uninstalls the suite and finds nothing left over | Stops installing, updating and adding overrides to programs you already had<br>Uninstall puts back everything the suite changed outside its own folders |
 | **Couch settings that leave your desktop alone**<br>Emulators launched from Steam use their own settings. | Now | Linux, Windows | A separate settings profile for each emulator, set with `XDG_CONFIG_HOME` inside its Flatpak sandbox (built on Linux for every emulator but Cemu, waiting for its live run)<br>Windows: each emulator's portable or user folder option | Phases out writing the suite's settings into your own emulator configs<br>Switching it off deletes the profile instead of restoring old values |
 | **Consistent saves on every PC**<br>One game's save keeps one name everywhere. | Now | Linux, Windows | One save name on the share for each game, whatever folder layout a PC uses<br>The same save layout set on every PC | Save sync stops copying each emulator's save paths as they are |
+| **Saves ready for the first game**<br>On a newly set up PC, a game's saves are there the first time it starts. | Next | Linux, Windows | The first sync starts as soon as save sync turns on<br>A game that's starting gets its own saves before the full sync goes on | No more need for **Sync all saves** before the first game |
 
 ## Controls and screens
 
@@ -65,6 +67,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 | Feature | Horizon | Platform | Adds | Replaces or changes |
 |---|---|---|---|---|
 | **Stable and Nightly updates**<br>PCs get tested releases by default, or every change if they choose. | Now | Linux, Windows | An update channel setting<br>A `stable` branch on the newest release tag<br>A written release checklist | Updates stop following `main` by default |
+| **One click setup**<br>One button installs the programs and turns on nearly every setting. | Next | Linux, Windows | One button at the top of the suite window that sets everything up in order<br>Parts that need Steam wait until it's installed and signed in | No more need to go through the whole suite to set up a PC |
 | **Faster container tests**<br>The Linux end to end test runs every distro at once. | Next | Linux | A container name per distro so Fedora, Fedora with SDDM and Linux Mint run side by side<br>A host cache for the dnf and apt packages the installer adds | Replaces running the distros one after another, about 9 minutes a round with the Python and pip cache already in place |
 | **Add your own apps and emulators**<br>An **Add an add-on** button sets up apps and emulators the suite does not include, and keeps them up to date. | Later | Linux, Windows | One standard description of how the suite installs, updates, launches and removes a program<br>A form that builds a new add-on from a Flatpak id, a winget id or a GitHub release<br>Add-ons saved as a folder you can share | Replaces waiting for an app to be built into the suite |
 | **Controller friendly error banners**<br>Banners close with any controller button. | Shipped 18 Nov | Linux, Windows | Controller input read through evdev on Linux and XInput on Windows<br>A Where things are view with the suite's folders and logs | Banners no longer need a mouse or a timeout to close |
