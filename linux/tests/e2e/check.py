@@ -412,7 +412,7 @@ def phase_install():
     check(out.returncode == 0, "installer exits cleanly")
     check("Installing the htpc suite" in out.stdout, "first run is treated as an install")
     check(BIN.exists() and os.access(BIN, os.X_OK), "htpc-suite launcher installed")
-    for cmd in ("htpc-rom-links", "htpc-steam-games"):
+    for cmd in ("htpc-rom-links", "htpc-steam-games", "htpc-game-list"):
         check(os.access(HOME / ".local/bin" / cmd, os.X_OK), f"{cmd} command installed")
     auto = (HOME / ".config/autostart/htpc-suite.desktop").read_text()
     check(f"Exec={BIN} --hidden" in auto, "tray app autostarts hidden at login")
@@ -681,6 +681,26 @@ def phase_cli():
     )
     out = installer("--enable", "steam-games", "--confirmed")
     check(out.returncode == 0 and system_state("steam-games"), "Steam game shortcuts back on")
+
+    listed = run(str(HOME / ".local/bin/htpc-game-list"), "scan")
+    check(listed.returncode == 0, "the shared game list is written")
+    shared = json.loads((FAKE_SHARE / "HTPC Suite/games.json").read_text())["games"]
+    check({"Wipeout 3", "Mario Kart DS", "Pikmin 3"} <= {g["title"] for g in shared.values() if g["active"]}, "it lists the games on the share")
+    check(run(str(HOME / ".local/bin/htpc-game-list"), "scan").returncode == 0, "a second scan works")
+    again = json.loads((FAKE_SHARE / "HTPC Suite/games.json").read_text())["games"]
+    changed = {k: (shared.get(k), again.get(k)) for k in {*shared, *again} if shared.get(k) != again.get(k)}
+    check(not changed, f"a second scan changes no game{changed or ''}")
+    games = str(HOME / ".local/bin/htpc-steam-games")
+    check(run(str(HOME / ".local/bin/htpc-rom-links")).returncode == 0, "the links follow the shared list")
+    entries = vdf.loads((STEAM_USER / "shortcuts.vdf").read_bytes())
+    kept = {k: s for k, s in entries["shortcuts"].items() if s["appid"] & 0xFFFFFFFF != SMASH}
+    (STEAM_USER / "shortcuts.vdf").write_bytes(vdf.dumps({"shortcuts": kept}))
+    check("Super Smash Bros. for Nintendo 3DS" in run(games, "deleted").stdout, "a game deleted in Steam is noticed")
+    run(games, "leave-out")
+    run(games, "apply")
+    check(SMASH not in shortcuts() and not run(games, "deleted").stdout.strip(), "a left out game stays out and isn't asked about again")
+    out = run(games, "add", "Super Smash Bros. for Nintendo 3DS")
+    check(out.returncode == 0 and SMASH in shortcuts(), "a left out game can be added again")
 
 
 def phase_gui():

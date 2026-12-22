@@ -2256,6 +2256,14 @@ class Release(Kind):
         cls.enable(c, {})
 
 
+# Turning the ROM links off also takes out the games they had installed into Azahar
+def remove_titles(c):
+    if getattr(c, "key", "") == "rom-links":
+        import title_install
+
+        title_install.remove()
+
+
 class UserUnit(Kind):
     @staticmethod
     def states(components):
@@ -2269,6 +2277,7 @@ class UserUnit(Kind):
     @staticmethod
     def disable(c):
         check(["systemctl", "--user", "disable", "--now", c.spec.target], f"disabling {c.name}")
+        remove_titles(c)
 
 
 # Runs the root helper through pkexec or sudo on Linux and through a UAC prompt on Windows
@@ -2679,6 +2688,7 @@ class UserTask(Task):
     @staticmethod
     def disable(c):
         check(["schtasks", "/Delete", "/F", "/TN", c.spec.target], f"removing {c.name}")
+        remove_titles(c)
 
 
 class RunKey(Kind):
@@ -3062,6 +3072,10 @@ def finish_rom_links():
         raise SuiteError("linking the games on the shared folder took too long, so no shortcuts were written. Try again")
     if out.returncode != 0:
         print("Couldn't link every game on the shared folder first, so some games may get their shortcuts later")
+    import steam_games
+
+    if not steam_games.share_online():
+        print("The shared folder isn't connected, so its games get their shortcuts once it's back")
 
 
 class SteamGames(Kind):

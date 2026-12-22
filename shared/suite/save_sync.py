@@ -863,7 +863,8 @@ def game_key(game):
 def game_files(acct, game, names):
     entry = read_json(REMOTE / acct / GAMES).get(game_key(game), {})
     files = {name: entry.get(name) for name in names}
-    return files if all(files.values()) else None
+    # A set listed with no files is known to hold none for this game, while one that isn't listed needs the full check
+    return files if None not in files.values() and any(files.values()) else None
 
 
 # Only one PC changes an account's index at a time. The lock is made with an exclusive create, which the share does in

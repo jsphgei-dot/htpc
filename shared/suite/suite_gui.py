@@ -56,6 +56,7 @@ CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "htpc_suite.py")
 STEAM_GAMES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steam_games.py")
 SAVE_SYNC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "save_sync.py")
 ROM_LINKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rom_links.py")
+GAME_LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "game_list.py")
 # Saves a game left while the share was away go up on the next background sync
 SAVE_SYNC_MS = 15 * 60 * 1000
 PENDING_CHECK_MS = 60000
@@ -882,7 +883,10 @@ class ScriptRow(QWidget):
             self.scan = QPushButton("Manual scan")
             self.scan.setObjectName(f"{c.key}-scan")
             self.scan.setToolTip(tip("Lists games that have no Steam shortcut"))
-            self.extras += [auto, self.scan]
+            self.list_games = QPushButton("Update shared game list")
+            self.list_games.setObjectName(f"{c.key}-list")
+            self.list_games.setToolTip(tip("Finds every game and save on the shared folder, for all your PCs"))
+            self.extras += [auto, self.scan, self.list_games]
         if c.key == "emulator-settings":
             import bezels
 
@@ -1312,6 +1316,7 @@ class Window(QWidget):
             self.rows["save-sync"].sync_now.clicked.connect(self.sync_saves_now)
         self.rows["steam-games"].fill_art.clicked.connect(self.fill_in_art)
         self.rows["steam-games"].scan.clicked.connect(self.scan_games)
+        self.rows["steam-games"].list_games.clicked.connect(self.update_game_list)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.add_games = QPushButton()
@@ -1511,6 +1516,10 @@ class Window(QWidget):
             lost = steam_games.drifted()
         except (OSError, ValueError):
             lost = []
+        try:
+            gone = {t for titles in steam_games.gone().values() for t in titles.values()}
+        except (OSError, ValueError):
+            gone = set()
         if games:
             self.add_games.setText(f"Add {len(games)} new game{'s' if len(games) != 1 else ''} to Steam")
             self.add_games.setEnabled(True)
@@ -1530,6 +1539,9 @@ class Window(QWidget):
         elif lost:
             self.add_games.setText("Put the games back in their Steam collections")
             self.add_games.setEnabled(True)
+        elif gone:
+            self.add_games.setText(f"Choose what happens to {len(gone)} game{'s' if len(gone) != 1 else ''} deleted in Steam")
+            self.add_games.setEnabled(True)
         if set(lost) - self.drifted_seen and self.tray.isVisible():
             self.tray.showMessage(
                 APP_NAME, "Some Steam collections lost their games. Open HTPC Suite to put them back.", QSystemTrayIcon.MessageIcon.Warning
@@ -1543,7 +1555,7 @@ class Window(QWidget):
             )
         self.pending_seen = len(games)
         self.accounts_seen = set(fresh)
-        self.add_games.setVisible(bool(games or fresh or lost))
+        self.add_games.setVisible(bool(games or fresh or lost or gone))
         rejected = steam_games.key_rejected()
         if rejected and not self.key_rejected_seen and self.tray.isVisible():
             self.tray.showMessage(APP_NAME, steam_games.REJECTED_TEXT + ".", QSystemTrayIcon.MessageIcon.Warning)
@@ -1757,12 +1769,48 @@ class Window(QWidget):
                 "Games put back in their Steam collections",
                 "Couldn't put the games back in their Steam collections",
             )
+        elif not steam_games.new_accounts() and (gone := steam_games.gone()):
+            self.ask_deleted(sorted({t for titles in gone.values() for t in titles.values()}, key=str.lower))
         else:
             self.write_shortcuts(
                 "Adding the games to the new Steam account...",
                 "Games added to the new Steam account",
                 "Couldn't add the games to the new Steam account",
             )
+
+    # Asks once about games deleted in Steam, and remembers the answer on this PC
+    def ask_deleted(self, titles):
+        import steam_games
+
+        box = DeletedGames(self, titles)
+        box.exec()
+        if box.clickedButton() is box.back:
+            self.write_shortcuts("Putting the games back in Steam...", "Games put back in Steam", "Couldn't put the games back", ["put-back"])
+        elif box.clickedButton() is box.leave:
+            steam_games.leave_out()
+            self.check_pending()
+
+    # Finds every game and save on the shared folder and writes the lists all PCs read
+    def update_game_list(self):
+        if "game-list" in self.busy:
+            return
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.busy["game-list"] = proc
+        self.rows["steam-games"].list_games.setEnabled(False)
+        self.follow(proc, "Updating the shared game list...")
+        proc.finished.connect(lambda code, _status: self.game_list_updated(proc, code))
+        proc.errorOccurred.connect(lambda _err: self.game_list_updated(proc, -1))
+        proc.start(PYTHON, ["-u", GAME_LIST])
+
+    def game_list_updated(self, proc, code):
+        if self.busy.get("game-list") is not proc:
+            return
+        del self.busy["game-list"]
+        self.rows["steam-games"].list_games.setEnabled(True)
+        text = self.all_output(proc)
+        proc.deleteLater()
+        self.show_status(text if code == 0 else text or f"Couldn't update the shared game list: {proc.errorString()}")
 
     # Offers the games without a Steam shortcut and adds only the ones picked, with their art
     def pick_games(self):
@@ -1781,13 +1829,28 @@ class Window(QWidget):
             )
             return
         if not games:
-            self.show_status("Every game already has a Steam shortcut and art")
+            self.show_status(self.games_without_shortcuts() or "Every game already has a Steam shortcut and art")
             return
         picker = AddGames(self, games)
         titles = picker.checked() if picker.exec() == QDialog.DialogCode.Accepted else []
         if titles:
             n = f"{len(titles)} game{'s' if len(titles) != 1 else ''}"
             self.write_shortcuts(f"Adding {n} to Steam...", f"{n} added to Steam", "Couldn't add the games to Steam", ["add", *titles])
+
+    # Why games can't get a shortcut yet, and how old the shared game list is once that matters
+    def games_without_shortcuts(self):
+        import game_list
+        import steam_games
+
+        try:
+            rows = [(t, why) for t, _, why in steam_games.results() if why and why not in steam_games.QUIET]
+            shared = game_list.local()
+        except (OSError, ValueError) as e:
+            return f"Couldn't check which games have no Steam shortcut: {e}"
+        lines = steam_games.skipped_lines(rows)
+        if shared and (days := game_list.age_days(shared)) >= game_list.OLD_DAYS:
+            lines.append(f"The shared game list is {days:.0f} days old. Select Update shared game list to refresh it.")
+        return "\n".join(lines)
 
     def scan_games(self):
         if "scan" in self.busy:
@@ -2270,6 +2333,20 @@ TILE_COLUMNS = 6
 def check_all(games, state):
     for i in range(games.count()):
         games.item(i).setCheckState(state)
+
+
+class DeletedGames(QMessageBox):
+    def __init__(self, parent, titles):
+        super().__init__(parent)
+        one = len(titles) == 1
+        self.setWindowTitle("Games deleted in Steam")
+        self.setText(f"{titles[0]} was deleted in Steam." if one else f"{len(titles)} games were deleted in Steam.")
+        names = "" if one else ", ".join(titles[:8]) + (" and more" if len(titles) > 8 else "") + ".\n\n"
+        files = "The game file and saves are" if one else "The game files and saves are"
+        self.setInformativeText(f"{names}{files} still there. You can add left out games later with Manual scan.")
+        self.back = self.addButton("Put back", QMessageBox.ButtonRole.AcceptRole)
+        self.leave = self.addButton("Leave out", QMessageBox.ButtonRole.DestructiveRole)
+        self.setDefaultButton(self.addButton("Ask later", QMessageBox.ButtonRole.RejectRole))
 
 
 # A checklist of the games without a Steam shortcut, all ticked to start

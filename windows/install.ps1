@@ -53,7 +53,7 @@ $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HTPC Suite.lnk'
 $SuitePy = 'update_guard.py', 'add_ons.py', 'htpc_suite.py', 'bezels.py', 'power_saving.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
     'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py', 'save_sync.py', 'share_priority.py', 'ps2_cards.py', 'rom_stream.py', 'mfusepy.py', 'settings_merge.py', 'rom_keep.py', 'restart.py',
     'steam_input_check.py', 'steam_update.py', 'settings_tv.py', 'phone_hotspot.py', 'virtual_screen.py', 'laptop_panel.py',
-    'motion_server.py'
+    'motion_server.py', 'game_list.py', 'title_install.py'
 $script:Failed = $false
 # Problems that don't stop the install but must reach the tray's result, which a warning in the log never did
 $script:Notes = @()
@@ -473,7 +473,7 @@ function Install-Suite {
     Update-AddOns
 
     Say 'Installing the HTPC Suite tray app and commands'
-    $commands = @{ 'htpc-suite' = 'htpc_suite.py'; 'htpc-rom-links' = 'rom_links.py'; 'htpc-steam-games' = 'steam_games.py'; 'htpc-save-sync' = 'save_sync.py' }
+    $commands = @{ 'htpc-suite' = 'htpc_suite.py'; 'htpc-rom-links' = 'rom_links.py'; 'htpc-steam-games' = 'steam_games.py'; 'htpc-save-sync' = 'save_sync.py'; 'htpc-game-list' = 'game_list.py' }
     foreach ($name in $commands.Keys) {
         Set-Content -LiteralPath (Join-Path $Bin "$name.cmd") -Value "@`"$Py`" `"$(Join-Path $Share $commands[$name])`" %*" -Encoding ASCII
     }

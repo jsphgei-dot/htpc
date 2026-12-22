@@ -1,6 +1,6 @@
 # Shared ROM folder
 
-The games live on another PC and are shared over SMB. Each couch PC mounts that share and links each game into the `~/Emulation/roms` folders the emulators expect, with clean names. Nothing on the share is ever changed.
+The games live on another PC and are shared over SMB. Each couch PC mounts that share and links each game into the `~/Emulation/roms` folders the emulators expect, with clean names. The games on the share are never changed.
 
 ```
  //SERVER/ROMs  (another PC, SMB over Tailscale)
@@ -126,6 +126,33 @@ New games get Steam shortcuts on their own when **Steam game shortcuts** is on, 
 
 The mirror uses FUSE (WinFsp's FUSE layer on Windows) through [mfusepy](https://github.com/mxmlnkn/mfusepy) (ISC license), bundled unchanged as `shared/suite/mfusepy.py`.
 
+## The shared game list
+
+`HTPC Suite/games.json` on the share lists every game all your PCs can have, so each one agrees on which games exist, what they're called and which art they use. A PC compares its own links and Steam shortcuts with it, and names every game that's missing with the reason.
+
+**Update shared game list**, under Steam game shortcuts in HTPC Suite, reads the shared folder and writes the list. Run it on any PC after you add, replace or delete games. It takes about 10 seconds. From a terminal:
+
+```
+htpc-game-list scan             # update the list
+htpc-game-list scan --dry-run   # only show what would change
+htpc-game-list status           # how old the list is and what it holds
+```
+
+* **A replaced file is still the same game.** Its title, art, play time and saves carry over, and no second copy of it shows up in Steam. The scan matches a new file with an old game by its title, and a 3DS installer by its title ID.
+* **A deleted game** stays on the list as inactive, so it comes back as it was if you add it again. PCs stop expecting it.
+* **When many games are gone at once**, the scan stops and keeps the old list, since that usually means a drive isn't connected. `--accept-missing` confirms that you deleted them.
+* **Only one PC writes it at a time**, and the version before is kept as `games.json.bak`.
+* **When the share is away**, a PC uses its own copy of the list, saved each time it reads the shared one. A list older than 2 days is mentioned in the output of `htpc-rom-links` and after a **Manual scan**.
+* **Not on the list:** updates, add-ons and homebrew in the 3DS folder, and a `.cia` of a game that is also there as a `.cci` or `.3ds` file. The scan names each one it left out.
+
+The same scan fills every Steam account's save index from the saves already on the share, so a game's saves are found before its first start on a PC. It only adds to an index. It never changes a save.
+
+### 3DS games that are only installers
+
+A `.cia` file can't be started from the share. It has to be installed into Azahar first. After the links are made, the suite does that in the background for each `.cia` game on the list, the smallest first, then adds its link and Steam shortcut. Each installer is copied to this PC first, behind saves and game downloads, and deleted after the install. Installs wait while a game is open and leave at least 10 GB free. An installer Azahar turns down 3 times is left alone until its file is replaced. They work with the suite's Azahar or your own.
+
+`htpc-game-list` only lists them. `python3 title_install.py --list` in the suite's folder shows the ones still waiting. Turning **ROM library links** off takes the games it installed out of Azahar again. Their saves stay.
+
 ## Save sync
 
 **Save sync** in HTPC Suite (Games) keeps saves the same on every machine through a `Saves` folder at the top of the share, with one folder per Steam account (`Saves/<account id>`, plus an `account.json` naming it). It works like Steam Cloud:
@@ -135,7 +162,7 @@ The mirror uses FUSE (WinFsp's FUSE layer on Windows) through [mfusepy](https://
 
 * Every game plays from the saves on its own machine, so a lost network never touches a running game.
 * Before a game starts, newer saves are pulled from the share (on a PC that has synced before, waiting at most half a minute, then playing from the local saves). After it closes, changed saves are pushed. On Linux this runs from `htpc-emu`, on Windows from the suite's game launcher.
-* Each Steam account keeps an index of each game's save files, `games.json` in its folder under `Saves`. After a game closes, the saves that changed while it ran join its entry. Before a game starts, a game in the index has only its own saves checked, which takes about a second even over a far share. A game not in it yet gets the full check, newest saves first. Only one PC changes an account's index at a time: it holds `games.json.lock`, which another PC takes over once it's 2 minutes old.
+* Each Steam account keeps an index of each game's save files, `games.json` in its folder under `Saves`. **Update shared game list** fills it from the saves already on the share, and after a game closes, the saves that changed while it ran join its entry. Before a game starts, a game in the index has only its own saves checked, which takes about a second even over a far share. A game not in it yet gets the full check, newest saves first. Only one PC changes an account's index at a time: it holds `games.json.lock`, which another PC takes over once it's 2 minutes old.
 * The first sync starts as soon as **Save sync** is on, and tries again every minute while the share can't be reached. It steps aside, between files, for a game that's starting, and goes on afterwards.
 * On a new PC, a game doesn't open until its emulator's saves have arrived once, since starting without them would make a new save that conflicts with yours. If they take too long for Steam to still attach to the emulator, a message says they're on their way, and another says when to start the game again. If the share can't be reached, the message offers **Play anyway**, which lets a game start without them for the next 10 minutes. The messages come from the tray app.
 * Every 15 minutes the tray app retries anything that could not sync, skipping while an emulator runs.

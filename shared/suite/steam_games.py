@@ -38,6 +38,7 @@ from suite_common import (
     expand,
     installed_flatpaks,
     read_json,
+    read_link,
     toml_string,
     which,
     write_json,
@@ -49,6 +50,24 @@ SHIPPED = SHARE / "files/config/steam-games.toml"
 KEY_FILE = CONFIG / "steamgriddb.key"
 RECORD = SHARE / "steam-games.json"
 PENDING = SHARE / "steam-games-pending.json"
+# The games someone chose to leave out of Steam on this PC, by account and appid
+LEFT_OUT = CONFIG / "steam-games-left-out.json"
+# Why a game has no shortcut, by the short word the code uses
+WHY = {
+    "program": "its emulator isn't installed on this PC",
+    "console": "this PC has no way to start this console's games",
+    "install": "it still has to be installed into Azahar",
+    "unlinked": "it's on the shared folder but isn't linked on this PC",
+    "offline": "the shared folder isn't connected",
+    "gone": "its file is gone from the shared folder",
+    "absent": "the shared folder doesn't have it",
+    "left out": "you left it out on this PC",
+    "deleted": "it was deleted in Steam",
+    "waiting": "its shortcut hasn't been written yet",
+    "collection": "it isn't in its Steam collection",
+}
+# Reasons that are someone's choice or leave nothing to fix here
+QUIET = ("absent", "left out")
 # Present when new games are only looked for with the Manual scan button
 NO_AUTO_SCAN = SHARE / "steam-games-no-auto-scan"
 # A short hash of the key SteamGridDB last turned down, so the tray asks for a new key until the key changes
@@ -207,15 +226,49 @@ def local_id(appid):
 
 
 OWN_INSTALLATION = "--installation=htpc-suite"
+OWN_CONF = Path("/etc/flatpak/installations.d/htpc-suite.conf")
+
+
+# The links in paths whose file is confirmed gone. A share that is away or fails to answer says nothing about its games
+def dead_files(paths):
+    import rom_links
+
+    links = {p: read_link(p) for p in paths if os.path.islink(p)}
+    try:
+        conf = rom_links.load(rom_links.DEFAULT_CONFIG)
+    except (OSError, ValueError):
+        conf = None
+    share = conf["share"] + os.sep if conf else ""
+    mirrors = tuple(expand(d) + os.sep for d in (rom_links.STREAM, "~/Emulation/roms-share"))
+    online = bool(conf) and rom_links.share_ready(conf["share"])
+
+    def dead(path):
+        target = links[path]
+        mirror = next((x for x in (share, *mirrors) if x and target.startswith(x)), None)
+        if mirror:
+            if not online:
+                return False
+            target = share + target[len(mirror) :]
+        try:
+            os.stat(target)
+        except (FileNotFoundError, NotADirectoryError):
+            return True
+        except OSError:
+            return False
+        return False
+
+    return {p for p, gone in zip(links, each(dead, links)) if gone}
 
 
 # Builds the shortcuts this machine can run as appid to shortcut fields plus the art pins
-def wanted(m):
+# With skipped, a dict, it also gets the reason of every game left out and links to missing files are left out
+def wanted(m, skipped=None):
     values = template_values(m)
     specs = [x.get(PLATFORM, {}) for x in [*m["app"], *m["systems"].values()]]
-    flatpaks = installed_flatpaks() if any(s.get("flatpak") for s in specs) else set()
+    flatpaks = installed_flatpaks(strict=True) if any(s.get("flatpak") for s in specs) else set()
     runnable = lambda spec: spec and spec.get("flatpak", "") in flatpaks | {""}
-    own = installed_flatpaks(OWN_INSTALLATION) if any(OWN_INSTALLATION in s.get("options", "") for s in specs) else set()
+    named = OWN_CONF.exists() and any(OWN_INSTALLATION in s.get("options", "") for s in specs)
+    own = installed_flatpaks(OWN_INSTALLATION, strict=True) if named else set()
 
     # A shortcut naming the suite's copy runs the owner's until the suite has its own, so it never points at nothing
     def own_or_owners(spec):
@@ -224,11 +277,16 @@ def wanted(m):
         return spec
 
     out = {}
+    dead = dead_files([rom_path(m, g) for g in m["game"]]) if skipped is not None else set()
     for g in m["game"]:
         system = m["systems"].get(g["system"], {})
         spec = system.get(PLATFORM)
-        rom = os.path.join(m["roms"], *system.get("folder", g["system"]).split("/"), g["rom"])
-        if not runnable(spec) or not os.path.lexists(rom):
+        rom = rom_path(m, g)
+        why = "console" if not spec else "" if os.path.lexists(rom) and rom not in dead else "gone" if rom in dead else "unlinked"
+        why = why or ("" if runnable(spec) else "program")
+        if why:
+            if skipped is not None:
+                skipped[local_id(g["appid"])] = why
             continue
         entry = shortcut(g, spec, dict(values, rom=rom), system.get("category", ""))
         if entry:
@@ -238,7 +296,10 @@ def wanted(m):
             if WINDOWS:
                 through_play(entry["fields"])
             entry["manifest_id"] = g["appid"]
+            entry["aliases"] = [local_id(a) for a in g.get("aliases", [])]
             out[local_id(g["appid"])] = entry
+        elif skipped is not None:
+            skipped[local_id(g["appid"])] = "program"
     for a in m["app"]:
         spec = a.get(PLATFORM)
         if not runnable(spec):
@@ -252,6 +313,10 @@ def wanted(m):
             entry["manifest_id"] = a["appid"]
             out[local_id(a["appid"])] = entry
     return out
+
+
+def rom_path(m, g):
+    return os.path.join(m["roms"], *m["systems"].get(g["system"], {}).get("folder", g["system"]).split("/"), g["rom"])
 
 
 # On Windows games start through play.py, which puts the emulator fullscreen and splits off the bottom screen onto a second screen
@@ -419,10 +484,17 @@ class SteamClosed:
         self.reason = reason
 
     def __enter__(self):
-        self.was_running = steam_running()
-        if self.was_running and game_running():
-            raise RuntimeError("a game is open, so Steam was left running and nothing was changed. Close the game and try again")
-        if self.was_running:
+        self.was_running = False
+        self.close()
+        return self
+
+    # Closes Steam if it is open, which someone may have done again since the last write
+    def close(self):
+        running = steam_running()
+        if running and game_running():
+            raise RuntimeError("a game is open, so Steam was left running and nothing more was changed. Close the game and try again")
+        self.was_running |= running
+        if running:
             print(f"closing Steam while {self.reason}")
             subprocess.run(steam_command() + ["-shutdown"], capture_output=True, **NO_WINDOW)
             for _ in range(120):
@@ -430,8 +502,7 @@ class SteamClosed:
                     break
                 time.sleep(0.5)
             else:
-                raise RuntimeError("Steam did not close so nothing was changed")
-        return self
+                raise RuntimeError("Steam did not close so nothing more was changed")
 
     def __exit__(self, *exc):
         if self.was_running:
@@ -816,10 +887,9 @@ def collection_name(key):
         return key
 
 
-# Puts each wanted game in its console's collection and takes the suite's games out of collections they no longer belong in
-# A collection already named for the console is used as it is, and the suite only ever adds or takes back its own games
+# Puts the suite's games in their console's collection, made or already there, and out of ones they left, except games in kept
 # False when the account has games for a collection but Steam hasn't made its cloud storage file yet
-def place_collections(account, want, record):
+def place_collections(account, want, record, kept=()):
     path = cloud_storage(account)
     if not path.exists():
         return not any(w.get("collection") for w in want.values())
@@ -846,6 +916,7 @@ def place_collections(account, want, record):
     for key, (name, ids) in targets.items():
         coll = live.get(key, {"id": key.split(".", 1)[1], "name": name, "added": [], "removed": []})
         before = set(mine.get(key, []))
+        ids = ids | (before & set(kept) - set(want))
         # A game taken out of the collection in Steam after the suite put it there stays out
         now = ids - (set(coll.get("removed") or []) & before)
         added = [a for a in coll.get("added") or [] if a not in before - now] + sorted(now - set(coll.get("added") or []))
@@ -980,20 +1051,28 @@ def move_to_local_ids(account, shortcuts, want, record):
         if str(appid) in mine and appid not in want:
             entry = shortcuts[slot]
             strays.setdefault((entry.get(key_of(entry, "appname")) or "").lower(), appid)
-    moves = {}
+    moves, dropped = {}, 0
     for appid, w in want.items():
         old = w.get("manifest_id", appid)
         name = w["fields"]["appname"].lower()
         # A stray may carry the collection label for_account gives a duplicate name
         name = next((n for n in (name, f"{name} ({label(w).lower()})") if n in strays), name)
         if appid in index:
+            # A second shortcut of a game whose entries were merged goes, since both start the same file
+            for a in w.get("aliases", []):
+                if a in index and mine.get(str(a), {}).get("how") == "added":
+                    del shortcuts[index[a]], mine[str(a)]
+                    dropped += 1
             continue
+        known = next((a for a in w.get("aliases", []) if str(a) in mine and a in index), None)
         if old != appid and str(old) in mine and old in index:
             moves[old] = appid
+        elif known is not None:
+            moves[known] = appid
         elif name in strays and strays[name] not in moves:
             moves[strays.pop(name)] = appid
     if not moves:
-        return 0
+        return dropped
     grid = account / "config/grid"
     names = sorted(f.name for f in grid.iterdir()) if grid.is_dir() else []
     for old, new in moves.items():
@@ -1032,7 +1111,7 @@ def move_to_local_ids(account, shortcuts, want, record):
         if changed:
             write_text_vdf(path, data)
     print(f"  moved {len(moves)} shortcuts to this PC's own ids, so another PC's shortcuts can't take them over")
-    return len(moves)
+    return len(moves) + dropped
 
 
 def write_text_vdf(path, data):
@@ -1045,10 +1124,17 @@ def write_text_vdf(path, data):
 
 
 # With only, just those shortcuts are written and given art, except in accounts new here, which get every one
+# A shortcut someone deleted in Steam isn't written again until they ask for it with put_back
 def apply(manifest, art=True, only=None):
+    if not accounts():
+        waiting = [w["fields"]["appname"] for w in wanted(load_manifest(manifest)).values()]
+        write_json(PENDING, {"games": waiting})
+        raise RuntimeError("Nobody has used Steam with an account on this PC yet, so no shortcuts were written. They're added once someone does")
+    follow_shared(manifest)
     if art:
         follow_shipped(manifest)
-    want = wanted(load_manifest(manifest))
+    skipped = {}
+    want = wanted(load_manifest(manifest), skipped)
     picked = want if only is None else {appid: w for appid, w in want.items() if appid in only}
     fresh = set(new_accounts()) if only is not None else set()
     key = api_key() if art else ""
@@ -1063,69 +1149,43 @@ def apply(manifest, art=True, only=None):
             print(e)
             key = ""
     record = read_json(RECORD)
-    with SteamClosed():
+    lost, written = [], set()
+    with SteamClosed() as steam:
         for account in accounts():
             path, shortcuts = read_shortcuts(account)
-            move_to_local_ids(account, shortcuts, want, record)
+            if move_to_local_ids(account, shortcuts, want, record):
+                write_shortcuts(path, shortcuts)
+                write_json(RECORD, record)
             index = by_appid(shortcuts)
             mine = record.setdefault("shortcuts", {}).setdefault(account.name, {})
-            todo = for_account(want if account.name in fresh else picked, shortcuts, mine)
+            out = {int(a) for a in left_out(account)} | set(deleted(mine, index))
+            chosen = {appid: w for appid, w in (want if account.name in fresh else picked).items() if appid not in out}
+            todo = for_account(chosen, shortcuts, mine)
+            # Put on record first, so a write that is cut off never makes these look like someone else's shortcuts
             for appid, w in todo.items():
                 slot = index.get(appid)
                 if slot is None:
-                    slot = str(max((int(k) for k in shortcuts), default=-1) + 1)
-                    shortcuts[slot] = new_entry(appid, w)
-                    mine.setdefault(str(appid), {"how": "added"})
+                    mine[str(appid)] = {"how": "added", "writing": True}
                 elif str(appid) not in mine:
                     old = {key_of(shortcuts[slot], k): shortcuts[slot].get(key_of(shortcuts[slot], k)) for k in w["fields"]}
                     mine[str(appid)] = {"how": "kept", "before": old}
-                entry = shortcuts[slot]
-                for k, v in w["fields"].items():
-                    entry[key_of(entry, k)] = v
-                if w["category"]:
-                    entry["tags"] = entry.get("tags") or {"0": w["category"]}
-            grid = Grid(account / "config/grid")
-            for appid, w in todo.items():
-                if w.get("art_files"):
-                    try:
-                        place_files(account, grid, appid, w, record)
-                    except OSError as e:
-                        print(f"  art for {w['fields']['appname']} failed: {e}")
-            # An account new here takes the other accounts' art even when SteamGridDB isn't asked
-            if art or account.name not in record.get("art", {}):
-                lock = threading.Lock()
-
-                # Four games at a time, which SteamGridDB allows
-                def one(item, account=account, grid=grid, lock=lock, todo=todo):
-                    nonlocal key
-                    n, (appid, w) = item
-                    with lock:
-                        print(f"Art {n} of {len(todo)}: {w['fields']['appname']}")
-                        try:
-                            try:
-                                place_art(account, grid, appid, w, record, key, lock)
-                            except KeyRejected as e:
-                                if key:
-                                    print(e)
-                                key = ""
-                                place_art(account, grid, appid, w, record, key, lock)
-                        except OSError as e:
-                            print(f"  art for {w['fields']['appname']} failed: {e}")
-
-                each(one, enumerate(todo.items(), 1), most=4)
-            for entry in shortcuts.values():
-                icons = grid.get(f"{vdf.unsigned(entry['appid'])}_icon")
-                if icons and not entry.get("icon"):
-                    entry["icon"] = str(icons[0])
-            write_shortcuts(path, shortcuts)
-            for w in todo.values():
-                place_layout(account, layout_folder(w["fields"]["appname"]), record, layout_folder(w.get("title", w["fields"]["appname"])))
-            place_nintendo_pads(account, todo, record)
+            write_json(RECORD, record)
+            write_games(account, todo, steam)
+            place_everything(account, todo, record, key, art, steam)
+            write_games(account, todo, steam)
+            present = set(by_appid(read_shortcuts(account)[1]))
+            for appid in todo:
+                if appid in present:
+                    mine[str(appid)].pop("writing", None)
+            missed = [w["fields"]["appname"] for appid, w in todo.items() if appid not in present]
+            lost += missed
+            written |= {w.get("title", w["fields"]["appname"]) for appid, w in todo.items() if appid in present}
             # Collections take every game since a game left out would be taken out of its collection
+            grouped = {appid: w for appid, w in want.items() if appid in present}
             missing = [
                 what
                 for what, done in (
-                    ("collections", place_collections(account, want, record)),
+                    ("collections", place_collections(account, grouped, record, present)),
                     ("Steam Input choices", place_steam_input(account, todo, record)),
                 )
                 if not done
@@ -1136,9 +1196,210 @@ def apply(manifest, art=True, only=None):
             else:
                 record.get("unfinished", {}).pop(account.name, None)
             write_json(RECORD, record)
-            print(f"{len(todo)} shortcuts in place for Steam account {account.name}")
+            print(f"{len(todo) - len(missed)} of {len(todo)} shortcuts are in Steam for account {account.name}")
+    say_skipped(manifest, skipped)
+    waiting = [t for t in pending() if t not in written and t in {w["fields"]["appname"] for w in want.values()} - declined()]
+    if waiting:
+        write_json(PENDING, {"games": waiting})
+    else:
+        PENDING.unlink(missing_ok=True)
+    if lost:
+        raise RuntimeError(f"Steam's file doesn't have {len(lost)} of the shortcuts just written: {', '.join(lost[:5])}. Try again")
+
+
+# Writes the fields of each game's shortcut into the file as it is right now, with Steam closed
+def write_games(account, todo, steam):
+    steam.close()
+    path, shortcuts = read_shortcuts(account)
+    index = by_appid(shortcuts)
+    grid = Grid(account / "config/grid")
+    for appid, w in todo.items():
+        slot = index.get(appid)
+        if slot is None:
+            slot = str(max((int(k) for k in shortcuts), default=-1) + 1)
+            shortcuts[slot] = new_entry(appid, w)
+        entry = shortcuts[slot]
+        for k, v in w["fields"].items():
+            entry[key_of(entry, k)] = v
+        if w["category"]:
+            entry["tags"] = entry.get("tags") or {"0": w["category"]}
+    for entry in shortcuts.values():
+        icons = grid.get(f"{vdf.unsigned(entry['appid'])}_icon")
+        if icons and not entry.get("icon"):
+            entry["icon"] = str(icons[0])
+    write_shortcuts(path, shortcuts)
+
+
+# Gives the games of an account their art, controller layouts and Nintendo pads
+def place_everything(account, todo, record, key, art, steam):
+    grid = Grid(account / "config/grid")
+    for appid, w in todo.items():
+        if w.get("art_files"):
+            try:
+                place_files(account, grid, appid, w, record)
+            except OSError as e:
+                print(f"  art for {w['fields']['appname']} failed: {e}")
+    # An account new here takes the other accounts' art even when SteamGridDB isn't asked
+    if art or account.name not in record.get("art", {}):
+        lock = threading.Lock()
+
+        # Four games at a time, which SteamGridDB allows
+        def one(item):
+            nonlocal key
+            n, (appid, w) = item
+            with lock:
+                print(f"Art {n} of {len(todo)}: {w['fields']['appname']}")
+                try:
+                    try:
+                        place_art(account, grid, appid, w, record, key, lock)
+                    except KeyRejected as e:
+                        if key:
+                            print(e)
+                        key = ""
+                        place_art(account, grid, appid, w, record, key, lock)
+                except OSError as e:
+                    print(f"  art for {w['fields']['appname']} failed: {e}")
+
+        each(one, enumerate(todo.items(), 1), most=4)
+    steam.close()
+    for w in todo.values():
+        place_layout(account, layout_folder(w["fields"]["appname"]), record, layout_folder(w.get("title", w["fields"]["appname"])))
+    place_nintendo_pads(account, todo, record)
+
+
+# The appids on record for an account that Steam no longer has, leaving out ones a cut off write never put there
+def deleted(mine, index):
+    return [int(a) for a, how in mine.items() if int(a) not in index and not how.get("writing")]
+
+
+def left_out(account):
+    return read_json(LEFT_OUT).get(account.name, {})
+
+
+# Titles left out on every account the suite set up
+def declined():
+    done = read_json(RECORD).get("shortcuts", {})
+    sets = [set(left_out(a).values()) for a in accounts() if done.get(a.name)]
+    return set.intersection(*sets) if sets else set()
+
+
+# Titles of games deleted in Steam that nobody has said to put back or leave out yet, by account and appid
+def gone(manifest=MANIFEST):
+    done = read_json(RECORD).get("shortcuts", {})
+    if not any(done.values()):
+        return {}
+    lost_by = {a: deleted(done.get(a.name, {}), by_appid(read_shortcuts(a)[1])) for a in accounts()}
+    if not any(lost_by.values()):
+        return {}
+    want, out = wanted(load_manifest(manifest)), {}
+    for account, lost in lost_by.items():
+        moved = {a for w in want.values() for a in w.get("aliases", [])}
+        ask = {a: want[a]["fields"]["appname"] for a in lost if a in want and a not in moved and str(a) not in left_out(account)}
+        if ask:
+            out[account.name] = ask
+    return out
+
+
+# Remembers on this PC that these deleted games stay out of Steam
+def leave_out(manifest=MANIFEST):
+    data = read_json(LEFT_OUT)
+    for account, games in gone(manifest).items():
+        data.setdefault(account, {}).update({str(a): t for a, t in games.items()})
+    write_json(LEFT_OUT, data)
+
+
+# Lets the next apply write these games again, whether they were deleted or left out. No titles means every deleted game
+def put_back(manifest, titles=None):
+    want = wanted(load_manifest(manifest))
+    record, data = read_json(RECORD), read_json(LEFT_OUT)
+    for account in accounts():
+        mine = record.get("shortcuts", {}).get(account.name, {})
+        out = data.get(account.name, {})
+        for appid in deleted(mine, by_appid(read_shortcuts(account)[1])):
+            if appid in want and (want[appid]["fields"]["appname"] in titles if titles is not None else str(appid) not in out):
+                del mine[str(appid)]
+        for appid in [a for a, t in out.items() if titles is not None and t in titles]:
+            del out[appid]
     write_json(RECORD, record)
-    PENDING.unlink(missing_ok=True)
+    if data or LEFT_OUT.exists():
+        write_json(LEFT_OUT, {a: games for a, games in data.items() if games})
+
+
+# Every game on this PC's list and what became of it, as title, system and "" or a word from WHY
+def results(manifest=MANIFEST):
+    import game_list
+
+    m = load_manifest(manifest)
+    skipped, record = {}, read_json(RECORD)
+    want = wanted(m, skipped)
+    shared = game_list.local()
+    listed = {g["id"]: g for g in game_list.active(shared)}
+    online = share_online()
+    states = []
+    for account in accounts():
+        mine = record.get("shortcuts", {}).get(account.name)
+        if mine:
+            index = by_appid(read_shortcuts(account)[1])
+            states.append((mine, index, left_out(account), grouped_games(account)))
+    out = []
+    for g in m["game"]:
+        appid = local_id(g["appid"])
+        why = skipped.get(appid, "")
+        if why in ("unlinked", "gone") and shared and g["appid"] not in listed:
+            why = "absent"
+        elif why in ("unlinked", "gone") and (g.get("title_id") or listed.get(g["appid"], {}).get("install")):
+            why = "install" if g["appid"] in listed else "absent"
+        elif why == "unlinked":
+            why = "offline" if not online else "unlinked" if shared else "absent"
+        elif not why:
+            why = "" if states else "waiting"
+            for mine, index, out_here, grouped in states:
+                if appid not in index:
+                    left = str(appid) in out_here
+                    how = mine.get(str(appid))
+                    why = "left out" if left else "deleted" if how and not how.get("writing") else "waiting"
+                    break
+                if want[appid]["collection"] and grouped is not None and appid not in grouped:
+                    why = "collection"
+        out.append((g["title"], g["system"], why))
+    return out
+
+
+def share_online():
+    import rom_links
+
+    try:
+        return rom_links.share_ready(rom_links.load(rom_links.DEFAULT_CONFIG)["share"])
+    except (OSError, ValueError):
+        return False
+
+
+# Every appid in any of an account's Steam collections, or None before Steam has made its file
+def grouped_games(account):
+    try:
+        data = json.loads(cloud_storage(account).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    live = [e for k, e in data if k.startswith("user-collections.") and not e.get("is_deleted") and e.get("value")]
+    return {a for e in live for a in json.loads(e["value"]).get("added") or []}
+
+
+# Says which games got no shortcut and why, so none is ever left out in silence
+def say_skipped(manifest, skipped):
+    try:
+        rows = [(t, why) for t, _, why in results(manifest) if why and why not in QUIET] if skipped else []
+    except (OSError, ValueError) as e:
+        print(f"Couldn't check which games have no shortcut: {e}")
+        return
+    print(*skipped_lines(rows), sep="\n", end="\n" if rows else "")
+
+
+def skipped_lines(rows):
+    out = []
+    for why in dict.fromkeys(w for _, w in rows):
+        names = [t for t, w in rows if w == why]
+        out.append(f"{len(names)} without a complete shortcut, since {WHY[why]}: {', '.join(names)}")
+    return out
 
 
 # Takes back every shortcut and art file the suite placed and puts back what it replaced
@@ -1172,6 +1433,7 @@ def remove():
                         if saved.exists():
                             shutil.move(saved, grid / name)
     RECORD.unlink(missing_ok=True)
+    PENDING.unlink(missing_ok=True)
     shutil.rmtree(BACKUP, ignore_errors=True)
 
 
@@ -1207,15 +1469,10 @@ def new_apps(manifest=MANIFEST):
     return sorted(out)
 
 
+# On while Steam has any of the shortcuts. Ones deleted there are asked about on their own
 def is_applied():
     record = read_json(RECORD).get("shortcuts", {})
-    if not any(record.values()):
-        return False
-    missing = set()
-    for account in accounts():
-        missing |= set(map(int, record.get(account.name) or {})) - set(by_appid(read_shortcuts(account)[1]))
-    # A game whose file is gone can't get its shortcut back, so its missing one doesn't count
-    return not (missing and missing & set(wanted(load_manifest())))
+    return any(set(map(int, record.get(a.name) or {})) & set(by_appid(read_shortcuts(a)[1])) for a in accounts() if record.get(a.name))
 
 
 def template_regex(template, values):
@@ -1326,6 +1583,7 @@ def add_new_games(manifest, pick=None):
 
 
 # Games and apps without a shortcut in a Steam account the suite set up, as title and whether it is new to the manifest
+# Ones that can't have a shortcut yet aren't here, since results says why
 def missing(manifest=MANIFEST):
     done = read_json(RECORD).get("shortcuts", {})
     have = [set(by_appid(read_shortcuts(a)[1])) for a in accounts() if done.get(a.name)]
@@ -1358,6 +1616,7 @@ def artless(manifest=MANIFEST):
 def add(manifest, titles):
     if titles:
         add_new_games(manifest, pick=set(titles))
+        put_back(manifest, set(titles))
     want = wanted(load_manifest(manifest))
     only = {appid for appid, w in want.items() if w["fields"]["appname"] in titles} | set(artless(manifest))
     if not only:
@@ -1389,20 +1648,21 @@ def unfinished():
     return sorted(read_json(RECORD).get("unfinished", {}))
 
 
-# Titles of runnable games whose console has no shortcut on record yet for an account the suite set up
+# Titles of runnable games never written for an account the suite set up, as when their emulator or file came later
 def late_games(manifest):
     record = read_json(RECORD).get("shortcuts", {})
     if not any(record.values()):
         return []
     m = load_manifest(manifest)
-    system = {local_id(g["appid"]): g["system"] for g in m["game"]}
-    want = {appid: w["fields"]["appname"] for appid, w in wanted(m).items() if appid in system}
+    games = {local_id(g["appid"]) for g in m["game"]}
+    want = {appid: w for appid, w in wanted(m).items() if appid in games}
     out = set()
     for account in accounts():
         mine = record.get(account.name)
         if mine:
-            had = {system.get(int(appid)) for appid in mine}
-            out.update(name for appid, name in want.items() if system[appid] not in had)
+            done = {a for a, how in mine.items() if not how.get("writing")} | set(left_out(account))
+            known = lambda appid, w, done=done: any(str(a) in done for a in (appid, w.get("manifest_id"), *w.get("aliases", [])))
+            out.update(w["fields"]["appname"] for appid, w in want.items() if not known(appid, w))
     return sorted(out)
 
 
@@ -1411,6 +1671,9 @@ def late_games(manifest):
 def sync(manifest, art=True, scan=None):
     if scan is None:
         scan = not NO_AUTO_SCAN.exists()
+    if not accounts():
+        print("no Steam account has signed in yet")
+        return pending()
     added = add_new_games(manifest) if scan else []
     late = late_games(manifest) if scan else []
     waiting = list(dict.fromkeys([*pending(), *added, *late]))
@@ -1454,6 +1717,79 @@ def pin_games(manifest, games):
 
 def _pins(block):
     return re.findall(r"(?m)^(?:sgdb|art) = .*$", block)
+
+
+# Takes the shared game list into the manifest: its IDs and file names, and any title or art this PC has none of its own for
+# An entry this PC made by itself for a listed file becomes that game's entry, and its old ID is kept as an alias
+def follow_shared(manifest, renames=None):
+    import game_list
+
+    games = game_list.active(game_list.local())
+    if not games:
+        return
+    text = Path(manifest).read_text(encoding="utf-8")
+    parts = re.split(r"(?m)^(?=\[)", text)
+    entries = {}
+    for i, part in enumerate(parts):
+        if part.startswith("[[game]]"):
+            g = tomllib.loads(part)["game"][0]
+            entries[g["appid"]] = (i, g)
+    by_rom = {(g["system"], g["rom"]): appid for appid, (_, g) in entries.items()}
+    added = []
+    for g in games:
+        rom = (renames or {}).get(g["file"]) or g["rom"]
+        same = {a for a in (*g.get("aliases", []), by_rom.get((g["system"], rom))) if a and a != g["id"]}
+        mine = entries.get(g["id"], (None, {}))
+        aliases = sorted({*mine[1].get("aliases", []), *g.get("aliases", []), *same})
+        new = {
+            "title": mine[1].get("title") or g["title"],
+            "system": g["system"],
+            "rom": rom,
+            "title_id": g.get("title_id"),
+            "appid": g["id"],
+            "aliases": aliases,
+        }
+        source = next((entries[a][1] for a in (g["id"], *sorted(same)) if a in entries and entries[a][1].get("sgdb")), g)
+        new |= {k: source.get(k) for k in ("sgdb", "art")}
+        new = {k: v for k, v in new.items() if v}
+        for a in same & set(entries):
+            if entries[a][0] is not None:
+                parts[entries[a][0]] = after_entry(parts[entries[a][0]])
+        if mine[0] is None:
+            added.append(game_block(new))
+        elif any(mine[1].get(k) != v for k, v in new.items()):
+            parts[mine[0]] = game_block({**mine[1], **new}) + after_entry(parts[mine[0]])
+    out = "".join(parts)
+    if added:
+        out = out.rstrip("\n") + "\n\n" + "\n".join(added)
+    if out != text:
+        tmp = Path(manifest).with_suffix(".tmp")
+        tmp.write_text(out, encoding="utf-8")
+        os.replace(tmp, manifest)
+
+
+# What follows an entry's own lines, such as a comment above the next entry
+def after_entry(part):
+    lines = part.splitlines(keepends=True)
+    last = max(i for i, line in enumerate(lines) if i == 0 or re.match(r"[A-Za-z0-9_.-]+\s*=", line))
+    return "".join(lines[last + 1 :])
+
+
+def game_block(g):
+    def value(v):
+        if isinstance(v, dict):
+            return "{ " + ", ".join(f"{k} = {value(x)}" for k, x in v.items()) + " }"
+        return (
+            "[" + ", ".join(map(value, v)) + "]"
+            if isinstance(v, list)
+            else str(v).lower()
+            if isinstance(v, bool)
+            else str(v)
+            if isinstance(v, int)
+            else toml_string(v)
+        )
+
+    return "[[game]]\n" + "".join(f"{k} = {value(v)}\n" for k, v in g.items())
 
 
 # The SteamGridDB game and art HTPC Suite ships for an entry win over a pick made on this PC, so a wrong match is fixed
@@ -1538,6 +1874,19 @@ def search(term):
         print(f"{g['id']}\t{g['name']}")
 
 
+# Prints the count of each console's games in Steam and every game that isn't there with its reason
+def show_results(manifest):
+    rows = results(manifest)
+    for system in dict.fromkeys(s for _, s, _ in rows):
+        here = [(t, why) for t, s, why in rows if s == system and why != "absent"]
+        if here:
+            print(f"{CONSOLES.get(system, system)}: {sum(not why for _, why in here)} of {len(here)} in Steam")
+            for title, why in here:
+                if why:
+                    print(f"  {title}: {WHY[why]}")
+    return 1 if any(why and why not in QUIET for _, _, why in rows) else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Manage the Steam shortcuts and art for the htpc suite")
     parser.add_argument("--manifest", default=str(MANIFEST))
@@ -1553,6 +1902,10 @@ def main():
     y.add_argument("--no-art", action="store_true")
     sub.add_parser("capture", help="print manifest entries for shortcuts not in the manifest yet")
     sub.add_parser("missing", help="list games without a Steam shortcut, with new ones marked")
+    sub.add_parser("check", help="list every game with no shortcut and why, and exit 1 when one needs attention")
+    sub.add_parser("deleted", help="list games someone deleted in Steam")
+    sub.add_parser("put-back", help="write the shortcuts of games deleted in Steam again")
+    sub.add_parser("leave-out", help="keep the games deleted in Steam out of it on this PC")
     d = sub.add_parser("add", help="add only these games to Steam with their art, and fill in shortcuts that have no art")
     d.add_argument("titles", nargs="*")
     f = sub.add_parser("fix", help="point a title at a different SteamGridDB game")
@@ -1584,6 +1937,16 @@ def main():
     elif args.cmd == "missing":
         for title, new in missing(args.manifest):
             print(f"{title} (new)" if new else title)
+    elif args.cmd == "check":
+        return show_results(args.manifest)
+    elif args.cmd == "deleted":
+        for title in sorted({t for games in gone(args.manifest).values() for t in games.values()}):
+            print(title)
+    elif args.cmd == "put-back":
+        put_back(args.manifest)
+        apply(args.manifest)
+    elif args.cmd == "leave-out":
+        leave_out(args.manifest)
     elif args.cmd == "add":
         add(args.manifest, args.titles)
     elif args.cmd == "capture":

@@ -13,9 +13,13 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Your saves are there for the first game.** On a newly set up PC, saves start coming in as soon as **Save sync** is on, and a game you start gets its own first, so there's no need for **Sync all saves**. If they can't arrive in time, the game waits and a message says when to start it again. When the shared folder can't be reached, you can choose to play anyway.
 * **Tailscale at startup.** On Linux, a new checkbox under **System** connects Tailscale whenever the PC starts, so a shared folder reached through it is there after a restart. It's optional and off until you turn it on.
 * **Save this PC's setup.** `htpc-suite --save-profile` writes the parts you have on, their details and your choices as a setup profile, so a reinstall or a new PC sets itself up the same way. The shared folder's password isn't readable once it's saved, so you add it to `credentials.toml` yourself.
+* **Shared game list.** All your PCs now follow one list of games on the shared folder, with the same titles and art. **Update shared game list**, under **Steam game shortcuts**, finds every game and save there in about 10 seconds. Run it on one PC after you add, replace or delete games.
+* **3DS installer games.** Games that are only `.cia` files on the shared folder are now installed into Azahar in the background and added to Steam. Before, you had to install each one yourself.
 
 ### Changed
 
+* **Missing games are named.** After writing shortcuts, HTPC Suite counts the ones that are really in Steam and names every game without one, with the reason. Before, it reported how many it planned to write. **Manual scan** shows the same.
+* **You decide about games deleted in Steam.** HTPC Suite asks once whether to put them back or leave them out on this PC, instead of reporting them as missing again and again.
 * **Azahar keeps its debug symbols.** The suite's Azahar (`2127.1.1-htpc7`) is a larger download, so when it crashes, the crash report names the function and line in Azahar's code instead of only an address.
 * **Sound on the phone.** The phone bottom screen's stream now carries the game's sound. Turn on **Play sound on this phone** in Moonlight HTPC's settings to hear or record it there. The TV keeps playing it while **Play audio on PC** is on.
 * **Decky Loader is removed.** An update now uninstalls Decky Loader with its plugins and settings, and turns off the Steam remote debugging it needed. HTPC Settings, opened from Steam, does what the suite's panel did.
@@ -23,6 +27,9 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 
+* **No more missing games in Steam.** Games no longer stay without a shortcut because the shared folder was away during setup, no one had signed in to Steam yet, their emulator came later, Flatpak didn't answer, or the write was cut off. They're added as soon as that's solved.
+* **Collections stay complete.** Games keep their place in their Steam collection while their emulator is missing.
+* **A replaced game file doesn't make a second game.** It keeps the game's title, art, play time and saves.
 * **Azahar no longer crashes as it starts.** Azahar sometimes closed within a second of starting a 3DS game, with `malloc(): unaligned fastbin chunk detected`. Two of its threads read the list of connected controllers at the same moment, and the SDL in its runtime frees that list each time it's read. Azahar `2127.1.1-htpc7` reads it from one thread only.
 * **A game's save comes down before it starts.** The check before a game now reads the shared folder about 7 times faster and checks the newest saves first, so a save made on another PC moments ago reaches this one in time. Before, a far shared folder could use up the check's time before it got to the game's save.
 * **Only the game's own saves are checked before it starts.** Each Steam account keeps an index of each game's save files on the shared folder, learned when the game closes, so the check before a game you've played since this update reads only its saves.

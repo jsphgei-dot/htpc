@@ -72,7 +72,15 @@ When a game shows up on the shared folder, the ROM link timer links it and, with
 * **Steam closed:** the shortcut is written straight away, with art when there's a SteamGridDB key.
 * **Steam open:** writing shortcuts means closing Steam, which would interrupt someone playing. So the new games wait, the tray app shows a notification, and its window shows an **Add N new games to Steam** button. One click closes Steam, writes the shortcuts and art, and opens Big Picture again. `htpc-steam-games apply` does the same from a terminal.
 
-An emulator you install after the shortcuts went in brings its console's games the same way.
+An emulator you install after the shortcuts went in brings its console's games the same way. So does a game that couldn't get its shortcut earlier, because the shared folder was away, no one had signed in to Steam yet, or a write was cut off.
+
+Titles and art come from the [shared game list](shared-roms.md#the-shared-game-list) when there is one, so every PC uses the same. A title or art you changed on this PC wins over it.
+
+## Games without a shortcut
+
+After writing shortcuts, the suite reads Steam's file again and says how many of them are there, then names each game that has none and why, such as an emulator that isn't installed or a link that's missing. **Manual scan** shows the same when there's nothing to add, and `htpc-steam-games check` lists it for every console.
+
+**Games you delete in Steam stay deleted.** HTPC Suite asks once what to do with them: **Put back** writes their shortcuts again, and **Leave out** keeps them out of Steam on this PC without further messages. The choice is saved for each Steam account and applies to this PC only. Add a left out game later with **Manual scan**. `htpc-steam-games deleted`, `put-back` and `leave-out` do the same from a terminal.
 
 **Find new games automatically**, under Steam game shortcuts in HTPC Suite, is on by default. Clear it and the timer still links new games but no longer adds them to Steam. **Manual scan** on the same line links any new games now, then lists every game without a Steam shortcut, all selected: new ones from the shared folder, and ones in the game list that aren't in Steam (for example after you removed them there). Clear any you don't want, or select **Clear all** and pick a few. **Add to Steam** writes the shortcuts and art of the selected games, and fills in the art of any suite shortcut that has no images at all, such as one added while there was no SteamGridDB key. Other shortcuts already in Steam are left as they are. When every game has a shortcut but some have no images, Manual scan fills those in straight away. A shortcut missing only some images, like a logo SteamGridDB doesn't have, doesn't count, so a scan doesn't close Steam each time for art that isn't there. The **Add N new games to Steam** button opens the same list. From a terminal, `htpc-steam-games missing` lists the games, `htpc-steam-games add "<title>" ...` adds them, and `htpc-steam-games add` alone fills in the art.
 

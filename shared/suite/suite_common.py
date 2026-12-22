@@ -179,8 +179,11 @@ def which(name):
 PROFILE = ".var/app/{}/htpc/config"
 
 
-def installed_flatpaks(scope=None):
+# With strict, a list flatpak couldn't give raises OSError, since it would look like nothing is installed
+def installed_flatpaks(scope=None, strict=False):
     if not shutil.which("flatpak"):
         return set()
     out = subprocess.run(["flatpak", "list", *([scope] if scope else []), "--app", "--columns=application"], capture_output=True, text=True)
+    if strict and out.returncode != 0:
+        raise OSError(f"Flatpak couldn't list the installed programs: {out.stderr.strip() or f'exit code {out.returncode}'}")
     return set(out.stdout.split())

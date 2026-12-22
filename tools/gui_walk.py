@@ -55,6 +55,7 @@ def dialogs(gui, parent):
         "keep-games": lambda: gui.KeepGames(parent),
         "save-conflicts": lambda: gui.SaveConflicts(parent),
         "add-games": lambda: gui.AddGames(parent, GAMES),
+        "deleted-games": lambda: gui.DeletedGames(parent, [title for title, _ in GAMES]),
         "remove-games": lambda: gui.RemoveGames(parent, links),
         "power-apps": lambda: gui.PowerApps(parent, apps, {"1": "watching"}),
         "phone-games": lambda: gui.PhoneGames(parent, phone, {"Pikmin 3.nds": "both"}, False, frozenset()),

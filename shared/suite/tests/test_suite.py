@@ -27,6 +27,7 @@ sys.path.insert(0, str(HERE))
 # Qt windows the tests make are drawn off screen, whichever test makes the first one
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import game_list  # noqa: E402
 import restart  # noqa: E402
 import rom_links  # noqa: E402
 import share_priority  # noqa: E402
@@ -38,6 +39,8 @@ import virtual_screen  # noqa: E402
 restart.find = lambda targets: []
 # Parts a test turns on or off aren't logged as changes to this PC
 os.environ["HTPC_SUITE_PARTS_LOG"] = os.devnull
+# Tests never read or change this PC's own game list and choices
+game_list.COPY = steam_games.LEFT_OUT = Path(tempfile.gettempdir()) / "htpc-tests-none" / "none.json"
 
 
 # A made up part from an add-on, with files, programs it needs and a launcher an update restarts
@@ -522,9 +525,12 @@ appid = 3
             with mock.patch.object(steam_games, "new_accounts", return_value=[]):
                 self.assertEqual(steam_games.sync(str(self.manifest)), ["Luigi", "Melee"])
             self.assertEqual(steam_games.pending(), ["Luigi", "Melee"])
-            # One GameCube game on record counts the whole console as set up
+            # Each game counts for itself, so one of the console's games on record doesn't hide another
             record.write_text(json.dumps({"shortcuts": {"1": {str(melee): {"how": "added"}}}}))
-            self.assertEqual(steam_games.late_games(str(self.manifest)), [])
+            self.assertEqual(steam_games.late_games(str(self.manifest)), ["Luigi"])
+            # A write that was cut off doesn't count as done
+            record.write_text(json.dumps({"shortcuts": {"1": {str(melee): {"how": "added", "writing": True}, str(luigi): {"how": "added"}}}}))
+            self.assertEqual(steam_games.late_games(str(self.manifest)), ["Melee"])
 
     def test_turning_the_shortcuts_on_pins_new_games_first(self):
         import suite_core
@@ -1825,7 +1831,10 @@ class FlatpakOverrides(unittest.TestCase):
             with (
                 mock.patch.object(steam_games, "template_values", return_value={}),
                 mock.patch.object(steam_games, "shortcut", shortcut),
-                mock.patch.object(steam_games, "installed_flatpaks", side_effect=lambda scope=None: own if scope else {"fun.dragonfly.switchfin"}),
+                mock.patch.object(
+                    steam_games, "installed_flatpaks", side_effect=lambda scope=None, strict=False: own if scope else {"fun.dragonfly.switchfin"}
+                ),
+                mock.patch.object(steam_games, "OWN_CONF", Path(__file__)),
             ):
                 steam_games.wanted(manifest)
             self.assertEqual(seen[-1], expected)
@@ -2610,7 +2619,7 @@ class SteamGames(unittest.TestCase):
     def test_a_deleted_game_missing_from_steam_leaves_the_shortcuts_on(self):
         account = Path("userdata/111")
         record = {"shortcuts": {"111": {"7": {"how": "added"}, "8": {"how": "added"}}}}
-        for in_steam, with_files, on in (([7], [7], True), ([7], [7, 8], False), ([7, 8], [7], True)):
+        for in_steam, with_files, on in (([7], [7], True), ([7], [7, 8], True), ([7, 8], [7], True), ([], [7, 8], False)):
             entries = {str(slot): {"appid": appid} for slot, appid in enumerate(in_steam)}
             with (
                 mock.patch.object(steam_games, "read_json", return_value=record),

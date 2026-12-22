@@ -47,6 +47,12 @@ def load(path):
     conf.setdefault("rule", [])
     conf.setdefault("skip", [])
     conf.setdefault("renames", {})
+    # The shared game list names each game's link, so every PC and its saves use the same name
+    conf["names"] = {}
+    if Path(path) == Path(DEFAULT_CONFIG):
+        import game_list
+
+        conf["names"] = {g["file"]: g["rom"] for g in game_list.active(game_list.local()) if not g.get("install")}
     if conf.get("guess", True):
         conf["rule"] = conf["rule"] + guessed_rules(conf["share"], conf["rule"], conf.get("ignore", []))
     return conf
@@ -67,13 +73,21 @@ def matches(name, patterns):
     return any(fnmatch.fnmatch(name.lower(), p.lower()) for p in patterns)
 
 
+# Reads part of a file without the megabytes Linux fetches ahead, which over a far share cost seconds per header
+def read_at(path, offset, size):
+    with open(path, "rb", buffering=0) as f:
+        if hasattr(os, "posix_fadvise"):
+            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_RANDOM)
+        f.seek(offset)
+        return f.read(size)
+
+
 # GameCube or Wii from a disc image header, None when the file isn't a disc image this can read
 # A header the share fails to give raises OSError, since a lost read says nothing about the game
 def disc_kind(path):
     if path.lower().endswith(".wbfs"):
         return "wii"
-    with open(path, "rb") as f:
-        head = f.read(0x80)
+    head = read_at(path, 0, 0x80)
     base = 0x58 if head[:3] in (b"RVZ", b"WIA") else 0  # RVZ and WIA keep a copy of the disc header here
     if head[base + 0x18 : base + 0x1C] == b"\x5d\x1c\x9e\xa3":
         return "wii"
@@ -147,8 +161,26 @@ def has_file(path):
         return False
 
 
-def stop_scan(error):
-    raise error
+# Walks a folder like os.walk, top down and sorted, with the folders of each level listed at once. `enter` picks the
+# folders to go into from a folder's relative path and its subfolders. A folder that can't be read raises OSError
+def walk(base, enter=lambda rel, dirs: dirs):
+    def listed(rel):
+        with os.scandir(os.path.join(base, *rel.split("/")) if rel else base) as found:
+            entries = sorted((e.name, e.is_dir()) for e in found)
+        return rel, [n for n, d in entries if d], [n for n, d in entries if not d]
+
+    tree, level = {}, [""]
+    while level:
+        folders, level = each(listed, level), []
+        for rel, dirs, files in folders:
+            tree[rel] = dirs, files
+            level += [f"{rel}/{d}" if rel else d for d in enter(rel, dirs)]
+    order = [""]
+    while order:
+        rel = order.pop()
+        dirs, files = tree[rel]
+        yield rel, dirs, files
+        order += [r for d in reversed(dirs) if (r := f"{rel}/{d}" if rel else d) in tree]
 
 
 def disc_check(path, want):
@@ -169,29 +201,34 @@ def candidates(share, rule):
         return
     exclude = rule.get("exclude", [])
     marker = rule.get("dirs")
-    for root, dirs, files in os.walk(base, onerror=stop_scan):
-        rel_root = os.path.relpath(root, base).replace(os.sep, "/")
-        rel_root = "" if rel_root == "." else rel_root + "/"
-        dirs.sort()
+
+    def enter(rel, dirs):
+        if not rule.get("recursive"):
+            return []
+        prefix = f"{rel}/" if rel else ""
+        return [d for d in dirs if not matches(prefix + d, exclude) and prefix + d not in games_found]
+
+    games_found = set()
+
+    def find_games(rel, dirs):
+        root, prefix = os.path.join(base, *rel.split("/")) if rel else base, f"{rel}/" if rel else ""
+        games_found.update(prefix + d for d, found in zip(dirs, each(lambda d: has_file(os.path.join(root, d, marker)), dirs)) if found)
+        return enter(rel, dirs)
+
+    for rel, dirs, files in walk(base, find_games if marker else enter):
+        root, prefix = os.path.join(base, *rel.split("/")) if rel else base, f"{rel}/" if rel else ""
         if marker:
-            for d, found in zip(list(dirs), each(lambda d, root=root: has_file(os.path.join(root, d, marker)), list(dirs))):
-                if found:
-                    dirs.remove(d)
-                    if matches(d, rule.get("match", ["*"])) and not matches(rel_root + d, exclude):
-                        yield f"{rule['folder']}/{rel_root}{d}", True, False
-        else:
-            games = [f for f in sorted(files) if matches(f, rule.get("match", ["*"])) and not matches(rel_root + f, exclude)]
-            if rule.get("disc"):
-                checks = each(lambda f, root=root: disc_check(os.path.join(root, f), rule["disc"]), games)
-            else:
-                checks = [(True, False)] * len(games)
-            for f, (fits, unsure) in zip(games, checks):
-                if fits:
-                    yield f"{rule['folder']}/{rel_root}{f}", False, unsure
-        if rule.get("recursive"):
-            dirs[:] = [d for d in dirs if not matches(rel_root + d, exclude)]
-        else:
-            dirs.clear()
+            for d in dirs:
+                if prefix + d in games_found and matches(d, rule.get("match", ["*"])) and not matches(prefix + d, exclude):
+                    yield f"{rule['folder']}/{prefix}{d}", True, False
+            continue
+        games = [f for f in files if matches(f, rule.get("match", ["*"])) and not matches(prefix + f, exclude)]
+        checks = (
+            each(lambda f, root=root: disc_check(os.path.join(root, f), rule["disc"]), games) if rule.get("disc") else [(True, False)] * len(games)
+        )
+        for f, (fits, unsure) in zip(games, checks):
+            if fits:
+                yield f"{rule['folder']}/{prefix}{f}", False, unsure
 
 
 # Maps every link path to the share path it should point at
@@ -206,7 +243,7 @@ def plan(conf, have=None, folders=None):
             if rel in skipped:
                 continue
             inner = rel[len(rule["folder"]) + 1 :]
-            name = conf["renames"].get(rel) or default_name(rule, inner, is_dir)
+            name = conf["renames"].get(rel) or conf.get("names", {}).get(rel) or default_name(rule, inner, is_dir)
             link = os.path.join(conf["roms"], *rule["system"].split("/"), name)
             # A game is its entry two levels into the share, as the keep picker counts it
             local = "/".join(rel.split("/")[:2]) in conf.get("kept", ())
@@ -258,7 +295,14 @@ def apply(conf, dry_run=False):
     except OSError as e:
         print(f"Couldn't read the whole shared folder, so no links changed: {e}")
         return False
-    gone = sorted(link for link in have if link not in want)
+    # A game that is linked under another name now doesn't need its old link
+    moved = {t for link, t in want.items() if link not in have}
+    renamed = sorted(link for link, t in have.items() if link not in want and t in moved)
+    gone = sorted(link for link in have if link not in want and link not in renamed)
+    for link in renamed:
+        print(f"unlink {link}, which has a new name")
+        if not dry_run:
+            os.remove(link)
     made = 0
     for link, target in sorted(want.items()):
         if have.get(link) == target:
@@ -480,6 +524,19 @@ def link_titles(manifest=None, sdmc=None, dry_run=False):
     return made
 
 
+# Removes the links to installed titles whose files are gone
+def drop_title_links():
+    import steam_games
+
+    if not steam_games.MANIFEST.exists():
+        return
+    m = steam_games.load_manifest(steam_games.MANIFEST)
+    for g in m["game"]:
+        link = steam_games.rom_path(m, g)
+        if g.get("title_id") and os.path.islink(link) and not os.path.exists(link):
+            os.remove(link)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Link the shared ROM folder into the ~/Emulation/roms folders")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
@@ -524,6 +581,8 @@ def main():
     if not share_ready(conf["share"]):
         print(f"{conf['share']} is not mounted or is empty so nothing was changed")
         return 0
+    if not args.capture and not args.roms:
+        conf = follow_list(conf, args)
     if args.capture:
         capture(conf)
     else:
@@ -534,7 +593,31 @@ def main():
                 copy_ps2_bios(conf["share"])
             if not args.scan:
                 sync_steam()
+                import title_install
+
+                title_install.start(conf["share"])
     return 0
+
+
+# Takes over the newest shared game list, for the link names here and this PC's list of Steam games
+def follow_list(conf, args):
+    import game_list
+    import steam_games
+
+    try:
+        shared = game_list.load(conf["share"])
+        if not shared:
+            print("No shared game list yet, so games are named by this PC's own list. htpc-game-list makes one")
+            return conf
+        days = game_list.age_days(shared)
+        if days is not None and days > game_list.OLD_DAYS:
+            print(f"The shared game list was last updated {days:.0f} days ago. Run htpc-game-list to update it")
+        if not args.dry_run and steam_games.MANIFEST.exists():
+            steam_games.follow_shared(str(steam_games.MANIFEST), conf["renames"])
+        return load(args.config)
+    except (OSError, ValueError) as e:
+        print(f"Couldn't take over the shared game list: {e}", file=sys.stderr)
+        return conf
 
 
 # Gives newly linked games their Steam shortcuts when the Steam game shortcuts part is on
@@ -542,7 +625,7 @@ def sync_steam():
     import steam_games
 
     try:
-        if steam_games.MANIFEST.exists() and steam_games.is_applied():
+        if steam_games.MANIFEST.exists() and (steam_games.is_applied() or steam_games.pending()):
             steam_games.sync(str(steam_games.MANIFEST))
     except (OSError, ValueError, RuntimeError) as e:
         print(f"could not add new games to Steam: {e}", file=sys.stderr)
