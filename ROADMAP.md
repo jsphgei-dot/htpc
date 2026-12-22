@@ -66,6 +66,7 @@ These are current plans, not promises. Items may change, move or be dropped, and
 
 | Feature | Horizon | Platform | Adds | Replaces or changes |
 |---|---|---|---|---|
+| **Install with winget**<br>`winget install` sets up HTPC Suite on Windows. | Now | Windows | HTPC Suite in winget's own package list, with each Stable release sent there automatically<br>The command in the Windows setup guide | Nothing, the setup program stays |
 | **Stable and Nightly updates**<br>PCs get tested releases by default, or every change if they choose. | Now | Linux, Windows | An update channel setting<br>A `stable` branch on the newest release tag<br>A written release checklist | Updates stop following `main` by default |
 | **One click setup**<br>One button installs the programs and turns on nearly every setting. | Next | Linux, Windows | One button at the top of the suite window that sets everything up in order<br>Parts that need Steam wait until it's installed and signed in | No more need to go through the whole suite to set up a PC |
 | **Faster container tests**<br>The Linux end to end test runs every distro at once. | Next | Linux | A container name per distro so Fedora, Fedora with SDDM and Linux Mint run side by side<br>A host cache for the dnf and apt packages the installer adds | Replaces running the distros one after another, about 9 minutes a round with the Python and pip cache already in place |
