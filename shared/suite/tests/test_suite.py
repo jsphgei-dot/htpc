@@ -6184,6 +6184,8 @@ class Updates(unittest.TestCase):
             mock.patch.object(core, "all_states", return_value={tv.key: True}),
             mock.patch.object(core, "kinds_outdated", return_value=set()),
             mock.patch.object(core, "repoint_steam", return_value=[]),
+            mock.patch.object(core, "FLATPAK_LOCK", Path(tempfile.mkdtemp()) / "flatpak.lock"),
+            mock.patch.object(core, "flatpak_copies", side_effect=lambda app, _scope: [app]),
             mock.patch.object(core, "check") as check,
         ):
             self.assertEqual(core.update([tv.key]), [])
