@@ -1225,7 +1225,7 @@ class PhoneScreen(unittest.TestCase):
         self.assertIn("phone", (config / "sunshine_state.json").read_text())
         self.assertEqual((config / "credentials/cacert.pem").read_text(), "cert")
         conf = (config / "sunshine.conf").read_text()
-        for line in ("capture = kwin", "stream_audio = disabled", "capture_cursor = disabled", f"file_state = {config / 'sunshine_state.json'}"):
+        for line in ("capture = kwin", "stream_audio = enabled", "capture_cursor = disabled", f"file_state = {config / 'sunshine_state.json'}"):
             self.assertIn(line, conf)
         self.assertNotIn("output_name", conf)
         self.assertEqual(json.loads((config / "apps.json").read_text())["apps"][0]["name"], "Bottom screen")
@@ -4758,7 +4758,7 @@ class GameWindows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "config"
             config.mkdir()
-            (config / "sunshine.conf").write_text("stream_audio = disabled\n")
+            (config / "sunshine.conf").write_text("stream_audio = enabled\n")
             app = Path(tmp) / "app/sunshine.exe"
             app.parent.mkdir()
             app.write_text("")
@@ -4789,7 +4789,7 @@ class GameWindows(unittest.TestCase):
                 conf = (config / "run.conf").read_text()
                 self.assertIn("output_name = \\\\.\\DISPLAY2", conf)
                 self.assertIn("controller = disabled\nphone_motion_port = 26760\n", conf)
-                self.assertIn("stream_audio = disabled", conf)
+                self.assertIn("stream_audio = enabled", conf)
                 self.assertIn(f"hotspot_file = {phone_hotspot.SETTINGS}\nhotspot_address = 192.168.137.1\n", conf)
                 start.assert_called_once_with(config / "run.conf")
                 self.assertEqual(popen.call_args.args[0][-1], "--pair-code")

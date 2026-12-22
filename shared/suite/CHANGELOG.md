@@ -13,6 +13,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Changed
 
+* **Sound on the phone.** The phone bottom screen's stream now carries the game's sound. Turn on **Play sound on this phone** in Moonlight HTPC's settings to hear or record it there. The TV keeps playing it while **Play audio on PC** is on.
 * **Decky Loader is removed.** An update now uninstalls Decky Loader with its plugins and settings, and turns off the Steam remote debugging it needed. HTPC Settings, opened from Steam, does what the suite's panel did.
 
 ### Fixed

@@ -98,12 +98,12 @@ SUNSHINE_CONFIG = SUNSHINE / "config"
 # The releases this suite version installs, as name and tag lines, and the Sunshine release installed
 RELEASE_PINS = SHARE / "release-pins"
 SUNSHINE_INSTALLED = SUNSHINE / "release"
-# Settings that worked on the laptop: KWin's capture (no prompt, host Sunshine only), no sound on the phone so the TV
-# keeps it, H.264 only, and no pointer drawn into the stream. ds-phone-screen adds the screen to capture for each game.
+# Settings that worked on the laptop: KWin's capture (no prompt), H.264 only, no pointer, and the sound sent along, which
+# Moonlight HTPC plays only with Play sound on this phone on. ds-phone-screen adds the screen to capture for each game.
 # Windows uses Sunshine's own capture, and no tray icon, since the suite starts and stops it (play.py on Windows)
 SUNSHINE_SETTINGS = (
     ("system_tray = disabled\n" if WINDOWS else "capture = kwin\n")
-    + """stream_audio = disabled
+    + """stream_audio = enabled
 capture_cursor = disabled
 hevc_mode = 1
 av1_mode = 1

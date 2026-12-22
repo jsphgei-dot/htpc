@@ -44,7 +44,7 @@ pkey = $cs/key.pem
 cert = $cs/cert.pem
 controller = disabled
 phone_motion_port = 26760
-stream_audio = disabled
+stream_audio = enabled
 min_log_level = debug
 "@ | Set-Content "$c\sunshine.conf" -Encoding ascii
 '{"env":{},"apps":[{"name":"Desktop","image-path":"desktop.png"}]}' | Set-Content "$c\apps.json" -Encoding ascii
