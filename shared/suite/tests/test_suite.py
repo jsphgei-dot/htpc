@@ -2883,7 +2883,11 @@ class WindowsComponents(unittest.TestCase):
         def check(cmd, what, ok=(), **kw):
             calls.append((cmd, kw.get("env", {}).get("VGAMEPAD_SKIP_VIGEMBUS_INSTALL")))
 
-        with mock.patch.object(core, "check", side_effect=check), mock.patch.object(core, "source", return_value={"repo": "/repo", "commit": "x"}):
+        with (
+            mock.patch.object(core, "check", side_effect=check),
+            mock.patch.object(core.Winget, "change", side_effect=check),
+            mock.patch.object(core, "source", return_value={"repo": "/repo", "commit": "x"}),
+        ):
             core.KINDS["test-controller"].enable(core.BY_KEY["vigembus"], {})
         self.assertEqual(calls[0][0][:4], ["winget", "install", "--id", "ViGEm.ViGEmBus"])
         self.assertIn("-m", calls[1][0])

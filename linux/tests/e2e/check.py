@@ -836,8 +836,12 @@ def drive_window():
     run("sudo", "pkill", "-f", "/usr/local/share/htpc-suite/elevator.py")
     check(wait_for(lambda: not elevator_answers()), "the elevator from earlier steps has stopped")
     DENY.touch()
+    # Without the password window the suite asks through pkexec, whose stub refuses while DENY is there
+    askpass = HOME / ".local/bin/htpc-suite-askpass"
+    askpass.rename(f"{askpass}.off")
     win.rows["usb-wake"].box.click()
     settle()
+    Path(f"{askpass}.off").rename(askpass)
     check(not system_state("usb-wake") and not win.rows["usb-wake"].box.isChecked(), "failed elevation leaves usb-wake off")
     check("Couldn't change" in win.status.text(), "failed elevation is reported in the window")
     DENY.unlink()

@@ -33,6 +33,10 @@ copy_in() {
     podman exec "$name" chmod -R a+rX "$2"
 }
 copy_in "$repo" /src
+# Marks the copy as a build, so the installer uses it instead of downloading a published one
+printf '{"commit": "%s", "count": %s, "version": "e2e", "channel": "nightly"}\n' \
+    "$(git -C "$repo" rev-parse HEAD)" "$(git -C "$repo" rev-list --count HEAD)" |
+    podman exec -i "$name" sh -c 'cat > /src/BUILD.json && chmod a+r /src/BUILD.json'
 
 as_tester() {
     local uid

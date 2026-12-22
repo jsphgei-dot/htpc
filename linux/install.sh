@@ -408,7 +408,7 @@ use_own_build() {
     mkdir -p "$SHARE"
     rm -rf "$own.new"
     if [ -f "$here/../BUILD.json" ]; then
-        mkdir -p "$own.new" && tar -C "$here/.." --exclude=./runtime -cf - . | tar -C "$own.new" -xf -
+        mkdir -p "$own.new" && tar -C "$here/.." --exclude=./runtime --exclude=./.git -cf - . | tar -C "$own.new" -xf -
     else
         say "Downloading HTPC Suite to $own so it can update itself"
         download_build "$own.new" ||

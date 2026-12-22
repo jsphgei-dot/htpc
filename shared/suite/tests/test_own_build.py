@@ -94,6 +94,14 @@ class OwnBuild(unittest.TestCase):
         self.assertEqual(json.loads((self.tmp / "share/source/BUILD.json").read_text())["commit"], "pkg")
         self.assertFalse((self.tmp / "share/source/runtime").exists())
 
+    def test_a_build_kept_in_a_git_folder_is_copied_without_it(self):
+        build = self.tmp / "tracked"
+        self.suite(build)
+        (build / "BUILD.json").write_text('{"commit": "tracked", "count": 7}')
+        subprocess.run(["git", "init", "-q", str(build)], check=True, env=self.env)
+        self.assertIn(f"ran from {self.tmp}/share/source/linux", self.run_installer(build / "linux"))
+        self.assertFalse((self.tmp / "share/source/.git").exists())
+
     def test_the_suites_old_git_copy_becomes_a_build_and_other_checkouts_stay(self):
         own = self.tmp / "share/source"
         self.suite(own)
