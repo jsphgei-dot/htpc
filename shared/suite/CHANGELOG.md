@@ -10,6 +10,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 * **Saves go to the shared folder first.** Save sync now goes ahead of game copies on the shared folder, and a game you just started copies ahead of the games chosen in **Choose games to keep**. Between two copies of the same kind, the newest goes first. A copy that has to wait keeps going slowly and speeds up again as soon as the other one ends, so a game copy no longer holds a save back for minutes after you close the game.
 * **A starting game goes first on the shared folder.** For its first minute, a game you start slows the copies already running, so it doesn't wait behind the copy of the game you played before.
+* **Save this PC's setup.** `htpc-suite --save-profile` writes the parts you have on, their details and your choices as a setup profile, so a reinstall or a new PC sets itself up the same way. The shared folder's password isn't readable once it's saved, so you add it to `credentials.toml` yourself.
 
 ### Changed
 
@@ -27,6 +28,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Azahar is the patched build from the start.** On Linux, turning on Azahar installed the plain build, and the suite's patched one only came with the next suite update.
 * **Azahar uninstalls again.** On Linux, Flatpak refused to uninstall Azahar once the plain and patched copies were both there, which also stopped the whole suite from uninstalling. The uninstall runs the version you have, so update the suite before removing it.
 * **Parts wait for other installs.** When another program is installing system packages, a part that needs some waits for up to 10 minutes instead of failing at once. The same goes for a Windows program that winget can't install yet because another installation is running.
+* **A setup profile finishes the job.** `htpc-suite --provision` waits for the game links before it adds the Steam shortcuts, and tries a part that failed once more.
 * **Every console's games reach Steam.** Turning on **Steam game shortcuts** now also adds the linked games the suite's own list doesn't know, and when you install an emulator after that, its console's games are added like new games are.
 * **A busy shared folder no longer stops a game from starting.** When the shared folder is too busy to answer within 8 seconds, the game starts anyway instead of saying the game file can't be reached.
 

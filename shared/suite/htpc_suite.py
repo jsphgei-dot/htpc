@@ -131,10 +131,20 @@ def cli_provision(confirmed):
         if channel:
             core.set_update_channel(channel)
             print(f"Update channel: {channel.capitalize()}")
+        core.apply_profile_choices()
     except (core.SuiteError, OSError, ValueError) as e:
         print(f"Couldn't read the setup profile: {e}", file=sys.stderr)
         return 1
-    failed = False
+    failed = provision_pass(steps, confirmed)
+    if failed:
+        print("Trying the parts that failed once more")
+        failed = provision_pass(failed, confirmed)
+    return 1 if failed else 0
+
+
+# Turns on the parts of a setup profile that are off, and returns the ones that failed
+def provision_pass(steps, confirmed):
+    failed = []
     states = core.all_states()
     for c, params in steps:
         if states[c.key]:
@@ -151,8 +161,21 @@ def cli_provision(confirmed):
             print(f"{c.name} {'is installed' if c.program else 'is on'}")
         except (core.SuiteError, OSError) as e:
             print(f"Couldn't change {c.name}: {e}", file=sys.stderr)
-            failed = True
-    return 1 if failed else 0
+            failed.append((c, params))
+    return failed
+
+
+def cli_save_profile():
+    try:
+        missing = core.save_profile()
+    except (core.SuiteError, OSError, ValueError) as e:
+        print(f"Couldn't save the setup profile: {e}", file=sys.stderr)
+        return 1
+    print(f"Saved this PC's setup to {core.PROVISION}")
+    for key, name in missing:
+        secret = any(p.name == name and p.secret for p in core.BY_KEY[key].spec.params)
+        print(f"Add {name} under [{key}] in {core.CREDENTIALS if secret else core.PROVISION}, since the suite can't read the saved one back")
+    return 0
 
 
 def keys_arg(value):
@@ -186,6 +209,9 @@ def main():
         "--provision",
         action="store_true",
         help="turn on the parts in ~/.config/htpc-suite/provision.toml with the details there and in credentials.toml",
+    )
+    parser.add_argument(
+        "--save-profile", action="store_true", help="write this PC's parts, details and choices as the setup profile --provision uses"
     )
     parser.add_argument("--params-stdin", action="store_true", help="read details like the share's user name and password as JSON from stdin")
     parser.add_argument("--patched-azahar", action="store_true", help=argparse.SUPPRESS)
@@ -241,6 +267,8 @@ def main():
         for p in problems:
             print(f"Couldn't undo the change to {p}", file=sys.stderr)
         return 1 if problems else 0
+    if args.save_profile:
+        return cli_save_profile()
     if args.provision:
         return cli_provision(args.confirmed)
     if args.list:

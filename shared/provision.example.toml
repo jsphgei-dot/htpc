@@ -2,6 +2,7 @@
 # %USERPROFILE%\.config\htpc-suite\provision.toml) and fill in your own values. Keep it out
 # of the repo. A first install with no part options turns these parts on in this order, and
 # htpc-suite --provision does the same at any time. Parts that are already on are left alone.
+# htpc-suite --save-profile writes one with the setup this PC has now.
 channel = "stable"
 parts = [
     "rom-share",
@@ -15,6 +16,11 @@ parts = [
 server = "mynas"
 share = "ROMs"
 username = "sam"
+
+# Choices outside the parts, all false when left out
+[choices]
+pause-updates = false
+no-new-game-scan = false
 
 # Passwords and keys go in credentials.toml in the same folder, in the same tables, for example
 #   [rom-share]

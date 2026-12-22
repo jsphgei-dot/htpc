@@ -631,6 +631,80 @@ class Provision(unittest.TestCase):
                 with self.assertRaisesRegex(suite_core.SuiteError, "no-such-part, which isn't a part"):
                     suite_core.provision_plan(profile, credentials)
 
+    def test_a_saved_profile_sets_up_the_same_parts_details_and_choices(self):
+        import suite_core as core
+
+        tmp = Path(tempfile.mkdtemp())
+        profile, credentials, key = tmp / "provision.toml", tmp / "credentials.toml", tmp / "steamgriddb.key"
+        key.write_text("abc\n")
+        paused, no_scan = tmp / "paused", tmp / "no-scan"
+        touch(no_scan)
+        on = {"rom-share", "rom-links", "steam-games"}
+        sgdb = dataclasses.replace(core.SGDB_KEY, unless_exists=key)
+        games = core.BY_KEY["steam-games"]
+        games = dataclasses.replace(
+            games,
+            **{f.name: dataclasses.replace(games.spec, params=(sgdb,)) for f in dataclasses.fields(games) if getattr(games, f.name) is games.spec},
+        )
+        parts = [games if c.key == games.key else c for c in core.AVAILABLE]
+        with (
+            mock.patch.object(core, "AVAILABLE", parts),
+            mock.patch.dict(core.BY_KEY, {games.key: games}),
+            mock.patch.object(core, "all_states", return_value={c.key: c.key in on for c in parts}),
+            mock.patch.object(core, "SHARE_DETAILS", tmp / "rom-share.json"),
+            mock.patch.object(core, "update_channel", return_value="nightly"),
+            mock.patch.object(core, "UPDATES_PAUSED", paused),
+            mock.patch.object(steam_games, "NO_AUTO_SCAN", no_scan),
+            mock.patch.object(core, "check_private"),
+        ):
+            self.assertEqual([name for _, name in core.save_profile(profile, credentials)], ["server", "share", "username", "password"])
+            core.save_share_details({"server": "mynas", "share": "ROMs", "username": 'PC\\sam "s"', "password": "hunter2"})
+            self.assertEqual(core.save_profile(profile, credentials), [("rom-share", "password")])
+            credentials.write_text(credentials.read_text() + '\n[rom-share]\npassword = "hunter2"\n[sunshine]\npassword = "old"\n')
+            self.assertEqual(core.save_profile(profile, credentials), [])
+            self.assertNotIn("hunter2", profile.read_text())
+            if sys.platform != "win32":
+                self.assertEqual(credentials.stat().st_mode & 0o777, 0o600)
+            channel, steps = core.provision_plan(profile, credentials)
+            self.assertEqual(channel, "nightly")
+            self.assertEqual({c.key for c, _ in steps}, on)
+            details = {c.key: params for c, params in steps}
+            self.assertEqual(details["rom-share"], {"server": "mynas", "share": "ROMs", "username": 'PC\\sam "s"', "password": "hunter2"})
+            self.assertEqual(details["steam-games"], {"sgdb_key": "abc"})
+            no_scan.unlink()
+            touch(paused)
+            core.apply_profile_choices(profile)
+            self.assertTrue(no_scan.exists())
+            self.assertFalse(paused.exists())
+            profile.write_text("parts = []\n[choices]\nno-such-choice = true\n")
+            with self.assertRaisesRegex(core.SuiteError, "no choice called no-such-choice"):
+                core.provision_plan(profile, tmp / "none.toml")
+
+    def test_a_part_that_failed_once_is_tried_again(self):
+        import htpc_suite
+        import suite_core as core
+
+        steps = [(core.BY_KEY[key], {}) for key in ("dolphin", "retroarch")]
+        for failures, code in ((1, 0), (2, 1)):
+            left, done = [failures], []
+
+            def set_state(c, *_a):
+                if c.key == "dolphin" and left[0]:
+                    left[0] -= 1
+                    raise core.SuiteError("the download stopped")
+                done.append(c.key)
+
+            with (
+                mock.patch.object(core, "provision_plan", return_value=("", steps)),
+                mock.patch.object(core, "apply_profile_choices"),
+                mock.patch.object(core, "all_states", side_effect=lambda: {c.key: c.key in done for c, _ in steps}),
+                mock.patch.object(core, "set_state", side_effect=set_state),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(htpc_suite.cli_provision(True), code)
+            self.assertEqual(done, ["retroarch"] + ["dolphin"] * (failures == 1))
+
 
 class ShareFile(unittest.TestCase):
     # Runs the zip writer from share-setup.sh so the suite reads what the script really writes

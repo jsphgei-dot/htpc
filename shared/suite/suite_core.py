@@ -2940,6 +2940,69 @@ def check_private(path):
         raise SuiteError(f"Other users of this PC can read {path}. Run chmod 600 {path} and try again")
 
 
+# Choices that aren't parts, as the file that is there while each one is on
+def profile_choices():
+    import steam_games
+
+    return {"pause-updates": UPDATES_PAUSED, "no-new-game-scan": steam_games.NO_AUTO_SCAN}
+
+
+def apply_profile_choices(profile=PROVISION):
+    import tomllib
+
+    for name, on in tomllib.loads(profile.read_text(encoding="utf-8")).get("choices", {}).items():
+        path = profile_choices()[name]
+        if on:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        else:
+            path.unlink(missing_ok=True)
+
+
+# Writes the parts that are on, their details and the choices as a setup profile, keeping secrets already in the
+# credentials file. Returns the part and name of each required detail it has no value for
+def save_profile(profile=PROVISION, credentials=CREDENTIALS):
+    import tomllib
+
+    states = all_states()
+    on = [c for c in AVAILABLE if states[c.key]]
+    choices = {name: path.exists() for name, path in profile_choices().items()}
+    quote = lambda text: json.dumps(text, ensure_ascii=False)  # noqa: E731 a JSON string is a TOML string too
+    lines = ["# This PC's setup, written by htpc-suite --save-profile", f"channel = {quote(update_channel())}", "parts = ["]
+    lines += [f"    {quote(c.key)}," for c in on]
+    lines += ["]", "", "[choices]", *(f"{name} = {str(value).lower()}" for name, value in choices.items())]
+    private = {}
+    if credentials.exists():
+        check_private(credentials)
+        private = tomllib.loads(credentials.read_text(encoding="utf-8"))
+    saved, missing = {}, []
+    for c in on:
+        known = {k: v for k, v in (read_json(SHARE_DETAILS) if c.key == "rom-share" else {}).items() if v}
+        details = {p.name: known[p.name] for p in c.spec.params if not p.secret and p.name in known}
+        if details:
+            lines += ["", f"[{c.key}]", *(f"{name} = {quote(value)}" for name, value in details.items())]
+        for p in c.spec.params:
+            if not p.secret:
+                if p.required and p.name not in details:
+                    missing.append((c.key, p.name))
+                continue
+            value = private.get(c.key, {}).get(p.name)
+            if p.unless_exists and p.unless_exists.exists():
+                value = p.unless_exists.read_text(encoding="utf-8").strip()
+            if value:
+                saved.setdefault(c.key, {})[p.name] = value
+            elif p.required:
+                missing.append((c.key, p.name))
+    if saved or credentials.exists():
+        text = "\n\n".join(f"[{key}]\n" + "\n".join(f"{n} = {quote(v)}" for n, v in table.items()) for key, table in saved.items())
+        save_secret(credentials, text)
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    tmp = profile.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(tmp, profile)
+    return missing
+
+
 # The update channel and the parts a profile turns on in its order, each with its details from both files
 def provision_plan(profile=PROVISION, credentials=CREDENTIALS):
     import tomllib
@@ -2950,7 +3013,10 @@ def provision_plan(profile=PROVISION, credentials=CREDENTIALS):
         check_private(credentials)
         private = tomllib.loads(credentials.read_text(encoding="utf-8"))
     keys = plan.get("parts", [])
-    for source, tables in ((profile, set(plan) - {"channel", "parts"}), (credentials, set(private))):
+    unknown = sorted(set(plan.get("choices", {})) - set(profile_choices()))
+    if unknown:
+        raise SuiteError(f"{profile} has no choice called {', '.join(unknown)}")
+    for source, tables in ((profile, set(plan) - {"channel", "parts", "choices"}), (credentials, set(private))):
         stray = sorted(tables - set(keys))
         if stray:
             raise SuiteError(f"{source} has details for {', '.join(stray)}, which isn't in the profile's parts list")
