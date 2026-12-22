@@ -2,23 +2,24 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "prompt",
-            "prompt": "You are enforcing a code-comment rule on a pending file edit. INPUT: $ARGUMENTS is JSON for a Write or Edit tool call. Look ONLY at code comments the edit ADDS or CHANGES (for Edit use tool_input.new_string; for Write use tool_input.content). Ignore pre-existing/unchanged comments and ignore non-comment code.\n\nREMOVAL IS ALWAYS ALLOWED. Before anything else, compare tool_input.old_string with tool_input.new_string. If new_string authors no new comment text (it contains no comments at all, or every comment in it already appears verbatim in old_string), then the edit only deletes, keeps, or relocates comments, so respond ok=true immediately and skip the rest of this prompt. Deleting a comment, replacing a comment with nothing, shortening an existing comment by cutting lines from it, or dropping one of several comments is never a violation. Only newly authored comment text is subject to the rule below.\n\nThe rule has three parts. (1) A comment must describe WHAT the code does (its function), never WHY a change or fix was made (rationale, context, history, what it used to be, or why it was left a certain way). (2) A purely descriptive comment is unwanted CLUTTER when the line's purpose is self-evident on inspection — e.g. a short or nearly-empty file where the identifier and value make the meaning obvious, or where the answer is trivially found by looking it up. (3) NO comment may exceed 2 lines. Count each contiguous comment: a run of consecutive single-line comments (//, #, --) counts as ONE comment totalling that many lines, and a block comment (/* */, JSDoc /** */, Python docstring) counts as ONE comment including its opening and closing delimiter lines and any blank interior lines. Three or more lines is a violation no matter how good the content is, and this applies to JSDoc and docblocks too.\n\nFLAG the edit if any added/changed comment (a) explains why a change/fix/decision was made or narrates surrounding context/history, (b) merely restates an obvious line in a small/simple file where no comment is warranted, or (c) exceeds 2 lines.\n\nRespond ok=true if nothing is flagged. If flagged, respond ok=false with a reason that quotes the offending comment(s), says which of (a), (b), (c) it breaks, and instructs: rewrite it to describe only the function, cut it to at most 2 lines, OR delete it entirely if the line's purpose is self-evident. Do NOT flag concise comments that genuinely clarify non-obvious function or logic and already fit in 2 lines. When uncertain about (a) or (b), do NOT flag; (c) is a hard limit that needs no judgement, so always flag it.\n\nA Python inline script metadata block (PEP 723, the lines from \"# /// script\" through the closing \"# ///\") is tool configuration, not a comment, so never count or flag it. If the target file path ends in .md or .mdx, or the content is prose or documentation rather than source code, respond ok=true without flagging.",
-            "continueOnBlock": true,
-            "statusMessage": "Checking comment style and length"
-          }
-        ]
-      },
-      {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-long-foreground.py\"",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules-review.py\"",
+            "timeout": 170,
+            "statusMessage": "Checking the work against the project's rules"
           }
         ]
       }
