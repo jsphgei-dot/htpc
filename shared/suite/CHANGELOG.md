@@ -18,6 +18,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Changed
 
+* **Sharper 3D games on NVIDIA cards.** On Windows with an NVIDIA card, Dolphin, PCSX2, melonDS and Azahar now draw games at twice the console's resolution, so they look much less blocky on a TV. A resolution you chose in an emulator stays.
 * **Missing games are named.** After writing shortcuts, HTPC Suite counts the ones that are really in Steam and names every game without one, with the reason. Before, it reported how many it planned to write. **Manual scan** shows the same.
 * **You decide about games deleted in Steam.** HTPC Suite asks once whether to put them back or leave them out on this PC, instead of reporting them as missing again and again.
 * **Game files that can't be added are pointed out.** When the shared folder has a game file that can't get a Steam shortcut, such as an encrypted `.cia`, HTPC Suite warns once and keeps a button in its window that names the file and what's wrong with it.

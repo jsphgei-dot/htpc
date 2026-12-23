@@ -1,6 +1,8 @@
 # Couch settings for the Windows emulators: Steam Input pads as players 1 to 4, fullscreen, and no first run prompts
 # Only the keys listed here are changed, and the value each had before is kept so switching off puts it back
+import functools
 import hashlib
+import itertools
 import os
 import re
 import shutil
@@ -93,6 +95,59 @@ def read_value(text, section, key, style):
     if span is None:
         return None
     return _key_line(lines, span, key, STYLES[style][0])[1]
+
+
+# Whether a key still has the program's default: unset, one of the defaults, or a Qt key its \default marks so
+def at_default(path, section, key, style, defaults):
+    text = Path(path).read_text(encoding="utf-8-sig") if Path(path).exists() else ""
+    if style == "qt" and read_value(text, section, f"{key}\\default", style) == "true":
+        return True
+    value = read_value(text, section, key, style)
+    return value is None or any(_same(value.strip('"'), d) for d in defaults)
+
+
+def _same(value, default):
+    try:
+        return float(value) == float(default)
+    except ValueError:
+        return value == default
+
+
+# The display adapters Windows has a driver for
+DISPLAY_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+
+
+@functools.cache
+def nvidia_gpu():
+    if os.name != "nt":
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, DISPLAY_CLASS) as adapters:
+            for i in itertools.count():
+                try:
+                    name = winreg.EnumKey(adapters, i)
+                except OSError:
+                    return False
+                try:
+                    with winreg.OpenKey(adapters, name) as adapter:
+                        if "nvidia" in str(winreg.QueryValueEx(adapter, "DriverDesc")[0]).lower():
+                            return True
+                except OSError:
+                    continue
+    except OSError:
+        return False
+
+
+# On an NVIDIA card games draw at twice the console's resolution, while the owner hasn't chosen a scale
+UPSCALE = "2"
+
+
+def upscale(path, style, keys):
+    if not nvidia_gpu():
+        return {}
+    return {(s, k): value for (s, k), (value, defaults) in keys.items() if at_default(path, s, k, style, defaults)}
 
 
 # Sets or, with value None, removes one key and returns the new text
@@ -319,6 +374,7 @@ def dolphin_files():
         motes.update(wiimote(n))
     # Hybrid ubershaders compile shaders in the background instead of pausing the game each time a new effect shows up
     gfx = {("Settings", "ShaderCompilationMode"): "2", ("Settings", "WaitForShadersBeforeStarting"): "True"}
+    gfx.update(upscale(config / "GFX.ini", "ini", {("Settings", "InternalResolution"): (UPSCALE, ("1",))}))
     return [
         (config / "Dolphin.ini", "ini", main),
         (config / "GCPadNew.ini", "ini", pads),
@@ -392,7 +448,9 @@ def pcsx2_files(bios=None):
         wanted[("Folders", "Bios")] = str(bios)
     for n in range(2):
         wanted.update(ps2_pad(n))
-    return [(pcsx2_dir() / "inis/PCSX2.ini", "ini", wanted)]
+    ini = pcsx2_dir() / "inis/PCSX2.ini"
+    wanted.update(upscale(ini, "ini", {("EmuCore/GS", "upscale_multiplier"): (UPSCALE, ("1",))}))
+    return [(ini, "ini", wanted)]
 
 
 # melonDS --------------------------------------------------------------------------------------------------------------
@@ -432,7 +490,11 @@ def melonds_files(exe):
     text = toml.read_text(encoding="utf-8-sig") if toml.exists() else ""
     if read_value(text, "Instance0", "SaveFilePath", "toml") in (None, "", '""'):
         wanted[("Instance0", "SaveFilePath")] = f'"{MELONDS_SAVES.as_posix()}"'
-    return [(melonds_toml(exe), "toml", wanted)]
+    # Only OpenGL (renderer 1) scales, so the software renderer, the default, gives way to it
+    scale = upscale(toml, "toml", {("3D.GL", "ScaleFactor"): (UPSCALE, ("1",)), ("3D", "Renderer"): ("1", ("0",))})
+    if ("3D.GL", "ScaleFactor") in scale:
+        wanted.update(scale)
+    return [(toml, "toml", wanted)]
 
 
 # Copies saves melonDS wrote beside its games into the save folder, never replacing one already there
@@ -497,6 +559,7 @@ def azahar_files():
         }
     )
     path = azahar_ini()
+    wanted.update(upscale(path, "qt", {("Renderer", "resolution_factor"): (UPSCALE, ("1",))}))
     return [(path, "qt", {**wanted, **azahar_profile_count(path)})]
 
 

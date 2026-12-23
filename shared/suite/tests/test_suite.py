@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import types
 import unittest
 import urllib.request
 from pathlib import Path
@@ -5571,6 +5572,82 @@ class EmulatorSettings(unittest.TestCase):
         prefs.start()
         self.addCleanup(prefs.stop)
 
+    # On an NVIDIA card each emulator with its own resolution draws at twice the console's, unless the owner chose a scale
+    def test_nvidia_cards_get_twice_the_resolution_unless_the_owner_chose_one(self):
+        es = self.es
+        ini = self.tmp / "qt-config.ini"
+        with mock.patch.object(es, "azahar_ini", return_value=ini):
+            with mock.patch.object(es, "nvidia_gpu", return_value=False):
+                self.assertNotIn(("Renderer", "resolution_factor"), es.azahar_files()[0][2])
+            with mock.patch.object(es, "nvidia_gpu", return_value=True):
+                self.assertEqual(es.azahar_files()[0][2][("Renderer", "resolution_factor")], "2")
+                touch(ini, "[Renderer]\nresolution_factor=1\nresolution_factor\\default=true\n")
+                self.assertEqual(es.azahar_files()[0][2][("Renderer", "resolution_factor")], "2")
+                touch(ini, "[Renderer]\nresolution_factor=3\nresolution_factor\\default=false\n")
+                self.assertNotIn(("Renderer", "resolution_factor"), es.azahar_files()[0][2])
+        pcsx2 = self.tmp / "pcsx2"
+        with mock.patch.object(es, "pcsx2_dir", return_value=pcsx2), mock.patch.object(es, "nvidia_gpu", return_value=True):
+            touch(pcsx2 / "inis/PCSX2.ini", "[EmuCore/GS]\nupscale_multiplier = 1.000000\n")
+            self.assertEqual(es.pcsx2_files()[0][2][("EmuCore/GS", "upscale_multiplier")], "2")
+            touch(pcsx2 / "inis/PCSX2.ini", "[EmuCore/GS]\nupscale_multiplier = 4\n")
+            self.assertNotIn(("EmuCore/GS", "upscale_multiplier"), es.pcsx2_files()[0][2])
+        dolphin = self.tmp / "dolphin"
+        with mock.patch.object(es, "dolphin_dir", return_value=dolphin), mock.patch.object(es, "nvidia_gpu", return_value=True):
+            gfx = next(w for p, _, w in es.dolphin_files() if p.name == "GFX.ini")
+            self.assertEqual(gfx[("Settings", "InternalResolution")], "2")
+        exe = self.tmp / "melonDS/melonDS.exe"
+        toml = es.melonds_toml(exe)
+        with mock.patch.object(es, "nvidia_gpu", return_value=True):
+            # Only OpenGL scales, so the software renderer gives way to it, while a renderer or scale the owner chose stays
+            touch(toml, "[3D]\nRenderer = 0\n\n[3D.GL]\nScaleFactor = 1\n")
+            wanted = es.melonds_files(exe)[0][2]
+            self.assertEqual((wanted[("3D", "Renderer")], wanted[("3D.GL", "ScaleFactor")]), ("1", "2"))
+            touch(toml, "[3D]\nRenderer = 2\n\n[3D.GL]\nScaleFactor = 1\n")
+            wanted = es.melonds_files(exe)[0][2]
+            self.assertNotIn(("3D", "Renderer"), wanted)
+            self.assertEqual(wanted[("3D.GL", "ScaleFactor")], "2")
+            touch(toml, "[3D]\nRenderer = 0\n\n[3D.GL]\nScaleFactor = 3\n")
+            self.assertFalse({("3D", "Renderer"), ("3D.GL", "ScaleFactor")} & set(es.melonds_files(exe)[0][2]))
+
+    # Windows names each display adapter's driver under the display class, and other subkeys there can't be opened
+    def test_an_nvidia_card_is_found_among_the_display_adapters(self):
+        es = self.es
+
+        class Key:
+            def __init__(self, name):
+                self.name = name
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake(adapters):
+            def open_key(parent, name):
+                if name == "Properties":
+                    raise PermissionError
+                return Key(name)
+
+            def enum_key(key, i):
+                if i >= len(adapters):
+                    raise OSError
+                return list(adapters)[i]
+
+            def query(key, value):
+                return (adapters[key.name], 1)
+
+            return types.SimpleNamespace(HKEY_LOCAL_MACHINE=0, OpenKey=open_key, EnumKey=enum_key, QueryValueEx=query)
+
+        for adapters, found in (
+            ({"Properties": "", "0000": "Microsoft Remote Display Adapter", "0001": "NVIDIA GeForce RTX 4060"}, True),
+            ({"0000": "AMD Radeon RX 6600", "0001": "Intel(R) UHD Graphics"}, False),
+        ):
+            es.nvidia_gpu.cache_clear()
+            with mock.patch.dict(sys.modules, {"winreg": fake(adapters)}), mock.patch.object(es.os, "name", "nt"):
+                self.assertEqual(es.nvidia_gpu(), found)
+        es.nvidia_gpu.cache_clear()
+
     def test_documents_follows_a_moved_folder_only_for_the_real_profile(self):
         home, moved = self.tmp / "home", self.tmp / "moved"
         folders = {self.es.FOLDER_PROFILE: str(home), self.es.FOLDER_DOCUMENTS: str(moved)}
@@ -10947,9 +11024,9 @@ class SeparablePrograms(unittest.TestCase):
         )
         for key in ("ScreenSizing", "ScreenLayout"):
             self.assertEqual(wanted["Instance0.Window0", key], es.read_value(linux, "Instance0.Window0", key, "toml"))
-        wanted = es.azahar_files()[0][2]
-        # Windows stays at Azahar's own resolution
-        self.assertNotIn(("Renderer", "resolution_factor"), wanted)
+        # Windows stays at Azahar's own resolution without an NVIDIA card
+        with mock.patch.object(es, "nvidia_gpu", return_value=False):
+            self.assertNotIn(("Renderer", "resolution_factor"), es.azahar_files()[0][2])
 
     # A config the suite starts from nothing has the profiles count, so Azahar keeps the pad instead of its keyboard defaults
     def test_azahar_from_no_config_keeps_the_pad(self):
