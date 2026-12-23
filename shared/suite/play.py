@@ -86,6 +86,7 @@ def phone_media(path):
     # Azahar can save its mouse motion as if someone chose it so that counts as no choice
     if (current("Controls", motion) or "engine:motion_emu").startswith("engine:motion_emu"):
         wanted[("Controls", motion)] = "engine:cemuhookudp"
+        wanted.update(es.azahar_profile_count(path))
     return wanted
 
 

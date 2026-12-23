@@ -28,6 +28,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Fixed
 
+* **3DS games take the controller again on Windows.** After an update gave the suite's Azahar its own settings, Azahar replaced the controller buttons with keyboard keys the first time it closed, so the controller did nothing in 3DS games. The suite's controller setup now stays, and the next update puts it back on PCs where it was lost.
 * **The password keyboard shows what it types.** On Linux, the full screen password window now has a text cursor, and the number and symbol keys change while Shift is on.
 * **Wii games get Steam shortcuts.** They were linked from the shared folder but never added to Steam, and nothing said so.
 * **No more false "Put the games back in their Steam collections".** With Steam open, the suite read Steam's collections from a file Steam hadn't updated yet and asked to put back games that Steam still showed in their collections. It now checks only while Steam is closed.

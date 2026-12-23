@@ -5072,7 +5072,8 @@ class PhoneMedia(unittest.TestCase):
         exec(re.search(r"^PHONE_CAMERAS = .*?^    return wanted\n", source, re.M | re.S)[0], scope)
         with tempfile.TemporaryDirectory() as d:
             ini = Path(d, "qt-config.ini")
-            self.assertEqual(len(scope["phone_media"](ini)), 8)
+            # Profile 1 brings the profiles count, which Azahar needs to read it
+            self.assertEqual(len(scope["phone_media"](ini)), 9)
             start = (
                 "[Audio]\ninput_type=@Variant(\\0\\0)\ninput_type\\default=true\n[Camera]\ncamera_inner_name=blank\ncamera_inner_name\\default=true\n"
                 '[Controls]\nprofiles\\1\\motion_device="engine:motion_emu,sensitivity:0.01"\nprofiles\\1\\motion_device\\default=false\n'
@@ -5090,7 +5091,8 @@ class PhoneMedia(unittest.TestCase):
             ):
                 self.assertIn(line + "\n", text)
             es.restore_file(ini, record[str(ini)])
-            self.assertEqual(ini.read_text(encoding="utf-8"), start)
+            # The count stays, so Azahar still reads the profile it saved under it
+            self.assertEqual(ini.read_text(encoding="utf-8"), es.set_value(start, "Controls", "profiles\\size", "1", "qt"))
             chosen = (
                 '[Audio]\ninput_type=3\ninput_type\\default=false\n[Controls]\nprofiles\\1\\motion_device="engine:cemuhookudp,pad:1"\n[Camera]\n'
                 + "".join(f"camera_{c}_name=qt\n" for c in scope["PHONE_CAMERAS"])
@@ -5284,13 +5286,15 @@ class GameWindows(unittest.TestCase):
                 mock.patch.multiple(play, place=mock.Mock(), settle=mock.Mock(), take_focus=mock.Mock(), refocus=mock.Mock(), watch=mock.Mock()),
             ):
                 play.run("azahar.exe", [], mock.Mock())
-                self.assertEqual(ini.read_text(encoding="utf-8"), start)
+                # The profiles count stays, as Azahar keeps the profile it saved under it
+                kept = start + "[Controls]\nprofiles\\size=1\n"
+                self.assertEqual(ini.read_text(encoding="utf-8"), kept)
                 phone.return_value = False
                 play.run("azahar.exe", [], mock.Mock())
             for line in ("layout_option=0", "camera_inner_name=phone", "input_type=6", "motion_device=engine:cemuhookudp"):
                 self.assertIn(line + "\n", during[0])
-            self.assertEqual(during[1], start)
-            self.assertEqual(ini.read_text(encoding="utf-8"), start)
+            self.assertEqual(during[1], kept)
+            self.assertEqual(ini.read_text(encoding="utf-8"), kept)
 
     def test_fullscreen_snaps_to_the_main_screen_and_a_stray_window_moves_back_in(self):
         import play
@@ -10946,6 +10950,25 @@ class SeparablePrograms(unittest.TestCase):
         wanted = es.azahar_files()[0][2]
         # Windows stays at Azahar's own resolution
         self.assertNotIn(("Renderer", "resolution_factor"), wanted)
+
+    # A config the suite starts from nothing has the profiles count, so Azahar keeps the pad instead of its keyboard defaults
+    def test_azahar_from_no_config_keeps_the_pad(self):
+        import emulator_settings as es
+
+        ini, record = self.tmp / "azahar/config/qt-config.ini", {}
+        with mock.patch.object(es, "azahar_ini", return_value=ini):
+            for path, style, wanted in es.azahar_files():
+                es.patch_file(path, style, wanted, record)
+        text = ini.read_text(encoding="utf-8")
+        self.assertEqual(es.read_value(text, "Controls", "profiles\\size", "qt"), "1")
+        self.assertIsNone(es.read_value(text, "Controls", "profiles\\size\\default", "qt"))
+        self.assertIn("engine:sdl", es.read_value(text, "Controls", "profiles\\1\\button_a", "qt"))
+        # Azahar's own count stays, and switching the settings off leaves the profiles Azahar saved under it
+        ini.write_text(es.set_value(text, "Controls", "profiles\\size", "2", "qt"), encoding="utf-8")
+        with mock.patch.object(es, "azahar_ini", return_value=ini):
+            self.assertNotIn(("Controls", "profiles\\size"), es.azahar_files()[0][2])
+        es.restore_file(ini, {**record[str(ini)], "created": False})
+        self.assertEqual(es.read_value(ini.read_text(encoding="utf-8"), "Controls", "profiles\\size", "qt"), "2")
 
     def test_removing_a_program_never_deletes_through_its_data_link(self):
         self.enable(1)

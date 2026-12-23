@@ -124,15 +124,16 @@ def patch_file(path, style, wanted, record):
     text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
     before = record.setdefault(str(path), {"style": style, "keys": {}, "created": not path.exists(), "sections": []})
     if style == "qt":
-        # Qt settings ignore a value while its \default companion says true
-        wanted = {**wanted, **{(s, f"{k}\\default"): "false" for s, k in wanted}}
+        # Qt settings ignore a value while its \default companion says true. An array's size is a count, not a setting
+        wanted = {**wanted, **{(s, f"{k}\\default"): "false" for s, k in wanted if not k.endswith("\\size")}}
     lines = text.splitlines()
     for section in {s for s, _ in wanted if s} - set(before.get("sections", [])):
         if _section_span(lines, section) is None:
             before.setdefault("sections", []).append(section)
     for (section, key), value in wanted.items():
         name = f"{section or ''}\t{key}"
-        if name not in before["keys"]:
+        # A count stays when the settings go, since the program saves its own entries under it
+        if name not in before["keys"] and not (style == "qt" and key.endswith("\\size")):
             before["keys"][name] = read_value(text, section, key, style)
         text = set_value(text, section, key, STYLES[style][1](value), style)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -495,7 +496,15 @@ def azahar_files():
             ("Controls", "profiles\\1\\motion_device"): "engine:cemuhookudp",
         }
     )
-    return [(azahar_ini(), "qt", wanted)]
+    path = azahar_ini()
+    return [(path, "qt", {**wanted, **azahar_profile_count(path)})]
+
+
+# Azahar reads no profile from a file without the profiles count, and saves its keyboard defaults over the pad. So a
+# change to profile 1 brings the count when the file has none
+def azahar_profile_count(path):
+    text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
+    return {} if read_value(text, "Controls", "profiles\\size", "qt") else {("Controls", "profiles\\size"): "1"}
 
 
 # Cemu -----------------------------------------------------------------------------------------------------------------
