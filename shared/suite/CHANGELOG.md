@@ -32,6 +32,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Wii games get Steam shortcuts.** They were linked from the shared folder but never added to Steam, and nothing said so.
 * **No more false "Put the games back in their Steam collections".** With Steam open, the suite read Steam's collections from a file Steam hadn't updated yet and asked to put back games that Steam still showed in their collections. It now checks only while Steam is closed.
 * **Kirby's Epic Yarn has the right controls.** It gets a Wii Remote held sideways, for two players: move with the directional pad or left stick, jump with A, use yarn with B, and shake with Y.
+* **The "can't be added to Steam" button can be dismissed.** Selecting it shows why and then hides it, until a game file fails again.
 * **The password window keeps asking.** On Linux, three wrong passwords closed the window and the change failed. It now asks again until the password is right or you cancel. The first **Cancel** or B clears what you typed, and the second closes the window, so one stray press no longer stops an install.
 * **HTPC Settings no longer counts itself as an open game.** Adding games, downloading art, and turning **Steam game shortcuts** or **Steam Remote Play off** on or off from HTPC Settings failed with "a game is open" when Steam had started it. HTPC Settings now closes, the change runs, and Steam comes back in Big Picture.
 * **Steam stays open after an update from HTPC Settings.** On Linux, the Steam that the update started again could close right away.

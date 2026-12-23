@@ -1729,7 +1729,8 @@ class Window(QWidget):
         self.removals_seen = len(links)
         self.remove_games.setVisible(bool(links) and "removals" not in self.busy)
 
-    # Game files that can't get a shortcut keep a button until they're replaced, and the tray warns once about each
+    # Game files that can't get a shortcut keep a button until it is selected or they're replaced, and the tray warns once
+    # about each. A file that goes bad later brings the button back
     def check_bad_files(self):
         import game_list
         import steam_games
@@ -1737,8 +1738,10 @@ class Window(QWidget):
         files = game_list.problems()
         n = len(files)
         self.bad_files.setText(f"{n} game file{'s' if n != 1 else ''} can't be added to Steam")
-        self.bad_files.setVisible(bool(files))
-        warned = steam_games.read_json(steam_games.WARNED).get("files", [])
+        state = steam_games.read_json(steam_games.WARNED)
+        dismissed = set(state.get("dismissed", []))
+        self.bad_files.setVisible(bool(set(files) - dismissed))
+        warned = state.get("files", [])
         new = [os.path.basename(f) for f in files if f not in warned]
         if new and not self.tray.isVisible():
             return
@@ -1746,13 +1749,17 @@ class Window(QWidget):
             names = ", ".join(new[:3]) + (" and more" if len(new) > 3 else "")
             self.tray.showMessage(APP_NAME, f"Can't be added to Steam: {names}. Open HTPC Suite to see why.", QSystemTrayIcon.MessageIcon.Warning)
         if sorted(files) != warned:
-            steam_games.write_json(steam_games.WARNED, {"files": sorted(files)})
+            steam_games.write_json(steam_games.WARNED, {"files": sorted(files), "dismissed": sorted(dismissed & set(files))})
 
     def show_bad_files(self):
         import game_list
+        import steam_games
 
         fix = "Replace each one with a working copy or delete it, and then select Update shared game list."
         self.show_status("\n".join([*game_list.problem_lines(), fix]))
+        state = steam_games.read_json(steam_games.WARNED)
+        steam_games.write_json(steam_games.WARNED, {**state, "dismissed": sorted(game_list.problems())})
+        self.bad_files.hide()
 
     def pick_removals(self):
         picker = RemoveGames(self, rom_links.removals())
