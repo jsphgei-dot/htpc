@@ -1016,8 +1016,8 @@ def emptied_collections(account, record):
         return []
 
 
-# Steam accounts whose suite collections lost games, as when Steam Cloud hands down an empty copy from another PC.
-# Only with Steam closed and its file settled, since Steam can show collections its file doesn't have yet
+# Steam accounts whose suite collections lost games when Steam Cloud hands down an empty copy from another PC
+# Checked only with Steam closed and its collections file settled
 def drifted():
     if steam_running():
         return []

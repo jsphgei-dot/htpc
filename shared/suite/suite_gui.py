@@ -1729,8 +1729,8 @@ class Window(QWidget):
         self.removals_seen = len(links)
         self.remove_games.setVisible(bool(links) and "removals" not in self.busy)
 
-    # Game files that can't get a shortcut keep a button until it is selected or they're replaced, and the tray warns once
-    # about each. A file that goes bad later brings the button back
+    # Game files that can not get a shortcut keep a button until it is selected or the files are replaced
+    # The tray warns once about each file and a file that fails again brings the button back
     def check_bad_files(self):
         import game_list
         import steam_games
