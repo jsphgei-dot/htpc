@@ -8339,6 +8339,28 @@ class SettingsTv(unittest.TestCase):
         pad.act("enter")
         self.assertEqual(pad.result(), self.tv.QDialog.DialogCode.Accepted)
 
+    def test_shift_changes_the_number_and_symbol_keys(self):
+        pad = self.password_pad()
+        one, letter = pad.key(0, 1), pad.key(2, 5)
+        self.assertEqual((one.label(), one.small_label()), ("1", "!"))
+        pad.act("caps")
+        self.assertEqual((one.label(), letter.label()), ("1", "G"))
+        pad.act("shift")
+        self.assertEqual((one.label(), one.small_label(), letter.label()), ("!", "1", "g"))
+        pad.pick(0, 1)
+        pad.act("select")
+        self.assertEqual((pad.field.text(), one.label()), ("!", "1"))
+
+    def test_the_password_field_shows_where_the_next_character_goes(self):
+        pad = self.password_pad()
+        for _ in range(3):
+            pad.act("select")
+        end = pad.field.cursorRect().x()
+        with_cursor = pad.field.grab().toImage()
+        pad.press_named("◀")
+        self.assertLess(pad.field.cursorRect().x(), end)
+        self.assertNotEqual(pad.field.grab().toImage(), with_cursor)
+
     def test_cancel_clears_a_typed_password_before_it_closes_the_window(self):
         pad = self.password_pad()
         pad.finished.connect(closed := mock.Mock())

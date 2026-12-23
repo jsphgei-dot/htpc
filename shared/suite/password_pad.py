@@ -101,14 +101,21 @@ class Key(QAbstractButton):
         self.badge_right = badge_right
         self.picked = False
         self.upper = False
+        self.swapped = False
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setMinimumHeight(round(KEY_HEIGHT * scale))
         self.setAccessibleName(name)
 
+    # The character the key types now, and the smaller one above it
     def label(self):
+        if self.swapped and self.top:
+            return self.top
         if self.upper and len(self.name) == 1 and self.name.isalpha():
             return self.name.upper()
         return self.name
+
+    def small_label(self):
+        return self.name if self.swapped else self.top
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -160,7 +167,7 @@ class Key(QAbstractButton):
             font.setPixelSize(round(15 * self.scale))
             painter.setFont(font)
             painter.setPen(QColor("#000000" if self.picked else self.colors["shifted"]))
-            painter.drawText(box.adjusted(0, pad // 2, 0, -box.height() // 2), center, self.top)
+            painter.drawText(box.adjusted(0, pad // 2, 0, -box.height() // 2), center, self.small_label())
             font.setPixelSize(round(24 * self.scale))
             painter.setFont(font)
             painter.setPen(ink)
@@ -185,6 +192,20 @@ class Key(QAbstractButton):
         painter.setFont(font)
         painter.setPen(QColor("#ffffff" if self.picked else "#000000"))
         painter.drawText(spot, Qt.AlignmentFlag.AlignCenter, self.button)
+
+
+# Draws its own text cursor, since Qt draws none in a field without the focus
+class PasswordField(QLineEdit):
+    def __init__(self, color, width):
+        super().__init__()
+        self.cursor_color = QColor(color)
+        self.cursor_width = width
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        spot = self.cursorRect()
+        painter = QPainter(self)
+        painter.fillRect(QRect(spot.center().x(), spot.top(), self.cursor_width, spot.height()), self.cursor_color)
 
 
 class PasswordPad(QDialog):
@@ -217,7 +238,7 @@ class PasswordPad(QDialog):
         self.note.setStyleSheet(f"color: {look.theme['text']}; font-weight: bold;")
         top.addSpacing(round(16 * scale))
         top.addWidget(self.note)
-        self.field = QLineEdit()
+        self.field = PasswordField(look.theme["text"], max(2, round(3 * scale)))
         self.field.setEchoMode(QLineEdit.EchoMode.Password)
         self.field.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.field.setAccessibleName("Password")
@@ -289,6 +310,7 @@ class PasswordPad(QDialog):
         for row in self.rows:
             for key in row:
                 key.upper = self.shifted != self.caps
+                key.swapped = self.shifted
                 key.on = (key.name == "Shift" and self.shifted) or (key.name == "Caps" and self.caps)
                 key.update()
 
@@ -296,10 +318,7 @@ class PasswordPad(QDialog):
         if key.name in NAMED:
             self.press_named(key.name)
             return
-        if self.shifted and key.top:
-            self.field.insert(key.top)
-        else:
-            self.field.insert(key.label())
+        self.field.insert(key.label())
         if self.shifted:
             self.shifted = False
             self.set_case()
