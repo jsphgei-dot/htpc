@@ -10935,6 +10935,34 @@ class SeparablePrograms(unittest.TestCase):
             # find_exe gives Windows paths, which a Linux test runner compares by their text
             self.assertEqual(steam_games.find_exe("Dolphin.exe").replace("\\", "/"), (programs / "dolphin/Dolphin.exe").as_posix())
 
+    # Every profile a game's file names is placed, and Windows and Linux cover the same games and players
+    def test_sideways_wii_games_name_profiles_the_suite_places(self):
+        import emulator_settings as es
+        import suite_core
+
+        record, folder = {}, self.tmp / "dolphin"
+        for path, style, wanted in es.sideways_files(folder):
+            es.patch_file(path, style, wanted, record)
+        shipped = Path(suite_core.__file__).resolve().parents[2] / "linux/emulators"
+        placed = {name: rel for name, rel, _ in suite_core.SETTINGS_FILES if name}
+        for game in es.SIDEWAYS_GAMES:
+            here = (folder / f"GameSettings/{game}.ini").read_text()
+            there = (shipped / f"{game}.ini").read_text()
+            self.assertTrue(placed[f"{game}.ini"].endswith(f"/data/dolphin-emu/GameSettings/{game}.ini"))
+            for n in ("1", "2"):
+                self.assertIn(f"WiimoteProfile{n} = htpc-sideways-{n}", here)
+                self.assertIn(f"WiimoteProfile{n} = htpc-sideways-{n}", there)
+                name = f"htpc-sideways-{n}.ini"
+                self.assertTrue(placed[name].endswith(f"/htpc/config/dolphin-emu/Profiles/Wiimote/{name}"))
+                for profile in (folder / "Config/Profiles/Wiimote" / name, shipped / name):
+                    text = profile.read_text()
+                    self.assertTrue(text.startswith("[Profile]"))
+                    self.assertIn("Options/Sideways Wiimote = True", text)
+                    self.assertIn("Extension = None", text)
+        for path, saved in record.items():
+            es.restore_file(path, saved)
+        self.assertEqual([p for p in folder.rglob("*") if p.is_file()], [])
+
     def test_settings_written_into_a_folder_the_suite_stopped_using_are_put_back(self):
         import emulator_settings as es
 

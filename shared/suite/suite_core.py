@@ -283,6 +283,8 @@ RETROARCH = ".var/app/org.libretro.RetroArch/config/retroarch"
 # Couch settings go in each emulator's own profile, so they never change the configs the owner uses on the desktop.
 # Saves, BIOS and cores stay in the shared folders the settings name
 DOLPHIN_PROFILE = PROFILE.format("org.DolphinEmu.dolphin-emu") + "/dolphin-emu"
+# Dolphin reads its settings for one game from its data folder, not from the profile
+DOLPHIN_GAMES = ".var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/GameSettings"
 RETROARCH_PROFILE = PROFILE.format("org.libretro.RetroArch") + "/retroarch"
 CEMU_PROFILE = PROFILE.format("info.cemu.Cemu") + "/Cemu"
 # The folders the emulator settings name, which EmuDeck made before the suite did
@@ -293,6 +295,10 @@ SETTINGS_FILES = (
     ("GCPadNew.ini", f"{DOLPHIN_PROFILE}/GCPadNew.ini", 0o644),
     ("Hotkeys.ini", f"{DOLPHIN_PROFILE}/Hotkeys.ini", 0o644),
     ("WiimoteNew.ini", f"{DOLPHIN_PROFILE}/WiimoteNew.ini", 0o644),
+    # Wii games played with the Wii Remote on its side name these profiles in a file for each game
+    ("htpc-sideways-1.ini", f"{DOLPHIN_PROFILE}/Profiles/Wiimote/htpc-sideways-1.ini", 0o644),
+    ("htpc-sideways-2.ini", f"{DOLPHIN_PROFILE}/Profiles/Wiimote/htpc-sideways-2.ini", 0o644),
+    ("RK5.ini", f"{DOLPHIN_GAMES}/RK5.ini", 0o644),
     ("melonDS.toml", f"{PROFILE.format('net.kuribo64.melonDS')}/melonDS/melonDS.toml", 0o644),
     ("PCSX2.ini", f"{PROFILE.format('net.pcsx2.PCSX2')}/PCSX2/inis/PCSX2.ini", 0o600),
     ("qt-config.ini", f"{PROFILE.format('org.azahar_emu.Azahar')}/azahar-emu/qt-config.ini", 0o644),
@@ -335,6 +341,9 @@ SETTINGS_EMULATOR = {
     "GCPadNew.ini": "dolphin-emu",
     "Hotkeys.ini": "dolphin-emu",
     "WiimoteNew.ini": "dolphin-emu",
+    "htpc-sideways-1.ini": "dolphin-emu",
+    "htpc-sideways-2.ini": "dolphin-emu",
+    "RK5.ini": "dolphin-emu",
     "melonDS.toml": "melonds",
     "PCSX2.ini": "pcsx2",
     "qt-config.ini": "azahar",

@@ -258,6 +258,47 @@ def wiimote(n):
     return {(f"Wiimote{n + 1}", k): v for k, v in keys.items()}
 
 
+# Wii games played with the Wii Remote on its side, by the first three letters of the game's id
+SIDEWAYS_GAMES = ("RK5",)  # Kirby's Epic Yarn
+
+
+# The Wii Remote held sideways, with the left stick as its directional pad too
+def sideways_wiimote(n):
+    keys = {
+        "Device": f"XInput/{n}/Gamepad",
+        "Source": "1",
+        "Extension": "None",
+        "Options/Sideways Wiimote": "True",
+        "Buttons/2": "`Button A`",
+        "Buttons/1": "`Button B`",
+        "Buttons/A": "`Button X`",
+        "Buttons/B": "`Trigger R`",
+        "Buttons/-": "Back",
+        "Buttons/+": "Start",
+        "Buttons/Home": "`Thumb R`",
+        "D-Pad/Up": "`Pad N` | `Left Y+`",
+        "D-Pad/Down": "`Pad S` | `Left Y-`",
+        "D-Pad/Left": "`Pad W` | `Left X-`",
+        "D-Pad/Right": "`Pad E` | `Left X+`",
+        "Shake/X": "`Button Y`",
+        "Shake/Y": "`Button Y`",
+        "Shake/Z": "`Button Y`",
+        "IR/Up": "`Right Y+`",
+        "IR/Down": "`Right Y-`",
+        "IR/Left": "`Right X-`",
+        "IR/Right": "`Right X+`",
+        "Rumble/Motor": "`Motor L`",
+    }
+    return {("Profile", k): v for k, v in keys.items()}
+
+
+def sideways_files(folder):
+    profiles = folder / "Config/Profiles/Wiimote"
+    files = [(profiles / f"htpc-sideways-{n + 1}.ini", "ini", sideways_wiimote(n)) for n in range(2)]
+    chosen = {("Controls", f"WiimoteProfile{n + 1}"): f"htpc-sideways-{n + 1}" for n in range(2)}
+    return files + [(folder / f"GameSettings/{game}.ini", "ini", chosen) for game in SIDEWAYS_GAMES]
+
+
 def dolphin_files():
     config = dolphin_dir() / "Config"
     main = {("Core", f"SIDevice{n}"): "6" for n in range(4)}
@@ -282,6 +323,7 @@ def dolphin_files():
         (config / "GCPadNew.ini", "ini", pads),
         (config / "WiimoteNew.ini", "ini", motes),
         (config / "GFX.ini", "ini", gfx),
+        *sideways_files(config.parent),
     ]
 
 
