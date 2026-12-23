@@ -214,7 +214,17 @@ def load_manifest(path=MANIFEST):
     m.setdefault("app", [])
     m["roms"] = expand(m.get("roms", "~/Emulation/roms"))
     m["launchers"] = expand(m.get("launchers", "~/Emulation/tools/launchers"))
+    # A console the suite learned after this PC's list was made still gets its shortcuts
+    if Path(path) == MANIFEST:
+        m["systems"] = {**shipped_systems(), **m["systems"]}
     return m
+
+
+def shipped_systems():
+    try:
+        return tomllib.loads(SHIPPED.read_text(encoding="utf-8")).get("systems", {})
+    except (OSError, ValueError):
+        return {}
 
 
 # The id a shortcut has on this machine. Steam Remote Play merges in the shortcuts of another PC signed in to the same

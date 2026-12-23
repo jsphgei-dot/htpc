@@ -48,6 +48,11 @@ category = "Nintendo GameCube"
 linux = { exe = '"{home}/.local/bin/htpc-emu"', options = '--env=vblank_mode=0 org.DolphinEmu.dolphin-emu -b -e "{rom}"', flatpak = "org.DolphinEmu.dolphin-emu" }
 windows = { exe = '"{exe:Dolphin.exe}"', options = '-b -e "{rom}"' }
 
+[systems.wii]
+category = "Nintendo Wii"
+linux = { exe = '"{home}/.local/bin/htpc-emu"', options = '--env=vblank_mode=0 org.DolphinEmu.dolphin-emu -b -e "{rom}"', flatpak = "org.DolphinEmu.dolphin-emu" }
+windows = { exe = '"{exe:Dolphin.exe}"', options = '-b -e "{rom}"' }
+
 [systems.wiiu]
 category = "Nintendo Wii U - Cemu Native"
 folder = "wiiu/roms"

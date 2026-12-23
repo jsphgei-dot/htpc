@@ -17,6 +17,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 import urllib.request
 from pathlib import Path
@@ -369,6 +370,14 @@ class RomLinkGuesses(unittest.TestCase):
         touch(self.share / "Game Boy/Zelda DX.gbc")
         touch(self.share / "Game Boy/No-Intro.dat")
 
+    # Every console the suite links games for can also start them from Steam, except Switch, which has no emulator here
+    def test_every_linked_console_has_steam_shortcuts(self):
+        folder = Path(steam_games.__file__).parent
+        systems = tomllib.loads((folder / "steam-games.toml").read_text(encoding="utf-8"))["systems"]
+        folders = {spec.get("folder", name) for name, spec in systems.items() if spec.get("linux") and spec.get("windows")}
+        rules = tomllib.loads((folder / "rom-links.toml").read_text(encoding="utf-8"))["rule"]
+        self.assertEqual({r["system"] for r in rules} - folders, {"switch"})
+
     def test_disc_headers(self):
         kinds = {p.name: rom_links.disc_kind(str(p)) for p in (self.share / "Wii ROMs").iterdir()}
         self.assertEqual(kinds, {"Melee.iso": "gc", "Pikmin.rvz": "gc", "Wii Sports.iso": "wii", "Galaxy.rvz": "wii", "Unknown.iso": None})
@@ -477,6 +486,24 @@ appid = 2
         self.assertEqual(len(new), 1)
         self.assertEqual(new[0]["appid"], vdf.shortcut_id('"/l/dolphin-emu.sh"', new[0]["title"]))
         self.assertEqual(steam_games.add_new_games(str(self.manifest)), [])
+
+    # A PC set up before the suite knew a console has none of its lines in its own list
+    def test_a_console_added_later_gets_its_shortcuts(self):
+        (self.roms / "wii").mkdir()
+        os.symlink(self.tmp / "share/Melee.iso", self.roms / "wii/Epic Yarn.rvz")
+        shipped = self.tmp / "shipped.toml"
+        shipped.write_text("""[systems.wii]
+category = "Nintendo Wii"
+linux = { exe = '"/bin/wii"', options = '"{rom}"' }
+[systems.gc]
+category = "Not used"
+linux = { exe = '"/bin/other"', options = '"{rom}"' }
+""")
+        titles = lambda: [t for t, _ in steam_games.new_games(str(self.manifest))]
+        self.assertNotIn("Epic Yarn", titles())
+        with mock.patch.object(steam_games, "MANIFEST", self.manifest), mock.patch.object(steam_games, "SHIPPED", shipped):
+            self.assertIn("Epic Yarn", titles())
+            self.assertEqual(steam_games.load_manifest(self.manifest)["systems"]["gc"]["category"], "Nintendo GameCube")
 
     def test_open_steam_leaves_them_pending(self):
         pending = self.tmp / "pending.json"
