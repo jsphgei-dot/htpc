@@ -2481,11 +2481,14 @@ class SteamGames(unittest.TestCase):
         with (
             mock.patch.object(steam_games, "read_json", return_value=record),
             mock.patch.object(steam_games, "accounts", return_value=[account]),
+            mock.patch.object(steam_games, "steam_running", return_value=False),
         ):
             self.assertEqual(steam_games.drifted(), [])
             old = time.time() - 2 * steam_games.COLLECTIONS_SETTLE
             os.utime(steam_games.cloud_storage(steam_games.accounts()[0]), (old, old))
             self.assertEqual(steam_games.drifted(), ["123"])
+            with mock.patch.object(steam_games, "steam_running", return_value=True):
+                self.assertEqual(steam_games.drifted(), [])
         steam_games.place_collections(account, want, record)
         added = {k: json.loads(e["value"])["added"] for k, e in json.loads(store.read_text())}
         self.assertEqual(added[n3ds], [3001, 3002])

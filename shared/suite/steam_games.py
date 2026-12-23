@@ -1016,9 +1016,11 @@ def emptied_collections(account, record):
         return []
 
 
-# Steam accounts whose suite collections lost games, as when Steam Cloud hands down an empty copy from another PC
-# Steam writes the file in steps while it starts, so a file it changed moments ago isn't judged yet
+# Steam accounts whose suite collections lost games, as when Steam Cloud hands down an empty copy from another PC.
+# Only with Steam closed and its file settled, since Steam can show collections its file doesn't have yet
 def drifted():
+    if steam_running():
+        return []
     record = read_json(RECORD)
     return [a.name for a in accounts() if collections_settled(a) and emptied_collections(a, record)]
 
@@ -1725,8 +1727,6 @@ def sync(manifest, art=True, scan=None):
             print(f"{len(waiting)} new games wait for Steam to close or for the tray app's button")
         if fresh:
             print(f"Steam account {', '.join(fresh)} waits for Steam to close or for the tray app's button")
-        if lost:
-            print(f"Collections that lost games on Steam account {', '.join(lost)} wait for Steam to close or for the tray app's button")
         return waiting
     if lost:
         print(f"Putting the games back in their collections on Steam account {', '.join(lost)}")
