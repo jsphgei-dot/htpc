@@ -70,6 +70,8 @@ WHY = {
 }
 # Reasons that are someone's choice or leave nothing to fix here
 QUIET = ("absent", "left out")
+# Seconds Steam's collections file has to stay unchanged before games missing from it count as lost
+COLLECTIONS_SETTLE = 60
 # Present when new games are only looked for with the Manual scan button
 NO_AUTO_SCAN = SHARE / "steam-games-no-auto-scan"
 # A short hash of the key SteamGridDB last turned down, so the tray asks for a new key until the key changes
@@ -1015,9 +1017,17 @@ def emptied_collections(account, record):
 
 
 # Steam accounts whose suite collections lost games, as when Steam Cloud hands down an empty copy from another PC
+# Steam writes the file in steps while it starts, so a file it changed moments ago isn't judged yet
 def drifted():
     record = read_json(RECORD)
-    return [a.name for a in accounts() if emptied_collections(a, record)]
+    return [a.name for a in accounts() if collections_settled(a) and emptied_collections(a, record)]
+
+
+def collections_settled(account):
+    try:
+        return abs(time.time() - cloud_storage(account).stat().st_mtime) > COLLECTIONS_SETTLE
+    except OSError:
+        return False
 
 
 # Steam keeps each game's Steam Input choice in localconfig.vdf under its unsigned appid: "0" forced off, "2" enabled

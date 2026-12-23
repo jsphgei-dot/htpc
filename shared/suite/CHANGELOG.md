@@ -30,6 +30,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 * **The password keyboard shows what it types.** On Linux, the full screen password window now has a text cursor, and the number and symbol keys change while Shift is on.
 * **Wii games get Steam shortcuts.** They were linked from the shared folder but never added to Steam, and nothing said so.
+* **No more false warning about Steam collections.** HTPC Suite could say that collections lost their games while Steam was still starting. It now waits until Steam has finished writing them.
 * **Kirby's Epic Yarn has the right controls.** It gets a Wii Remote held sideways, for two players: move with the directional pad or left stick, jump with A, use yarn with B, and shake with Y.
 * **The password window keeps asking.** On Linux, three wrong passwords closed the window and the change failed. It now asks again until the password is right or you cancel. The first **Cancel** or B clears what you typed, and the second closes the window, so one stray press no longer stops an install.
 * **HTPC Settings no longer counts itself as an open game.** Adding games, downloading art, and turning **Steam game shortcuts** or **Steam Remote Play off** on or off from HTPC Settings failed with "a game is open" when Steam had started it. HTPC Settings now closes, the change runs, and Steam comes back in Big Picture.
