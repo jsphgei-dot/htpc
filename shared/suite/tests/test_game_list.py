@@ -519,7 +519,8 @@ class Shortcuts(Case):
     def test_games_keep_their_collection_while_their_emulator_is_missing(self):
         self.apply()
         before = self.groups()
-        self.assertEqual(len(before["Game Boy Advance"]), 2)
+        # Two games, each with its id on Linux and on Windows
+        self.assertEqual(len(before["Game Boy Advance"]), 4)
         (self.tmp / "emu").unlink()
         self.apply()
         self.assertEqual((self.groups(), self.names()), (before, ["Mario", "Zelda"]))

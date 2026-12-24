@@ -66,7 +66,7 @@ WHY = {
     "left out": "you left it out on this PC",
     "deleted": "it was deleted in Steam",
     "waiting": "its shortcut hasn't been written yet",
-    "collection": "it isn't in its Steam collection",
+    "collection": "it's missing from its Steam collection, which the next game scan with Steam closed fills again",
 }
 # Reasons that are someone's choice or leave nothing to fix here
 QUIET = ("absent", "left out")
@@ -234,9 +234,16 @@ def shipped_systems():
 # shortcut then answers Play, so an app or a game tries to start on that PC. So Linux shortcuts get ids of their own,
 # made from the manifest's id so every Linux machine agrees on them, and Windows keeps the manifest's ids
 def local_id(appid):
-    if WINDOWS:
-        return appid
+    return appid if WINDOWS else linux_id(appid)
+
+
+def linux_id(appid):
     return (zlib.crc32(f"linux:{appid}".encode()) & 0xFFFFFFFF) | 0x80000000
+
+
+# The id the same game or app has on a PC with the other system
+def twin_id(appid):
+    return linux_id(appid) if WINDOWS else appid
 
 
 OWN_INSTALLATION = "--installation=htpc-suite"
@@ -926,6 +933,8 @@ def place_collections(account, want, record, kept=()):
     }
     by_name = {c["name"].upper(): key for key, c in live.items()}
     mine = record.setdefault("collections", {}).setdefault(account.name, {})
+    # The other system's ids this PC put in, which leave with the collection's last game here
+    given = record.setdefault("collection_twins", {}).setdefault(account.name, {})
     groups = {}
     for appid, w in want.items():
         if w.get("collection"):
@@ -943,12 +952,19 @@ def place_collections(account, want, record, kept=()):
         ids = ids | (before & set(kept) - set(want))
         # A game taken out of the collection in Steam after the suite put it there stays out
         now = ids - (set(coll.get("removed") or []) & before)
-        added = [a for a in coll.get("added") or [] if a not in before - now] + sorted(now - set(coll.get("added") or []))
+        had, out = set(coll.get("added") or []), set(coll.get("removed") or [])
+        # Each game goes in with its id on Linux and on Windows
+        twins = {twin_id(want[a]["manifest_id"]) for a in now if want.get(a, {}).get("manifest_id")} - out - had
+        gone = before - now | (set(given.get(key, [])) if not now else set())
+        added = [a for a in coll.get("added") or [] if a not in gone] + sorted((now | twins) - had)
         removed = [a for a in coll.get("removed") or [] if a not in now]
         if now:
             mine[key] = sorted(now)
+            if twins:
+                given[key] = sorted(twins | set(given.get(key, [])))
         else:
             mine.pop(key, None)
+            given.pop(key, None)
         if key in live and added == coll.get("added") and removed == coll.get("removed"):
             continue
         written.append(key)
@@ -972,7 +988,7 @@ def place_collections(account, want, record, kept=()):
         else:
             where[key] = len(data)
             data.append(entry)
-        print(f"  {name} collection now has {len(added)} games")
+        print(f"  {name} collection now has {len(now)} of this PC's games")
     if not written:
         return True
     tmp = path.with_suffix(".tmp")
@@ -1920,7 +1936,8 @@ def show_results(manifest):
     for system in dict.fromkeys(s for _, s, _ in rows):
         here = [(t, why) for t, s, why in rows if s == system and why != "absent"]
         if here:
-            print(f"{CONSOLES.get(system, system)}: {sum(not why for _, why in here)} of {len(here)} in Steam")
+            # A game missing only from its collection still has its shortcut
+            print(f"{CONSOLES.get(system, system)}: {sum(why in ('', 'collection') for _, why in here)} of {len(here)} in Steam")
             for title, why in here:
                 if why:
                     print(f"  {title}: {WHY[why]}")

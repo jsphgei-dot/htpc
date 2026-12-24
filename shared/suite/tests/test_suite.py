@@ -2513,6 +2513,70 @@ class SteamGames(unittest.TestCase):
         self.assertEqual(json.loads(dirty.read_text())[:2], ["user-collections.favorite", n3ds])
         self.assertEqual(steam_games.emptied_collections(account, record), [])
 
+    # One Steam account on a Linux and a Windows PC shares its collections, so a write from either keeps both PCs' games
+    def test_collections_hold_each_games_id_on_linux_and_windows(self):
+        import json
+
+        account = Path(tempfile.mkdtemp()) / "123"
+        store = account / "config/cloudstorage/cloud-storage-namespace-1.json"
+        touch(store, "[]")
+        games = (2499359185, 2840515135)
+        key = "user-collections." + steam_games.collection_key("GameCube")
+
+        def place(windows, record, on=True):
+            with mock.patch.object(steam_games, "WINDOWS", windows):
+                want = {steam_games.local_id(g): {"collection": "GameCube", "manifest_id": g} for g in games} if on else {}
+                steam_games.place_collections(account, want, record)
+
+        def held(field="added"):
+            return set(json.loads(dict(json.loads(store.read_text()))[key]["value"])[field])
+
+        windows_ids, linux_ids = set(games), {steam_games.linux_id(g) for g in games}
+        for first in (True, False):
+            store.write_text("[]")
+            one, other = {}, {}
+            place(first, one)
+            self.assertEqual(held(), windows_ids | linux_ids)
+            # Each PC's record of its own games holds only its own ids
+            self.assertEqual(set(one["collections"]["123"][key]), windows_ids if first else linux_ids)
+            place(not first, other)
+            self.assertEqual(held(), windows_ids | linux_ids)
+            # The PC that found its games already there takes out only its own
+            place(not first, other, on=False)
+            self.assertEqual(held(), windows_ids if first else linux_ids)
+            # The last PC leaves nothing behind
+            place(first, one, on=False)
+            self.assertTrue(dict(json.loads(store.read_text()))[key]["is_deleted"])
+
+        # A game taken out on the other PC stays out
+        store.write_text("[]")
+        record, out = {}, steam_games.linux_id(games[0])
+        place(True, record)
+        entries = json.loads(store.read_text())
+        value = json.loads(entries[0][1]["value"])
+        value.update(added=[a for a in value["added"] if a != out], removed=[out])
+        entries[0][1]["value"] = json.dumps(value)
+        store.write_text(json.dumps(entries))
+        place(True, record)
+        self.assertNotIn(out, held())
+        self.assertEqual(held("removed"), {out})
+
+    # A game that only lost its place in a collection still counts as in Steam
+    def test_the_check_counts_games_missing_only_from_their_collection(self):
+        import contextlib
+        import io
+
+        rows = [("A", "GameCube", "collection"), ("B", "GameCube", ""), ("C", "GameCube", "deleted")]
+        shown = io.StringIO()
+        with (
+            mock.patch.object(steam_games, "results", return_value=rows),
+            mock.patch("game_list.problem_lines", return_value=[]),
+            contextlib.redirect_stdout(shown),
+        ):
+            self.assertEqual(steam_games.show_results("m"), 1)
+        self.assertIn("2 of 3 in Steam", shown.getvalue())
+        self.assertIn("A: it's missing from its Steam collection", shown.getvalue())
+
     def test_sync_fills_emptied_collections_only_with_steam_closed(self):
         with (
             mock.patch.object(steam_games, "accounts", return_value=[Path("123")]),
