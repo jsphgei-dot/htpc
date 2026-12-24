@@ -1363,12 +1363,15 @@ class Window(QWidget):
         self.suite_behind = 0
         self.add_ons_behind = {}
         self.notified = set()
+        # HTPC Settings has its own update button
+        self.offers_updates = True
         # Set while a selected update waits for its check to finish
         self.update_next = False
         self.update_button = QPushButton("Update now")
         self.update_button.setObjectName("update")
         self.update_button.setToolTip(tip("Checks for updates and installs them all. Steam might restart"))
         self.update_button.clicked.connect(lambda: self.update_everything())
+        self.update_button.hide()
         restart = QPushButton("Restart services")
         restart.setObjectName("restart-services")
         restart.setToolTip(tip("Restarts the background services and reconnects the share"))
@@ -2158,6 +2161,7 @@ class Window(QWidget):
         self.update_now.setText(label)
         self.update_now.setVisible(bool(found))
         self.update_button.setText(label)
+        self.update_button.setVisible(bool(found) and self.offers_updates)
         self.allow_updates()
         # HTPC Settings shows the same list
         core.write_json(core.SHARE / "updates.json", {"found": found, "time": time.time()})

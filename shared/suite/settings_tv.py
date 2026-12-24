@@ -510,6 +510,7 @@ class Shell(QWidget):
         close.clicked.connect(self.close)
         self.side.addWidget(close)
         self.side.addSpacing(30)
+        parts.offers_updates = False
         parts.update_button.hide()
 
         self.heading = QLabel()

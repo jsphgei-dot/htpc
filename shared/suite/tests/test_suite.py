@@ -10532,7 +10532,7 @@ class PausedUpdates(unittest.TestCase):
     # A window whose update steps are the real ones, and what its check finds
     def updating_window(self):
         window = mock.Mock(probing=False, update_next=False, busy={}, behind=set(), suite_behind=0, add_ons_behind={}, notified=set())
-        window.states, window.probe_again = {}, None
+        window.states, window.probe_again, window.offers_updates = {}, None, True
         window.tray.isVisible.return_value = True
         window.isVisible.return_value = True
         for name in ("updating", "allow_updates", "update_everything", "update_checked", "suite_updates", "show_updates", "show_check", "probed"):
@@ -10582,6 +10582,14 @@ class PausedUpdates(unittest.TestCase):
                 window.install_updates.assert_not_called()
                 self.assertFalse(window.updating())
                 window.update_button.setEnabled.assert_called_with(True)
+
+    def test_the_update_button_shows_only_with_updates(self):
+        for offers, found, shown in ((True, {}, False), (True, {"behind": ["cemu"]}, True), (True, {"suite": 1}, True), (False, {"suite": 1}, False)):
+            with self.subTest(offers=offers, found=found):
+                window = self.updating_window()
+                window.offers_updates = offers
+                self.found(window, **found)
+                window.update_button.setVisible.assert_called_with(shown)
 
     def test_a_check_alone_installs_nothing(self):
         window = self.updating_window()
