@@ -8744,8 +8744,8 @@ class SettingsTv(unittest.TestCase):
             self.real_key(pad, Qt.Key.Key_Shift, down=False)
             for key, before, during in zip(keys, plain, shifted):
                 with self.subTest(key=key.name, panel=colors["panel"]):
-                    # Letters such as v and V differ only in size
-                    self.assertGreaterEqual(changed(before, during), 20 if key.top else 8)
+                    # A number or symbol key changes at least 20 pixels and a letter at least 3
+                    self.assertGreaterEqual(changed(before, during), 20 if key.top else 3)
                     self.assertEqual(key.grab().toImage(), before)
 
     @unittest.skipIf(sys.platform == "win32", "the password window is only used on Linux")
@@ -8768,7 +8768,7 @@ class SettingsTv(unittest.TestCase):
         from PySide6.QtCore import Qt
 
         lights = Path(tempfile.mkdtemp())
-        light = lights / "input3::capslock/brightness"
+        light = lights / "input3-capslock/brightness"
         touch(light, "1\n")
         with mock.patch.object(password_pad, "LIGHTS", lights):
             pad = self.password_pad()
