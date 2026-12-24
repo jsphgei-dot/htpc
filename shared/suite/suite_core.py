@@ -63,7 +63,7 @@ SUITE_FLATPAK = "--installation=htpc-suite"
 SUITE_FLATPAK_CONF = Path("/etc/flatpak/installations.d/htpc-suite.conf")
 # The folder access each program in it gets, passed by htpc-emu on every launch instead of a lasting override
 FLATPAK_ACCESS = SHARE / "flatpak-access"
-BIOS_NOTE = "Needs USB wake from sleep (S3) turned on in your PC's firmware settings (BIOS or UEFI)"
+BIOS_NOTE = "Needs USB wake from sleep (S3) turned on in your BIOS or UEFI"
 # What an older suite placed to hook EmuDeck's launchers, taken away on update
 OLD_HOOK_LINE = '[ -f "$HOME/.config/EmuDeck/htpc-couch.sh" ] && . "$HOME/.config/EmuDeck/htpc-couch.sh"  # htpc-suite'
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -232,11 +232,7 @@ class Component:
     # What the suite window shows under the description
     @property
     def full_note(self):
-        own = (
-            f"HTPC Suite runs its own copy, so one you install yourself is never updated or removed. Both use the data in ~/.var/app/{self.spec.target}."
-            if self.spec and self.spec.kind == "flatpak"
-            else ""
-        )
+        own = "The suite's own copy, which shares its data with any copy you install" if self.spec and self.spec.kind == "flatpak" else ""
         return " ".join(n for n in (self.note, own) if n)
 
     @property
@@ -382,21 +378,17 @@ COMPONENTS = [
         "Programs",
         Spec("steam"),
         winget("Valve.Steam"),
-        note=""
-        if WINDOWS
-        else "Comes with Bazzite. Fedora gets it from RPM Fusion. "
-        "Flatpak Steam can't see emulators outside its sandbox, so your controller layouts don't reach them. "
-        "Update replaces it with native Steam and moves your games and account over.",
+        note="" if WINDOWS else "Update replaces Flatpak Steam and moves your games and account over",
         tools=(("/usr/lib/udev/rules.d/60-steam-input.rules", "steam-devices"),),
     ),
     Component(
         "sunshine",
         "Sunshine",
-        "The suite's own build of the game streaming host, which streams the bottom screen to the phone",
+        "Streams the bottom screen to the phone",
         "Programs",
         Spec("sunshine"),
         Spec("sunshine"),
-        note="Kept apart from any Sunshine you have yourself. Turning it off also turns off Phone bottom screen.",
+        note="Separate from any Sunshine you installed, and needed for Phone bottom screen",
     ),
     Component(
         "switchfin",
@@ -409,10 +401,7 @@ COMPONENTS = [
         own_copy(
             "switchfin", "dragonflylee/switchfin", r"Switchfin-windows-x64\.zip", (), exe="Switchfin.exe", legacy_winget="dragonflylee.switchfin"
         ),
-        note="On Windows its settings and Jellyfin account are kept in %LOCALAPPDATA%\\Switchfin, which a Switchfin you install "
-        "yourself shares, since Switchfin has no portable mode."
-        if WINDOWS
-        else "",
+        note="Its settings stay in %LOCALAPPDATA%\\Switchfin" if WINDOWS else "",
     ),
     Component(
         "retroarch",
@@ -522,31 +511,30 @@ COMPONENTS = [
     Component(
         "vigembus",
         "Virtual test controller",
-        "A virtual Xbox 360 pad for automated controller tests through Steam Input (steam_input_check.py pad)",
+        "A virtual Xbox 360 pad for automated controller tests",
         "Programs",
         None,
         Spec("test-controller", "ViGEm.ViGEmBus"),
-        note="Windows only. Installs the ViGEmBus driver, which asks for administrator rights and may want a restart. The "
-        "virtual pad only exists while a test runs, so games never see it otherwise.",
+        note="Asks for administrator rights and might want a restart",
     ),
     Component(
         "rom-share",
         "Shared ROM folder",
-        "Connects a network folder of game files (ROMs) at ~/Emulation/roms-share whenever it's used",
+        "Connects a network folder of games (ROMs) whenever it's used",
         "Games",
         Spec("rom-share-mount", params=SHARE_PARAMS),
         Spec("rom-share-link", params=SHARE_PARAMS),
-        note="Asks for the server, share name, user name and password" + (", and needs Developer Mode for the folder link" if WINDOWS else ""),
+        note="Needs the server, share, user name, password and Developer Mode" if WINDOWS else "Needs the server, share name, user name and password",
         tools=(("mount.cifs", "cifs-utils"),),
     ),
     Component(
         "rom-links",
         "ROM library links",
-        "Links games on the shared folder into the ~/Emulation/roms folders every 15 minutes",
+        "Links games on the shared folder into ~/Emulation/roms every 15 minutes",
         "Games",
         Spec("user-unit", "rom-links.timer"),
         Spec("user-task", "HTPC ROM links", command='"{pythonw}" "{share}/rom_links.py"'),
-        note="Rules live in ~/.config/htpc-suite/rom-links.toml" + (" and links need Developer Mode" if WINDOWS else ""),
+        note="Needs Developer Mode" if WINDOWS else "",
     ),
     Component(
         "steam-games",
@@ -555,35 +543,28 @@ COMPONENTS = [
         "Games",
         Spec("steam-games", params=(SGDB_KEY,)),
         Spec("steam-games", params=(SGDB_KEY,)),
-        note="Closes Steam while it adds the shortcuts. Downloading art needs a free SteamGridDB API key.",
+        note="Closes Steam while it adds them, and art needs a free SteamGridDB API key",
     ),
     Component(
         "rom-stream",
         "Game streaming cache",
-        "Starts a game from the shared folder right away and copies it to this PC while "
-        "you play, so it then runs from disk and a dropped network doesn't stop it. Recent games stay copied up to the cache limit.",
+        "Plays shared games right away and copies them to this PC as you play",
         "Games",
         Spec("rom-stream", "htpc-stream.service"),
         Spec("rom-stream-windows", "HTPC game streaming"),
-        note=(
-            "Installs WinFsp, a free file system driver, which asks for administrator permission. "
-            "Games you kept with Keep games on this PC move into the cache. "
-            if WINDOWS
-            else ""
-        )
-        + "Games link through ~/Emulation/roms-stream, and a game is copied only when you actually play it, "
-        "never when an emulator lists your games. Close any running games before you turn it on or off.",
+        note="Close any running games first, and allow WinFsp to install when Windows asks"
+        if WINDOWS
+        else "Close any running games before you turn it on or off",
         tools=(("fusermount3", "fuse3"),),
     ),
     Component(
         "save-sync",
         "Save sync",
-        "Keeps game saves the same on every PC through a Saves folder in the shared folder",
+        "Keeps game saves the same on every PC through the shared folder",
         "Games",
         Spec("save-sync"),
         Spec("save-sync"),
-        note="Works like Steam Cloud. Saves sync before and after each game and play from this PC, so a dropped network never "
-        "stops a game. When two PCs both change a save, HTPC Suite asks which one to keep. Save states stay on each PC.",
+        note="If two PCs change the same save, it asks which to keep",
     ),
     Component(
         "emulator-settings",
@@ -592,44 +573,31 @@ COMPONENTS = [
         "Games",
         Spec("user-files", files=SETTINGS_FILES, settings=True),
         Spec("emulator-settings"),
-        note=(
-            "Sets Steam Input controllers as players 1 to 4 (1 and 2 on PS2), full screen and no first-run prompts. Only "
-            "those settings change, and turning it off restores what they were."
-            if WINDOWS
-            else "Couch games get their own settings in each emulator's ~/.var/app/<app>/htpc folder, so the settings you use on "
-            "the desktop never change, and a setting changed on the desktop doesn't reach the couch. Turning it off deletes those folders. Moves EmuDeck AppImages of PCSX2, Azahar and Cemu aside so "
-            "their flatpaks run"
-        ),
+        note="Turning it off puts your old settings back" if WINDOWS else "Turning it off deletes these, and your desktop settings never change",
     ),
     Component(
         "window-rules",
         "Emulator window rules",
-        "Puts games full screen on the TV, and DS, 3DS and GamePad bottom screens on the laptop panel",
+        "Puts games on the TV and bottom screens on the laptop panel",
         "Games",
         Spec("kwin-rules", ".config/kwinrulesrc", asset="htpc-window-rules.kwinrules"),
-        note="KDE Plasma only. Expects the laptop panel to the right of the TV, starting at 1920,0.",
+        note="KDE Plasma only, with the laptop panel to the right of the TV",
     ),
     Component(
         "motion",
         "Motion controls",
-        "Passes the gyro of a Switch Pro, Joy-Con, DualShock 4 or DualSense pad to Azahar and Cemu",
+        "Passes the gyro of Switch and PlayStation controllers to Azahar and Cemu",
         "Games",
         Spec(
             "motion", "htpc-motion.service", files=(("htpc-motion.service", ".config/systemd/user/htpc-motion.service", 0o644),), reload=USER_RELOAD
         ),
         Spec("motion-windows", "HTPC motion"),
-        note=(
-            "Downloads SDL, the controller library many emulators use, and runs the suite's motion server whenever you sign in. "
-            if WINDOWS
-            else "Downloads the evdevhook2 motion server and lets your account read controller motion sensors. "
-        )
-        + "It pauses while a game shows its bottom screen on a phone, which then sends its own motion. "
-        "Controllers that pair as an Xbox controller have no motion, so pair them over Bluetooth in Switch mode.",
+        note="Pair Switch controllers over Bluetooth in Switch mode",
     ),
     Component(
         "phone-screen",
         "Phone bottom screen",
-        "Shows the DS, 3DS and GamePad bottom screen on a phone with Moonlight (game streaming), touch included",
+        "Shows the DS, 3DS and GamePad bottom screen on a phone, with touch",
         "Games",
         Spec(
             "phone-screen",
@@ -641,16 +609,9 @@ COMPONENTS = [
             reload=USER_RELOAD,
         ),
         Spec("phone-screen-windows"),
-        note="Turns on Sunshine under Programs too. In Moonlight HTPC on the phone, add this PC "
-        "by its address, pair it with Pair a phone, and turn off Use touchscreen as a trackpad. "
-        + (
-            "It streams the second screen, where a DS or 3DS game's bottom screen goes. A PC with one screen uses the virtual "
-            "screen under Sunshine, or shows that one screen on the phone without it. Show both screens puts both screens of a "
-            "DS or 3DS game on the phone, held upright, by default or for chosen games. It needs the virtual screen."
-            if WINDOWS
-            else "Show both screens puts both screens of a DS or 3DS game on the phone, held upright, by default or for "
-            "chosen games. KDE Plasma only. Without the laptop panel beside the TV, it uses a virtual screen from krfb."
-        ),
+        note="Needs Moonlight HTPC on the phone, and turns on Sunshine too"
+        if WINDOWS
+        else "Needs KDE Plasma and Moonlight HTPC on the phone, and turns on Sunshine too",
         tools=(("xdotool", "xdotool"), ("krfb-virtualmonitor", "krfb"), ("busctl", "systemd")),
     ),
     Component(
@@ -678,22 +639,21 @@ COMPONENTS = [
         "System",
         None,
         Spec("registry", files=GAME_BAR_VALUES),
-        note='Also stops the "find an app to open ms-gamingoverlay" prompt once Game Bar is uninstalled',
+        note="Also stops the prompt to find an app for ms-gamingoverlay",
     ),
     Component(
         "remote-play-off",
         "Steam Remote Play off",
-        "Games always run on this PC, so Steam never offers to stream them from another PC instead",
+        "Stops Steam from offering to stream games from another PC",
         "System",
         Spec("remote-play-off"),
         Spec("remote-play-off"),
-        note="Applies to every Steam account here, including ones that sign in later. Steam closes for a moment while it's "
-        "changed, and this PC can't be streamed to a phone or Steam Link while it's on",
+        note="Steam closes for a moment, and streaming to a phone or Steam Link stops too",
     ),
     Component(
         "screen-on",
         "Screen stays on",
-        "Keeps the TV from dimming or turning off while the controller is the only thing in use",
+        "Keeps the TV on while you use only the controller",
         "System",
         Spec("kde-config", files=SCREEN_ON_VALUES, reload=("systemctl", "--user", "restart", "plasma-powerdevil.service")),
         Spec("screen-timeout"),
@@ -702,18 +662,11 @@ COMPONENTS = [
     Component(
         "power-saving",
         "Set power state",
-        "Sets this PC's power state all the time, or one each for gaming, watching and idle",
+        "Sets this PC's power state, always or by what's running",
         "System",
         Spec("power-saving"),
         Spec("power-saving"),
-        note="Follows what Steam is running while the HTPC Suite tray app is open. Watching means Switchfin "
-        "or any app marked Media in Choose apps, gaming means the games HTPC Suite added to Steam, plus your other Steam games when you choose, and "
-        "idle means neither. Don't change leaves the PC's own state, which also comes back when the part is turned off."
-        + (
-            " Offers this PC's power plans, or its power modes where Balanced is the only plan."
-            if WINDOWS
-            else " Offers the profiles of power-profiles-daemon or TuneD's tuned-ppd, which Bazzite and Fedora have."
-        ),
+        note="Works while HTPC Suite is open",
     ),
     Component(
         "autologin",
@@ -722,14 +675,7 @@ COMPONENTS = [
         "System",
         Spec("autologin", "/etc/plasmalogin.conf"),
         Spec("autologin-windows", WINLOGON, params=(AUTOLOGIN_PASSWORD,)),
-        note="Anyone who can turn on this PC gets into your account, so use it only on a PC that stays at home. "
-        + (
-            "Windows keeps the password as a protected system secret, the way its own automatic sign in does. Works with "
-            "local, Microsoft and domain accounts, and turns off Windows Hello only sign in while it's on. Work or school "
-            "accounts can't sign in automatically. Hold Shift while Windows starts to sign in as someone else."
-            if WINDOWS
-            else "Works with the Plasma sign in screen, SDDM and LightDM. GNOME's GDM is new and untested"
-        ),
+        note="Anyone who turns on this PC gets into your account",
     ),
     Component(
         "developer-mode",
@@ -759,10 +705,10 @@ COMPONENTS = [
     Component(
         "tailscale-startup",
         "Tailscale at startup",
-        "Connects Tailscale whenever this PC starts, so a shared folder reached through it is there for your first game",
+        "Connects Tailscale at startup, for a shared folder reached through it",
         "System",
         Spec("system-unit", "tailscaled.service"),
-        note="Optional. Needs Tailscale installed and signed in.",
+        note="Optional, and needs Tailscale installed and signed in",
     ),
 ]
 

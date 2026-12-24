@@ -31,6 +31,11 @@ KEPT = ("L3R3 Quit", "gh auth login")
 VERSION_HEADING = re.compile(r"Version \d+\.\d+\.\d+")
 # A hint is a phrase or a short sentence, and a ? button beside the control holds anything longer
 HINT_CHARS = 80
+MOST_SENTENCES = 2
+
+
+def sentences(text):
+    return len([s for s in re.split(r"[.?!](?:\s+|$)", text) if s])
 
 
 def problems(text):
@@ -108,8 +113,27 @@ class Wording(unittest.TestCase):
                 at = {"tip": 0, "button": 1, "labeled": 2}.get(called)
                 if at is not None and len(node.args) > at and isinstance(node.args[at], ast.Constant):
                     text = node.args[at].value
-                    if isinstance(text, str) and len(text) > HINT_CHARS:
+                    if isinstance(text, str) and (len(text) > HINT_CHARS or sentences(text) > MOST_SENTENCES):
                         found.append(f"{name}:{node.lineno}: {text}")
+        self.assertEqual(found, [], "\n" + "\n".join(found))
+
+    # What each part shows under its name, on both platforms
+    def test_part_descriptions_and_notes_stay_short(self):
+        import suite_core as core
+
+        found = []
+        for windows in (False, True):
+            tree = ast.parse((HERE / "suite_core.py").read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Component" and len(node.args) > 2):
+                    continue
+                parts = [node.args[2]] + [k.value for k in node.keywords if k.arg == "note"]
+                texts = [eval(ast.unparse(t), {**vars(core), "WINDOWS": windows}) for t in parts]
+                if max(map(len, texts)) > HINT_CHARS or sum(map(sentences, texts)) > MOST_SENTENCES:
+                    found.append(f"{node.args[0].value}: {texts}")
+        for c in core.COMPONENTS:
+            if len(c.full_note) > HINT_CHARS or sentences(c.description) + sentences(c.full_note) > MOST_SENTENCES:
+                found.append(f"{c.key}: {c.description} | {c.full_note}")
         self.assertEqual(found, [], "\n" + "\n".join(found))
 
     def test_the_rules_catch_what_they_should(self):

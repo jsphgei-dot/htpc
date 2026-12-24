@@ -771,7 +771,7 @@ class ScriptRow(QWidget):
                 with_details(
                     pair,
                     "Pair a phone",
-                    "In Moonlight HTPC on the phone, select this PC. Then select Pair a phone here and enter the PIN it shows.",
+                    "In Moonlight HTPC on the phone, select this PC. Then select Pair a phone here and enter the PIN it shows. For touch, turn off Use touchscreen as a trackpad in Moonlight HTPC.",
                 )
             )
             code = QCheckBox("Show the pairing QR code when a game starts")

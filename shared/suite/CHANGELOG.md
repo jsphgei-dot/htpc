@@ -19,6 +19,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 
 ### Changed
 
+* **Shorter descriptions.** Each part in the HTPC Suite window and HTPC Settings now has at most two short sentences instead of a paragraph.
 * **One Update now for everything.** **Update now** in the HTPC Suite window, its tray menu and HTPC Settings now checks for new versions first, then installs them all in one go: HTPC Suite, its add-ons and its programs. Before, the window had one button for programs and another for the suite, and you had to check for updates yourself.
 * **Sharper 3D games on NVIDIA cards.** On Windows with an NVIDIA card, Dolphin, PCSX2, melonDS and Azahar now draw games at twice the console's resolution, so they look much less blocky on a TV. A resolution you chose in an emulator stays.
 * **Missing games are named.** After writing shortcuts, HTPC Suite counts the ones that are really in Steam and names every game without one, with the reason. Before, it reported how many it planned to write. **Manual scan** shows the same.
