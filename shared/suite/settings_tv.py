@@ -1,5 +1,6 @@
 # What the HTPC Settings shortcut in Steam opens: every suite setting full screen, laid out like Big Picture's settings
 # and driven by the controller. It holds the suite window's own rows, so each setting works as it does on the desktop
+import contextlib
 import functools
 import math
 import os
@@ -336,6 +337,12 @@ class FocusRing(QWidget):
         return spot
 
     def follow(self, widget, animate=True):
+        if self.target is not widget:
+            if self.target is not None:
+                with contextlib.suppress(RuntimeError):
+                    self.target.removeEventFilter(self)
+            if widget is not None:
+                widget.installEventFilter(self)
         self.target = widget
         spot = self.place(widget)
         if spot is None:
@@ -354,7 +361,14 @@ class FocusRing(QWidget):
 
     def snap(self):
         if self.target is not None:
-            self.follow(self.target, animate=False)
+            with contextlib.suppress(RuntimeError):
+                self.follow(self.target, animate=False)
+
+    # A dialog that goes full screen after focus lands lays its controls out again, so the ring moves with them
+    def eventFilter(self, obj, event):
+        if obj is self.target and event.type() in (QEvent.Type.Resize, QEvent.Type.Move):
+            QTimer.singleShot(0, self.snap)
+        return False
 
     def paintEvent(self, _event):
         theme = self.look.theme
@@ -415,6 +429,9 @@ class SuiteParts(suite_gui.Window):
         pass
 
     def check_game(self):
+        pass
+
+    def check_notices(self):
         pass
 
     # Opened from Steam, this window closes and the command runs once Steam sees it gone, then Big Picture comes back
