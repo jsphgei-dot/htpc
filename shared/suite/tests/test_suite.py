@@ -6866,6 +6866,8 @@ class SaveSync(unittest.TestCase):
             mock.patch.object(self.ss, "run_locked", return_value={"late": True, "offline": False}),
             mock.patch.object(self.ss, "read_owner", return_value="100"),
             mock.patch.object(self.ss, "saves_missing", return_value=False),
+            # before_game sets the deadline for its own process, so it mustn't outlive the test
+            mock.patch.multiple(self.ss, _deadline=None, _yields=False),
         ):
             self.on("laptop", self.ss.before_game, os.getpid(), ["melonds"], "/roms/nds/Kart.nds")
             self.assertEqual(told, ["Kart started before its saves were checked"])
@@ -11351,7 +11353,11 @@ class SyncNotices(unittest.TestCase):
             calls.append(cmd)
             return mock.Mock(stdout="(uint32 42,)\n")
 
-        with mock.patch.object(self.sn.shutil, "which", return_value="/usr/bin/gdbus"), mock.patch.object(self.sn.subprocess, "run", side_effect=run):
+        with (
+            mock.patch.object(self.sn, "WINDOWS", False),
+            mock.patch.object(self.sn.shutil, "which", return_value="/usr/bin/gdbus"),
+            mock.patch.object(self.sn.subprocess, "run", side_effect=run),
+        ):
             n = self.sn.Notifier()
             n.show(self.sn.notice("copy:1942.nes", "Downloading 1942", "Mario's game", 50, [("pause", "Pause downloads")]))
             n.show(self.sn.notice("copy:1942.nes", "Downloading 1942", "more", 60))
