@@ -10816,6 +10816,22 @@ class OutsideSteamsJob(unittest.TestCase):
         script = installer("linux")
         self.assertEqual(script.count("        start_tray\n"), 2)
 
+    # BUG-181: an update from inside a unit systemd-run made closed the tray app it had just started
+    @unittest.skipIf(sys.platform == "win32" or not shutil.which("bash"), "the Linux installer")
+    def test_the_tray_app_gets_a_unit_that_outlives_an_update_inside_it(self):
+        script = installer("linux")
+        start = script.index("in_temporary_unit() {")
+        functions = script[start : script.index("\n}\n", start) + 3]
+        for steam, inside, ran in (("1", False, "systemd-run"), ("", True, "systemd-run"), ("", False, "setsid")):
+            with self.subTest(steam=steam, inside=inside):
+                test = functions + (
+                    f"in_temporary_unit() {{ {'true' if inside else 'false'}; }}\n"
+                    'systemd-run() { echo systemd-run "$@" >&3; }\nsetsid() { echo setsid "$@" >&3; }\nBIN=/b\nstart_tray 3>&1\n'
+                )
+                out = subprocess.run(["bash", "-c", test], capture_output=True, text=True, env={**os.environ, "SteamGameId": steam}).stdout
+                self.assertTrue(out.startswith(ran + " "), out)
+                self.assertEqual("--property=ExitType=cgroup" in out, ran == "systemd-run")
+
 
 # On 20 November 2026 winget export left out Browser, so the tv looked behind on every check, its update ran
 # winget install, which failed as already installed, and the installer's "HTPC Suite updated" hid that failure

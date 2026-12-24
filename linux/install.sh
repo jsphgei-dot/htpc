@@ -259,10 +259,14 @@ pinned_pyside() {
     return "$code"
 }
 
+# Whether systemd-run started this, in a unit that can end with the tray app it was made for
+in_temporary_unit() { grep -qE '/run-[^/]*\.service$' /proc/self/cgroup 2>/dev/null; }
+
 # Steam's reaper adopts a detached tray and keeps the Update HTPC Suite shortcut playing, so under Steam the user
-# manager starts it
+# manager starts it. ExitType=cgroup keeps its unit up while an update inside it replaces the tray app
 start_tray() {
-    if [ -n "${SteamGameId:-}" ] && command -v systemd-run >/dev/null && systemd-run --user --collect --quiet "$BIN/htpc-suite" --hidden 2>/dev/null; then
+    if { [ -n "${SteamGameId:-}" ] || in_temporary_unit; } && command -v systemd-run >/dev/null &&
+        systemd-run --user --collect --quiet --property=ExitType=cgroup "$BIN/htpc-suite" --hidden 2>/dev/null; then
         return
     fi
     setsid -f "$BIN/htpc-suite" --hidden >/dev/null 2>&1
