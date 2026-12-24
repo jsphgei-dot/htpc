@@ -773,8 +773,10 @@ class ShareFile(unittest.TestCase):
                 suite_core.read_share_file(path, " abcd-2345 "),
                 {"server": "sharepc", "share": "ROMs", "username": "htpc-share", "password": "Secret1"},
             )
-            with self.assertRaisesRegex(suite_core.SuiteError, "password"):
-                suite_core.read_share_file(path, "wxyz-6789")
+            # Wrong passwords that fail the zip's own check and ones that pass it
+            for n in range(1500):
+                with self.assertRaisesRegex(suite_core.SuiteError, "password"):
+                    suite_core.read_share_file(path, f"wxyz-{n}")
 
     def test_other_files_are_refused(self):
         import suite_core

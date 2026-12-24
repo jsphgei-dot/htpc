@@ -24,6 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -2742,11 +2743,14 @@ def share_problem(params):
 def read_share_file(path, password):
     try:
         with zipfile.ZipFile(path) as z:
-            details = json.loads(z.read("htpc-share.json", pwd=password.strip().encode()))
+            try:
+                text = z.read("htpc-share.json", pwd=password.strip().encode())
+            # Damaged data from the zip counts as a wrong password
+            except (RuntimeError, zipfile.BadZipFile, zlib.error):
+                raise SuiteError("That password doesn't open the share file. Check it and try again.")
+        details = json.loads(text)
         if not isinstance(details, dict):
             raise ValueError
-    except RuntimeError:
-        raise SuiteError("That password doesn't open the share file. Check it and try again.")
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         raise SuiteError("That isn't a share file from share-setup. Choose the htpc-share.zip it made.")
     return {p.name: str(details.get(p.name, "")) for p in SHARE_PARAMS}

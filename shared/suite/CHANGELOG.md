@@ -62,6 +62,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **A setup profile finishes the job.** `htpc-suite --provision` waits for the game links before it adds the Steam shortcuts, and tries a part that failed once more.
 * **Every console's games reach Steam.** Turning on **Steam game shortcuts** now also adds the linked games the suite's own list doesn't know, and when you install an emulator after that, its console's games are added like new games are.
 * **A busy shared folder no longer stops a game from starting.** When the shared folder is too busy to answer within 8 seconds, the game starts anyway instead of saying the game file can't be reached.
+* **A wrong share file password says so.** About 1 in 256 wrong passwords made HTPC Suite say the file wasn't a share file. It now always says the password is wrong.
 
 ## Version 0.7.0
 
