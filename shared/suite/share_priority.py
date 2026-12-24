@@ -21,6 +21,8 @@ TRICKLE = 256 << 10
 STEP = 0.5
 # The notes are read at most this often
 RESCAN = 1.0
+# How long an ending job keeps trying to delete its note while another job reads it, which Windows refuses
+LET_GO = 1.0
 
 
 def alive(pid):
@@ -54,7 +56,20 @@ class Job:
 
     def __exit__(self, *_):
         self.done.set()
-        self.path.unlink(missing_ok=True)
+        # An empty note ranks above nothing, so one that can't be deleted holds no other job back
+        try:
+            if self.path.exists():
+                self.path.write_text("")
+        except OSError:
+            pass
+        until = time.monotonic() + LET_GO
+        while True:
+            try:
+                return self.path.unlink(missing_ok=True)
+            except OSError:
+                if time.monotonic() > until:
+                    return
+            time.sleep(0.02)
 
     # What the highest job above this one is doing, or None, read from the notes at most once a second
     def outranked(self):

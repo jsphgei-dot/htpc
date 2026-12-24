@@ -33,6 +33,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 ### Fixed
 
 * **Updates no longer fail on a PC with fingerprint sign in.** When sudo asked for a fingerprint before the password, the update stopped at **Refreshing the parts that are turned on** with "the password prompt for system changes was canceled or failed", even though the password was right.
+* **Copies no longer stay slow on Windows.** If one copy from the shared folder ended just as another checked on it, the other could keep going at a crawl for hours, and save sync could end with an error.
 * **Your saves no longer stop syncing after an interrupted sync.** If a save sync was cut off right after it sent or brought in a save, such as when the PC shut down or a game started, HTPC Suite could mistake this PC's own save for one from another PC. It then asked which to keep, and stopped syncing that save until you chose. A choice it already asks for stays until you make it.
 * **3DS games take the controller again on Windows.** After an update gave the suite's Azahar its own settings, Azahar replaced the controller buttons with keyboard keys the first time it closed, so the controller did nothing in 3DS games. The suite's controller setup now stays, and the next update puts it back on PCs where it was lost.
 * **HTPC Suite stays open after an update.** On Linux, once an update from Steam had restarted HTPC Suite, the next update closed it about 45 seconds after installing, and its icon was gone until you opened it again.

@@ -7713,6 +7713,21 @@ class SharePriority(unittest.TestCase):
             self.assertTrue(keep.path.exists())
         self.assertEqual(list(self.jobs.glob("*.json")), [])
 
+    # Windows doesn't delete a file another program has open, and jobs read each other's notes
+    def test_a_job_that_ends_while_its_note_is_read_holds_nothing_back(self):
+        with self.job(share_priority.KEEP, "a kept game") as keep:
+            saves = self.job(share_priority.SAVES, "save sync").__enter__()
+            with saves.path.open():
+                saves.__exit__()
+                self.assertIsNone(keep.outranked())
+
+    def test_a_note_goes_once_its_reader_is_done(self):
+        saves = self.job(share_priority.SAVES, "save sync").__enter__()
+        reader = saves.path.open()
+        threading.Timer(0.1, reader.close).start()
+        saves.__exit__()
+        self.assertFalse(saves.path.exists())
+
     def test_an_outranked_job_trickles_and_says_so(self):
         lines = []
         with self.job(share_priority.SAVES, "save sync"):
