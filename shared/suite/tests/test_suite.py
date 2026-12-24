@@ -6774,6 +6774,8 @@ class SaveSync(unittest.TestCase):
             mock.patch.object(save_sync, "WAITING", self.tmp / "waiting"),
             mock.patch.object(save_sync, "SYNC", self.tmp / "sync"),
             mock.patch.object(save_sync, "_yields", False),
+            # No time limit, so these syncs run to the end
+            mock.patch.object(save_sync, "_deadline", None),
         ]
         for p in self.patches:
             p.start()
@@ -9259,8 +9261,8 @@ class Requirements(unittest.TestCase):
 
     def test_the_hook_and_ci_run_these_tests(self):
         hook = (self.ROOT / ".githooks/pre-commit").read_text(encoding="utf-8")
-        self.assertIn("unittest discover", hook)
-        self.assertLess(hook.index("unset $(git rev-parse --local-env-vars)"), hook.index("unittest discover"))
+        self.assertLess(hook.index("unset $(git rev-parse --local-env-vars)"), hook.index("tools/bare_tests.py"))
+        self.assertIn('"discover", "-s", "shared/suite/tests"', (self.ROOT / "tools/bare_tests.py").read_text(encoding="utf-8"))
         ci = (self.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         self.assertIn("unittest discover", ci)
         self.assertIn("--require-hashes -r shared/requirements.txt", ci)
@@ -10956,7 +10958,7 @@ class GitIgnoresHookContext(unittest.TestCase):
 
     def test_the_hook_runs_the_tests_without_gits_hook_variables(self):
         hook = (HERE.parent.parent / ".githooks/pre-commit").read_text()
-        run = hook[hook.index("env -u GIT_DIR") : hook.index("-m unittest")]
+        run = hook[hook.index("env -u GIT_DIR") : hook.index("tools/bare_tests.py")]
         for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
             self.assertIn(f"-u {name}", run)
 

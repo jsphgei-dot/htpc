@@ -35,12 +35,13 @@ fi
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
 
-# Includes the Requirements tests, which fail when the code imports a package shared/requirements.txt doesn't pin
+# Runs the tests as GitHub does, without this PC's desktop programs and settings. The Requirements tests among them
+# fail when the code imports a package shared/requirements.txt doesn't pin
 log=$(mktemp)
 # Without git's own variables, which git sets for hooks and which in a linked worktree point at the real repo, so the
 # tests' throwaway repos never commit into it
 if ! env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_COMMON_DIR -u GIT_PREFIX \
-    QT_QPA_PLATFORM=offscreen "$python" -m unittest discover -s shared/suite/tests -q >"$log" 2>&1; then
+    "$python" tools/bare_tests.py >"$log" 2>&1; then
     # Only the failure reports, since the tests also print what the suite would tell its user
     sed -n '/^======/,$p' "$log" >&2
     rm -f "$log"

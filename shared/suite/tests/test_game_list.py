@@ -24,6 +24,16 @@ GROUPS = "config/cloudstorage/cloud-storage-namespace-1.json"
 MARIO, POKEMON, YOSHI, MINE = 11, 12, 13, 14
 
 
+# Whether this PC lets the tests make symlinks
+def links_work():
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.symlink(tmp, os.path.join(tmp, "link"), target_is_directory=True)
+        except OSError:
+            return False
+        return True
+
+
 def put(path, data=b"x"):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,7 +94,7 @@ def ps2(program):
     return bytes(disc)
 
 
-@unittest.skipIf(sys.platform == "win32", "symlinks need Developer Mode on Windows")
+@unittest.skipUnless(links_work(), "symlinks need Developer Mode on Windows")
 class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -96,7 +106,7 @@ class Case(unittest.TestCase):
         put(self.account / "config/localconfig.vdf", '"UserLocalConfigStore"\n{\n}\n')
         self.rules = put(
             self.tmp / "rom-links.toml",
-            f'share = "{self.share}"\nroms = "{self.roms}"\nguess = false\n'
+            f"share = '{self.share}'\nroms = '{self.roms}'\n" + "guess = false\n"
             '[[rule]]\nfolder = "GBA ROMs"\nsystem = "gba"\nmatch = ["*.gba"]\n'
             '[[rule]]\nfolder = "NDS ROMs"\nsystem = "nds"\nmatch = ["*.nds"]\n'
             '[[rule]]\nfolder = "3DS ROMs"\nsystem = "n3ds"\nmatch = ["*.cci"]\n'
@@ -105,8 +115,8 @@ class Case(unittest.TestCase):
         spec = f"{{ exe = '\"{put(self.tmp / 'emu')}\"', options = '\"{{rom}}\"' }}"
         self.manifest = put(
             self.tmp / "steam-games.toml",
-            f'roms = "{self.roms}"\n'
-            + "".join(f"[systems.{s}]\nlinux = {spec}\n" for s in ("gba", "nds", "n3ds", "ps2"))
+            f"roms = '{self.roms}'\n"
+            + "".join(f"[systems.{s}]\n{steam_games.PLATFORM} = {spec}\n" for s in ("gba", "nds", "n3ds", "ps2"))
             + f'\n[[game]]\ntitle = "Mario"\nsystem = "gba"\nrom = "Mario.gba"\nappid = {MARIO}\nsgdb = 5\nart = {{ tall = 6 }}\n'
             f'\n[[game]]\ntitle = "Pokemon Blue"\nsystem = "n3ds"\nrom = "Pokemon Blue.app"\ntitle_id = "0004000000171100"\nappid = {POKEMON}\n'
             f'\n[[game]]\ntitle = "Yoshi"\nsystem = "nds"\nrom = "Yoshi.nds"\nappid = {YOSHI}\nsgdb = 37\n',
@@ -486,6 +496,7 @@ class Shortcuts(Case):
         self.apply()
         self.assertEqual(self.names(), ["Mario", "Zelda"])
 
+    @unittest.skipIf(sys.platform == "win32", "Windows has no Flatpak")
     def test_a_program_list_flatpak_cant_give_stops_the_write(self):
         fail = mock.Mock(returncode=1, stdout="", stderr="error: busy")
         with (
