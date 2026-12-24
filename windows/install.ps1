@@ -51,7 +51,7 @@ if (Test-Path -LiteralPath $MinGit) { $env:PATH += ';' + $MinGit }
 $StartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'HTPC Suite.lnk'
 $Startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HTPC Suite.lnk'
 $SuitePy = 'update_guard.py', 'add_ons.py', 'htpc_suite.py', 'bezels.py', 'power_saving.py', 'suite_common.py', 'suite_core.py', 'suite_gui.py', 'rom_links.py', 'steam_games.py', 'vdf.py',
-    'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py', 'save_sync.py', 'share_priority.py', 'ps2_cards.py', 'rom_stream.py', 'mfusepy.py', 'settings_merge.py', 'rom_keep.py', 'restart.py',
+    'emulator_settings.py', 'screens.py', 'play.py', 'text_vdf.py', 'save_sync.py', 'sync_notices.py', 'share_priority.py', 'ps2_cards.py', 'rom_stream.py', 'mfusepy.py', 'settings_merge.py', 'rom_keep.py', 'restart.py',
     'steam_input_check.py', 'steam_update.py', 'settings_tv.py', 'phone_hotspot.py', 'virtual_screen.py', 'laptop_panel.py',
     'motion_server.py', 'game_list.py'
 $script:Failed = $false

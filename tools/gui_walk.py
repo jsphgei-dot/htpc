@@ -32,6 +32,7 @@ CONFLICTS.update({f"retroarch/saves/Sample game {n}.srm": {"here_time": 17970000
 def stubbed(gui):
     import rom_stream
     import save_sync
+    import sync_notices
 
     save_sync.status = lambda: {
         "on": True,
@@ -45,6 +46,14 @@ def stubbed(gui):
     rom_stream.steam_games_played = lambda: played
     gui.KeepGames.measure = lambda self, missing: [self.sized.emit(rel, 700 << 20) for rel in missing]
     gui.KeepGames.load_art = lambda self, files: None
+    sync_notices.is_on = lambda: True
+    # Notices go to the real desktop's notification service, so the walk sends none
+    sync_notices.Notifier.show = lambda self, n: None
+    unsynced = [
+        (title, "2 save files not sent" if n % 3 else "A newer save from another PC may be missing", "Save changed", 1797500000 + n * 600)
+        for n, (title, _) in enumerate(GAMES[:12])
+    ]
+    sync_notices.details = lambda: (unsynced, {"time": 1797600000, "offline": True})
 
 
 def dialogs(gui, parent):
@@ -62,7 +71,13 @@ def dialogs(gui, parent):
         "suite-paths": lambda: gui.SuitePaths(parent),
         "whats-new": lambda: gui.Changelog(parent),
         "sync-log": lambda: gui.SyncLog(parent),
+        "sync-status": lambda: filled(gui.SyncStatus(parent)),
     }
+
+
+def filled(dialog):
+    dialog.fill()
+    return dialog
 
 
 # Presses go through a fake pad that the real poll reads, so a dialog that holds the poll leaves them unread as on a real pad

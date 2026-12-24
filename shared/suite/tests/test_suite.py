@@ -6825,6 +6825,75 @@ class SaveSync(unittest.TestCase):
         self.assertEqual(json.loads(index.read_text()), {"kart.nds": {"melonds": ["Kart.sav"]}})
         self.assertFalse(lock.exists())
 
+    def notices(self):
+        on = self.tmp / "notices-on"
+        on.touch()
+        return mock.patch.multiple(self.ss, NOTICES_ON=on, PROGRESS=self.tmp / "progress.json")
+
+    def unsynced(self, machine="laptop", acct="100"):
+        return json.loads((self.tmp / machine / "sync/accounts" / acct / self.ss.UNSYNCED).read_text())
+
+    def test_with_notices_on_a_sync_writes_its_progress_and_the_games_not_on_the_share(self):
+        self.save("laptop", "Kart.sav", "lap 1")
+        with self.notices():
+            self.on("laptop", self.ss.run_locked, 0, 15, ["melonds"], "Kart.nds", time.time() - 60)
+            progress = json.loads((self.tmp / "progress.json").read_text())
+            self.assertEqual((progress["pushed"], progress["pulled"], progress["offline"]), (1, 0, False))
+            self.assertTrue(progress["done"])
+            self.assertEqual(self.unsynced()["games"], {})
+            # Played while the share is away, the game is listed from the index kept on this PC
+            self.save("laptop", "Kart.sav", "lap 2")
+            with mock.patch.object(self.ss, "reachable", return_value=False):
+                self.on("laptop", self.ss.run_locked, 0, 15)
+            listed = self.unsynced()
+            self.assertTrue(listed["offline"])
+            self.assertEqual(listed["games"]["kart.nds"]["files"], 1)
+            self.on("laptop", self.ss.run_locked, 0, 15)
+            self.assertEqual(self.unsynced()["games"], {})
+        # With notices off nothing is written for the tray
+        (self.tmp / "progress.json").unlink()
+        self.on("laptop", self.ss.run_locked, 0, 15)
+        self.assertFalse((self.tmp / "progress.json").exists())
+
+    def test_a_game_started_before_its_saves_were_checked_is_told_and_listed_until_a_sync_checks_it(self):
+        told = []
+        on = self.tmp / "on"
+        on.touch()
+        with (
+            self.notices(),
+            mock.patch.multiple(self.ss, ON=on, PLAYING=self.tmp / "playing", LAST_GAME=self.tmp / "last-game.json"),
+            mock.patch.object(self.ss, "tell", side_effect=lambda title, *a, **k: told.append(title)),
+            mock.patch.object(self.ss, "run_locked", return_value={"late": True, "offline": False}),
+            mock.patch.object(self.ss, "read_owner", return_value="100"),
+            mock.patch.object(self.ss, "saves_missing", return_value=False),
+        ):
+            self.on("laptop", self.ss.before_game, os.getpid(), ["melonds"], "/roms/nds/Kart.nds")
+            self.assertEqual(told, ["Kart started before its saves were checked"])
+            self.assertIn("kart.nds", self.unsynced()["unchecked"])
+            self.assertEqual(self.unsynced()["names"], {"kart.nds": "Kart"})
+            self.on("laptop", self.ss.record_unsynced, "100", True, {"offline": False}, None, True)
+        self.assertEqual(self.unsynced()["unchecked"], {})
+
+    def test_a_save_copy_makes_shutdown_and_sleep_wait_a_moment(self):
+        started = []
+        proc = mock.Mock()
+        with (
+            mock.patch.object(self.ss, "_progress", {}),
+            mock.patch.object(self.ss, "WINDOWS", False),
+            mock.patch.object(self.ss.shutil, "which", return_value="/usr/bin/systemd-inhibit"),
+            mock.patch.object(self.ss.subprocess, "Popen", side_effect=lambda cmd, **k: started.append(cmd) or proc),
+        ):
+            self.ss.hold_shutdown()
+            self.ss.hold_shutdown()
+            self.ss.release_shutdown()
+        self.assertEqual(len(started), 1)
+        self.assertIn("--mode=delay", started[0])
+        self.assertIn("--what=shutdown:sleep", started[0])
+        proc.terminate.assert_called_once()
+        # Without notices nothing waits
+        with mock.patch.object(self.ss.subprocess, "Popen", side_effect=AssertionError("inhibited")):
+            self.ss.hold_shutdown()
+
     def test_an_entry_keeps_the_newest_files_up_to_its_limit(self):
         with mock.patch.object(self.ss, "GAME_FILES_MAX", 3):
             self.ss.learn_game("100", "Kart.nds", {"melonds": ["a", "b"]})
@@ -7415,6 +7484,7 @@ class RomStream(unittest.TestCase):
             STATUS=self.tmp / "status.json",
             CLEAR=self.tmp / "clear",
             RESTART=self.tmp / "restart",
+            PAUSED=self.tmp / "paused",
         )
         self.log.start()
 
@@ -7784,6 +7854,30 @@ class RomStream(unittest.TestCase):
         c.have[0], c.left = 1, c.left - 1
         self.assertEqual(self.st.status()["used"], len(self.data) + self.rs.CHUNK)
         self.st.release("/GC ROMs/Pikmin.iso", fh)
+
+    def test_the_status_gives_each_copy_s_bytes_for_the_download_notice(self):
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        game = self.st.games["GC ROMs/Melee.iso"]
+        game.started = True
+        self.st.download(game)
+        status = self.st.status()
+        self.assertEqual((status["games"][0]["done"], status["games"][0]["total"]), (len(self.data), len(self.data)))
+        self.assertFalse(status["paused"])
+        self.st.release("/GC ROMs/Melee.iso", fh)
+
+    def test_a_paused_copy_waits_until_it_is_resumed(self):
+        (self.tmp / "paused").touch()
+        fh = self.st.open("/GC ROMs/Melee.iso", os.O_RDONLY)
+        game = self.st.games["GC ROMs/Melee.iso"]
+        t = threading.Thread(target=self.st.download, args=(game,), daemon=True)
+        t.start()
+        __import__("time").sleep(0.3)
+        self.assertFalse(game.done)
+        self.assertTrue(self.st.status()["paused"])
+        (self.tmp / "paused").unlink()
+        t.join(5)
+        self.assertTrue(game.done)
+        self.st.release("/GC ROMs/Melee.iso", fh)
 
     def test_no_copy_past_the_cache_limit(self):
         st = self.rs.Stream(self.tmp / "share", self.tmp / "cache", reserve=0, limit=len(self.data) - 1)
@@ -11169,6 +11263,117 @@ class X11Relay(unittest.TestCase):
         time.sleep(0.5)
         clients[1].sendall(b"ping")
         self.assertEqual(clients[1].recv(16), b"re:ping")
+
+
+class SyncNotices(unittest.TestCase):
+    def setUp(self):
+        import sync_notices
+
+        self.sn = sync_notices
+        self.w = sync_notices.Watcher(now=1000)
+
+    def tick(self, now, progress=None, alive=True, stream=None, unsynced=None, playing=False, reminded=None):
+        return self.w.tick(now, progress, alive, stream, unsynced, playing, {} if reminded is None else reminded)
+
+    def test_a_quick_sync_stays_quiet_and_one_that_moves_saves_shows_and_ends(self):
+        quick = {"pid": 1, "started": 1000, "checked": 3, "total": 9}
+        self.assertEqual(self.tick(1002, quick), [])
+        moving = {**quick, "pushed": 1}
+        shown = self.tick(1003, moving)
+        self.assertEqual((shown[0]["title"], shown[0]["percent"]), ("Syncing saves", 33))
+        self.assertEqual(shown[0]["body"], "3 of 9 saves checked, 1 sent.")
+        done = {**moving, "done": 1004, "pulled": 2}
+        self.assertEqual(self.tick(1004, done, alive=False)[0]["body"], "1 sent, 2 brought in.")
+        self.assertEqual(self.tick(1006, done, alive=False), [])
+
+    def test_the_check_before_a_game_and_syncs_during_a_game_show_nothing(self):
+        p = {"pid": 1, "started": 1000, "pushed": 1, "total": 1}
+        self.assertEqual(self.tick(1020, {**p, "before_game": True}), [])
+        self.assertEqual(self.tick(1020, p, playing=True), [])
+
+    def test_a_progress_notice_closes_when_its_sync_dies(self):
+        p = {"pid": 1, "started": 1000, "pushed": 1, "total": 1}
+        self.tick(1001, p)
+        self.assertEqual(self.tick(1003, p, alive=False), [{"key": "saves", "close": True}])
+
+    def test_a_download_shows_size_speed_and_time_left_and_ends_once_kept(self):
+        gb = 1 << 30
+        game = {"game": "Melee.iso", "system": "GC ROMs", "copying": True, "total": 2 * gb}
+        self.tick(1000, stream={"games": [{**game, "done": 0}]})
+        shown = self.tick(1010, stream={"games": [{**game, "done": gb // 2}]})
+        self.assertEqual(shown[0]["title"], "Downloading Melee")
+        self.assertEqual(shown[0]["body"], "512 MB of 2.0 GB, 51 MB/s, about 1 min left.")
+        self.assertEqual(shown[0]["buttons"], [("pause", "Pause downloads")])
+        paused = self.tick(1012, stream={"games": [{**game, "done": gb // 2}], "paused": True})
+        self.assertEqual(paused[0]["buttons"], [("resume", "Resume downloads")])
+        done = self.tick(1100, stream={"games": [], "kept": [{"game": "Melee.iso"}]})
+        self.assertEqual(done[0]["title"], "Downloaded Melee")
+
+    def test_a_download_while_a_game_runs_waits_for_the_game(self):
+        game = {"game": "Melee.iso", "copying": True, "total": 100, "done": 10}
+        self.assertEqual(self.tick(1000, stream={"games": [game]}, playing=True), [])
+        self.assertEqual(self.tick(1002, stream={"games": [game]})[0]["key"], "copy:Melee.iso")
+
+    def test_the_share_going_away_and_coming_back_each_say_so_once(self):
+        away = {"time": 1001, "offline": True, "games": {"kart.nds": {"files": 1}}}
+        told = self.tick(1002, unsynced=away)
+        self.assertEqual(told[0]["title"], "Saves are waiting on this PC")
+        self.assertEqual(self.tick(1004, unsynced=away)[0]["key"], "remind")
+        self.assertEqual(self.tick(1006, unsynced=away), [])
+        back = self.tick(1008, unsynced={"time": 1007, "offline": False, "games": {}})
+        self.assertEqual(back[0]["title"], "All saves synced")
+
+    def test_reminders_come_after_the_first_sync_then_daily_per_game(self):
+        old = {"time": 900, "games": {"kart.nds": {"files": 1, "changed": 800}}}
+        reminded = {}
+        self.assertEqual(self.tick(1010, unsynced=old, reminded=reminded), [])
+        fresh = {**old, "time": 1020}
+        told = self.tick(1030, unsynced=fresh, reminded=reminded)
+        self.assertEqual((told[0]["title"], told[0]["body"]), ("Kart hasn't synced", "The newest saves of Kart are only on this PC."))
+        self.assertEqual(told[0]["buttons"], [("sync", "Sync now"), ("details", "Show details")])
+        self.assertEqual(self.tick(5000, unsynced=fresh, reminded=reminded), [])
+        later = 1030 + self.sn.REMIND_HOURS * 3600
+        self.assertEqual(self.tick(later, unsynced=fresh, reminded=reminded)[0]["key"], "remind")
+        # With no sync after the tray starts, the reminder still comes after a while
+        w = self.sn.Watcher(now=1000)
+        self.assertEqual(w.tick(1000 + self.sn.LOGIN_WAIT, None, False, None, old, False, {})[0]["key"], "remind")
+
+    def test_several_games_are_named_up_to_three(self):
+        games = {f"{n}.nds": {"files": 1} for n in ("a", "b", "c", "d", "e")}
+        told = self.tick(1030, unsynced={"time": 1020, "games": games})
+        self.assertEqual(told[0]["title"], "5 games haven't synced")
+        self.assertIn("A, B, C and 2 more", told[0]["body"])
+
+    def test_notifications_update_in_place_and_quote_their_text(self):
+        calls = []
+
+        def run(cmd, **_):
+            calls.append(cmd)
+            return mock.Mock(stdout="(uint32 42,)\n")
+
+        with mock.patch.object(self.sn.shutil, "which", return_value="/usr/bin/gdbus"), mock.patch.object(self.sn.subprocess, "run", side_effect=run):
+            n = self.sn.Notifier()
+            n.show(self.sn.notice("copy:1942.nes", "Downloading 1942", "Mario's game", 50, [("pause", "Pause downloads")]))
+            n.show(self.sn.notice("copy:1942.nes", "Downloading 1942", "more", 60))
+            n.show({"key": "copy:1942.nes", "close": True})
+        first, second, closing = calls
+        self.assertIn("'Downloading 1942'", first)
+        self.assertIn("'Mario\\'s game'", first)
+        self.assertIn("uint32 0", first)
+        self.assertIn("{'value': <int32 50>}", first)
+        self.assertIn("['pause', 'Pause downloads']", first)
+        self.assertIn("uint32 42", second)
+        self.assertIn("org.freedesktop.Notifications.CloseNotification", closing)
+
+    def test_without_gdbus_the_tray_shows_a_job_s_first_and_last_notice(self):
+        tray = mock.Mock()
+        tray.isVisible.return_value = True
+        with mock.patch.object(self.sn.shutil, "which", return_value=None):
+            n = self.sn.Notifier(tray)
+            for percent in (10, 20, 30):
+                n.show(self.sn.notice("saves", "Syncing saves", f"{percent}", percent))
+            n.show(self.sn.notice("saves", "Saves synced", "1 sent.", expire=5000))
+        self.assertEqual([c.args[0] for c in tray.showMessage.call_args_list], ["Syncing saves", "Saves synced"])
 
 
 if __name__ == "__main__":

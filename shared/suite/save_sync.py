@@ -41,6 +41,11 @@ BACKUP_KEEP = 5
 PLAYING_HOURS = 12
 # Program names as the system lists them, like pcsx2-qt and dolphin-emu on Linux or Dolphin.exe on Windows
 EMULATORS = ("dolphin.exe" if WINDOWS else "dolphin-emu", "pcsx2", "melonds", "azahar", "cemu", "retroarch")
+# Sync notices, the checkbox under save sync. With it on, a sync writes its progress for the tray, lists the games whose
+# saves aren't on the share, and makes the PC wait a moment to shut down or sleep while it copies (see sync_notices.py)
+NOTICES_ON = SHARE / "sync-notices-on"
+PROGRESS = SHARE / "save-sync-progress.json"
+UNSYNCED = "unsynced.json"
 
 
 def log(text):
@@ -495,6 +500,54 @@ PROGRESS_SECONDS = 10
 def note(report, kind, item):
     report[kind].append(item)
     log(f"{NOTE_WORDS[kind]} {item}")
+    if kind in ("pushed", "pulled"):
+        progress(**{kind: len(report[kind])})
+
+
+# What the sync running now has done, for the tray's notice. None while notices are off
+_progress = None
+_progress_written = 0.0
+PROGRESS_WRITE_SECONDS = 1
+
+
+def progress(force=False, **changes):
+    global _progress_written
+    if _progress is None:
+        return
+    _progress.update(changes)
+    if force or time.monotonic() - _progress_written >= PROGRESS_WRITE_SECONDS:
+        _progress_written = time.monotonic()
+        try:
+            write_json(PROGRESS, {**_progress, "time": time.time()})
+        except OSError:
+            pass
+
+
+# Shutdown and sleep wait up to the system's delay, a few seconds, while a save copies, so the copy isn't cut off
+_inhibitor = None
+
+
+def hold_shutdown():
+    global _inhibitor
+    if _inhibitor is not None or _progress is None or WINDOWS or not shutil.which("systemd-inhibit"):
+        return
+    why = "Copying saves to and from the shared folder"
+    command = ["systemd-inhibit", "--what=shutdown:sleep", "--mode=delay", "--who=HTPC Suite", f"--why={why}", "sleep", "600"]
+    try:
+        _inhibitor = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        _inhibitor = None
+
+
+def release_shutdown():
+    global _inhibitor
+    if _inhibitor is not None:
+        _inhibitor.terminate()
+        try:
+            _inhibitor.wait(5)
+        except subprocess.TimeoutExpired:
+            _inhibitor.kill()
+        _inhibitor = None
 
 
 # A sync before a game stops at this point in time, between files, so the emulator starts while Steam still attaches to
@@ -573,8 +626,10 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label, sha
     newest = {rel: max(st.st_mtime for st in (lstats.get(rel), rstats.get(rel)) if st) for rel in set(lstats) | set(rstats)}
     names = sorted(set(local) | set(remote), key=lambda rel: (-newest.get(rel, 0), rel))
     shown = time.monotonic()
+    progress(set=name, checked=0, total=len(names))
     for n, rel in enumerate(names, 1):
         check_deadline()
+        progress(checked=n - 1)
         if time.monotonic() - shown >= PROGRESS_SECONDS:
             shown = time.monotonic()
             log(f"{label}{name}: {n - 1} of {len(names)} files checked")
@@ -597,6 +652,7 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label, sha
         if here == shared or (here and shared and SEED.match(rel)):
             base[key] = here
         elif shared is None or (here is not None and shared == was):
+            hold_shutdown()
             try:
                 copy(local[rel], remote_root / rel)
             except OSError as e:
@@ -606,6 +662,7 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label, sha
             note(report, "pushed", label + key)
         elif here is None or here == was:
             dest = root / rel
+            hold_shutdown()
             try:
                 backup(dest, f"{acct}/{key}", when)
                 copy(remote[rel], dest)
@@ -776,6 +833,9 @@ def sync(timeout=15, only=None, game=None, since=None):
     sync_account(active, sets, online, report, files=files, full=not only)
     if changed:
         learn_game(active, game, changed)
+    # Not before a game, since the game must start in time. That check marks its own game instead
+    if _progress is not None and not _progress["before_game"]:
+        record_unsynced(active, online, report, game, full=not only)
     others = [] if only else sorted(d.parent.name for d in (SYNC / "accounts").glob("*/stash") if d.parent.name != active)
     for acct in others:
         sync_account(acct, [(n, stash(acct) / n, ["**"], []) for n, _, _, _ in sets], online, report, label=f"{acct}:")
@@ -833,10 +893,22 @@ def run_locked(wait, timeout, only=None, game=None, since=None):
         if wait:
             log(f"another sync held the lock for {wait}s, so this {', '.join(only) if only else 'full'} sync was skipped")
         return None
+    global _progress
+    report = None
+    if NOTICES_ON.exists():
+        _progress = {"pid": os.getpid(), "started": time.time(), "before_game": bool(game) and since is None, "checked": 0, "total": 0}
+        progress(force=True)
     try:
         with share_priority.Job(share_priority.SAVES, "save sync"):
-            return sync(timeout, only, game, since)
+            report = sync(timeout, only, game, since)
+            return report
     finally:
+        release_shutdown()
+        if _progress is not None:
+            r = report or {}
+            done = {k: len(r.get(k, [])) for k in ("pushed", "pulled", "conflicts", "errors")}
+            progress(force=True, done=time.time(), offline=bool(r.get("offline")), late=bool(r.get("late")), **done)
+            _progress = None
         LOCK.unlink(missing_ok=True)
 
 
@@ -858,6 +930,10 @@ INDEX_LOCK_STALE = 120
 
 def game_key(game):
     return Path(str(game).replace("\\", "/")).name.lower()
+
+
+def game_name(game):
+    return Path(str(game).replace("\\", "/")).stem
 
 
 def game_files(acct, game, names):
@@ -928,6 +1004,103 @@ def learn_game(acct, game, changed):
         log(f"couldn't add {game_key(game)} to the game index: {e}")
         return
     log(f"the game index now knows {sum(len(entry[n]) for n in entry)} saves of {game_key(game)}")
+
+
+# Unsynced games -------------------------------------------------------------------------------------------------------
+
+
+# The account's game index from the share, or the copy kept here from the last time the share answered
+def game_index(acct, online):
+    kept = account_dir(acct) / GAMES
+    index = read_json(REMOTE / acct / GAMES) if online else {}
+    if index:
+        if index != read_json(kept):
+            write_json(kept, index)
+        return index
+    return read_json(kept)
+
+
+# The games whose saves on this PC differ from what was last synced, or wait on a conflict, by the game index
+def unsynced_games(acct, index, only_game=None):
+    global _deadline
+    state = load_state(acct)
+    roots = {n: Path(r) for n, r, _, _ in save_sets()}
+    found = {}
+    deadline, _deadline = _deadline, None
+    try:
+        for game, entry in index.items():
+            if only_game is not None and game != only_game:
+                continue
+            files, changed, conflict = 0, 0.0, False
+            for name, rels in entry.items():
+                for rel in rels if name in roots else []:
+                    key = f"{name}/{rel}"
+                    if key in state["conflicts"]:
+                        conflict = True
+                        continue
+                    try:
+                        st = (roots[name] / rel).stat()
+                        here = digest(roots[name] / rel, state["stat"]["local"], key, st)
+                    except OSError:
+                        continue
+                    if here != state["base"].get(key):
+                        files, changed = files + 1, max(changed, st.st_mtime)
+            if files or conflict:
+                found[game] = {"files": files, "changed": changed, "conflict": conflict}
+    finally:
+        _deadline = deadline
+    return found
+
+
+# Notes which games aren't synced for the tray. A game whose check before it started didn't finish stays unchecked
+# until a sync checks its saves again
+def record_unsynced(acct, online, report, game=None, full=False):
+    path = account_dir(acct) / UNSYNCED
+    old = read_json(path)
+    unchecked = old.get("unchecked", {})
+    if online and not report.get("offline") and not report.get("late"):
+        unchecked = {} if full else {g: t for g, t in unchecked.items() if g != game_key(game or "")}
+    try:
+        games = unsynced_games(acct, game_index(acct, online and not report.get("offline")))
+        names = {**old.get("names", {}), **({game_key(game): game_name(game)} if game else {})}
+        names = {k: v for k, v in names.items() if k in games or k in unchecked}
+        data = {"time": time.time(), "offline": not online or bool(report.get("offline")), "games": games, "unchecked": unchecked, "names": names}
+        write_json(path, data)
+    except OSError as e:
+        log(f"couldn't list the games that aren't synced: {e}")
+
+
+def mark_unchecked(acct, game):
+    path = account_dir(acct) / UNSYNCED
+    data = read_json(path)
+    data.setdefault("unchecked", {})[game_key(game)] = time.time()
+    data.setdefault("names", {})[game_key(game)] = game_name(game)
+    try:
+        write_json(path, data)
+    except OSError:
+        pass
+
+
+# Says over the game when its saves may not be the newest, since the check before it couldn't reach the share or finish
+def tell_unchecked(game, report):
+    name = game_name(game)
+    acct = read_owner()
+    if acct:
+        mark_unchecked(acct, game)
+    if report and report.get("offline"):
+        log(f"{name} started with the saves on this PC, since the share can't be reached")
+        tell(
+            f"{name} is using the saves on this PC",
+            "The shared folder can't be reached, so a newer save from another PC may be missing.",
+            ["To use it, close the game and start it again once the shared folder is back."],
+        )
+    else:
+        log(f"{name} started before its saves were all checked")
+        tell(
+            f"{name} started before its saves were checked",
+            "A newer save from another PC may not be here yet. The check finishes after you close the game.",
+            ["If you played this game on another PC since, close it now and start it again."],
+        )
 
 
 # Games ----------------------------------------------------------------------------------------------------------------
@@ -1020,6 +1193,8 @@ def before_game(pid, only=None, game=None):
         hold(only, game, bool(report and report.get("offline")))
         return {**(report or {}), "hold": True}
     write_json(PLAYING, {"pid": pid, "since": time.time(), "only": list(only or [])})
+    if game and NOTICES_ON.exists() and (not report or report.get("offline") or report.get("late")):
+        tell_unchecked(game, report)
     return report
 
 

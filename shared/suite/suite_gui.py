@@ -50,6 +50,7 @@ import rom_stream
 import save_sync
 import steam_input_check
 import suite_core as core
+import sync_notices
 from htpc_suite import APP_NAME, INSTANCE_KEY
 
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "htpc_suite.py")
@@ -80,6 +81,8 @@ TIP_CHARS = 70
 SERVICES = ("l3r3-quit.service", "htpc-motion.service", "ds-phone-screen.service")
 # How often the tray looks for a game handing off its save sync and for Steam Input issues, and how long a banner shows
 GAME_CHECK_MS = 2000
+# How often the sync notices look at save sync and the game downloads
+NOTICE_CHECK_MS = 2000
 BANNER_MS = 30000
 XINPUT_X = 0x4000
 # A B X and Y in the XInput button mask
@@ -866,6 +869,17 @@ class ScriptRow(QWidget):
             self.show_log.setToolTip(tip("Shows save sync as it happens"))
             self.show_log.clicked.connect(lambda: SyncLog.open(self))
             self.extras.append(self.show_log)
+            notices = QCheckBox("Show sync notifications")
+            notices.setObjectName(f"{c.key}-notices")
+            notices.setChecked(sync_notices.is_on())
+            notices.setToolTip(tip("Shows sync and download progress, and reminds you about games not synced"))
+            notices.toggled.connect(sync_notices.turn)
+            unsynced = len(sync_notices.details()[0]) if sync_notices.is_on() else 0
+            self.show_unsynced = QPushButton(f"Show sync status ({unsynced})" if unsynced else "Show sync status")
+            self.show_unsynced.setObjectName(f"{c.key}-status")
+            self.show_unsynced.setToolTip(tip("Lists the games whose saves aren't synced yet"))
+            self.show_unsynced.clicked.connect(lambda: SyncStatus.open(self))
+            self.extras += [notices, self.show_unsynced]
         self.fill_art = None
         if c.key == "steam-games":
             self.fill_art = QPushButton("Fill in missing art")
@@ -1486,6 +1500,11 @@ class Window(QWidget):
         self.game_timer = QTimer(self)
         self.game_timer.timeout.connect(self.check_game)
         self.game_timer.start(GAME_CHECK_MS)
+        self.notice_watcher = sync_notices.Watcher()
+        self.notifier = sync_notices.Notifier(self.tray, self.notice_button)
+        self.notice_timer = QTimer(self)
+        self.notice_timer.timeout.connect(self.check_notices)
+        self.notice_timer.start(NOTICE_CHECK_MS)
         self.check_pending()
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(self.timed_check)
@@ -1705,7 +1724,11 @@ class Window(QWidget):
         self.conflicts_action.setText(text)
         self.conflicts_action.setVisible(bool(count))
         new = set(conflicts) - self.conflicts_seen
-        if new and self.tray.isVisible():
+        if new and sync_notices.is_on() and self.notifier.gdbus:
+            names = ", ".join(sorted(save_name(k) for k in new))
+            text = f"Two PCs changed the same save: {names}. Both copies are kept until you choose one."
+            self.notifier.show(sync_notices.notice("conflicts", "Choose which save to keep", text, buttons=[("choose", "Choose saves")]))
+        elif new and self.tray.isVisible():
             names = ", ".join(sorted(save_name(k) for k in new))
             self.tray.showMessage(
                 APP_NAME,
@@ -1713,6 +1736,41 @@ class Window(QWidget):
                 QSystemTrayIcon.MessageIcon.Warning,
             )
         self.conflicts_seen = set(conflicts)
+
+    # Shows save sync and the game downloads as notifications while the checkbox under save sync is on
+    def check_notices(self):
+        if not sync_notices.is_on():
+            return
+        progress = save_sync.read_json(save_sync.PROGRESS)
+        alive = bool(progress) and not progress.get("done") and save_sync.pid_alive(progress.get("pid", 0))
+        stream = rom_stream.read_json(rom_stream.STATUS)
+        # The copy service writes its status every 2 s, so an old one belongs to a service that stopped
+        if time.time() - stream.get("time", 0) > 30:
+            stream = {}
+        reminded = sync_notices.read_reminded()
+        before = dict(reminded)
+        notices = self.notice_watcher.tick(time.time(), progress, alive, stream, sync_notices.account_unsynced(), save_sync.playing(), reminded)
+        if reminded != before:
+            sync_notices.write_reminded(reminded)
+        for n in notices:
+            self.notifier.show(n)
+        button = getattr(self.rows.get("save-sync"), "show_unsynced", None)
+        if button is not None:
+            count = len(sync_notices.details()[0])
+            button.setText(f"Show sync status ({count})" if count else "Show sync status")
+
+    def notice_button(self, key, button):
+        if button == "details":
+            SyncStatus.open(self)
+        elif button == "sync":
+            self.sync_saves_now()
+        elif button == "choose":
+            self.choose_saves()
+        elif button in ("pause", "resume"):
+            if button == "pause":
+                rom_stream.PAUSED.touch()
+            else:
+                rom_stream.PAUSED.unlink(missing_ok=True)
 
     def choose_saves(self):
         if SaveConflicts(self).exec() == QDialog.DialogCode.Accepted:
@@ -2980,6 +3038,86 @@ class SyncLog(QDialog):
         self.text.setPlainText("\n".join(lines))
         if at_end:
             bar.setValue(bar.maximum())
+
+
+# The games whose saves aren't synced, from the list save sync keeps while sync notices are on
+class SyncStatus(QDialog):
+    window = None
+
+    @classmethod
+    def open(cls, parent):
+        if cls.window is None:
+            cls.window = cls(parent.window())
+        cls.window.fill()
+        cls.window.show()
+        cls.window.raise_()
+        cls.window.activateWindow()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Sync status")
+        self.resize(560, 360)
+        layout = QVBoxLayout(self)
+        self.intro = QLabel()
+        self.intro.setWordWrap(True)
+        layout.addWidget(self.intro)
+        self.body = QWidget()
+        self.rows = QVBoxLayout(self.body)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self.body)
+        # Each game is a focus stop instead, so a controller moves one game per press
+        scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        layout.addWidget(scroll, 1)
+        buttons = QHBoxLayout()
+        self.sync = QPushButton("Sync all saves")
+        self.sync.clicked.connect(self.sync_all)
+        buttons.addWidget(self.sync)
+        buttons.addStretch()
+        close = QPushButton("Close")
+        close.clicked.connect(self.hide)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+
+    def sync_all(self):
+        window = self.parent()
+        if hasattr(window, "sync_saves_now"):
+            window.sync_saves_now()
+
+    def fill(self):
+        while self.rows.count():
+            item = self.rows.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        who = save_sync.status()["account_name"]
+        account = f"Saves for the Steam account {who}. " if who else ""
+        if not sync_notices.is_on():
+            self.intro.setText("Turn on Show sync notifications under save sync to keep track of the games that aren't synced.")
+            self.rows.addStretch()
+            return
+        found, unsynced = sync_notices.details()
+        checked = f"Last checked {when(unsynced['time'])}." if unsynced.get("time") else "Not checked yet."
+        if unsynced.get("offline"):
+            checked += " The shared folder couldn't be reached then."
+        if not found:
+            self.intro.setText(f"{account}Every game's saves are synced. {checked}")
+        else:
+            self.intro.setText(f"{account}These games have saves on this PC that aren't on the shared folder yet. {checked}")
+        first = None
+        for name, what, label, since in found:
+            row = QWidget()
+            row.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            line = QVBoxLayout(row)
+            line.setContentsMargins(4, 4, 4, 4)
+            text = QLabel(f"<b>{html.escape(name)}</b><br>{html.escape(what)}" + (f"<br>{label} {when(since)}" if since else ""))
+            text.setWordWrap(True)
+            line.addWidget(text)
+            self.rows.addWidget(row)
+            first = first or row
+        self.setWindowTitle(f"Sync status ({len(found)})" if found else "Sync status")
+        # Focus starts on the first game, so the list reads from the top and A never starts a sync by itself
+        QTimer.singleShot(0, (first or self.sync).setFocus)
+        self.rows.addStretch()
 
 
 class SaveConflicts(QDialog):

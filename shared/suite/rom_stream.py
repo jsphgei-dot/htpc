@@ -35,6 +35,8 @@ LOG = SHARE / "rom-stream.log"
 PID = SHARE / "rom-stream.pid"
 # How far each game in play has copied, for the HTPC Suite panel in Steam
 STATUS = SHARE / "rom-stream-status.json"
+# Copies wait while this exists, from the Pause downloads button on the sync notice
+PAUSED = SHARE / "rom-stream-paused"
 CHUNK = 1 << 20
 # The copy holds off this long at most while the game waits on the network so it never starves
 YIELD_SECONDS = 2
@@ -254,6 +256,7 @@ class Game:
         self.read = 0
         self.last_close = time.time()
         self.copies = {}
+        self.total = 0
         self.started = False
         self.done = False
         self.waiting = 0
@@ -529,6 +532,7 @@ class Stream:
             log(f"could not list {game.rel}, it plays from the network: {e}")
             return
         total = sum(f[1] for f in files)
+        game.total = total
         if not self.trim(total, game):
             log(f"{game.rel} ({total >> 20} MB) does not fit the {self.limit_bytes() >> 30} GB cache limit, it plays from the network")
             return
@@ -559,6 +563,8 @@ class Stream:
             if i is None:
                 break
             game.idle.wait(YIELD_SECONDS)
+            while PAUSED.exists() and not game.cancel.is_set():
+                game.cancel.wait(1)
             try:
                 if src is None:
                     src = os.open(self.source / c.rel, os.O_RDONLY | BINARY)
@@ -603,6 +609,8 @@ class Stream:
                     "open": g.opens > 0,
                     "percent": round(100 * sum(c.chunks - c.left for c in copies) / total) if copies else 0,
                     "copying": bool(copies),
+                    "done": sum(min(c.size, (c.chunks - c.left) * CHUNK) for c in copies),
+                    "total": g.total,
                 }
             )
         kept = [
@@ -617,7 +625,7 @@ class Stream:
         ]
         # What the copies take on disk now, counting the part of each unfinished copy already written
         used = sum(min(c.size, (c.chunks - c.left) * CHUNK) for g in all_games for c in list(g.copies.values()))
-        return {"games": games, "kept": kept, "used": used, "limit": self.limit_bytes(), "time": time.time()}
+        return {"games": games, "kept": kept, "used": used, "limit": self.limit_bytes(), "paused": PAUSED.exists(), "time": time.time()}
 
     def write_status(self):
         write_json(STATUS, self.status())
