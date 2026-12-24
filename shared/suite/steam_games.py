@@ -743,6 +743,19 @@ def layout_folder(title):
     return re.sub(r"[^a-z0-9_-]", "", title.lower())
 
 
+# Sets the path in a layout to its folder and file name, which are the same on every PC
+def shared_layout(text, folder, name):
+    return re.sub(r'(?m)^(\t"url"\t\t)".*"$', lambda m: f'{m.group(1)}"autosave://{folder}/{name}"', text)
+
+
+# True when a layout file says the same as text apart from the path in it
+def same_layout(file, text):
+    if not file.exists():
+        return False
+    bare = lambda s: re.sub(r'(?m)^\t"url"\t\t".*"$', "", s)
+    return bare(file.read_text(encoding="utf-8", errors="replace")) == bare(text)
+
+
 def configset_entry(folder):
     return f'\t"{folder}"\n\t{{\n\t\t"autosave"\t\t"1"\n\t}}\n'
 
@@ -755,13 +768,12 @@ def place_layout(account, folder, record, shipped=None):
         return
     dest.mkdir(parents=True)
     for f in sorted(src.glob("controller_*.vdf")):
-        url = "autosave://" + str(dest / f.name).replace("\\", "/")
-        text = re.sub(r'(?m)^(\t"url"\t\t)".*"$', lambda m: f'{m.group(1)}"{url}"', f.read_text(encoding="utf-8"))
-        (dest / f.name).write_text(text, encoding="utf-8")
+        text = shared_layout(f.read_text(encoding="utf-8"), folder, f.name)
+        (dest / f.name).write_text(text, encoding="utf-8", newline="\n")
         configset = controller_configs(account) / f"configset_{f.stem}.vdf"
         current = configset.read_text(encoding="utf-8") if configset.exists() else '"controller_config"\n{\n}\n'
         if f'"{folder}"' not in current:
-            configset.write_text(current[: current.rstrip().rfind("}")] + configset_entry(folder) + "}\n", encoding="utf-8")
+            configset.write_text(current[: current.rstrip().rfind("}")] + configset_entry(folder) + "}\n", encoding="utf-8", newline="\n")
     placed = record.setdefault("layouts", {}).setdefault(account.name, [])
     if folder not in placed:
         placed.append(folder)
@@ -805,6 +817,7 @@ def place_nintendo_pads(account, want, record):
     path = configs / PRO_CONFIGSET
     data = text_vdf.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     sets = data.setdefault("controller_config", {})
+    before = dict(sets)
     mine = record.setdefault("nintendo_pads", {}).setdefault(account.name, {})
     layout = NINTENDO_PAD.read_text(encoding="utf-8")
     placed = kept = 0
@@ -830,16 +843,17 @@ def place_nintendo_pads(account, want, record):
         elif entry != {"autosave": "1"} and not replaceable(entry, file):
             kept += 1
             continue
-        url = "autosave://" + str(file).replace("\\", "/")
-        text = re.sub(r'(?m)^(\t"url"\t\t)".*"$', lambda m: f'{m.group(1)}"{url}"', layout)
-        if not file.exists() or file.read_text(encoding="utf-8", errors="replace") != text:
+        text = shared_layout(layout, key, file.name)
+        if not same_layout(file, text):
             file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_text(text, encoding="utf-8")
+            file.write_text(text, encoding="utf-8", newline="\n")
         sets[key] = {"autosave": "1"}
         placed += 1
     if placed:
-        configs.mkdir(parents=True, exist_ok=True)
-        write_text_vdf(path, data)
+        # The list is sorted by name before it is written
+        if sets != before:
+            configs.mkdir(parents=True, exist_ok=True)
+            write_text_vdf(path, dict(data, controller_config=dict(sorted(sets.items()))))
         print(f"  Nintendo pad layout on {placed} games" + (f", {kept} kept their own" if kept else ""))
 
 
@@ -1169,7 +1183,7 @@ def write_text_vdf(path, data):
     if path.exists() and path.read_text(encoding="utf-8", errors="replace") == text:
         return
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(text, encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
     os.replace(tmp, path)
 
 

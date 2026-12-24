@@ -2329,8 +2329,7 @@ class SteamGames(unittest.TestCase):
                 self.assertEqual(sets[key], {"autosave": "1"})
                 placed = (configs / key / "controller_switch_pro.vdf").read_text()
                 self.assertIn("HTPC Suite Nintendo pad by position", placed)
-                # Steam takes forward slashes in the layout url on Windows too
-                self.assertIn(f"autosave://{(configs / key).as_posix()}", placed)
+                self.assertIn(f'"autosave://{key}/controller_switch_pro.vdf"', placed)
             self.assertIn("My layout", (configs / "mine/controller_switch_pro.vdf").read_text())
             self.assertFalse((configs / "switchfin").exists())
             # A game keeping its own layout is noted, so an update never sees it as missing one
@@ -2376,6 +2375,38 @@ class SteamGames(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, words),
             ):
                 steam_games.SteamClosed().close()
+
+    def test_linux_and_windows_pcs_write_the_same_layouts_and_keep_each_others(self):
+        layout = '"controller_mappings"\n{\n\t"title"\t\t"HTPC Suite Nintendo pad by position"\n\t"url"\t\t"autosave://x"\n}\n'
+        game = lambda title: {"fields": {"appname": title}, "nintendo_pad": True}
+        made = []
+        for titles in (("Kirby", "Animal Crossing"), ("Animal Crossing", "Kirby")):
+            tmp = Path(tempfile.mkdtemp())
+            account = tmp / "userdata/123"
+            configs = tmp / "steam/steamapps/common/Steam Controller Configs/123/config"
+            touch(tmp / "layouts/controller_switch_pro.vdf", layout)
+            with (
+                mock.patch.object(steam_games, "NINTENDO_PAD", tmp / "layouts/controller_switch_pro.vdf"),
+                mock.patch.object(steam_games, "steam_root", return_value=tmp / "steam"),
+            ):
+                want = {i: game(t) for i, t in enumerate(titles)}
+                record = {}
+                steam_games.place_nintendo_pads(account, want, record)
+                made.append({f.relative_to(configs).as_posix(): f.read_bytes() for f in configs.rglob("*.vdf")})
+                # A copy Steam Cloud brought from a PC with another path in it stays as it is
+                file = configs / "kirby/controller_switch_pro.vdf"
+                other = file.read_bytes().replace(b"autosave://kirby/", b"autosave:///home/x/kirby/")
+                self.assertNotEqual(other, file.read_bytes())
+                file.write_bytes(other)
+                steam_games.place_nintendo_pads(account, want, record)
+                self.assertEqual(file.read_bytes(), other)
+                # A changed layout still replaces it
+                touch(tmp / "layouts/controller_switch_pro.vdf", layout.replace("}", '\t"revision"\t\t"2"\n}'))
+                steam_games.place_nintendo_pads(account, want, record)
+                self.assertIn(b'"revision"', file.read_bytes())
+        self.assertEqual(made[0], made[1])
+        self.assertEqual(len(made[0]), 3)
+        self.assertFalse(any(b"\r" in raw for raw in made[0].values()))
 
     def test_shipped_layout_is_placed_once_and_taken_back(self):
         tmp = Path(tempfile.mkdtemp())
