@@ -479,8 +479,9 @@ class Shell(QWidget):
 
         self.notice = parts.status
         self.notice.setObjectName("notice")
-        updates = self.button("Update now", "Installs every update that's ready")
-        updates.clicked.connect(self.run_updates)
+        updates = self.button("Update now", "Checks for new versions of the suite and its programs, and installs them all")
+        updates.clicked.connect(lambda: parts.update_everything())
+        parts.install_updates = self.run_updates
         find = parts.findChild(QPushButton, "check-updates")
         find.setToolTip(suite_gui.tip("Looks for new versions of the suite and its programs"))
         self.summary = QLabel()
@@ -509,8 +510,7 @@ class Shell(QWidget):
         close.clicked.connect(self.close)
         self.side.addWidget(close)
         self.side.addSpacing(30)
-        parts.update_all.hide()
-        parts.update_suite.hide()
+        parts.update_button.hide()
 
         self.heading = QLabel()
         self.heading.setObjectName("heading")
@@ -702,13 +702,17 @@ class Shell(QWidget):
         self.help.setText(" ".join(hint.split()))
         self.ring_for(new.window()).follow(new)
 
+    # Runs once the check found updates, and any change to a program from before the suite got a yes
     def run_updates(self):
-        script = str(HERE / "steam_update.py")
+        if self.parts.busy:
+            self.parts.show_status("Wait for the other changes to finish, then select Update now again.")
+            return
+        command = [str(HERE / "steam_update.py"), "--confirmed"]
         if core.WINDOWS:
-            subprocess.Popen([suite_gui.PYTHON, script], cwd=str(HERE))
+            subprocess.Popen([suite_gui.PYTHON, *command], cwd=str(HERE))
             QApplication.quit()
             return
-        os.execv(sys.executable, [sys.executable, script])
+        os.execv(sys.executable, [sys.executable, *command])
 
     def closeEvent(self, event):
         event.accept()

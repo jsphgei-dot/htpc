@@ -8868,7 +8868,7 @@ class SettingsTv(unittest.TestCase):
         parts.status, parts.checklist = tv.QLabel(), tv.QLabel()
         parts.add_games, parts.remove_games, parts.save_conflicts = tv.QPushButton("Add"), tv.QPushButton("Remove"), tv.QPushButton("Saves")
         parts.bad_files = tv.QPushButton("Files")
-        parts.update_all, parts.update_suite = tv.QPushButton(), tv.QPushButton()
+        parts.update_button, parts.update_everything = tv.QPushButton(), mock.Mock()
         parts.probe, parts.states = suite_gui.Probe(), {}
         parts.channel, parts.pause = tv.QComboBox(), tv.QCheckBox("Pause")
         parts.rows = {c.key: tv.QCheckBox(c.name) for c in core.AVAILABLE}
@@ -10528,6 +10528,81 @@ class PausedUpdates(unittest.TestCase):
             window = mock.Mock()
             self.gui.Window.timed_check(window)
             self.assertEqual(window.refresh.called, not paused)
+
+    # A window whose update steps are the real ones, and what its check finds
+    def updating_window(self):
+        window = mock.Mock(probing=False, update_next=False, busy={}, behind=set(), suite_behind=0, add_ons_behind={}, notified=set())
+        window.states, window.probe_again = {}, None
+        window.tray.isVisible.return_value = True
+        window.isVisible.return_value = True
+        for name in ("updating", "allow_updates", "update_everything", "update_checked", "suite_updates", "show_updates", "show_check", "probed"):
+            setattr(window, name, getattr(self.gui.Window, name).__get__(window))
+        return window
+
+    def found(self, window, behind=(), suite=0, check_suite=True, **more):
+        found = {"check_suite": check_suite, "states": mock.MagicMock(), "behind": set(behind), "suite": suite, "add_ons": {}, "add_on_problems": []}
+        with (
+            mock.patch.object(self.core, "write_json"),
+            mock.patch.multiple(self.gui, update_icon=mock.Mock(), app_icon=mock.Mock()),
+            mock.patch.object(self.gui, "confirm_updates", return_value=self.yes) as asked,
+        ):
+            window.probed({**found, **more})
+        return asked
+
+    yes = True
+
+    def test_update_checks_first_then_installs_everything(self):
+        window = self.updating_window()
+        window.update_everything()
+        window.refresh.assert_called_once_with(check_suite=True)
+        window.update_button.setEnabled.assert_called_with(False)
+        # A second select while it checks starts nothing more
+        window.update_everything()
+        window.refresh.assert_called_once()
+        # A look that was already running and left the suite out isn't the check
+        self.found(window, ["cemu"], check_suite=False)
+        window.install_updates.assert_not_called()
+        asked = self.found(window, ["cemu"], suite=2)
+        self.assertEqual(asked.call_args.args[1], ["cemu"])
+        window.install_updates.assert_called_once()
+        # Nothing says updates are ready while they are being installed
+        window.tray.showMessage.assert_not_called()
+
+    def test_update_installs_nothing_without_updates_a_yes_or_a_working_check(self):
+        for case, yes, found in (
+            ("nothing new", True, {}),
+            ("canceled", False, {"behind": ["cemu"]}),
+            ("no network", True, {"behind": ["cemu"], "error": "offline"}),
+        ):
+            with self.subTest(case):
+                self.yes = yes
+                window = self.updating_window()
+                window.update_everything()
+                self.found(window, **found)
+                window.install_updates.assert_not_called()
+                self.assertFalse(window.updating())
+                window.update_button.setEnabled.assert_called_with(True)
+
+    def test_a_check_alone_installs_nothing(self):
+        window = self.updating_window()
+        self.found(window, ["cemu"], suite=1)
+        window.install_updates.assert_not_called()
+        window.tray.showMessage.assert_called_once()
+
+    def test_settings_updates_after_the_check_and_the_yes(self):
+        import settings_tv
+
+        for windows, starts in ((False, mock.patch.object(settings_tv.os, "execv")), (True, mock.patch.object(settings_tv.subprocess, "Popen"))):
+            with self.subTest(windows=windows), mock.patch.object(settings_tv.core, "WINDOWS", windows), starts as start:
+                with mock.patch.object(settings_tv, "QApplication"):
+                    shell = mock.Mock()
+                    shell.parts.busy = {"cemu": object()}
+                    settings_tv.Shell.run_updates(shell)
+                    start.assert_not_called()
+                    shell.parts.busy = {}
+                    settings_tv.Shell.run_updates(shell)
+                command = start.call_args.args[0] if windows else start.call_args.args[1]
+                self.assertEqual((Path(command[1]).name, command[2:]), ("steam_update.py", ["--confirmed"]))
 
     def test_only_a_check_by_hand_finds_updates_while_paused(self):
         self.assertEqual(self.look(False)[0]["behind"], {"cemu"})

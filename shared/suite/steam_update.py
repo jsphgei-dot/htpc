@@ -271,7 +271,7 @@ def summary(code, lines, result=None, cancelled=False):
 
 def run_update(out):
     clear_cancel()
-    cmd = [sys.executable, str(HERE / "htpc_suite.py"), "--update-all"]
+    cmd = [sys.executable, str(HERE / "htpc_suite.py"), "--update-all", *(a for a in sys.argv[1:] if a == "--confirmed")]
     # Unbuffered, or a piped child holds its lines back and the window can't show progress or the last safe point
     env = {**os.environ, "HTPC_UPDATE_CANCEL": str(CANCEL_FILE), "PYTHONUNBUFFERED": "1"}
     # Steam preloads its overlay into what a shortcut starts and the installer and tray app have no use for it

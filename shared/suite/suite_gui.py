@@ -769,7 +769,9 @@ class ScriptRow(QWidget):
             pair.clicked.connect(self.pair_phone)
             self.extras.append(
                 with_details(
-                    pair, "Pair a phone", "In Moonlight HTPC on the phone, select this PC. Then select Pair a phone here and enter the PIN it shows."
+                    pair,
+                    "Pair a phone",
+                    "In Moonlight HTPC on the phone, select this PC. Then select Pair a phone here and enter the PIN it shows.",
                 )
             )
             code = QCheckBox("Show the pairing QR code when a game starts")
@@ -1361,16 +1363,12 @@ class Window(QWidget):
         self.suite_behind = 0
         self.add_ons_behind = {}
         self.notified = set()
-        self.update_all = QPushButton()
-        self.update_all.setObjectName("update-all")
-        self.update_all.setToolTip(tip("Steam might restart to update its shortcuts"))
-        self.update_all.clicked.connect(lambda: self.update_parts(sorted(self.behind)))
-        self.update_all.hide()
-        self.update_suite = QPushButton()
-        self.update_suite.setObjectName("update-suite")
-        self.update_suite.setToolTip(tip("Reinstalls the newest HTPC Suite"))
-        self.update_suite.clicked.connect(self.run_suite_update)
-        self.update_suite.hide()
+        # Set while a selected update waits for its check to finish
+        self.update_next = False
+        self.update_button = QPushButton("Update now")
+        self.update_button.setObjectName("update")
+        self.update_button.setToolTip(tip("Checks for updates and installs them all. Steam might restart"))
+        self.update_button.clicked.connect(lambda: self.update_everything())
         restart = QPushButton("Restart services")
         restart.setObjectName("restart-services")
         restart.setToolTip(tip("Restarts the background services and reconnects the share"))
@@ -1429,8 +1427,7 @@ class Window(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.checklist)
         layout.addWidget(self.scroll, 1)
-        layout.addWidget(self.update_suite)
-        layout.addWidget(self.update_all)
+        layout.addWidget(self.update_button)
         layout.addWidget(self.add_games)
         layout.addWidget(self.remove_games)
         layout.addWidget(self.bad_files)
@@ -1454,7 +1451,7 @@ class Window(QWidget):
         self.menu = QMenu()
         self.update_now = QAction("Update now", self.menu)
         self.update_now.setObjectName("update-now")
-        self.update_now.triggered.connect(self.update_everything)
+        self.update_now.triggered.connect(lambda: self.update_everything())
         self.update_now.setVisible(False)
         self.menu.addAction(self.update_now)
         self.conflicts_action = QAction("Save conflicts", self.menu)
@@ -2095,7 +2092,6 @@ class Window(QWidget):
         core.pause_updates(on)
         if on:
             self.suite_behind, self.add_ons_behind, self.behind = 0, {}, set()
-            self.update_suite.hide()
             self.show_status("Update checks are paused")
             self.refresh()
         else:
@@ -2108,6 +2104,7 @@ class Window(QWidget):
 
     def probed(self, result):
         self.probing = False
+        update = self.update_next and result["check_suite"]
         if "error" in result:
             self.show_status(f"Couldn't check which parts are on: {result['error']}")
         else:
@@ -2119,15 +2116,14 @@ class Window(QWidget):
             # The tray app and HTPC Settings share the choice
             self.pause.setChecked(core.updates_paused())
             names = [core.BY_KEY[k].name for k in sorted(self.behind)]
-            self.update_all.setText(f"Update {len(names)} part{'s' if len(names) != 1 else ''}: {', '.join(names)}")
-            self.update_all.setEnabled(not self.updating())
-            self.update_all.setVisible(bool(names))
             if self.status.text() == "Checking which parts are on...":
                 self.show_status("")
             if result["check_suite"]:
                 self.suite_behind, self.add_ons_behind = result.get("suite", 0), result["add_ons"]
                 self.show_check(names, result.get("suite_error"), result["add_on_problems"])
             self.show_updates()
+        if update:
+            self.update_checked("error" not in result)
         again, self.probe_again = self.probe_again, None
         if again is not None:
             self.refresh(again)
@@ -2146,9 +2142,6 @@ class Window(QWidget):
 
     def show_check(self, names, suite_error, add_on_problems):
         suite = self.suite_updates()
-        self.update_suite.setText(f"Update {' and '.join(suite)}")
-        self.update_suite.setEnabled(not self.updating())
-        self.update_suite.setVisible(bool(suite))
         found = suite + names
         text = f"Updates available: {', '.join(found)}" if found else "Everything is up to date"
         if suite_error:
@@ -2161,37 +2154,58 @@ class Window(QWidget):
     def show_updates(self):
         found = self.suite_updates() + [core.BY_KEY[k].name for k in sorted(self.behind)]
         keys = ({"suite"} if self.suite_behind else set()) | {f"add-on {key}" for key in self.add_ons_behind} | self.behind
-        self.update_now.setText(f"Update now: {', '.join(found)}" if len(found) < 4 else f"Update now ({len(found)} updates)")
+        label = "Update now" if not found else f"Update now: {', '.join(found)}" if len(found) < 4 else f"Update now ({len(found)} updates)"
+        self.update_now.setText(label)
         self.update_now.setVisible(bool(found))
-        self.update_now.setEnabled(not self.updating())
+        self.update_button.setText(label)
+        self.allow_updates()
         # HTPC Settings shows the same list
         core.write_json(core.SHARE / "updates.json", {"found": found, "time": time.time()})
         self.tray.setIcon(update_icon() if found else app_icon())
         self.tray.setToolTip(f"{APP_NAME}: updates available for {', '.join(found)}" if found else APP_NAME)
-        if keys - self.notified and self.tray.isVisible():
+        # Updates about to be installed need no notice
+        new = keys - self.notified and not self.update_next
+        if new and self.tray.isVisible():
             self.tray.showMessage(
                 APP_NAME, f"Updates are ready for {', '.join(found)}. To install them, right-click the tray icon and select Update now.", app_icon()
             )
         # The same news over Big Picture, which hides Windows notifications. check_game shows it once Steam is in front
-        if keys - self.notified:
+        if new:
             self.update_banner_due = found
         elif not found:
             self.update_banner_due = None
         self.notified = keys
 
     def updating(self):
-        return any(k in self.busy for k in ("update-all", "update", "suite"))
+        return self.update_next or any(k in self.busy for k in ("update-all", "update"))
 
-    # The one click update from the tray menu, which runs without opening the window
+    def allow_updates(self):
+        for control in (self.update_now, self.update_button):
+            control.setEnabled(not self.updating())
+
+    # The one update there is: checks for new versions, then installs everything the check found
     def update_everything(self):
-        if self.updating() or not confirm_updates(self, sorted(self.behind)):
+        if self.updating():
             return
+        self.update_next = True
+        self.allow_updates()
+        self.show_status("Checking for updates...")
+        self.refresh(check_suite=True)
+
+    def update_checked(self, worked):
+        self.update_next = False
+        self.allow_updates()
+        if worked and (self.suite_updates() or self.behind):
+            if confirm_updates(self, sorted(self.behind)):
+                self.install_updates()
+        elif self.tray.isVisible() and not self.isVisible():
+            self.tray.showMessage(APP_NAME, self.status.text(), app_icon())
+
+    def install_updates(self):
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy["update-all"] = proc
-        self.update_now.setEnabled(False)
-        self.update_all.setEnabled(False)
-        self.update_suite.setEnabled(False)
+        self.allow_updates()
         self.tray.setToolTip(f"{APP_NAME}: updating...")
         self.show_status("Updating everything...")
         proc.finished.connect(lambda code, _status: self.updated_everything(proc, code))
@@ -2209,31 +2223,10 @@ class Window(QWidget):
         self.show_status(text)
         if self.tray.isVisible():
             self.tray.showMessage(APP_NAME, text or "Everything is up to date", app_icon() if code == 0 else QSystemTrayIcon.MessageIcon.Warning)
-        self.update_all.setEnabled(True)
-        self.update_suite.setEnabled(True)
+        self.allow_updates()
         proc.deleteLater()
-        self.refresh(check_suite=True)
-
-    def run_suite_update(self):
-        if self.updating():
-            return
-        proc = QProcess(self)
-        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-        self.busy["suite"] = proc
-        self.update_suite.setEnabled(False)
-        self.show_status("Updating HTPC Suite...")
-        proc.finished.connect(lambda code, _status: self.suite_updated(proc, code))
-        proc.errorOccurred.connect(lambda _err: self.suite_updated(proc, -1))
-        proc.start(PYTHON, [CLI, "--update-suite"])
-
-    def suite_updated(self, proc, code):
-        if self.busy.get("suite") is not proc:
-            return
-        del self.busy["suite"]
-        lines = [l for l in bytes(proc.readAll()).decode(errors="replace").splitlines() if l.strip()]
-        self.show_status(lines[-1] if lines else ("HTPC Suite updated" if code == 0 else f"Couldn't update HTPC Suite: {proc.errorString()}"))
-        self.update_suite.setEnabled(True)
-        proc.deleteLater()
+        # Without another suite check, so the result stays in the window
+        self.refresh()
 
     # Runs the update for the given parts and the Steam shortcut check that follows it
     def update_parts(self, keys):
@@ -2242,7 +2235,7 @@ class Window(QWidget):
         proc = QProcess(self)
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.busy["update"] = proc
-        self.update_all.setEnabled(False)
+        self.allow_updates()
         self.show_status(f"Updating {', '.join(core.BY_KEY[k].name for k in keys)}...")
         proc.finished.connect(lambda code, _status: self.updated(proc, code))
         proc.errorOccurred.connect(lambda _err: self.updated(proc, -1))
