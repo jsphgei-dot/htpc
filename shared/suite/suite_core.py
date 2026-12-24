@@ -4561,7 +4561,9 @@ class EmulatorSettings(Kind):
         import emulator_settings
         import steam_games
 
-        stale = emulator_settings.missing(steam_games.find_exe) or (emulator_settings.is_applied() and components_seeded())
+        stale = emulator_settings.missing(steam_games.find_exe) or (
+            emulator_settings.is_applied() and (components_seeded() or emulator_settings.bios_waiting(steam_games.find_exe, ps2_bios()))
+        )
         return {c.key for c in components if stale}
 
     @classmethod

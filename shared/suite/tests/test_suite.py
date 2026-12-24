@@ -5721,6 +5721,28 @@ class EmulatorSettings(unittest.TestCase):
             touch(toml, "[3D]\nRenderer = 0\n\n[3D.GL]\nScaleFactor = 3\n")
             self.assertFalse({("3D", "Renderer"), ("3D.GL", "ScaleFactor")} & set(es.melonds_files(exe)[0][2]))
 
+    # A shared folder connected after the settings went in brings the BIOS, and a BIOS folder the owner chose stays
+    def test_a_ps2_bios_that_comes_later_needs_the_settings_again(self):
+        es = self.es
+        pcsx2, bios = self.tmp / "pcsx2", self.tmp / "share/ps2 bios"
+        ini = pcsx2 / "inis/PCSX2.ini"
+        here = lambda exe: exe == "pcsx2-qt.exe"
+        with mock.patch.object(es, "pcsx2_dir", return_value=pcsx2):
+            touch(ini, "[UI]\nStartFullscreen = true\n")
+            self.assertFalse(es.bios_waiting(here, None))
+            touch(bios / "main.rom0")
+            self.assertTrue(es.bios_waiting(here, bios))
+            self.assertFalse(es.bios_waiting(lambda exe: None, bios))
+            # PCSX2 names its own empty folder once it has run
+            (pcsx2 / "bios").mkdir()
+            touch(ini, "[Folders]\nBios = bios\n")
+            self.assertTrue(es.bios_waiting(here, bios))
+            touch(ini, f"[Folders]\nBios = {bios}\n")
+            self.assertFalse(es.bios_waiting(here, bios))
+            touch(self.tmp / "own/mine.bin")
+            touch(ini, f"[Folders]\nBios = {self.tmp / 'own'}\n")
+            self.assertFalse(es.bios_waiting(here, bios))
+
     # Windows names each display adapter's driver under the display class, and other subkeys there can't be opened
     def test_an_nvidia_card_is_found_among_the_display_adapters(self):
         es = self.es

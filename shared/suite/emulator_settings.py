@@ -899,6 +899,20 @@ def missing(find_exe):
     )
 
 
+# True when PCSX2 has no BIOS where its settings look and bios does, as when the shared folder came after the settings
+def bios_waiting(find_exe, bios):
+    if not bios or not find_exe("pcsx2-qt.exe"):
+        return False
+    folder = pcsx2_dir()
+    ini = folder / "inis/PCSX2.ini"
+    text = ini.read_text(encoding="utf-8-sig") if ini.exists() else ""
+    now = folder / (read_value(text, "Folders", "Bios", "ini") or "bios")
+    try:
+        return not any(p.is_file() for p in now.iterdir()) and any(p.is_file() for p in Path(bios).iterdir())
+    except OSError:
+        return not now.is_dir() and Path(bios).is_dir()
+
+
 # Emulators that aren't installed are skipped, and each one is set up the next time this runs after it is
 def apply(find_exe, manifest, bios=None):
     record = read_json(RECORD)

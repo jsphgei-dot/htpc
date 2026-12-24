@@ -39,6 +39,7 @@ In testing on the `nightly` branch. The date and commit are added when it's rele
 * **Steam collections work on Linux and Windows together.** With one Steam account on both, a PC could send up a collection without the other PC's games, so they dropped out of it there. Each collection now holds every game for both.
 * **No more Controller Conflict from the suite's layouts.** With one Steam account on several PCs, each PC saved the suite's controller layouts in a slightly different form, so Steam could stop a game's start and ask which one to keep. Every PC now saves them the same way.
 * **Every game found gets its shortcut.** A game found while the suite was adding other games to Steam could be left without one.
+* **PlayStation 2 games find a BIOS added later.** On Windows, a BIOS folder on a shared folder connected after **Emulator settings** was turned on wasn't used. The suite now offers an update for **Emulator settings** that sets it.
 * **Wii games get Steam shortcuts.** They were linked from the shared folder but never added to Steam, and nothing said so.
 * **No more false "Put the games back in their Steam collections".** With Steam open, the suite read Steam's collections from a file Steam hadn't updated yet and asked to put back games that Steam still showed in their collections. It now checks only while Steam is closed.
 * **Kirby's Epic Yarn has the right controls.** It gets a Wii Remote held sideways, for two players: move with the directional pad or left stick, jump with A, use yarn with B, and shake with Y.
