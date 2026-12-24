@@ -32,8 +32,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import game_list  # noqa: E402
 import restart  # noqa: E402
 import rom_links  # noqa: E402
+import save_sync  # noqa: E402
 import share_priority  # noqa: E402
 import steam_games  # noqa: E402
+import steam_input_check  # noqa: E402
 import vdf  # noqa: E402
 import virtual_screen  # noqa: E402
 
@@ -70,6 +72,9 @@ def setUpModule():
     tempfile.tempdir = os.environ["TMPDIR"] = _test_tmp.name
     # Jobs on the share leave their notes here, away from the installed suite's
     share_priority.JOBS = Path(_test_tmp.name) / "share-jobs"
+    # Messages and sync progress from a test stay out of the files the tray app shows them from
+    steam_input_check.EVENTS = Path(_test_tmp.name) / "steam-input-events.jsonl"
+    save_sync.PROGRESS = Path(_test_tmp.name) / "save-sync-progress.json"
     if sys.platform == "win32":
         laptop_panel.MARKER = Path(_test_tmp.name) / "laptop-panel"
 
