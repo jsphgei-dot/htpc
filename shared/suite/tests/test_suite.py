@@ -8594,12 +8594,18 @@ class DialogShortcuts(unittest.TestCase):
 class SettingsTv(unittest.TestCase):
     def setUp(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import password_pad
         import settings_tv
 
         self.tv = settings_tv
         self.tmp = Path(tempfile.mkdtemp())
-        for name, value in (("MADE", self.tmp / "made"), ("PREFS", self.tmp / "prefs.json")):
-            patcher = mock.patch.object(settings_tv, name, value)
+        # The lights folder keeps this PC's own Caps Lock out of the tests
+        for module, name, value in (
+            (settings_tv, "MADE", self.tmp / "made"),
+            (settings_tv, "PREFS", self.tmp / "prefs.json"),
+            (password_pad, "LIGHTS", self.tmp / "leds"),
+        ):
+            patcher = mock.patch.object(module, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.app = settings_tv.QApplication.instance() or settings_tv.QApplication([])
@@ -8672,10 +8678,128 @@ class SettingsTv(unittest.TestCase):
         pad.act("caps")
         self.assertEqual((one.label(), letter.label()), ("1", "G"))
         pad.act("shift")
-        self.assertEqual((one.label(), one.small_label(), letter.label()), ("!", "1", "g"))
+        self.assertEqual((one.label(), one.small_label(), letter.label()), ("!", "", "g"))
         pad.pick(0, 1)
         pad.act("select")
         self.assertEqual((pad.field.text(), one.label()), ("!", "1"))
+
+    def real_key(self, pad, key, text="", shift=False, down=True, scan=50):
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+
+        kind = QEvent.Type.KeyPress if down else QEvent.Type.KeyRelease
+        held = Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier
+        with mock.patch.object(pad, "isActiveWindow", return_value=True):
+            return pad.eventFilter(pad, QKeyEvent(kind, key, held, scan, 0, 0, text))
+
+    def test_holding_shift_on_a_real_keyboard_changes_the_keys(self):
+        from PySide6.QtCore import QEvent, Qt
+
+        pad = self.password_pad()
+        one, letter = pad.key(0, 1), pad.key(2, 5)
+        self.assertTrue(self.real_key(pad, Qt.Key.Key_Shift))
+        self.assertEqual((one.label(), letter.label(), pad.key(3, 0).on), ("!", "G", True))
+        pad.press_key(one)
+        self.assertEqual((pad.field.text(), one.label()), ("!", "!"))
+        self.real_key(pad, Qt.Key.Key_Shift, scan=62)
+        self.real_key(pad, Qt.Key.Key_Shift, down=False)
+        self.assertEqual(one.label(), "!")
+        self.real_key(pad, Qt.Key.Key_Shift, down=False, scan=62)
+        self.assertEqual((one.label(), letter.label(), pad.key(3, 0).on), ("1", "g", False))
+        self.real_key(pad, Qt.Key.Key_Shift)
+        pad.eventFilter(pad, QEvent(QEvent.Type.WindowDeactivate))
+        self.assertEqual(one.label(), "1")
+
+    def test_every_symbol_shows_while_shift_is_held_and_goes_back_after(self):
+        from PySide6.QtCore import Qt
+
+        pad = self.password_pad()
+        shown = lambda: "".join(key.label() for row in pad.rows for key in row if len(key.label()) == 1 and key.label() not in "◀▶")  # noqa: E731
+        plain = "`1234567890-=qwertyuiop[]\\asdfghjkl;'zxcvbnm,./"
+        self.assertEqual(shown(), plain)
+        self.real_key(pad, Qt.Key.Key_Shift)
+        self.assertEqual(shown(), '~!@#$%^&*()_+QWERTYUIOP{}|ASDFGHJKL:"ZXCVBNM<>?')
+        self.real_key(pad, Qt.Key.Key_Shift, down=False)
+        self.assertEqual(shown(), plain)
+
+    # Compares each drawn key with and without Shift held
+    @unittest.skipIf(sys.platform == "win32", "the password window is only used on Linux")
+    def test_every_key_looks_different_while_shift_is_held(self):
+        import password_pad
+        from PySide6.QtCore import Qt
+
+        # How many pixels turn from dark to light or back
+        def changed(a, b):
+            spots = ((x, y) for y in range(a.height()) for x in range(a.width()))
+            return sum(abs(a.pixelColor(x, y).lightness() - b.pixelColor(x, y).lightness()) > 100 for x, y in spots)
+
+        for colors in (password_pad.STEAM_COLORS, password_pad.CONTRAST_COLORS):
+            pad = self.password_pad()
+            keys = [key for row in pad.rows for key in row if key.name not in password_pad.NAMED]
+            for key in keys:
+                key.colors = colors
+            plain = [key.grab().toImage() for key in keys]
+            self.real_key(pad, Qt.Key.Key_Shift)
+            shifted = [key.grab().toImage() for key in keys]
+            self.real_key(pad, Qt.Key.Key_Shift, down=False)
+            for key, before, during in zip(keys, plain, shifted):
+                with self.subTest(key=key.name, panel=colors["panel"]):
+                    # Letters such as v and V differ only in size
+                    self.assertGreaterEqual(changed(before, during), 20 if key.top else 8)
+                    self.assertEqual(key.grab().toImage(), before)
+
+    @unittest.skipIf(sys.platform == "win32", "the password window is only used on Linux")
+    def test_the_underscore_sits_low_on_its_key(self):
+        from PySide6.QtCore import Qt
+
+        pad = self.password_pad()
+        self.real_key(pad, Qt.Key.Key_Shift)
+        key = pad.key(0, 11)
+        self.assertEqual(key.label(), "_")
+        image = key.grab().toImage()
+        # The key's edge shows the lighter panel, so only its inside is read
+        inside = range(6, image.height() - 5), range(6, image.width() - 6)
+        lines = [y for y in inside[0] if any(image.pixelColor(x, y).lightness() > 150 for x in inside[1])]
+        self.assertTrue(lines)
+        self.assertGreater(min(lines), image.height() * 0.65)
+
+    def test_the_keys_follow_the_real_caps_lock(self):
+        import password_pad
+        from PySide6.QtCore import Qt
+
+        lights = Path(tempfile.mkdtemp())
+        light = lights / "input3::capslock/brightness"
+        touch(light, "1\n")
+        with mock.patch.object(password_pad, "LIGHTS", lights):
+            pad = self.password_pad()
+            pad.light_timer.stop()
+            letter, caps = pad.key(2, 5), pad.key(2, 0)
+            self.assertEqual((letter.label(), caps.on), ("G", True))
+            self.real_key(pad, Qt.Key.Key_CapsLock)
+            self.assertEqual((letter.label(), caps.on), ("g", False))
+            pad.read_light()
+            self.assertFalse(caps.on)
+            light.write_text("0\n")
+            pad.read_light()
+            self.assertFalse(caps.on)
+            light.write_text("1\n")
+            pad.read_light()
+            self.assertTrue(caps.on)
+
+    def test_a_typed_letter_shows_caps_lock_on_a_keyboard_with_no_light(self):
+        import password_pad
+        from PySide6.QtCore import Qt
+
+        with mock.patch.object(password_pad, "LIGHTS", Path(tempfile.mkdtemp())):
+            pad = self.password_pad()
+        letter = pad.key(2, 5)
+        self.real_key(pad, Qt.Key.Key_A, "A", shift=True)
+        self.assertEqual(letter.label(), "g")
+        self.real_key(pad, Qt.Key.Key_A, "A")
+        self.assertEqual(letter.label(), "G")
+        self.real_key(pad, Qt.Key.Key_A, "a", shift=True)
+        self.assertEqual(letter.label(), "G")
+        self.assertEqual(pad.field.text(), "AAa")
 
     def test_the_password_field_shows_where_the_next_character_goes(self):
         pad = self.password_pad()

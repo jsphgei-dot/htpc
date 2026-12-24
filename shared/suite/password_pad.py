@@ -53,6 +53,9 @@ PICKED = "#ffffff"
 TEXT = "#ffffff"
 # A key press Steam's desktop layout makes from a pad button within this many seconds of it is the same press
 SAME_PRESS_S = 0.2
+# How often the keyboards' Caps Lock lights are read
+LIGHT_MS = 200
+LIGHTS = Path("/sys/class/leds")
 RETRY_NOTE = "That password didn't work. Try again."
 CLEARED_NOTE = "The password is cleared. Cancel again to close this window."
 
@@ -88,6 +91,17 @@ def add_answer(note, answer):
         pass
 
 
+# Whether Caps Lock is on, from the lights of the connected keyboards, or None when none has a light
+def caps_light():
+    found = None
+    for light in LIGHTS.glob("*capslock/brightness"):
+        try:
+            found = bool(int(light.read_text())) or bool(found)
+        except (OSError, ValueError):
+            pass
+    return found
+
+
 # One key drawn the way Steam draws it, with its shifted character above and its pad button in a badge
 class Key(QAbstractButton):
     def __init__(self, name, top, button, scale, badge_right, colors):
@@ -106,7 +120,7 @@ class Key(QAbstractButton):
         self.setMinimumHeight(round(KEY_HEIGHT * scale))
         self.setAccessibleName(name)
 
-    # The character the key types now, and the smaller one above it
+    # The character the key types now, and the smaller one above it, which goes while Shift is on
     def label(self):
         if self.swapped and self.top:
             return self.top
@@ -115,7 +129,7 @@ class Key(QAbstractButton):
         return self.name
 
     def small_label(self):
-        return self.name if self.swapped else self.top
+        return "" if self.swapped else self.top
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -163,7 +177,7 @@ class Key(QAbstractButton):
             painter.setFont(font)
             painter.setPen(ink)
             painter.drawText(box, center, self.label())
-        elif self.top:
+        elif self.small_label():
             font.setPixelSize(round(15 * self.scale))
             painter.setFont(font)
             painter.setPen(QColor("#000000" if self.picked else self.colors["shifted"]))
@@ -173,7 +187,8 @@ class Key(QAbstractButton):
             painter.setPen(ink)
             painter.drawText(box.adjusted(0, box.height() // 3, 0, 0), center, self.label())
         else:
-            font.setPixelSize(round(26 * self.scale))
+            # A shifted symbol is larger and alone on its key
+            font.setPixelSize(round((34 if self.top else 26) * self.scale))
             painter.setFont(font)
             painter.setPen(ink)
             painter.drawText(box, center, self.label())
@@ -213,7 +228,11 @@ class PasswordPad(QDialog):
         super().__init__()
         self.look = look
         self.shifted = False
-        self.caps = False
+        # The real keyboard's Shift keys held down, its Caps Lock, and the Caps Lock light when last read
+        self.held = set()
+        self.light = caps_light()
+        self.lock = bool(self.light)
+        self.caps = self.lock
         self.last_pad = 0.0
         self.setWindowTitle("HTPC Suite password")
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
@@ -271,6 +290,10 @@ class PasswordPad(QDialog):
         column.addWidget(panel, 0, Qt.AlignmentFlag.AlignHCenter)
         self.picked = (0, 0)
         self.pick(2, 5)
+        self.set_case()
+        self.light_timer = QTimer(self)
+        self.light_timer.timeout.connect(self.read_light)
+        self.light_timer.start(LIGHT_MS)
         self.pads = pad_reader if pad_reader is not None else pads.PadButtons()
         self.navigator = PadReader(self)
         QApplication.instance().installEventFilter(self)
@@ -306,12 +329,26 @@ class PasswordPad(QDialog):
         self.pick(row_index, column_index)
         self.look.sounds.play("move")
 
+    # Follows Caps Lock when its light changes, however it was pressed
+    def read_light(self):
+        light = caps_light()
+        if light != self.light:
+            self.light = light
+            if light is not None:
+                self.set_lock(light)
+
+    def set_lock(self, on):
+        if on != self.lock:
+            self.lock = self.caps = on
+            self.set_case()
+
     def set_case(self):
+        shifted = self.shifted or bool(self.held)
         for row in self.rows:
             for key in row:
-                key.upper = self.shifted != self.caps
-                key.swapped = self.shifted
-                key.on = (key.name == "Shift" and self.shifted) or (key.name == "Caps" and self.caps)
+                key.upper = shifted != self.caps
+                key.swapped = shifted
+                key.on = (key.name == "Shift" and shifted) or (key.name == "Caps" and self.caps)
                 key.update()
 
     def press_key(self, key):
@@ -371,10 +408,31 @@ class PasswordPad(QDialog):
             self.press_named(BUTTON_KEYS[action])
 
     # Keyboard keys type and move as well, except the ones Steam makes from a pad press the pad reader already took
+    # Shift and Caps Lock change the keys on screen
     def eventFilter(self, obj, event):
-        if event.type() != QEvent.Type.KeyPress or not self.isActiveWindow():
+        # Another window gets the release of a Shift held as this one loses the focus
+        if event.type() == QEvent.Type.WindowDeactivate and obj is self and self.held:
+            self.held.clear()
+            self.set_case()
+        if event.type() not in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) or not self.isActiveWindow():
             return False
         key = event.key()
+        pressed = event.type() == QEvent.Type.KeyPress
+        if key == Qt.Key.Key_Shift:
+            if not event.isAutoRepeat():
+                (self.held.add if pressed else self.held.discard)(event.nativeScanCode())
+                self.set_case()
+            return True
+        if not pressed:
+            return False
+        if key == Qt.Key.Key_CapsLock:
+            if not event.isAutoRepeat():
+                self.set_lock(not self.lock)
+            return True
+        # A typed letter shows whether Caps Lock is on, for a keyboard with no light
+        text = event.text()
+        if len(text) == 1 and text.lower() != text.upper():
+            self.set_lock(text.isupper() != bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
         action = settings_tv.Navigator.KEYS.get(key)
         if action is not None and action not in ("previous", "next"):
             if action == "select":
@@ -395,6 +453,7 @@ class PasswordPad(QDialog):
 
     def done(self, result):
         self.navigator.timer.stop()
+        self.light_timer.stop()
         QApplication.instance().removeEventFilter(self)
         super().done(result)
 
