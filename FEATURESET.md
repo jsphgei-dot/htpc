@@ -81,7 +81,7 @@ Platforms: **L** Linux, **W** Windows.
 * **Shared game list:** **Update shared game list** or `htpc-game-list scan` reads the share in about 10 seconds and writes `HTPC Suite/games.json`, the list of every game with a permanent ID, title and art that all PCs follow, and fills each Steam account's save index. Each PC keeps a copy for when the share is away. A game file that can't get a shortcut, such as an encrypted `.cia`, gives one tray warning and a button that says why.
 * **`htpc-save-sync`, `htpc-rom-links`:** command line versions of save sync and the link rules (`status`, `sync`, `--dry-run`).
 * **Root helper:** the Linux suite asks for root through `pkexec` only for the parts that need it.
-* **Tests:** unit tests in `shared/suite/tests`, a Fedora container end to end test in `linux/tests/e2e/run.sh`.
+* **Tests:** unit tests in `shared/suite/tests`, a Fedora container end to end test in `linux/tests/e2e/run.sh`, and one that updates a released version to a channel's newest build in `linux/tests/e2e/update-from.sh`.
 
 ## Infrastructure the suite already relies on
 

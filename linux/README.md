@@ -49,6 +49,8 @@ Every change in the window runs the same `htpc-suite --enable` or `--disable` co
 
 `tests/e2e/run.sh` tests all of this in a throwaway Fedora 44 systemd container (`DISTRO` picks another `Containerfile`, such as `DISTRO=fedora-sddm` for Fedora with SDDM) with podman. The sources are copied into the container rather than mounted, so nothing on the host gets relabeled for SELinux. It installs; drives every part from the installer, including the shared folder (with a seeded fstab mount), ROM links against a fake share and Steam shortcuts against a fake Steam and SteamGridDB; drives the tray icon and window; restarts the container as a reboot and checks the choices held; reruns the installer as an update; then uninstalls and checks the machine is back how it started. `python -m unittest discover -s shared/suite/tests` runs the unit tests for the shared code.
 
+`tests/e2e/update-from.sh` tests the update to a new version. It installs the newest Stable release (or the one you name, such as `v0.7.0`) from its published build in a container, turns its parts on, lets its own updater take the Nightly build, and runs that release's checks again after a restart and an uninstall. Adding `nightly stuck` instead checks that the update repairs 0.7.0's RetroArch install. `KEEP=1` leaves the container up when a check fails.
+
 | File | Installed at | What it does |
 |---|---|---|
 | `kwin/htpc-window-rules.kwinrules` | merged into `~/.config/kwinrulesrc` | Emulator window placement: games fullscreen on the TV, bottom screens on the laptop panel. The **Emulator window rules** part |
