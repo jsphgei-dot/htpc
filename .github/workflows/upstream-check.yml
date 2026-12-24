@@ -1,0 +1,26 @@
+# Opens an issue when a program the suite pins or patches has a newer version (tools/upstream_check.py says which)
+name: upstream check
+
+on:
+  schedule:
+    - cron: "43 16 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only print what it would open
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/upstream_check.py ${{ inputs.dry_run && '--dry-run' || '' }}

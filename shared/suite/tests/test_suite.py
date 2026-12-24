@@ -864,6 +864,58 @@ class PromoteCandidate(unittest.TestCase):
         self.assertGreater(p.version_of("candidate/0.10.0-1"), p.version_of("candidate/0.9.3-4"))
 
 
+class UpstreamCheck(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("upstream_check", HERE.parents[1] / "tools/upstream_check.py")
+        self.check = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.check)
+        self.latest = {"melonDS-emu/melonDS": "1.1", "cemu-project/Cemu": "v2.6", "VirtualDrivers/Virtual-Display-Driver": "26.12.3"}
+        self.latest |= {"libsdl-org/SDL": "release-3.4.22", "winfsp/winfsp": "v2.2"}
+        pinned = {"azahar": "2127.1.1-htpc9", "sunshine": "2026.9-htpc7", "melonds": "1.1-htpc1", "cemu": "2.6-htpc2"}
+        pinned |= {"sdl3": "3.4.22", "winfsp": "2.2", "virtual-screen": "26.12.3-htpc1"}
+        self.ours = {repo: pinned[name] for name, (repo, _) in self.check.OURS.items()}
+        self.state = "active"
+        for name, value in (
+            ("pins", lambda: pinned),
+            ("newest", lambda repo, prereleases: self.ours[repo]),
+            ("patches", lambda upstream, ours, tag: "All of our patches apply to it."),
+            ("api", lambda path: {"tag_name": self.latest.get("/".join(path.split("/")[1:3])), "state": self.state}),
+        ):
+            patch = mock.patch.object(self.check, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def titles(self):
+        return [title for title, _ in self.check.findings()]
+
+    def test_nothing_is_reported_while_everything_is_current(self):
+        self.assertEqual(self.titles(), [])
+
+    def test_a_newer_upstream_or_build_and_a_job_that_is_off_are_reported(self):
+        self.latest["cemu-project/Cemu"] = "v2.10"
+        self.ours["jsphgei-dot/azahar-htpc"] = "2128.0-alpha1-htpc1"
+        self.assertEqual(self.titles(), ["New version of cemu: v2.10", "Our newer build of azahar isn't in the suite: 2128.0-alpha1-htpc1"])
+        self.state = "disabled_inactivity"
+        self.assertEqual(len(self.titles()), 2 + len(self.check.JOBS))
+
+    def test_an_issue_is_opened_once_even_after_it_was_closed(self):
+        self.latest["cemu-project/Cemu"] = "v2.7"
+        for listed, opened in (([], 1), ([{"title": "New version of cemu: v2.7", "state": "CLOSED"}], 0)):
+            calls = []
+
+            def run(*cmd, cwd=None):
+                calls.append(cmd)
+                return json.dumps(listed) if cmd[2] == "list" else "url"
+
+            with mock.patch.object(self.check, "run", run), mock.patch.object(sys, "argv", ["x"]), contextlib.redirect_stdout(io.StringIO()):
+                self.check.main()
+            self.assertEqual(sum(c[2] == "create" for c in calls), opened)
+
+    def test_every_pinned_program_is_followed_somewhere(self):
+        names = {line.split()[0] for line in self.check.PINS.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")}
+        self.assertEqual(names, set(self.check.UPSTREAM) | set(self.check.OURS))
+
+
 @unittest.skipIf(sys.platform == "win32", "the phone bottom screen is Linux only")
 class PhoneScreen(unittest.TestCase):
     def setUp(self):
