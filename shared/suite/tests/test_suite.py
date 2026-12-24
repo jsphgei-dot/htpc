@@ -2820,6 +2820,12 @@ class SteamGames(unittest.TestCase):
         ):
             steam_games.apply("m")
             self.assertEqual(steam_games.new_accounts(), [])
+            # A game linked by a scan while the shortcuts are written keeps waiting, and one no longer here doesn't
+            steam_games.add_pending(["Gone"])
+            with mock.patch.object(steam_games, "wanted", side_effect=lambda *_: steam_games.add_pending(["Swapnote"]) or want):
+                steam_games.apply("m", art=False)
+            self.assertEqual(steam_games.pending(), ["Swapnote"])
+            steam_games.PENDING.unlink()
             with mock.patch.object(steam_games, "accounts", return_value=[first, second]):
                 self.assertEqual(steam_games.new_accounts(), ["222"])
                 self.assertTrue(steam_games.is_applied())

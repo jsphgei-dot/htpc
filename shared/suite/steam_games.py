@@ -1197,7 +1197,7 @@ def apply(manifest, art=True, only=None):
     follow_shared(manifest)
     if art:
         follow_shipped(manifest)
-    skipped = {}
+    skipped, earlier = {}, set(pending())
     want = wanted(load_manifest(manifest), skipped)
     picked = want if only is None else {appid: w for appid, w in want.items() if appid in only}
     fresh = set(new_accounts()) if only is not None else set()
@@ -1262,7 +1262,9 @@ def apply(manifest, art=True, only=None):
             write_json(RECORD, record)
             print(f"{len(todo) - len(missed)} of {len(todo)} shortcuts are in Steam for account {account.name}")
     say_skipped(manifest, skipped)
-    waiting = [t for t in pending() if t not in written and t in {w["fields"]["appname"] for w in want.values()} - declined()]
+    # A game a scan linked while the shortcuts were written waits for the next time
+    known = {w["fields"]["appname"] for w in want.values()} - declined()
+    waiting = [t for t in pending() if t not in written and (t in known or t not in earlier)]
     if waiting:
         write_json(PENDING, {"games": waiting})
     else:
