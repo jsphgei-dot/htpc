@@ -446,7 +446,8 @@ def reachable(timeout):
 
 def load_state(acct):
     state = read_json(account_dir(acct) / "state.json")
-    for k in ("base", "conflicts"):
+    # What a sync was sending when it last saved its state, by the hash of each save
+    for k in ("base", "conflicts", "sending"):
         state.setdefault(k, {})
     state.setdefault("stat", {}).setdefault("local", {})
     state["stat"].setdefault("remote", {})
@@ -608,7 +609,7 @@ def shared_saves(acct, name):
     return (scan(remote_root, ["**"], [], timed=True, stats=stats) if remote_root.is_dir() else {}), stats
 
 
-def sync_set(acct, state, name, root, include, exclude, when, report, label, shared=None, rels=None):
+def sync_set(acct, state, name, root, include, exclude, when, report, label, shared=None, rels=None, save=lambda: None):
     check_deadline()
     lstats = {}
     remote_root = REMOTE / acct / name
@@ -620,7 +621,7 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label, sha
         local = scan(root, include, exclude, timed=True, stats=lstats) if root.is_dir() else {}
         check_deadline()
         remote, rstats = shared or shared_saves(acct, name)
-    base, conflicts = state["base"], state["conflicts"]
+    base, conflicts, sending = state["base"], state["conflicts"], state["sending"]
     lcache, rcache = state["stat"]["local"], state["stat"]["remote"]
     # The newest saves first, so a save another PC just made is checked before a sync that runs out of time stops
     newest = {rel: max(st.st_mtime for st in (lstats.get(rel), rstats.get(rel)) if st) for rel in set(lstats) | set(rstats)}
@@ -648,18 +649,24 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label, sha
             shared = digest(remote[rel], rcache, key, rstats.get(rel)) if rel in remote else None
         except OSError as e:
             raise Offline(str(e))
+        # A share copy that matches what an interrupted sync was sending is this PC's own, not another PC's
+        if shared and shared == sending.get(key):
+            base[key] = shared
         was = base.get(key)
         if here == shared or (here and shared and SEED.match(rel)):
             base[key] = here
         elif shared is None or (here is not None and shared == was):
             hold_shutdown()
+            # On disk before the copy, so a sync cut off at any point still knows its own save next time
+            sending[key] = here
+            save()
             try:
                 copy(local[rel], remote_root / rel)
             except OSError as e:
                 raise Offline(str(e))
-            digest(remote_root / rel, rcache, key)
             base[key] = here
             note(report, "pushed", label + key)
+            digest(remote_root / rel, rcache, key)
         elif here is None or here == was:
             dest = root / rel
             hold_shutdown()
@@ -669,9 +676,10 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label, sha
             except OSError as e:
                 note(report, "errors", f"{label}{key}: {e}")
                 continue
-            digest(dest, lcache, key)
             base[key] = shared
+            save()
             note(report, "pulled", label + key)
+            digest(dest, lcache, key)
         else:
             try:
                 copy(remote[rel], account_dir(acct) / "conflicts" / key)
@@ -679,6 +687,7 @@ def sync_set(acct, state, name, root, include, exclude, when, report, label, sha
                 raise Offline(str(e))
             conflicts[key] = {"here": here, "shared": shared, "here_time": local[rel].stat().st_mtime, "shared_time": remote[rel].stat().st_mtime}
             note(report, "conflicts", label + key)
+        sending.pop(key, None)
 
 
 # PCSX2 card files become folder cards first, so two machines' PS2 saves merge per game instead of one card winning
@@ -765,7 +774,7 @@ def sync_account(acct, sets, online, report, label="", files=None, full=True):
         sets = list(sets)
         listed = [None] * len(sets) if files else each(lambda s: shared_saves(acct, s[0]), sets)
         for (name, root, include, exclude), shared in zip(sets, listed):
-            sync_set(acct, state, name, Path(root), include, exclude, when, report, label, shared, files and files.get(name, []))
+            sync_set(acct, state, name, Path(root), include, exclude, when, report, label, shared, files and files.get(name, []), save)
             if not files and "*" not in state["synced"] and name not in state["synced"]:
                 state["synced"].append(name)
             save()

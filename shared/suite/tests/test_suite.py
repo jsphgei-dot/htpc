@@ -3180,6 +3180,17 @@ class TestRegister(unittest.TestCase):
         unknown = sorted(set(re.findall(r"BUG-\d+", register)) - listed)
         self.assertEqual(unknown, [], "TESTING.md names bugs that aren't in its Bugs table")
 
+    # A patch for Stable is put together from this column, so a bug without it could be left out
+    @unittest.skipUnless(REGISTER.exists(), "the test register is in the private htpc-notes repo beside this checkout")
+    def test_every_bug_names_the_stable_versions_it_applies_to(self):
+        rows = [[c.strip() for c in line.strip(" |").split("|")] for line in self.section(REGISTER.read_text(encoding="utf-8"), "Bugs").splitlines()]
+        header = next(r for r in rows if r[0] == "Id")
+        at = header.index("Stable versions")
+        version = r"\d+\.\d+\.\d+"
+        value = re.compile(rf"None|Unknown|N/A|{version}( to {version}|(, {version})*)")
+        wrong = [r[0] for r in rows if r[0].startswith("`BUG-") and not value.fullmatch(r[at])]
+        self.assertEqual(wrong, [], "name the Stable versions with the bug in TESTING.md, or None, Unknown or N/A")
+
 
 class WindowsComponents(unittest.TestCase):
     def load_as(self, platform):
@@ -6976,6 +6987,111 @@ class SaveSync(unittest.TestCase):
         self.assertEqual([b.read_text() for b in (self.tmp / "desk/backups").rglob("Kart.sav")], ["desk run"])
         report = self.on("desk", self.ss.sync)
         self.assertEqual((report["pushed"], report["pulled"], report["conflicts"]), ([], [], []))
+
+    # A sync cut off after a save landed on the share took this PC's own copy for another PC's at the next change
+    def play_on_after_an_interrupted_sync(self):
+        self.save("desk", "Kart.sav", "the next session")
+        report = self.on("desk", self.ss.sync)
+        self.assertEqual((report["pushed"], report["conflicts"]), (["melonds/Kart.sav"], []))
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "the next session")
+
+    def interrupt(self, when, error):
+        real = self.ss.copy
+
+        def copy(src, dest):
+            if when == "after":
+                real(src, dest)
+            if dest.name == "Kart.sav" and "backups" not in dest.parts:
+                raise error
+            if when == "before":
+                real(src, dest)
+
+        with mock.patch.object(self.ss, "copy", side_effect=copy):
+            return self.on("desk", self.ss.sync)
+
+    def test_a_sync_killed_after_a_save_was_sent_makes_no_conflict(self):
+        self.save("desk", "Kart.sav", "lap 1")
+        self.on("desk", self.ss.sync)
+        self.save("desk", "Kart.sav", "lap two")
+        with self.assertRaises(KeyboardInterrupt):
+            self.interrupt("after", KeyboardInterrupt())
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "lap two")
+        self.play_on_after_an_interrupted_sync()
+
+    def test_a_sync_killed_before_a_save_was_sent_sends_the_next_one(self):
+        self.save("desk", "Kart.sav", "lap 1")
+        self.on("desk", self.ss.sync)
+        self.save("desk", "Kart.sav", "lap two")
+        with self.assertRaises(KeyboardInterrupt):
+            self.interrupt("before", KeyboardInterrupt())
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "lap 1")
+        self.play_on_after_an_interrupted_sync()
+
+    def test_a_share_that_drops_as_a_save_lands_makes_no_conflict(self):
+        self.save("desk", "Kart.sav", "lap 1")
+        self.on("desk", self.ss.sync)
+        self.save("desk", "Kart.sav", "lap two")
+        self.assertTrue(self.interrupt("after", OSError("Host is down"))["offline"])
+        self.play_on_after_an_interrupted_sync()
+
+    def test_another_pc_s_save_after_an_interrupted_send_is_still_a_conflict(self):
+        self.save("desk", "Kart.sav", "lap 1")
+        self.on("desk", self.ss.sync)
+        self.save("desk", "Kart.sav", "lap two")
+        with self.assertRaises(KeyboardInterrupt):
+            self.interrupt("after", KeyboardInterrupt())
+        self.on("laptop", self.ss.sync)
+        self.save("laptop", "Kart.sav", "laptop run")
+        self.on("laptop", self.ss.sync)
+        self.save("desk", "Kart.sav", "desk run on its own")
+        self.assertEqual(self.on("desk", self.ss.sync)["conflicts"], ["melonds/Kart.sav"])
+        self.assertEqual((self.remote / "100/melonds/Kart.sav").read_text(), "laptop run")
+
+    # A game that starts as its save lands stops the sync while it reads the copy back
+    def test_a_sync_that_stops_as_a_save_lands_keeps_its_record(self):
+        for sender, kind in (("desk", "pushed"), ("laptop", "pulled")):
+            with self.subTest(kind):
+                self.save("desk", "Kart.sav", f"before {kind}")
+                self.on("desk", self.ss.sync)
+                self.on("laptop", self.ss.sync)
+                self.save(sender, "Kart.sav", f"{kind} just now")
+                if kind == "pulled":
+                    self.on("laptop", self.ss.sync)
+                landed = []
+                real = self.ss.copy
+
+                def copy(src, dest):
+                    real(src, dest)
+                    if "backups" not in dest.parts:
+                        landed.append(dest)
+
+                with (
+                    mock.patch.object(self.ss, "copy", side_effect=copy),
+                    mock.patch.object(self.ss, "game_waiting", side_effect=lambda: bool(landed)),
+                ):
+                    with mock.patch.object(self.ss, "_yields", True):
+                        report = self.on("desk", self.ss.sync)
+                self.assertTrue(report["late"])
+                self.assertEqual(report[kind], ["melonds/Kart.sav"])
+                self.play_on_after_an_interrupted_sync()
+                self.on("laptop", self.ss.sync)
+
+    def test_a_sync_killed_after_a_save_was_brought_in_makes_no_conflict(self):
+        self.save("desk", "Kart.sav", "lap 1")
+        self.on("desk", self.ss.sync)
+        self.on("laptop", self.ss.sync)
+        self.save("laptop", "Kart.sav", "laptop run")
+        self.on("laptop", self.ss.sync)
+        real = self.ss.note
+
+        def note(report, kind, item):
+            real(report, kind, item)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(self.ss, "note", side_effect=note), self.assertRaises(KeyboardInterrupt):
+            self.on("desk", self.ss.sync)
+        self.assertEqual(self.read("desk", "Kart.sav"), "laptop run")
+        self.play_on_after_an_interrupted_sync()
 
     # BUG-69: a choice made while a sync ran came back when that sync saved its state, with its saved copy gone
     def test_a_choice_made_while_a_sync_runs_stays_made(self):
