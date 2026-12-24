@@ -2310,7 +2310,8 @@ def through_elevator(args, stdin=None):
                     text=True,
                     start_new_session=True,
                 )
-                ready = starter.stdout.readline().strip() == "ready"
+                # Skips the sign in prompts PAM prints before the ready line
+                ready = any(line.strip() == "ready" for line in starter.stdout)
                 starter.stdout.close()
                 if ready or not out_of_tries(note):
                     break

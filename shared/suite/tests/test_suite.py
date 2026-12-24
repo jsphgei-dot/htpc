@@ -9985,7 +9985,7 @@ class ElevatorClient(unittest.TestCase):
             if cmd[0] not in ("pkexec", "env"):
                 return real(cmd, **kw)
             self.started.append(cmd)
-            if said == "ready\n":
+            if said.endswith("ready\n"):
                 self.serve(path, helper)
             starter = mock.Mock()
             starter.stdout = io.StringIO(said)
@@ -10061,6 +10061,18 @@ class ElevatorClient(unittest.TestCase):
         self.assertEqual((first.returncode, first.stdout), (0, "args enable usb-wake\n"))
         self.assertEqual(second.stdout, "args enable autologin\n")
         self.assertEqual(self.started, [["pkexec", core.HELPER, "serve"]])
+
+    def test_a_fingerprint_prompt_before_ready_still_starts_it(self):
+        core = self.core
+        tmp, sock, helper = self.setup_paths()
+        said = "Place your right index finger on the fingerprint reader\nVerification timed out\nready\n"
+        with (
+            mock.patch.object(core, "ELEVATOR", str(sock)),
+            mock.patch.object(core, "ELEVATOR_LOCK", tmp / "lock"),
+            mock.patch.object(core.subprocess, "Popen", side_effect=self.fake_starter(sock, helper, said=said)),
+        ):
+            out = core.through_elevator(["enable", "usb-wake"])
+        self.assertEqual(out.stdout, "args enable usb-wake\n")
 
     def test_a_cancelled_prompt_changes_nothing(self):
         core = self.core
